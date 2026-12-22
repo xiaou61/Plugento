@@ -1,6 +1,6 @@
 # 03 · API 规格
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 > 基础前缀：`/api/v1`（OTLP 例外：`POST /v1/traces` 与 gRPC 4317）
 
 ## 1. 通用约定
@@ -13,7 +13,7 @@
   ```
 - **错误格式**：`{ "error": "中文错误信息" }`；400 参数/业务校验，401 未登录/令牌无效，403 无权限，404 资源不存在。
 - **审计**：带 `@AuditAction` 的写接口在请求结束后由 `AuditLogInterceptor` 写入 `audit_logs`，含脱敏 `request_json` 与服务层 before/after `changes_json`；登录/刷新/退出由 `AuthController` 手动记录。
-- **SSE**：`GET /api/v1/runs/{runId}/events?afterSeq=0`，`text/event-stream`，事件 `event:<type>` + `data:<json>`，收到 `run.finished` 结束。事件类型：`run.started`、`message.delta`、`message.done`、`tool.started`、`tool.finished`、`confirmation.required`、`artifact.created`、`error`、`run.finished`。历史回放与实时事件由 `RunEventHub` 按 `seq` 顺序串行投递（同一订阅不会并发回调、重复或乱序，`run.finished` 发送完成后结束响应）。
+- **SSE**：`GET /api/v1/runs/{runId}/events?afterSeq=0`，`text/event-stream`，事件 `event:<type>` + `data:<json>`，收到 `run.finished` 结束。事件类型：`run.started`、`message.delta`、`message.done`、`thought.delta`（Agent 思考增量）、`plan.updated`（`entries[{content,priority,status}]`）、`tool.started`、`tool.finished`（含 `error` 与截断后的 `output`）、`notice`（`{kind,message}`：resume/reset/clear/compact/cancelled/interrupted/error 等）、`confirmation.required`、`artifact.created`、`error`、`run.finished`。历史回放与实时事件由 `RunEventHub` 按 `seq` 顺序串行投递（同一订阅不会并发回调、重复或乱序，`run.finished` 发送完成后结束响应）。同时这些过程事件会按会话持久化到 `session_events`（见下），前端打开/重载会话时从 `SessionDetail.events` 完整恢复时间线。
 
 ## 2. 认证 `/api/v1/auth`
 
@@ -30,14 +30,21 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/v1/capabilities` | 登录 | `CapabilitiesView{capabilities:string[], modules:[{id,name,description,capabilities,adminMenus}]}`：已启用可选模块贡献的能力与模块清单，前端据此渲染菜单/入口 |
+| GET | `/api/v1/capabilities` | 登录 | `CapabilitiesView{capabilities:string[], modules:[{id,name,description,capabilities,adminMenus}]}`：当前工作区已装配且功能开关启用的可选模块贡献的能力与模块清单（按 `workspace_settings` 的 `features.*` 动态过滤），前端据此渲染菜单/入口 |
 | GET | `/api/v1/agents` | 登录 | Agent 目录：`AgentCatalogItem[]`（`id,kind(NATIVE/EXTERNAL),runtimeKind,name,description,systemPrompt,modelProfileId,isDefault,enabled,icon,category,skillKeys,…`）；`runtimeKind=NATIVE` 的 Agent 为 `kind=NATIVE`，选择外部运行底座的 Agent 为 `kind=EXTERNAL` 且携带 `runtimeKind`（如 `claude-code`） |
 | GET | `/api/v1/skills` | 登录 | 合并插件技能与已启用自定义技能（`SkillView(key,name,description)`） |
 | POST | `/api/v1/sessions` | 登录 | `{title?, agentProfileId?}` → `SessionView(…,agentProfileId,agentKind)`；缺省用默认 Agent；若所选 Agent 的 `runtimeKind` 非 `NATIVE`，对应运行底座未启用/不存在返回 400；`agentKind` 记录运行时底座 kind |
 | GET | `/api/v1/sessions?page=&size=` | 登录 | 当前用户会话分页 `PageResult<SessionView>`（按 updated_at desc） |
-| GET | `/api/v1/sessions/{sessionId}` | 登录/所有者 | `SessionDetail(session, messages[])` |
-| DELETE | `/api/v1/sessions/{sessionId}` | 登录/所有者 | 204 |
-| POST | `/api/v1/sessions/{sessionId}/runs` | 登录/所有者 | `{content, attachmentIds[], skillKey?}` → `RunView`；审计 `run.start`（targetId=runId）。非 NATIVE 运行底座的 Agent 忽略 `skillKey`：附件复制到会话工作区，在 Docker 云端沙箱中运行对应底座的 ACP 会话 |
+| GET | `/api/v1/sessions/search?q=&page=&size=` | 登录 | 会话历史搜索（匹配标题、消息内容与事件载荷，`LOCATE` 子串匹配）：`PageResult<SessionView>` |
+| GET | `/api/v1/sessions/{sessionId}` | 登录/所有者 | `SessionDetail(session, messages[], events[], activeRunId)`；`events` 为 `SessionEventView(id, runId, seq, type, payload(JSON 字符串), createdAt)`，`type` 取 `USER_MESSAGE` / `ASSISTANT_MESSAGE`（含 `partial`）/ `THOUGHT` / `PLAN` / `TOOL_CALL` / `TOOL_RESULT` / `NOTICE` / `CONTEXT_BOUNDARY` / `QUEUED_MESSAGE`；`activeRunId` 为当前未终态 Run（RUNNING/PENDING/WAITING_CONFIRMATION/QUEUED 优先运行中），用于前端重连事件流 |
+| DELETE | `/api/v1/sessions/{sessionId}` | 登录/所有者 | 204；取消未终态 Run，删除会话的消息、事件，并调用运行底座端口清理外部绑定与状态目录 |
+| POST | `/api/v1/sessions/{sessionId}/context/reset` | 登录/所有者 | 清空当前上下文（要求会话空闲，否则 400）：追加 `CONTEXT_BOUNDARY(reason=clear)` 事件、更新上下文边界、重置外部底座 ACP 绑定；历史事件与消息保留；返回 `SessionDetail`；审计 `session.context.reset` |
+| POST | `/api/v1/sessions/{sessionId}/compact` | 登录/所有者 | 压缩当前上下文（要求空闲）：当前上下文交给模型生成 ≤400 字摘要，追加 `CONTEXT_BOUNDARY(reason=compact, summary)`，写入一条 `【此前对话摘要】` 系统历史消息并重置外部底座绑定，后续上下文只带摘要与新消息；返回 `SessionDetail`；无模型/无可压缩内容返回 400；审计 `session.compact` |
+| POST | `/api/v1/sessions/{sessionId}/rewind` | 登录/所有者 | `{eventId}`：回退到指定事件（要求空闲），删除其后的事件与消息并按剩余最近边界恢复 `context_clear_message_id`，重置外部底座绑定；返回 `SessionDetail`；审计 `session.rewind` |
+| POST | `/api/v1/sessions/{sessionId}/fork` | 登录/所有者 | `{throughEventId?}`：复制会话（可只到指定事件）的消息与事件到新会话（标题追加 ` · 副本`，事件载荷中的 `messageId` 重映射），返回新 `SessionView`；审计 `session.fork` |
+| GET | `/api/v1/sessions/{sessionId}/summary` | 登录/所有者 | 会话纪要 `{sessionId,summary,coveredUntilMessageId,updatedAt}`（尚未生成时 summary 为 null；知识库模块关闭时 404） |
+| POST | `/api/v1/sessions/{sessionId}/summary/refresh` | 登录/所有者 | 手动刷新会话纪要：把较早消息（保留最近 `memory.keepRecent` 条）交给模型压缩并写入 `session_summaries`；消息不足返回 400；审计 `memory.summary.refresh` |
+| POST | `/api/v1/sessions/{sessionId}/runs` | 登录/所有者 | `{content, attachmentIds[], skillKey?}` → `RunView`；审计 `run.start`（targetId=runId）。非 NATIVE 运行底座的 Agent 忽略 `skillKey`：附件复制到会话工作区，在 Docker 云端沙箱中运行对应底座的 ACP 会话。同一会话同时只允许一个活跃 Run：已有未终态 Run 时新建 Run 状态为 `QUEUED`（落 `QUEUED_MESSAGE` 事件，待当前 Run 结束后自动按序执行）；无活跃 Run 时立即执行 |
 | GET | `/api/v1/runs/{runId}` | 登录/所有者 | Run 状态、tokens、错误、时间 |
 | POST | `/api/v1/runs/{runId}/confirm` | 登录/所有者 | `{stepId, approve}` 幂等；审计 `run.confirm` |
 | POST | `/api/v1/runs/{runId}/cancel` | 登录/所有者 | 取消运行；审计 `run.cancel` |
@@ -74,7 +81,7 @@
 | GET | `/api/v1/agent-profiles?page=&size=` | 工作区 Agent 分页 |
 | GET | `/api/v1/agent-profiles/templates` | 5 个 Agent 模板（`AgentTemplate`） |
 | POST | `/api/v1/agent-profiles/templates/{templateKey}/install` | 安装模板（重名报错）；审计 `agent.create` |
-| POST/PATCH/DELETE | `/api/v1/agent-profiles`（`/{id}`） | Agent CRUD（icon/category/runtimeKind/skillKeys/pluginKeys/isDefault/enabled）；`runtimeKind` 默认 `NATIVE`，可填运行底座 key（需为已启用底座）；非 `NATIVE` 时 `systemPrompt` 可为空；`pluginKeys` 为可用插件 id 数组（`null` 兼容旧行为=全部已启用插件，`[]`=不授予插件工具，PATCH 不传=保持原值）；审计 `agent.create/update/delete` |
+| POST/PATCH/DELETE | `/api/v1/agent-profiles`（`/{id}`） | Agent CRUD（icon/category/runtimeKind/skillKeys/pluginKeys/knowledgeBaseKeys/isDefault/enabled）；`runtimeKind` 默认 `NATIVE`，可填运行底座 key（需为已启用底座）；非 `NATIVE` 时 `systemPrompt` 可为空；`pluginKeys` 为可用插件 id 数组（`null` 兼容旧行为=全部已启用插件，`[]`=不授予插件工具，PATCH 不传=保持原值）；`knowledgeBaseKeys` 为可用知识库 key 数组（`null`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库；PATCH 不传=保持原值），知识检索按 Agent 绑定的知识库过滤；审计 `agent.create/update/delete` |
 | POST | `/api/v1/agent-profiles/icon` | multipart 图标（PNG/JPG/WebP/GIF ≤1MB，magic 校验）→ `{url:"/api/v1/agent-icons/<uuid>.<ext>"}`；审计 `agent.icon.upload` |
 | GET | `/api/v1/agent-icons/{fileName}` | 公开缓存读取图标（`Cache-Control` 1 年 + `nosniff`） |
 | GET | `/api/v1/admin/skills?page=&size=` | 合并插件+自定义技能分页 |
@@ -95,22 +102,28 @@
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
-| GET | `/api/v1/admin/knowledge-bases?page=&size=` | 知识库分页 `KnowledgeBaseView{id,key,name,description,enabled,createdAt,updatedAt}` |
+| GET | `/api/v1/admin/settings` | 平台运行设置 `SettingsView{groups:[{key,title,description,items:[{key,label,description,type(bool/int),value,defaultValue,overridden,min,max}]}]}`；当前值按「管理端覆盖 > 环境变量默认 > 代码默认」解析 |
+| PUT | `/api/v1/admin/settings` | 修改平台设置 `{values:{key:value}}`：仅允许白名单 key，校验类型/范围/交叉字段（非法 400 且不部分写入）；值等于默认值时删除覆盖行；审计 `settings.update`（before/after 记入 `changes_json`） |
+| POST | `/api/v1/admin/settings/reset` | 恢复默认 `{keys?:string[]}`（缺省或空数组=全部 key）；删除对应覆盖行并返回最新 `SettingsView`；审计 `settings.update` |
+| GET | `/api/v1/admin/knowledge-bases?page=&size=` | 知识库分页 `KnowledgeBaseView{id,key,name,description,enabled,createdAt,updatedAt}`（模块功能开关 `features.knowledge` 关闭时知识库/记忆/引用接口统一 404） |
 | POST | `/api/v1/admin/knowledge-bases` | 新建知识库 `{key,name,description?,enabled?}`；审计 `knowledge.create` |
 | PATCH | `/api/v1/admin/knowledge-bases/{kbKey}` | 修改知识库 name/description/enabled；审计 `knowledge.update` |
 | DELETE | `/api/v1/admin/knowledge-bases/{kbKey}` | 删除知识库（级联文档/分块/文件）；审计 `knowledge.delete` |
 | GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents?page=&size=` | 文档分页（状态、错误、分块数、时间） |
-| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents` | multipart 上传文档（≤20MB；支持 md/txt/csv/json/html/pdf/docx/xlsx），同步解析分块；有 Embedding 配置时向量化否则 READY_LEXICAL；审计 `knowledge.document.upload` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents` | multipart 上传文档（默认 ≤20MB，可由 `knowledge.maxDocMB` 调整，上限受 multipart 25MB 约束；支持 md/txt/csv/json/html/pdf/docx/xlsx），返回 `PENDING` 后台异步入索引（PARSING/EMBEDDING/READY_LEXICAL/READY/FAILED；分块大小/重叠取 `knowledge.chunkMaxChars`/`knowledge.chunkOverlap`）；有 Embedding 配置时向量化否则 READY_LEXICAL；服务重启恢复未完成状态文档；审计 `knowledge.document.upload`（记录上传时状态 PENDING） |
 | DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}` | 删除文档与分块/原文件（历史引用快照保留）；审计 `knowledge.document.delete` |
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/reindex` | 重建文档索引；审计 `knowledge.document.reindex` |
-| POST | `/api/v1/admin/knowledge-bases/{kbKey}/search` | 召回测试 `{query,topK}` → `[{chunkId,documentId,documentName,anchor,snippet,score}]` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/search` | 召回测试 `{query,topK}` → `[{chunkId,documentId,documentName,anchor,snippet,score}]`；Run 上下文检索取 `knowledge.topK` 并最多注入 `knowledge.maxContextHits` 条 |
 | GET | `/api/v1/memory` | 当前用户可见的长期记忆（工作区共享 + 个人） |
 | POST | `/api/v1/memory` | 新增长期记忆 `{title,content,shared?,agentProfileId?}`（`shared=true` 仅 ADMIN）；审计 `memory.create` |
 | DELETE | `/api/v1/memory/{id}` | 软删除记忆（本人个人记忆或 ADMIN；共享仅 ADMIN）；审计 `memory.delete` |
 | GET | `/api/v1/admin/knowledge-embedding` | Embedding 配置（只回显 hasApiKey） |
 | PUT | `/api/v1/admin/knowledge-embedding` | 保存 Embedding 配置 `{name,baseUrl,model,dimensions?,apiKey?,enabled?}`；审计 `knowledge.embedding.update` |
+| POST | `/api/v1/admin/knowledge-embedding/test` | 测试 Embedding 连接（可传 `{baseUrl,model,apiKey?}` 覆盖，缺省用已保存配置）→ `{ok,message,latencyMs}`；审计 `knowledge.embedding.test` |
 | GET | `/api/v1/runs/{runId}/citations` | 登录用户查看自己 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,...}]` |
-| GET | `/api/v1/admin/wecom-channels` | 企业微信渠道列表（不返回回调 Token/EncodingAESKey，仅 has*） |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/chunks` | 文档分块预览：`[{id,ordinal,anchor,text,tokenCount,hasEmbedding}]` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/reindex` | 重建该知识库全部文档索引（同步逐个重建）→ `{reindexed:n}`；审计 `knowledge.document.reindex` |
+| GET | `/api/v1/admin/wecom-channels` | 企业微信渠道列表（不返回回调 Token/EncodingAESKey，仅 has*；功能开关 `features.wecom-channel` 关闭时管理接口与回调统一 404） |
 | POST | `/api/v1/admin/wecom-channels` | 新增渠道 `{channelKey,name,providerId,defaultAgentProfileId?,enabled?,callbackToken,encodingAesKey}`（复用 wecom 类型身份提供方凭据）；审计 `wecom-channel.create` |
 | PATCH | `/api/v1/admin/wecom-channels/{id}` | 修改 name/providerId/defaultAgentProfileId/enabled，callbackToken/encodingAesKey 留空保持；审计 `wecom-channel.update` |
 | DELETE | `/api/v1/admin/wecom-channels/{id}` | 删除渠道；审计 `wecom-channel.delete` |
@@ -124,11 +137,15 @@
 | POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
 | PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
 | DELETE | `/api/v1/admin/scheduled-tasks/{id}` | 删除定时触发器；审计 `scheduled-task.delete` |
-| GET | `/api/v1/admin/webhook-triggers?page=&size=` | Webhook 事件触发器分页：`WebhookTriggerView{id,name,tokenPrefix,sessionId,prompt,enabled,createdBy,lastTriggeredAt,lastError,createdAt,updatedAt}` |
-| POST | `/api/v1/admin/webhook-triggers` | 新建 Webhook 触发器 `{name,sessionId,prompt,enabled?}`；响应 `WebhookTriggerCreateResult{trigger, token}`，token 仅此一次返回（库内只存 SHA-256 哈希与 tokenPrefix）；审计 `webhook-trigger.create` |
-| PATCH | `/api/v1/admin/webhook-triggers/{id}` | 修改 name/sessionId/prompt/enabled（均可选）；审计 `webhook-trigger.update` |
+| GET | `/api/v1/admin/webhook-triggers?page=&size=` | Webhook 事件触发器分页：`WebhookTriggerView{id,name,tokenPrefix,sessionId,prompt,rateLimitPerMinute,enabled,createdBy,lastTriggeredAt,lastError,createdAt,updatedAt}` |
+| POST | `/api/v1/admin/webhook-triggers` | 新建 Webhook 触发器 `{name,sessionId,prompt,rateLimitPerMinute?,usePlatformRateLimit?,enabled?}`（`rateLimitPerMinute` 0~600，null/`usePlatformRateLimit=true`=跟随平台设置）；响应 `WebhookTriggerCreateResult{trigger, token}`，token 仅此一次返回（库内只存 SHA-256 哈希与 tokenPrefix）；审计 `webhook-trigger.create` |
+| PATCH | `/api/v1/admin/webhook-triggers/{id}` | 修改 name/sessionId/prompt/rateLimitPerMinute/enabled（均可选；`rateLimitPerMinute` 传 0~600 覆盖，传 `usePlatformRateLimit=true` 清空覆盖重新跟随平台设置，不传保持原值）；审计 `webhook-trigger.update` |
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
-| POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；token 校验通过且 enabled 则对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404；超限 429；成功/失败均尽力写 `webhook-trigger.fire` 审计（失败状态码按真实异常映射，审计写入失败不影响 Run） |
+| POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；原始请求体上限 1MB（超限/非 JSON 对象 400，在解析前按字节截断读取）；token 校验通过且 enabled 则经 `TriggerDispatchApi` 对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404；超限 429（每分钟上限优先取触发器 `rate_limit_per_minute` 覆盖，否则取平台设置 `webhook.rateLimitPerMin`，0 关闭）；成功/失败均尽力写 `webhook-trigger.fire` 审计（失败状态码按真实异常映射，审计写入失败不影响 Run） |
+
+**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
+
+**知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，按当前 Agent 绑定的知识库检索并把引用写入 `run_knowledge_citations`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为当前用户个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
 
 ### 4.4 外部 Agent（可选模块，默认关闭）
 
@@ -230,7 +247,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`、`memory.create`、`memory.delete`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`、`memory.create`、`memory.delete`、`settings.update`、`memory.summary.refresh`、`knowledge.embedding.test`。
 
 ## 8. 错误与审计注意点
 

@@ -1,0 +1,214 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Message, SessionEvent } from '@plugento/core';
+import {
+  Alert,
+  Button,
+  Card,
+  CheckOutlined,
+  ExclamationCircleOutlined,
+  Flex,
+  RobotOutlined,
+  Space,
+  Typography,
+  Welcome,
+  theme,
+} from '@plugento/ui';
+import { TimelineView, buildTimeline, type TimelineItem } from '../../SessionTimeline';
+import type { Citation, PendingConfirmation, PlanEntry, SessionSummaryView, ToolCard } from '../../shared/types';
+import { SessionSummaryCard } from '../summary/SessionSummaryCard';
+import './chat.css';
+
+const LIVE_OVERLAY_TYPES = new Set(['THOUGHT', 'PLAN', 'TOOL_CALL', 'TOOL_RESULT', 'NOTICE', 'ASSISTANT_MESSAGE']);
+
+function legacyEvents(messages: Message[]): SessionEvent[] {
+  return messages.map((message, index) => ({
+    id: -(index + 1),
+    runId: message.runId,
+    seq: 0,
+    type: message.role === 'USER' ? 'USER_MESSAGE' : 'ASSISTANT_MESSAGE',
+    payload: JSON.stringify({ content: message.content, messageId: message.id }),
+    createdAt: message.createdAt,
+  }));
+}
+
+export function MessageList({
+  messages,
+  events,
+  citationsByRun,
+  onOpenCitation,
+  toolCards,
+  pendingConfirmation,
+  onConfirm,
+  streamingText,
+  thoughtText,
+  planEntries,
+  liveNotices,
+  liveRunId,
+  error,
+  knowledgeEnabled,
+  summary,
+  summaryRefreshing,
+  onRefreshSummary,
+  currentAgentIsExternal,
+  actionsDisabled,
+  onRewind,
+  onFork,
+}: {
+  messages: Message[];
+  events: SessionEvent[];
+  citationsByRun: Record<number, Citation[]>;
+  onOpenCitation: (runId: number, rank?: number) => void;
+  toolCards: ToolCard[];
+  pendingConfirmation: PendingConfirmation | null;
+  onConfirm: (approve: boolean) => void;
+  streamingText: string;
+  thoughtText: string;
+  planEntries: PlanEntry[];
+  liveNotices: { kind: string; message: string }[];
+  liveRunId: number | null;
+  error: string;
+  knowledgeEnabled: boolean;
+  summary: SessionSummaryView | null;
+  summaryRefreshing: boolean;
+  onRefreshSummary: () => void;
+  currentAgentIsExternal: boolean;
+  actionsDisabled?: boolean;
+  onRewind?: (eventId: number) => void;
+  onFork?: (eventId: number) => void;
+}) {
+  const { token: antdToken } = theme.useToken();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const atBottomRef = useRef(true);
+
+  useEffect(() => {
+    // 空会话/切换会话：回到顶部并恢复贴底跟随
+    if (messages.length === 0 && events.length === 0) {
+      atBottomRef.current = true;
+      setAtBottom(true);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      return;
+    }
+    if (!atBottomRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, events, streamingText, thoughtText, planEntries, toolCards, pendingConfirmation]);
+
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+    atBottomRef.current = next;
+    setAtBottom(next);
+  }
+
+  function scrollToBottom() {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    atBottomRef.current = true;
+    setAtBottom(true);
+  }
+
+  const visibleEvents = events.filter(
+    (event) => !(liveRunId != null && event.runId === liveRunId && LIVE_OVERLAY_TYPES.has(event.type)),
+  );
+  const timelineItems = buildTimeline(visibleEvents.length > 0 ? visibleEvents : legacyEvents(messages));
+  const liveItems: TimelineItem[] = [];
+  if (liveRunId != null) {
+    if (thoughtText) {
+      liveItems.push({ kind: 'thought', key: 'live-thought', text: thoughtText, live: true });
+    }
+    if (planEntries.length > 0) {
+      liveItems.push({ kind: 'plan', key: 'live-plan', entries: planEntries, live: true });
+    }
+    for (const card of toolCards) {
+      liveItems.push({
+        kind: 'tool',
+        key: `live-tool-${card.stepId}`,
+        stepId: card.stepId,
+        toolName: card.toolName,
+        argumentsJson: card.argumentsJson,
+        status: card.status,
+        output: card.output,
+        live: true,
+      });
+    }
+    for (let i = 0; i < liveNotices.length; i += 1) {
+      liveItems.push({
+        kind: 'notice',
+        key: `live-notice-${i}`,
+        noticeKind: liveNotices[i].kind,
+        message: liveNotices[i].message,
+        live: true,
+      });
+    }
+    if (streamingText) {
+      liveItems.push({ kind: 'assistant', key: 'live-assistant', content: streamingText });
+    }
+  }
+  const allItems = [...timelineItems, ...liveItems];
+
+  return (
+    <div className="plugento-messages-shell">
+      <div className="plugento-messages" ref={scrollRef} onScroll={handleScroll}>
+        {knowledgeEnabled && (
+          <SessionSummaryCard summary={summary} refreshing={summaryRefreshing} onRefresh={onRefreshSummary} />
+        )}
+        {allItems.length === 0 && !pendingConfirmation ? (
+          <Flex align="center" justify="center" style={{ height: '100%' }}>
+            <Welcome
+              icon={<RobotOutlined style={{ fontSize: 48, color: antdToken.colorPrimary }} />}
+              title="开始一次 Agent 任务"
+              description={
+                currentAgentIsExternal
+                  ? '输入任务描述，外部 Agent 会在独立沙箱中执行并流式返回结果。'
+                  : '上传 Excel 等文件，选择技能后用一句话描述任务；Plugento 会调用插件工具，并在写入前请你确认。'
+              }
+            />
+          </Flex>
+        ) : (
+          <Flex vertical gap={12}>
+            <TimelineView
+              items={allItems}
+              actionsDisabled={actionsDisabled}
+              onRewind={onRewind}
+              onFork={onFork}
+              citationsByRun={citationsByRun}
+              onOpenCitation={onOpenCitation}
+            />
+            {pendingConfirmation && (
+              <Card
+                size="small"
+                className="plugento-confirm-card"
+                title={
+                  <Space>
+                    <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
+                    需要确认：{pendingConfirmation.toolName}
+                  </Space>
+                }
+              >
+                <Flex vertical gap={8}>
+                  <Typography.Text type="secondary">该工具会修改或生成文件，确认后才执行：</Typography.Text>
+                  <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                  <Space>
+                    <Button type="primary" icon={<CheckOutlined />} onClick={() => onConfirm(true)}>
+                      同意执行
+                    </Button>
+                    <Button onClick={() => onConfirm(false)}>拒绝</Button>
+                  </Space>
+                </Flex>
+              </Card>
+            )}
+          </Flex>
+        )}
+        {error && <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} />}
+      </div>
+      {!atBottom && allItems.length > 0 && (
+        <Button size="small" className="plugento-jump-bottom" onClick={scrollToBottom}>
+          回到底部
+        </Button>
+      )}
+    </div>
+  );
+}

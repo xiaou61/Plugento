@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.web;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.kernel.api.channel.WeComChannelApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.MediaType;
@@ -24,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class WeComChannelController {
 
     private final ObjectProvider<WeComChannelApi> channelApi;
+    private final PlatformSettingsApi settingsApi;
 
-    public WeComChannelController(ObjectProvider<WeComChannelApi> channelApi) {
+    public WeComChannelController(ObjectProvider<WeComChannelApi> channelApi, PlatformSettingsApi settingsApi) {
         this.channelApi = channelApi;
+        this.settingsApi = settingsApi;
     }
 
     @GetMapping(value = "/channels/wecom/{channelKey}/callback", produces = MediaType.TEXT_PLAIN_VALUE)
@@ -50,6 +53,7 @@ public class WeComChannelController {
     @GetMapping("/admin/wecom-channels")
     public List<WeComChannelApi.ChannelView> list(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        requireEnabled(user.workspaceId());
         return api().list(user.workspaceId());
     }
 
@@ -58,6 +62,7 @@ public class WeComChannelController {
     public WeComChannelApi.ChannelView create(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @RequestBody WeComChannelApi.ChannelInput input) {
+        requireEnabled(user.workspaceId());
         return api().create(user.workspaceId(), user.userId(), input);
     }
 
@@ -67,6 +72,7 @@ public class WeComChannelController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id,
             @RequestBody WeComChannelApi.ChannelInput input) {
+        requireEnabled(user.workspaceId());
         return api().update(user.workspaceId(), id, input);
     }
 
@@ -75,8 +81,15 @@ public class WeComChannelController {
     public ResponseEntity<Void> delete(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id) {
+        requireEnabled(user.workspaceId());
         api().delete(user.workspaceId(), id);
         return ResponseEntity.noContent().build();
+    }
+
+    private void requireEnabled(long workspaceId) {
+        if (!settingsApi.isFeatureEnabled(workspaceId, "wecom-channel")) {
+            throw new NotFoundException("企业微信渠道模块未启用");
+        }
     }
 
     private WeComChannelApi api() {

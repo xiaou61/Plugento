@@ -37,7 +37,7 @@ class ScheduledTaskSchedulerTest {
         when(mapper.listEnabled()).thenReturn(List.of(task));
         when(mapper.claimRun(1L, null, now, now)).thenReturn(1);
 
-        ScheduledTaskScheduler scheduler = new ScheduledTaskScheduler(mapper, chatApi, 0L);
+        ScheduledTaskScheduler scheduler = new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), 0L);
 
         assertThat(scheduler.runDue(now)).isEqualTo(1);
         verify(chatApi).startRun(7L, 9L, 8L, "请检查", List.of(), null);
@@ -64,7 +64,7 @@ class ScheduledTaskSchedulerTest {
         task.createdAt = now.minusSeconds(60);
         when(mapper.listEnabled()).thenReturn(List.of(task));
 
-        ScheduledTaskScheduler scheduler = new ScheduledTaskScheduler(mapper, chatApi, 0L);
+        ScheduledTaskScheduler scheduler = new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), 0L);
 
         assertThat(scheduler.runDue(now)).isZero();
         verify(chatApi, never()).startRun(7L, 9L, 8L, "请检查", List.of(), null);
@@ -82,7 +82,7 @@ class ScheduledTaskSchedulerTest {
         when(chatApi.startRun(7L, 9L, 8L, "请检查", List.of(), null))
                 .thenReturn(new RunView(11L, 8L, "FAILED", null, null, "E1", "失败原因", now.minusSeconds(1), now));
 
-        assertThat(new ScheduledTaskScheduler(mapper, chatApi, 0L).runDue(now)).isEqualTo(1);
+        assertThat(new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), 0L).runDue(now)).isEqualTo(1);
         verify(mapper).setResult(1L, now, "失败原因", now);
     }
 
@@ -98,7 +98,7 @@ class ScheduledTaskSchedulerTest {
         when(chatApi.startRun(7L, 9L, 8L, "请检查", List.of(), null))
                 .thenThrow(new NotFoundException("会话不存在"));
 
-        assertThat(new ScheduledTaskScheduler(mapper, chatApi, 0L).runDue(now)).isZero();
+        assertThat(new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), 0L).runDue(now)).isZero();
         verify(mapper).disable(1L, "会话不存在", now);
     }
 

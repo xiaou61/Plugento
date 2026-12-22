@@ -10,6 +10,7 @@ public class WebhookTriggerRow {
     public String tokenPrefix;
     public Long sessionId;
     public String prompt;
+    public Integer rateLimitPerMinute;
     public Boolean enabled;
     public Long createdBy;
     public Instant lastTriggeredAt;

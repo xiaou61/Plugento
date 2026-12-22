@@ -439,3 +439,316 @@ body {
   height: 100%;
   object-fit: cover;
 }
+
+/* Agent 输出 Markdown（@plugento/ui 的 MarkdownContent）：白蓝排版、代码块、表格与安全占位 */
+.plugento-md {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--pl-ink);
+  overflow-wrap: anywhere;
+}
+
+.plugento-md > :first-child {
+  margin-top: 0;
+}
+
+.plugento-md > :last-child {
+  margin-bottom: 0;
+}
+
+.plugento-md h1,
+.plugento-md h2,
+.plugento-md h3,
+.plugento-md h4,
+.plugento-md h5,
+.plugento-md h6 {
+  margin: 14px 0 8px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--pl-ink);
+}
+
+.plugento-md h1 {
+  font-size: 18px;
+}
+
+.plugento-md h2 {
+  font-size: 16px;
+}
+
+.plugento-md h3 {
+  font-size: 15px;
+}
+
+.plugento-md h4,
+.plugento-md h5,
+.plugento-md h6 {
+  font-size: 14px;
+}
+
+.plugento-md p {
+  margin: 0 0 8px;
+}
+
+.plugento-md ul,
+.plugento-md ol {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+}
+
+.plugento-md li {
+  margin: 2px 0;
+}
+
+.plugento-md li > p {
+  margin: 0;
+}
+
+.plugento-md blockquote {
+  margin: 8px 0;
+  padding: 4px 12px;
+  border-left: 3px solid #93c5fd;
+  border-radius: 0 8px 8px 0;
+  background: #f8fafc;
+  color: var(--pl-ink-soft);
+}
+
+.plugento-md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.plugento-md hr {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--pl-border);
+}
+
+.plugento-md a {
+  color: var(--pl-primary);
+  text-decoration: none;
+}
+
+.plugento-md a:hover {
+  text-decoration: underline;
+}
+
+.plugento-md strong {
+  font-weight: 600;
+  color: var(--pl-ink);
+}
+
+.plugento-md img {
+  max-width: 100%;
+  height: auto;
+  margin: 6px 0;
+  border-radius: 8px;
+}
+
+.plugento-md .plugento-md-inline-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.9em;
+  white-space: break-spaces;
+}
+
+.plugento-md .plugento-md-link-blocked {
+  color: var(--pl-ink-soft);
+  text-decoration: underline dotted;
+}
+
+.plugento-md .plugento-md-image-blocked {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed var(--pl-border);
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.plugento-md .plugento-md-table-wrap {
+  margin: 8px 0;
+  overflow-x: auto;
+  border: 1px solid var(--pl-border-soft);
+  border-radius: 8px;
+}
+
+.plugento-md table {
+  width: max-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.plugento-md th,
+.plugento-md td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--pl-border-soft);
+  border-right: 1px solid var(--pl-border-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.plugento-md th:last-child,
+.plugento-md td:last-child {
+  border-right: 0;
+}
+
+.plugento-md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.plugento-md th {
+  background: #f8fafc;
+  font-weight: 600;
+  color: var(--pl-ink);
+  white-space: nowrap;
+}
+
+.plugento-md tr:nth-child(even) td {
+  background: #fbfdff;
+}
+
+.plugento-md .plugento-code-block {
+  margin: 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--pl-border);
+  border-radius: 10px;
+  background: #fcfdff;
+}
+
+.plugento-md .plugento-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px 3px 12px;
+  border-bottom: 1px solid var(--pl-border-soft);
+  background: #f8fafc;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.plugento-md .plugento-code-lang {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.plugento-md .plugento-code-copy {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--pl-ink-soft);
+}
+
+.plugento-md .plugento-code-copy.ant-btn-disabled {
+  color: #94a3b8;
+}
+
+.plugento-md .plugento-code-block pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 360px;
+  overflow: auto;
+  background: #fcfdff;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.plugento-md .plugento-code-block pre code {
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  white-space: inherit;
+  word-break: inherit;
+  overflow-wrap: inherit;
+}
+
+.plugento-md .plugento-code-block .token.comment,
+.plugento-md .plugento-code-block .token.prolog,
+.plugento-md .plugento-code-block .token.doctype,
+.plugento-md .plugento-code-block .token.cdata {
+  color: #6e7781;
+  font-style: italic;
+}
+
+.plugento-md .plugento-code-block .token.punctuation {
+  color: #57606a;
+}
+
+.plugento-md .plugento-code-block .token.property,
+.plugento-md .plugento-code-block .token.tag,
+.plugento-md .plugento-code-block .token.constant,
+.plugento-md .plugento-code-block .token.symbol,
+.plugento-md .plugento-code-block .token.deleted {
+  color: #cf222e;
+}
+
+.plugento-md .plugento-code-block .token.boolean,
+.plugento-md .plugento-code-block .token.number {
+  color: #0550ae;
+}
+
+.plugento-md .plugento-code-block .token.selector,
+.plugento-md .plugento-code-block .token.attr-name,
+.plugento-md .plugento-code-block .token.string,
+.plugento-md .plugento-code-block .token.char,
+.plugento-md .plugento-code-block .token.builtin,
+.plugento-md .plugento-code-block .token.inserted {
+  color: #116329;
+}
+
+.plugento-md .plugento-code-block .token.operator,
+.plugento-md .plugento-code-block .token.entity,
+.plugento-md .plugento-code-block .token.url {
+  color: #0550ae;
+}
+
+.plugento-md .plugento-code-block .token.atrule,
+.plugento-md .plugento-code-block .token.attr-value,
+.plugento-md .plugento-code-block .token.keyword {
+  color: #cf222e;
+}
+
+.plugento-md .plugento-code-block .token.function,
+.plugento-md .plugento-code-block .token.class-name {
+  color: #8250df;
+}
+
+.plugento-md .plugento-code-block .token.regex,
+.plugento-md .plugento-code-block .token.important,
+.plugento-md .plugento-code-block .token.variable {
+  color: #953800;
+}
+
+.plugento-md .plugento-code-block .token.important,
+.plugento-md .plugento-code-block .token.bold {
+  font-weight: 600;
+}
+
+.plugento-md .plugento-code-block .token.italic {
+  font-style: italic;
+}
+
+.plugento-md .plugento-code-block .token.deleted {
+  background: #ffebe9;
+}
+
+.plugento-md .plugento-code-block .token.inserted {
+  background: #dafbe1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugento-md * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

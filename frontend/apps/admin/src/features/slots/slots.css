@@ -1,0 +1,58 @@
+/* 槽位卡片 */
+.plugento-slot-card {
+  height: 100%;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  border: 1px solid var(--pl-border) !important;
+  box-shadow: var(--pl-shadow-card) !important;
+}
+
+.plugento-slot-current,
+.plugento-slot-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--pl-border-soft);
+}
+
+.plugento-slot-switch {
+  border: 1px dashed #bfdbfe;
+  background: #f8fbff;
+}
+
+.plugento-slot-label {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.plugento-slot-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.plugento-slot-option:hover:not(:disabled) {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #f5f9ff;
+}
+
+.plugento-slot-option.is-active {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+  cursor: default;
+}

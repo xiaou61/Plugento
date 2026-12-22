@@ -20,14 +20,19 @@ import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
 import io.github.xiaou61.plugento.kernel.api.identity.WeComCredentialProvider;
 import io.github.xiaou61.plugento.kernel.api.security.SecretCipher;
+import java.math.BigInteger;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -268,24 +273,151 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         if (accessToken.isBlank()) {
             throw new UnauthenticatedException("OIDC 令牌换取失败");
         }
+        JsonNode idTokenClaims = null;
+        String idToken = text(token, "id_token");
+        if (!idToken.isBlank()) {
+            idTokenClaims = verifyIdToken(config, idToken, metadata);
+        }
         JsonNode userinfo = getJson(URI.create(userinfoEndpoint),
                 Map.of("Authorization", "Bearer " + accessToken, "Accept", "application/json"));
-        String subject = claim(userinfo, claimName(config, "subjectClaim", "sub"));
+        JsonNode claimsSource = idTokenClaims != null ? idTokenClaims : userinfo;
+        String subject = claim(claimsSource, claimName(config, "subjectClaim", "sub"));
+        if (subject.isBlank()) {
+            subject = claim(userinfo, claimName(config, "subjectClaim", "sub"));
+        }
         if (subject.isBlank()) {
             throw new UnauthenticatedException("OIDC 用户信息缺少 subject");
         }
-        String email = trimToNull(claim(userinfo, claimName(config, "emailClaim", "email")));
-        String displayName = trimToNull(claim(userinfo, claimName(config, "nameClaim", "name")));
-        if (displayName == null) {
-            displayName = trimToNull(claim(userinfo, "preferred_username"));
+        if (idTokenClaims != null) {
+            String userinfoSub = claim(userinfo, claimName(config, "subjectClaim", "sub"));
+            if (!userinfoSub.isBlank() && !subject.equals(userinfoSub)) {
+                throw new UnauthenticatedException("OIDC id_token 与用户信息 subject 不一致");
+            }
         }
-        String usernameHint = trimToNull(claim(userinfo, claimName(config, "usernameClaim", "preferred_username")));
+        String email = trimToNull(firstNonBlank(claim(claimsSource, claimName(config, "emailClaim", "email")),
+                claim(userinfo, claimName(config, "emailClaim", "email"))));
+        String displayName = trimToNull(firstNonBlank(claim(claimsSource, claimName(config, "nameClaim", "name")),
+                claim(userinfo, claimName(config, "nameClaim", "name"))));
+        if (displayName == null) {
+            displayName = trimToNull(firstNonBlank(claim(claimsSource, "preferred_username"),
+                    claim(userinfo, "preferred_username")));
+        }
+        String usernameHint = trimToNull(firstNonBlank(
+                claim(claimsSource, claimName(config, "usernameClaim", "preferred_username")),
+                claim(userinfo, claimName(config, "usernameClaim", "preferred_username"))));
         if (usernameHint == null && email != null && email.contains("@")) {
             usernameHint = email.substring(0, email.indexOf('@'));
         }
         enforceAllowedDomains(config, email);
         return new Claims(cfgStr(config, "issuer").replaceAll("/+$", ""), subject, email,
                 displayName == null ? subject : displayName, usernameHint);
+    }
+
+    /** 当令牌响应包含 id_token 时，按其 jwks_uri 校验 RS256 签名以及 iss/aud/exp。 */
+    private JsonNode verifyIdToken(Map<String, Object> config, String idToken, JsonNode metadata) {
+        String[] parts = idToken.split("\\.");
+        if (parts.length != 3) {
+            throw new UnauthenticatedException("OIDC id_token 格式无效");
+        }
+        JsonNode header;
+        JsonNode payload;
+        try {
+            byte[] headerBytes = Base64.getUrlDecoder().decode(parts[0]);
+            byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
+            byte[] signatureBytes = Base64.getUrlDecoder().decode(parts[2]);
+            header = Json.mapper().readTree(headerBytes);
+            payload = Json.mapper().readTree(payloadBytes);
+            String alg = text(header, "alg");
+            if (!"RS256".equals(alg)) {
+                throw new UnauthenticatedException("OIDC id_token 不支持的签名算法：" + alg);
+            }
+            String jwksUri = text(metadata, "jwks_uri");
+            if (jwksUri.isBlank() && config.get("jwksUri") != null) {
+                jwksUri = String.valueOf(config.get("jwksUri"));
+            }
+            if (jwksUri.isBlank()) {
+                throw new UnauthenticatedException("OIDC 未提供 jwks_uri，无法校验 id_token");
+            }
+            JsonNode jwks = getJson(URI.create(jwksUri), Map.of("Accept", "application/json"));
+            String kid = text(header, "kid");
+            PublicKey publicKey = selectJwksKey(jwks, kid);
+            Signature verifier = Signature.getInstance("SHA256withRSA");
+            verifier.initVerify(publicKey);
+            verifier.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
+            if (!verifier.verify(signatureBytes)) {
+                throw new UnauthenticatedException("OIDC id_token 签名校验失败");
+            }
+        } catch (UnauthenticatedException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new UnauthenticatedException("OIDC id_token 解析或验签失败：" + e.getClass().getSimpleName());
+        }
+        String expectedIssuer = cfgStr(config, "issuer").replaceAll("/+$", "");
+        String tokenIssuer = text(payload, "iss").replaceAll("/+$", "");
+        if (!expectedIssuer.isBlank() && !tokenIssuer.isBlank() && !expectedIssuer.equals(tokenIssuer)) {
+            throw new UnauthenticatedException("OIDC id_token issuer 不匹配");
+        }
+        String clientId = cfgStr(config, "clientId");
+        if (!clientId.isBlank() && !audienceContains(payload.path("aud"), clientId)) {
+            throw new UnauthenticatedException("OIDC id_token audience 不匹配");
+        }
+        long now = Instant.now().getEpochSecond();
+        if (payload.has("exp") && payload.path("exp").asLong() + 60 < now) {
+            throw new UnauthenticatedException("OIDC id_token 已过期");
+        }
+        if (payload.has("nbf") && payload.path("nbf").asLong() - 60 > now) {
+            throw new UnauthenticatedException("OIDC id_token 尚未生效");
+        }
+        return payload;
+    }
+
+    private static boolean audienceContains(JsonNode aud, String clientId) {
+        if (aud == null || aud.isMissingNode() || aud.isNull()) {
+            return false;
+        }
+        if (aud.isTextual()) {
+            return clientId.equals(aud.asText());
+        }
+        if (aud.isArray()) {
+            for (JsonNode item : aud) {
+                if (clientId.equals(item.asText())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static PublicKey selectJwksKey(JsonNode jwks, String kid) {
+        JsonNode keys = jwks == null ? null : jwks.path("keys");
+        if (keys == null || !keys.isArray() || keys.isEmpty()) {
+            throw new UnauthenticatedException("OIDC JWKS 未返回可用公钥");
+        }
+        JsonNode selected = null;
+        for (JsonNode key : keys) {
+            String keyType = text(key, "kty");
+            if (!"RSA".equals(keyType)) {
+                continue;
+            }
+            if (kid != null && !kid.isBlank()) {
+                if (kid.equals(text(key, "kid"))) {
+                    selected = key;
+                    break;
+                }
+            } else if (selected == null) {
+                selected = key;
+            }
+        }
+        if (selected == null) {
+            throw new UnauthenticatedException("OIDC JWKS 中未找到匹配的签名公钥");
+        }
+        try {
+            BigInteger modulus = new BigInteger(1, Base64.getUrlDecoder().decode(text(selected, "n")));
+            BigInteger exponent = new BigInteger(1, Base64.getUrlDecoder().decode(text(selected, "e")));
+            return KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent));
+        } catch (Exception e) {
+            throw new UnauthenticatedException("OIDC JWKS 公钥解析失败");
+        }
     }
 
     private Claims fetchWeComClaims(Map<String, Object> config, String secret, String code) {
@@ -561,7 +693,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         List<String> allowed = "wecom".equals(kind)
                 ? List.of("corpId", "agentId", "apiBase", "authorizeEndpoint", "allowedDomains", "autoProvision")
                 : List.of("issuer", "clientId", "scopes", "subjectClaim", "emailClaim", "nameClaim",
-                        "usernameClaim", "allowedDomains", "autoProvision");
+                        "usernameClaim", "allowedDomains", "autoProvision", "jwksUri");
         for (String key : allowed) {
             Object value = raw.get(key);
             if (value != null) {

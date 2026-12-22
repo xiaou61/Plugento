@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-19
 
 ## 1. 测试分层
 
@@ -11,17 +11,19 @@
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
 | `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库 |
-| `plugento-builtin-harness` | `AcpHarnessEngineTest` | ACP 外部 Harness 适配 |
+| `plugento-kernel` | `ContextBudgetTest`（3）、`WebhookRateLimiterTest`（2） | 上下文 80% 预算裁剪历史/截断最新消息/TokenEstimates；Webhook 固定窗口限流 |
+| `plugento-builtin-harness` | `AcpHarnessEngineTest`、`DefaultHarnessEngineTrimTest`（2） | ACP 外部 Harness 适配；每步模型调用前消息裁剪与工具调用对保留 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |
 | `plugento-builtin-mcp` | `McpToolProviderTest` | MCP 工具发现、调用、错误处理 |
 | `plugento-extension-sdk-java` | `ExtensionManifestBuilderTest` | Java 扩展 SDK manifest 构建与校验 |
 
-### 1.2 后端应用集成测试（`plugento-app`，共 16 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，共 21 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
 | `AdminApiIntegrationTest` | 1 | 管理端全链路：登录、扩展/配置/槽位/模型/Agent/技能/成员/用量/审计分页、权限校验 |
-| `ChatFlowIntegrationTest` | 1 | Cookie 会话登录 → 会话 → Run → 工具确认 → SSE/完成 → 消息与步骤（含 Trace 异步落库等待）、退出吊销与跨站 CSRF 拒绝 |
+| `ChatFlowIntegrationTest` | 2 | Cookie 会话登录 → 会话 → Run → 工具确认 → SSE/完成 → 消息与步骤（含 Trace 异步落库等待）、退出吊销与跨站 CSRF 拒绝；失败运行保留已流出的部分回答 |
+| `AgentPluginScopeIntegrationTest` | 2 | Agent 级插件工具范围：`pluginKeys` 过滤模型可见工具，越权调用被拒绝 |
 | `CommunityPluginTrustTest` | 1 | `community` 插件所有工具强制确认 |
 | `ExcelReconcilePocTest` | 2 | Excel 对账 POC（读表、按主键比对、生成差异表 Artifact） |
 | `MigrationVersionFormatTest` | 1 | Flyway 迁移文件名 14 位时间戳格式 |
@@ -30,17 +32,25 @@
 | `TraceGrpcIntegrationTest` | 1 | gRPC OTLP 鉴权与入库 |
 | `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `WebhookTriggerIntegrationTest` | 2 | Webhook 触发器 CRUD、token 一次性返回、公开入口、停用 404、审计；会话删除后 404 与审计真实状态码/lastError；`WebhookRateLimiterTest` 覆盖按触发器限流与关闭 |
-| `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置与向量重建、长期记忆与会话纪要注入/删除、删除文档后不再命中 |
+| `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
+| `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐、审计与恢复默认 |
 | `WeComChannelIntegrationTest` | 1 | 企业微信双向渠道：回调验签解密、MsgId 去重、消息触发 Run、互动卡片按钮确认、越权拒绝、文本确认、超时自动拒绝、停用 404 与审计 |
 | `SsoIntegrationTest` | 1 | 企业身份联合：OIDC 与企业微信登录跳转、state/PKCE、回调签发会话、自动开通 MEMBER、二次登录复用、停用拒绝与审计 |
-| `ExternalAgentIntegrationTest` | 1 | 外部运行底座：模块能力清单、内置底座补齐、底座 CRUD/密钥不回显、创建 Agent 选择 `runtimeKind`、`/agents` 目录、会话绑定 AgentProfile、ACP 运行（文本/工具/权限请求）、SSE、审计、底座停用后创建会话 400 与清理 |
+| `ExternalAgentIntegrationTest` | 2 | 外部运行底座：模块能力清单、内置底座补齐、底座 CRUD/密钥不回显、创建 Agent 选择 `runtimeKind`、`/agents` 目录、会话绑定 AgentProfile、ACP 运行（文本/思考/计划/工具与输出/权限请求）、SSE 与 `session_events` 持久化、多轮 `session/load` 恢复与回放忽略、恢复被拒时回退历史 prompt、审计、底座停用后创建会话 400 与清理 |
+| `SessionJournalIntegrationTest` | 3 | 会话事件流与生命周期：同会话串行排队（`QUEUED` → 自动执行 → 取消排队消息）、上下文清空/压缩（摘要与新历史边界）、分叉/回退、会话历史搜索、后端启动恢复遗留 `RUNNING` 为 `INTERRUPTED` |
 | `GatewayAdminProxyIntegrationTest` | 1 | 网关管理无感代理：`model-gateway` 能力清单、匿名 401、Cookie 会话转发、后端注入内部 Token、写请求透传、SSE 透传、未知路径 404 |
+| `McpGatewayAdminProxyIntegrationTest` | 1 | MCP 网关管理代理与插件从网关接入（能力清单、工具列表、安装/校验/卸载） |
 | `SessionAuthIntegrationTest` | 1 | 服务端会话：HttpOnly/SameSite Cookie、库内只存哈希、空闲超时后 401 并吊销会话 |
 | `ArchitectureGuardTest` | 4 | 固定架构检查：kernel-api 框架无关、Controller 不直连持久化层、`/api/v1` 写接口必须有 `@AuditAction`（`AuthController` 手动审计白名单）、前端业务应用只通过 `@plugento/ui` 引用组件库 |
 
 ### 1.3 前端与 SDK 检查
 
-- `cd frontend && pnpm -r build`：`@plugento/core`、`@plugento/ui`、`@plugento/plugin-ui`、`@plugento/gateway-admin`、`apps/web`、`apps/admin`、`apps/gateway` 类型检查与构建（`apps/gateway` 产物输出到 `gateway/internal/web/dist` 并由 Go embed 打包）。
+- `cd frontend && pnpm -r build`：`@plugento/core`、`@plugento/ui`、`@plugento/app-kit`、`@plugento/plugin-ui`、`@plugento/gateway-admin`、`apps/web`、`apps/admin`、`apps/gateway` 类型检查与构建（`apps/gateway` 产物输出到 `gateway/internal/web/dist` 并由 Go embed 打包）。
+- `cd frontend && pnpm lint`：ESLint flat config（禁止业务/共享包直接依赖 antd 系列、`@plugento/core` 不依赖 React、`react-hooks` 规则）。
+- `cd frontend && pnpm test`：Vitest + Testing Library（`@plugento/core` HTTP 客户端、`@plugento/app-kit` Auth/Capabilities Provider、`@plugento/ui` AgentIcon、管理端路由注册表、工作台会话切换/会话纪要/知识引用；jsdom 环境，RTL 每例自动 cleanup）。
+- `cd frontend && pnpm -r typecheck`：各应用/包 TypeScript 类型检查（含 `packages/ui`）；`pnpm format:check` 检查管理端、工作台、`packages/ui`、`app-kit`、`core` 源码与 `scripts/*.mjs`、工具链配置的 Prettier 格式（管理端 `McpGatewayPanel.tsx` 迁移自旧文件暂列 `.prettierignore`）。
+- `cd frontend && pnpm bundle:check`：读取 `apps/admin/dist/assets` 与 `apps/web/dist/assets` 的 JS gzip 体积并按预算校验（管理端合计 ≤950 KB、单 chunk ≤420 KB；工作台合计/单 chunk ≤480 KB），CI 在 `pnpm -r build` 后执行。
+- 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
 - `cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs`：TS 插件 SDK 单测。
 - `python -m py_compile sdk/plugin-sdk-python/plugento_sdk.py sdk/channel-sdk/channel_sdk.py plugins/excel/server.py plugins/text-tools/server.py`：Python 插件/SDK 语法检查。
@@ -128,7 +138,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前 `0.0.1-rc.1`）。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前 `0.0.1-rc.2`）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 
@@ -157,6 +167,6 @@ cd backend && mvn -B -DskipTests package
 | `ArchitectureGuardTest` | `plugento-app` 测试 | `kernel-api` 混入 Spring/MyBatis 依赖；Controller 直接访问 Mapper/Row；`/api/v1` 写接口漏加 `@AuditAction`；前端业务应用绕过 `@plugento/ui` 直接依赖 antd 系列 |
 | `ModuleRegistryTest` | `plugento-kernel` 测试 | 可选模块重复 id、依赖缺失时未 fail-fast、能力清单聚合错误 |
 | `MigrationVersionFormatTest` | `plugento-app` 测试 | Flyway 迁移文件名不符合 14 位时间戳 |
-| `ExternalAgentIntegrationTest` 等集成测试 | `plugento-app` 测试 | 核心链路回归；默认关闭模块时 `/capabilities` 不含能力、外部接口 404（在 `AdminApiIntegrationTest` 中校验） |
+| `ExternalAgentIntegrationTest` / `SettingsIntegrationTest` 等集成测试 | `plugento-app` 测试 | 核心链路回归；默认关闭模块时 `/capabilities` 不含能力、外部接口 404（在 `AdminApiIntegrationTest` 中校验）；平台设置白名单/范围/交叉校验、运行时开关联动能力清单与接口 404、审计与恢复默认（`SettingsIntegrationTest`） |
 
 以上检查都在每次 `./scripts/test-db.sh mvn -B -pl plugento-app -am test` 与 CI 中自动运行；AI/贡献者提交代码前不需要额外工具，但必须让这些守卫测试通过。

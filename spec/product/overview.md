@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-22
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-22
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.1-rc.1`（架构、POC 与核心闭环已完成，持续按 rc.N 迭代）
+- 当前阶段：`0.0.1-rc.2`（架构、POC 与核心闭环已完成，持续按 rc.N 迭代）
 
 ## 2. 目标用户与角色
 
@@ -39,6 +39,17 @@
 14. **定时任务**：管理端按 Cron（UTC，6 段）创建定时触发器，到期以创建者身份向绑定会话发起 Run；多副本原子 claim、异步终态回写、会话缺失自动停用；迁移 `V20261221150000__scheduled_tasks.sql`。
 15. **审计保留清理与 Trace 周期接管**：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS` 可配置清理过期 `audit_logs`（默认关闭）；Redis Streams pending 消息按 `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` 周期 `XAUTOCLAIM` 接管并重放。
 
+### 3.1 rc.2 已实现范围（企业接入与触发 · 知识与上下文 · 平台可配）
+
+1. **企业身份联合**：通用 OIDC（Authorization Code + PKCE S256 + 一次性 state，若返回 id_token 则按 JWKS 校验 RS256/iss/aud/exp）与企业微信网页授权；`sso_providers`/`external_identities`/`sso_login_states`；首次登录按配置自动开通仅 `MEMBER`，本地 `admin` 始终兜底；管理端「企业接入」页。
+2. **企业微信双向渠道（可选模块）**：回调验签 + AES-256-CBC 解密 + CorpId 校验 + MsgId 去重；消息触发 Run、会话映射，支持「新会话 / 取消 / 同意 / 拒绝」；互动卡片 `template_card(button_interaction)` 确认（发起人校验、状态 CAS 幂等、超时自动拒绝与过期扫描）；访问 token 缓存重试；`features.wecom-channel` 运行时开关。
+3. **Webhook 事件触发器**：token 仅创建时一次展示（库内只存 SHA-256 哈希与前缀）；公开入口按触发器限流（平台设置 + 单触发器覆盖，单实例内存窗口）且请求体上限 1MB；审计隔离并记录真实状态码；失败回写 lastError。定时任务、Webhook、企微统一经 `TriggerDispatchApi` 派发 Run。
+4. **知识库与引用**：可选模块 `plugento-knowledge` 提供知识库/文档/分块/引用/Embedding 配置；支持 md/txt/csv/json/html/pdf/docx/xlsx 解析与边界限制、结构化分块、全文 ngram + 向量余弦 RRF 融合、异步上传索引（PENDING/PARSING/EMBEDDING/READY_LEXICAL/READY/FAILED）、分块预览、批量重建、Embedding 测试连接；Run 自动注入「参考知识（非指令）」并落引用快照，工作台展示引用标签与「引用来源」抽屉。
+5. **上下文预算**：`ContextBudget` 按 `llm_profiles.context_window` 的 80% 统一裁剪历史（知识/记忆注入各有上限），`DefaultHarnessEngine` 每步模型调用前重新裁剪含工具结果的完整消息；Trace 记录 `context.budget`。
+6. **会话摘要与长期记忆**：消息超阈值异步摘要写入 `session_summaries`，工作台展示会话纪要并可手动刷新；`agent_memories` 支持共享/个人记忆、管理端与工作台维护、软删除；内置 `memory_save`（需确认卡，写个人记忆）与 `knowledge_search`（只读检索并落引用）工具。
+7. **平台运行设置**：管理端「系统设置」白名单配置功能开关（知识库与记忆、企微渠道）与知识库/记忆/Webhook/企微运行参数，值存 `workspace_settings`，管理端覆盖优先于环境变量/代码默认，修改即时生效并审计 `settings.update`；Agent 级 `knowledgeBaseKeys` 绑定与 Webhook 单触发器限流覆盖。
+8. **文档与发布形态**：按「企业接入与触发 / 知识与上下文」两条主线同步 `spec/`、ADR-0023～0026 与双 VitePress 文档站。
+
 ## 4. 明确不在 rc.1 范围 / 后续候选
 
 - 真实外部 ACP agent（如 goose）生产联调（已有 fake ACP agent 测试与适配说明）
@@ -59,5 +70,5 @@
 
 ## 6. 版本策略
 
-- 当前版本：`0.0.1-rc.1`；后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：`0.0.1-rc.2`；后续按 `0.0.1-rc.N` 迭代。
 - 文档/代码/部署保持同一提交口径；不自行发版，提交推送由用户决定发布。

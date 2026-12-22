@@ -120,9 +120,24 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: pnpm install --frozen-lockfile
+      - name: Frontend lint
+        working-directory: frontend
+        run: pnpm lint
+      - name: Frontend format check
+        working-directory: frontend
+        run: pnpm format:check
+      - name: Frontend unit tests
+        working-directory: frontend
+        run: pnpm test
+      - name: Frontend typecheck
+        working-directory: frontend
+        run: pnpm -r typecheck
       - name: Build frontend packages and apps
         working-directory: frontend
         run: pnpm -r build
+      - name: Frontend bundle budget
+        working-directory: frontend
+        run: pnpm bundle:check
       - name: TypeScript plugin SDK tests
         working-directory: sdk/plugin-sdk-ts
         run: node --test test/plugin.test.mjs

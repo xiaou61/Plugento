@@ -1,0 +1,44 @@
+.plugento-web-shell {
+  height: 100vh;
+  background: #f5f7fb;
+}
+
+.plugento-web-sider {
+  height: 100vh !important;
+  background: #ffffff !important;
+  border-right: 1px solid var(--pl-border);
+  overflow: hidden;
+}
+
+.plugento-web-sider.ant-layout-sider-light {
+  background: #ffffff !important;
+}
+
+.plugento-web-sider .ant-layout-sider-children {
+  height: 100%;
+}
+
+.plugento-web-body {
+  height: 100vh;
+  min-width: 0;
+  background: #f5f7fb !important;
+}
+
+.plugento-web-header {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px !important;
+  padding: 0 24px !important;
+  background: #ffffff !important;
+  border-bottom: 1px solid var(--pl-border);
+  line-height: 1.5 !important;
+}
+
+.plugento-web-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: #ffffff;
+  overflow: hidden;
+}

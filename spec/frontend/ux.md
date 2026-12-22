@@ -1,11 +1,11 @@
 # 04 · 前端与用户体验
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 
 ## 1. 设计方向
 
 - **简约白蓝企业风**：纯白卡片 + `#f5f7fb` 浅灰蓝画布 + 细边框（`#e2e8f0`）+ 克制的轻阴影，主色 `#2563eb`；不使用毛玻璃/渐变叠层。
-- **少自研、多复用开源**：业务页面只用 `@plugento/ui` 导出的组件，底层为 Ant Design 6、Ant Design X 2（对话类）、ProComponents 3（ProTable/ProForm/ProLayout 等）；自研仅在通用库缺口处（`PagedTable`、`AgentIcon`、主题 token）。
+- **少自研、多复用开源**：业务页面只用 `@plugento/ui` 导出的组件，底层为 Ant Design 6、Ant Design X 2（对话类）、ProComponents 3（ProTable/ProForm/ProLayout 等）；自研仅在通用库缺口处（`PagedTable`、`AgentIcon`、`MarkdownContent`、主题 token）。
 - **组件库即产品资产**：`@plugento/ui` 是团队自己维护的组件库入口，所有应用禁止直接依赖 antd/ant-design-x/pro-components，统一由它二次导出。
 - **中文优先**：管理端分组、槽位、审计动作、错误提示均为中文；AntD/X locale 统一 zh_CN。
 
@@ -33,6 +33,7 @@
 - **`LoginShell`**：系统工作台与管理端共用的登录页外壳（白蓝分栏企业风）：左侧深蓝渐变品牌区（品牌 mark、胶囊标语、主标题/说明、能力特性列表、底部流动 SVG 路径动画与脚注），右侧浅色表单区（白色登录卡 + 品牌 mark + 标题/副标题 + 表单插槽 + 版权行）；支持 `features`、动态插槽与 `<900px` 单列响应式、`prefers-reduced-motion` 关闭动画。
 - **`SsoLoginButtons`**：登录表单下方的企业登录入口；调用 `GET /api/v1/auth/sso/providers`，有启用提供方时显示分隔线与企业 SSO / 企业微信登录按钮（跳转 `/api/v1/auth/sso/{key}/login?returnTo=`），未配置时不渲染。
 - **`AgentIcon`**：`icon` 为 `/...`、`http(s)://...` 时渲染图片（`<img>` 裁剪圆角），否则按 emoji/文本渲染，空值回退 `🤖`；尺寸通过 `size` 控制。
+- **`MarkdownContent`**：Agent 输出 Markdown 渲染（包装 `@ant-design/x-markdown`，见 [ADR-0029](../adr/ADR-0029-agent-output-markdown-rendering.md)）。`content` + `streaming`；流式期按标题分段增量解析（`incremental`）、半截强调/行内码/链接文字按已写完显示（`incompleteMarkdown: 'complete'`），不开打字机与尾光标动效；结束后按最终原文一次性渲染。代码块自绘头部（语言名 + 复制按钮，围栏未闭合显示「生成中」并禁用复制），语法高亮按需注册 refractor 常用语言（未知语言、超过 5 万字符的块回退纯文本）；表格包横向滚动容器；原始 HTML 一律转义为文本；链接仅放行 `http(s)`/`mailto`/相对地址，外链 `target="_blank" rel="noopener noreferrer"`；图片默认只加载同源/相对/`blob:`，外链与 `data:` 显示「图片已隐藏」占位。样式集中在 `packages/ui/styles/base.css` 的 `.plugento-md`。
 - **`PlugentoProvider`**：包裹 `XProvider(theme, locale)` 与 AntD `App`。
 - **站点图标（favicon）**：`web` / `admin` / `gateway` 三个前端应用在 `public/` 下各放一套相同图标并在 `index.html` 引用——`favicon.svg`（蓝渐变圆角方块 `#0b2a6f → #1746b8 → #2563eb` + 白色 P 字母标，与 `LoginShell` 品牌 mark 一致）、`favicon.ico`（16/32/48 回退）、`apple-touch-icon.png`（180 满版方形）；admin 构建后引用 `/admin/favicon.*`，gateway 图标随 `gateway/internal/web/dist` 内嵌进路由网关静态资源。
 - 其他从开源库二次导出：`Layout/Menu/Table/Form/Modal/Drawer/Tabs/Timeline/Upload/...`、`Bubble/Conversations/Sender/Welcome/ThoughtChain/Attachments/Prompts`、`ProTable/ModalForm/ProForm*/ProCard/PageContainer/QueryFilter/ProLayout`、全部 `@ant-design/icons`。
@@ -43,29 +44,43 @@
 ```
 frontend/
   pnpm-workspace.yaml
-  package.json
+  package.json          lint / test / typecheck / build 统一脚本
+  eslint.config.js      ESLint flat config（UI 边界、禁止跨应用、core 不依赖 React）
+  vitest.config.ts      Vitest + jsdom 配置
   apps/web      → @plugento/web     工作台（Vite）
-  apps/admin    → @plugento/admin   管理端（Vite）
+  apps/admin    → @plugento/admin   管理端（Vite，路由 basename=/admin）
   apps/gateway  → @plugento/gateway-ui 模型路由网关管理端（Vite，产物输出到 gateway/internal/web/dist）
-  packages/core → @plugento/core    apiRequest / apiLogin / uploadForm / streamSse / 类型（Cookie 会话，无 Token 存取）
+  packages/core → @plugento/core    框架无关：ApiClient/ApiError、apiRequest 兼容层、auth/capabilities API、streamSse、共享类型
+  packages/app-kit → @plugento/app-kit  React 应用层：AppProviders(QueryClient)、AuthProvider/useAuth、CapabilitiesProvider/useCapabilities，复导出 useQuery/useMutation/useQueryClient
   packages/ui   → @plugento/ui      组件库与主题
+  packages/gateway-admin → @plugento/gateway-admin 路由网关管理页
   packages/plugin-ui → @plugento/plugin-ui iframe 插件 UI 宿主
+  e2e           → 零依赖 HTTP smoke + Playwright 登录冒烟
 ```
 
-- 构建/校验：`cd frontend && pnpm -r build`（各包 `tsc` + Vite build）。
+- 架构约定（详见 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)）：
+  - 路由即状态：管理端页面 URL 为 `/admin/<tab>`（如 `/admin/agents`、`/admin/knowledge`、`/admin/settings`），`/admin/` 默认重定向 `/admin/agents`；生产 nginx 需把 `/admin/*` 回退到 `admin/index.html`。
+  - 页面按业务 feature 垂直切片（`features/<domain>/{index.tsx,api.ts,types.ts,Page.tsx,components}`），feature 间禁止深层互相 import；公共壳层与登录/能力/请求放到 `@plugento/app-kit` 与 `@plugento/core`；跨 feature 的 `shared/` 提供分页请求、格式化、通用面板与共享视图类型。
+  - 能力清单驱动菜单/路由：`app/navigation.tsx` 是唯一的管理端路由/菜单注册表，feature 在 `index.tsx` 声明 `capability?: string`，菜单与路由按 `/api/v1/capabilities` 过滤；不再在页面里硬编码可选模块布尔变量。
+  - 迁移进度：Phase 1/2 已完成管理端全部 17 个页面拆分为 `features/<domain>/`（路由级懒加载）与壳层 `layout/AdminLayout.tsx`（含 `Outlet` 的 `refreshToken` 刷新信号）；旧 `legacy/LegacyAdminApp.tsx` 已移除，`McpGatewayPanel` 已迁入 `features/mcp-gateway/`，`/admin/runs?runId=` 深链仍可直达运行详情，审计详情抽屉统一复用 `shared/ui.tsx` 的 `AuditLogDetailDrawer`。
+  - 工作台迁移进度（Phase 3）：`apps/web/src/App.tsx` 只保留应用壳层与认证/会话/聊天流程编排；拆分为 `features/auth`（`LoginPage`/`useWebAuth`）、`features/sessions`（`SessionSidebar`/`useWorkspaceSessions`/`api`）、`features/chat`（`useChatSession`/`ChatHeader`/`MessageList`/`Composer`/`ArtifactsPanel`/`api`）、`features/citations`（`CitationDrawer`）、`features/summary`（`SessionSummaryCard`）、`features/memory`（`MemoryDrawer`/`api`）与 `features/knowledge`（`useKnowledgeEnabled`），共享类型/格式化/Agent 判定在 `apps/web/src/shared/`。
+  - 业务应用只从 `@plugento/ui` 导入 UI 组件；`@plugento/ui` 采用显式受控导出（实际使用的 AntD / Ant Design X / ProComponents 组件、图标与类型白名单，移除 `export *`），`@plugento/core` 不依赖 React；`packages/ui` 已纳入 `pnpm -r typecheck`。
+  - 样式分层（Phase 4）：全局基础样式与主题 token 在 `packages/ui/styles/base.css` + `packages/ui/src/theme.tsx`；管理端布局在 `apps/admin/src/layout/admin-layout.css`、共享列表/卡片/日志样式在 `apps/admin/src/shared/ui.css`、各 feature 私有样式随 `features/<domain>/*.css`；工作台布局在 `apps/web/src/layout/workbench.css`、会话侧栏/聊天样式分别在 `features/sessions/sessions.css` 与 `features/chat/chat.css`；布局静态样式放 CSS，不再堆积内联 style。
+  - 前端工程化门槛（Phase 4）：`pnpm lint`、`pnpm format:check`（含 admin/web/ui/core/app-kit 源码与 scripts）、`pnpm test`（core HTTP、app-kit Provider、UI AgentIcon、管理端路由注册表、工作台会话切换/纪要/引用测试）、`pnpm -r typecheck`、`pnpm -r build`、`pnpm bundle:check`（gzip 产物体积预算：管理端合计 ≤950 KB、单 chunk ≤420 KB；工作台合计/单 chunk ≤480 KB）随 CI 执行。
+- 构建/校验：`cd frontend && pnpm -r build`（各包 `tsc` + Vite build）；`pnpm lint`（ESLint）、`pnpm test`（Vitest）、`pnpm -r typecheck`、`pnpm bundle:check`；CI 同步执行。
 - 开发代理：Vite dev server 将 `/api` 代理到后端（默认本地 `http://localhost:8080`，可用环境变量覆盖）；生产由 nginx 同源反代，无需配置 API 基地址。
-- 会话：浏览器不保存任何 Token（并清理旧版 `plugento.accessToken` localStorage 残留）；`apiRequest` / `uploadForm` / `streamSse` / 下载均使用 `credentials: 'same-origin'` 自动携带 HttpOnly Cookie；页面加载调用 `/api/v1/auth/me` 恢复登录态，401 回到登录页；退出调用 `/api/v1/auth/logout` 吊销会话并清 Cookie。
+- 会话：浏览器不保存任何 Token（并清理旧版 `plugento.accessToken` localStorage 残留）；`apiRequest` / `api` / `uploadForm` / `streamSse` / 下载均使用 `credentials: 'same-origin'` 自动携带 HttpOnly Cookie；页面加载调用 `/api/v1/auth/me` 恢复登录态，401 回到登录页；退出调用 `/api/v1/auth/logout` 吊销会话并清 Cookie。
 
 ## 4. 工作台（`apps/web`）
 
-单页三栏/两区结构（`App.tsx`）：
+单页三栏/两区结构（`App.tsx` 壳层 + `features/auth|sessions|chat|citations|summary|memory|knowledge`）：
 
-1. **左侧栏 264px（Hermes 风格按 Agent 分组）**：顶部品牌 + 退出、全宽「新会话」按钮（使用当前选中的 Agent）；下方 `Agents` 列表按 Agent 分组：每个 Agent 是一张卡片（`AgentIcon`、名称、外部标签、`N 个对话`、该 Agent 下新建会话的 `+` 按钮、展开/收起箭头），当前 Agent 卡片蓝底高亮；卡片下方缩进展示该 Agent 的会话行（小圆点、标题单行省略、相对时间 `刚刚 / N分钟前 / N小时前 / N天前 / MM-DD`），当前会话浅蓝高亮；点击 Agent 卡片切换新会话目标 Agent；底部为用户信息卡（姓名 · 角色）。会话一次请求 `page=1&size=100` 后按 `agentProfileId` 分组，侧栏不再分页；没有 Agent 归属的会话归入「其他对话」组。
-2. **顶栏**：当前会话标题；当前 Agent 的图标/名称/分类/绑定技能；右侧运行状态徽标（运行中/就绪）。
-3. **聊天主区**：空状态 `Welcome`；消息 `Bubble`、流式增量；工具卡片 `ThoughtChain`（工具名、执行中/完成/失败、参数 JSON 折叠）；确认卡（工具名/参数/同意或拒绝按钮，调用 `POST /runs/{id}/confirm`）；输入区 `Sender` + 技能可勾选标签（选中一个，可取消）+ 附件上传列表 + 发送/取消运行。
-4. **产物/文件区**：上传附件、Agent 生成的 Artifacts，可下载（`GET /files/{id}/content`）。
+1. **左侧栏 264px（Hermes 风格按 Agent 分组）**：顶部品牌 + 退出、全宽「新会话」按钮（使用当前选中的 Agent）、会话历史搜索框（输入 300ms 防抖调用 `GET /api/v1/sessions/search`，展示匹配会话行）；下方 `Agents` 列表按 Agent 分组：每个 Agent 是一张卡片（`AgentIcon`、名称、外部标签、`N 个对话`、该 Agent 下新建会话的 `+` 按钮、展开/收起箭头），当前 Agent 卡片蓝底高亮；卡片下方缩进展示该 Agent 的会话行（小圆点、标题单行省略、相对时间 `刚刚 / N分钟前 / N小时前 / N天前 / MM-DD`），当前会话浅蓝高亮；点击 Agent 卡片切换新会话目标 Agent；底部为用户信息卡（姓名 · 角色）。会话一次请求 `page=1&size=100` 后按 `agentProfileId` 分组，侧栏不再分页；没有 Agent 归属的会话归入「其他对话」组。
+2. **顶栏**：当前会话标题；当前 Agent 的图标/名称/分类/绑定技能；右侧操作：`清空上下文`（Popconfirm 确认，保留历史）、`压缩上下文`、`分叉会话`（运行中禁用）、知识库开启时的「记忆」「刷新纪要」，以及运行状态徽标（运行中/就绪）。
+3. **聊天主区**：空状态 `Welcome`；存在会话纪要时顶部展示「会话纪要」卡片（覆盖至第 N 条消息 + 刷新按钮）；消息时间线按 `SessionDetail.events` 完整恢复：用户/助手 `Bubble`（助手消息与实时流式气泡用 `MarkdownContent` 渲染 Markdown——代码高亮/复制、表格横滚、链接与外链图片安全默认值，流式期增量解析不露原始标记；失败保留的部分回答带「已中断」标签）、可折叠「思考过程」、计划卡片、工具卡片（执行中/完成/失败，参数与结果可展开）、通知条（恢复/降级/取消/中断）、上下文边界分隔线（压缩时展示「此前对话摘要」卡片）；实时运行按 SSE 增量在时间线尾部渲染思考、计划、工具、流式回复，结束后刷新事件；消息区仅在用户贴底（距底 ≤48px）时自动跟随新内容，上滚后停止跟随并显示「回到底部」按钮，打开/切换会话回到顶部并恢复跟随；助手消息下方展示可点击的引用标签 `[n] 文档名 · 锚点`（打开「引用来源」抽屉）；消息悬停操作：用户消息「回退到这里」、助手消息「从此分叉」；确认卡（工具名/参数/同意或拒绝按钮，调用 `POST /runs/{id}/confirm`）；输入区 `Sender`（运行中仍可输入，发送后进入排队）+ 技能可勾选标签 + 附件上传列表；运行中已排队消息以「排队中」卡片展示在输入区上方，可取消。
+4. **产物/文件区**：上传附件、Agent 生成的 Artifacts，可下载（`GET /files/{id}/content`）；知识引用列表可点击打开引用来源抽屉。
 
-交互流程：登录 → 加载 `/agents`、`/skills`、最近 100 条会话并按 Agent 分组 → 新建或打开会话 → 输入/选技能/传附件 → `POST /sessions/{id}/runs` → 订阅 `GET /runs/{id}/events` SSE，按事件类型更新消息、工具卡片、确认卡、产物 → `run.finished` 结束并刷新会话列表。确认卡使用严格策略时必现，未确认前 Run 停留 `WAITING_CONFIRMATION`。
+交互流程：登录 → 加载 `/agents`、`/skills`、最近 100 条会话并按 Agent 分组 → 新建或打开会话（若有 `activeRunId` 自动重连其 SSE 并从 `afterSeq=0` 回放）→ 输入/选技能/传附件 → `POST /sessions/{id}/runs`（运行中发送得到 `QUEUED`，当前流结束后刷新详情并自动衔接下一条活跃 Run）→ 订阅 `GET /runs/{id}/events` SSE，按事件类型更新时间线（消息/思考/计划/工具/通知/确认卡/产物）→ `run.finished` 结束并刷新事件、引用、纪要与会话列表；用户取消或超时后失败的部分回答与错误通知仍在时间线中。切换会话会中止旧 SSE 订阅并以视图令牌丢弃过期响应。确认卡使用严格策略时必现，未确认前 Run 停留 `WAITING_CONFIRMATION`。
 
 运行底座：Agent 卡片对 `runtimeKind !== 'NATIVE'` 的 Agent 显示「外部」标签；新建会话始终发送 `agentProfileId`（顶部「新会话」用当前 Agent，卡片上的 `+` 直接在该 Agent 下创建）；顶栏展示 `外部 Agent · 底座：<runtimeKind>`，隐藏技能标签并提示由 Docker 云端沙箱独立执行；流式回复与 ACP 工具卡片复用同一消息流/执行过程组件。
 
@@ -73,7 +88,7 @@ frontend/
 
 ### 5.1 布局与导航
 
-自建侧栏 + 顶栏布局（`Layout.Sider` 白底、`Layout.Header` 64px）；侧栏菜单**按业务域分组**（`MENU_ITEMS`）：
+自建侧栏 + 顶栏布局（`Layout.Sider` 白底、`Layout.Header` 64px，`layout/AdminLayout.tsx`）；侧栏菜单**按业务域分组**，由 `app/navigation.tsx` 注册表生成：
 
 | 分组 | 页面 key | 中文名 |
 | --- | --- | --- |
@@ -90,6 +105,7 @@ frontend/
 | 智能体 | `knowledge` | 知识库（仅能力清单含 `knowledge` 时显示） |
 | 组织管理 | `members` | 成员管理 |
 | 组织管理 | `access` | 企业接入 |
+| 组织管理 | `settings` | 系统设置 |
 | 能力接入（条件显示） | `gateway` | 路由网关（仅当能力清单含 `model-gateway` 时出现在导航中；页面复用 `@plugento/gateway-admin`） |
 | 能力接入（条件显示） | `mcp-gateway` | MCP 网关（仅当能力清单含 `mcp-gateway` 时出现在导航中，与路由网关同级） |
 | 能力接入（条件显示） | `external` | 运行底座（仅当外部 Agent 模块开启时出现在导航中） |
@@ -100,19 +116,20 @@ frontend/
 
 | 页面 | 核心内容 | 组件要点 |
 | --- | --- | --- |
-| Agent 市场 | 工作区 Agent 卡片网格（默认/分类标签、描述、技能组合、可用插件标签、提示词预览、编辑/设为默认/删除）；5 个官方模板卡片安装；新建/编辑为右侧抽屉三步向导：①基本信息（图标 emoji 或上传图片、名称、分类、运行底座、简介）→ ②能力配置（绑定技能多选、可用插件多选、系统提示词；外部底座仅提示说明）→ ③确认发布（信息摘要含可用插件、设为默认/启用），分步校验、可返回上一步 | `SectionHead` 区块标题 + 计数胶囊、`AgentIcon`、等高 `Card` 网格（底部操作对齐）、`Drawer` + `Steps` 分步表单、Upload 图标（≤1MB，magic 校验） |
+| Agent 市场 | 工作区 Agent 卡片网格（默认/分类标签、描述、技能组合、可用插件标签、可用知识库标签（知识库能力开启且为自建 Agent 时）、提示词预览、编辑/设为默认/删除）；5 个官方模板卡片安装；新建/编辑为右侧抽屉三步向导：①基本信息（图标 emoji 或上传图片、名称、分类、运行底座、简介）→ ②能力配置（绑定技能多选、可用插件多选、可用知识库多选（知识库能力开启时展示，默认选中全部启用知识库，不选表示不使用知识库）、系统提示词；外部底座仅提示说明）→ ③确认发布（信息摘要含可用插件、可用知识库、设为默认/启用），分步校验、可返回上一步 | `SectionHead` 区块标题 + 计数胶囊、`AgentIcon`、等高 `Card` 网格（底部操作对齐）、`Drawer` + `Steps` 分步表单、Upload 图标（≤1MB，magic 校验） |
 | 技能市场 | 工作区技能卡片（插件/自定义、启停、Key、说明与提示词预览、编辑/删除或只读提示）+ 统一分页条；5 个技能模板卡片（已安装/可安装、一键安装） | `SectionHead`、等高卡片网格、`plugento-card-pagination` 分页条（总数 + 每页条数 + 分页器）、`ModalForm` |
-| 知识库（条件显示） | 能力清单含 `knowledge` 时可见：知识库表格（名称/Key/说明/启停/管理文档/删除）与「Embedding 配置」入口；选中知识库后展示文档表格（状态 READY/READY_LEXICAL/FAILED、分块数、错误、上传/重建索引/删除）与召回测试输入框+命中片段列表；Embedding 弹窗（name/baseUrl/model/dimensions/apiKey 只写不回显） | `ListPanel` + `Table` + `Upload` + `ModalForm` + `List`；长期记忆面板（标题/内容/共享或个人/新增/删除，共享仅 ADMIN）；工作台运行完成后在右侧「产出文件」下方显示「知识引用」列表（rank、文档名·锚点、片段摘要） |
+| 知识库（条件显示） | 能力清单含 `knowledge` 时可见（由「系统设置」`features.knowledge` 运行时开关控制）：知识库表格（名称/Key/说明/启停/管理文档/删除）与「测试 Embedding」「Embedding 配置」入口；选中知识库后展示文档表格（状态 READY/READY_LEXICAL/FAILED、分块数、错误、分块/重建索引/删除）与「重建全部」、上传、召回测试输入框+命中片段列表；分块预览抽屉展示序号/锚点/是否向量化/token 数/正文；Embedding 弹窗（name/baseUrl/model/dimensions/apiKey 只写不回显） | `ListPanel` + `Table` + `Upload` + `ModalForm` + `Drawer` + `List`；长期记忆面板（标题/内容/共享或个人/新增/删除，共享仅 ADMIN）；工作台运行完成后在右侧「产出文件」下方显示「知识引用」列表（rank、文档名·锚点、片段摘要，可点击打开引用来源抽屉） |
 | 模型配置 | 模型分页、新增/编辑/删除、默认标识、上下文窗口（tokens，默认 128000）、`hasApiKey`（密钥不回显）；新增/编辑模型弹窗的「模型」字段右侧有「获取模型」按钮：按当前 Base URL + API Key 调用后端 `POST /api/v1/llm-profiles/models`，在弹窗中搜索/点选模型并回填 | `ListPanel`（标题/提示/右侧「新增模型」）+ `PagedTable` + `ModalForm` + `LlmModelPickerField`（`ProFormDependency` + 选择弹窗）+ `ProFormDigit`（上下文窗口） |
 | 槽位绑定 | 14 个槽位按作用域分 2 组卡片展示：**Agent 运行能力**（HARNESS / CONTEXT / POLICY / TRIGGER，作用于自建 NATIVE Agent 的运行链路）与**平台基础设施**（MODEL_PROVIDER / TOOL_PROVIDER / MCP_HOST / CHANNEL / EXECUTOR / FILE_STORAGE / IDENTITY / EXTENSION_SOURCE / UI / TELEMETRY，全平台共用）；卡片显示说明、当前实现与「可切换 / 仅内置实现」标签，仅登记多个实现的槽位显示可点击的「切换为」选项按钮（当前项高亮禁用），单实现槽位只读；顶部提示切换对全平台生效、重启恢复默认实现，Agent 级配置在「Agent 市场」维护 | `SectionHead` 分组标题 + 作用域说明、等高 `Card`、可点击选项按钮（不使用拖拽） |
 | 插件管理 | 仅展示**工具插件**（`kind=TOOL_PLUGIN` 且非 builtin）；卡片网格显示图标、名称、版本、启停状态、简介、接入方式标签（`网关接入 · serverRef` / `本地进程`）、可信等级中文标签（官方内置 / 已验证 / 社区）；卡片操作：配置 / 日志 / 版本 / 卸载（仅 `removable`）与启用 / 停用；右上「从 MCP 网关接入」（能力 `mcp-gateway` 时显示：选择网关 Server / 开放工具 / 可信等级自动生成并安装清单）与「上传插件包 zip」（≤20MB）；无插件时显示空态 | `SectionHead`（计数胶囊 + 说明）+ 等高 `Card` 网格（`plugento-market-card`）、Upload、Modal + Form、配置 Modal、日志 Drawer、版本历史 Modal |
 | 运行记录 | 运行分页（状态、Token 右对齐、时间、错误、详情）；详情 820px 抽屉三 Tabs：**步骤**（瀑布图 + 时间线，含耗时/状态/摘要）、**事件**、**审计日志**；可从审计再跳到运行追踪 | `ListPanel` + `PagedTable` + Drawer、Tabs、Timeline、瀑布条 |
 | 定时任务 | 定时触发器分页：名称、会话、cron 表达式、状态、下次执行、上次执行、错误；新建/编辑弹窗（名称、会话 ID、cron 表达式、提示词、启用）与启停/删除 | `ListPanel` + `PagedTable` + `ModalForm` |
-| Webhook 触发器 | 分页：名称、tokenPrefix、会话、启用、最近触发时间、最近错误；新建 ModalForm（名称、会话 ID、提示词、启用）成功后仅一次显示 token；启停/删除 | `ListPanel` + `PagedTable` + `ModalForm` |
+| Webhook 触发器 | 分页：名称、tokenPrefix、会话、限流（单触发器覆盖或「跟随平台设置」）、启用、最近触发时间、最近错误；新建/编辑 ModalForm（名称、会话 ID、提示词、限流（次/分钟，留空跟随平台设置，0 关闭，0~600）、启用）成功后仅一次显示 token；启停/删除 | `ListPanel` + `PagedTable` + `ModalForm` |
 | 用量统计 | 顶部 4 个统计卡（模型调用次数、Prompt Tokens、Completion Tokens、平均耗时 ms，千分位格式化，图标 + 24px 数值）；明细分页（Token 列右对齐） | `plugento-stat-grid`/`plugento-stat-card`、`ListPanel` + `PagedTable` |
 | 操作日志 | 统一审计分页：动作中文筛选、关键字、成功/失败、重置筛选；列含时间/操作人/动作/目标/请求/结果/IP/错误信息/详情；**查看**详情抽屉（请求 JSON 脱敏、变更前后 diff、错误、UA）；审计详情中可“查看运行追踪”互链 | `ListPanel`（`filters` 行内筛选）+ `PagedTable`（长文本省略 + tooltip）+ Drawer、Descriptions、`<pre>` |
 | 成员管理 | 成员分页、新增（用户名/密码≥8/显示名/角色）、移除 | `ListPanel`（右侧「新增成员」）+ `PagedTable` + `ModalForm` |
-| 企业接入 | 两个区块：①身份提供方表格（名称、Provider Key、类型 OIDC/企业微信、配置摘要、启用状态、回调路径可复制、编辑/删除；新增/编辑弹窗按类型切换字段：OIDC issuer/clientId/scopes/secret；企业微信 corpId/agentId/apiBase/authorizeEndpoint/secret；允许邮箱域名、自动开通成员、启用）；②企业微信渠道表格（名称、Channel Key、复用的企业微信应用、默认 Agent、状态、回调路径可复制、编辑/删除；弹窗含 channelKey/providerId/defaultAgentProfileId/callbackToken/encodingAesKey/启用，密钥只写不回显） | `Flex` + 两张 `ListPanel` + `Table` + `ModalForm` + `ProFormDependency` |
+| 企业接入 | 两个区块：①身份提供方表格（名称、Provider Key、类型 OIDC/企业微信、配置摘要、启用状态、回调路径可复制、编辑/删除；新增/编辑弹窗按类型切换字段：OIDC issuer/clientId/scopes/secret；企业微信 corpId/agentId/apiBase/authorizeEndpoint/secret；允许邮箱域名、自动开通成员、启用）；②企业微信渠道表格（名称、Channel Key、复用的企业微信应用、默认 Agent、状态、回调路径可复制、编辑/删除；弹窗含 channelKey/providerId/defaultAgentProfileId/callbackToken/encodingAesKey/启用，密钥只写不回显；功能开关 `features.wecom-channel` 关闭时列表为空/接口 404） | `Flex` + 两张 `ListPanel` + `Table` + `ModalForm` + `ProFormDependency` |
+| 系统设置 | 按分组展示平台运行设置：**功能开关**（知识库与记忆、企业微信渠道）、**知识库与记忆**（检索 TopK、注入片段上限、分块最大字符数/重叠、文档大小上限、会话摘要阈值/保留最近消息数/记忆注入上限/自动摘要）、**触发与渠道**（Webhook 限流、企业微信确认超时）；每项显示中文标签、key、说明、默认值与「默认值 / 管理端覆盖」标签，按类型渲染 Switch 或 InputNumber；每组「恢复默认」「保存本组」，保存/恢复后刷新能力清单驱动菜单显隐 | `Flex` + `ListPanel` + `Switch` + `InputNumber` + `Tag`；数据来自 `GET/PUT /api/v1/admin/settings` 与 `POST /api/v1/admin/settings/reset` |
 | 路由网关（条件显示） | 能力清单含 `model-gateway` 时可见：顶部内部子导航（流转图 / Provider 与 Key / 模型路由 / 客户端 Key / 请求日志）+ 对应页面；无独立登录，复用 Plugento 管理端 JWT，经 `/api/v1/admin/gateway/**` 代理到内网 Go 网关 | `@plugento/gateway-admin` 的 `GatewayAdminPanel` + `GatewayClientProvider`（`baseUrl=/api/v1/admin/gateway`）；菜单显隐由 `GET /api/v1/capabilities` 的 `model-gateway` 能力决定 |
 | MCP 网关（条件显示） | 能力清单含 `mcp-gateway` 时可见：顶部「实时流转」SVG（Plugento Agent → MCP 网关 → MCP Server 节点，进行中/成功/失败三色流动虚线与光点，完成/失败保留 9s；Server 节点显示调用中/完成耗时/产物数/失败原因；SSE 断线重连）+ MCP Server 卡片网格（名称/transport/serverRef、URL 或命令、超时、工具标签、密钥 key、最近错误、启停状态；操作：查看工具（N）/刷新工具/工作区凭据/OAuth-OBO/编辑/删除；卡片显示「熔断中」「OAuth · flow」标签；「工作区凭据」弹窗保存/清除工作区密钥覆盖；「OAuth/OBO」弹窗配置流量模式（client_credentials/token_exchange/obo）、Token URL、Client ID/Secret、Scope/Audience 与 obo 用户 ID 参数；「查看工具」抽屉按工具展示名称、只读/写操作/破坏性标签、描述与可展开入参 Schema，每个工具带「试调用」弹窗（JSON 参数 + 可选工作区 ID / 用户 ID / 用户令牌 userToken，展示成功/工具错误/请求失败、返回内容、structuredContent 与产物））+「登记 MCP Server」弹窗（http：URL/请求头/密钥请求头；stdio：命令每行一个参数/工作目录/环境变量/密钥环境变量；超时/启用；secret 只写不回显）+ 工具调用日志分页（时间/Server/工具/状态/耗时/运行 + 「追踪」跳转 Plugento 运行记录详情/错误，支持按 runId/toolCallId 筛选，随调用完成自动刷新）；无独立登录，经 `/api/v1/admin/mcp-gateway/**` 代理到内网 Go MCP 网关（`/stream` SSE 透传） | `SectionHead`、`plugento-market-card` 卡片网格、Modal + Form、`PagedTable`；菜单显隐由 `GET /api/v1/capabilities` 的 `mcp-gateway` 能力决定 |
 | 运行底座（条件显示） | 模块开启时可见：运行底座分页（名称/Key、协议与沙箱、权限档、命令/镜像、状态、编辑/删除）；新增/编辑底座弹窗（底座 Key/名称/图标/分类/简介/Docker 容器内启动命令/Docker 镜像/权限档/env/secretEnv/启用） | `ListPanel` + `PagedTable` + `ModalForm`；菜单显隐由 `GET /api/v1/capabilities` 的 `external-agents` 能力决定；仅能力存在时加载运行底座与 `/status` |

@@ -14,6 +14,7 @@ public class AgentProfileRow {
     public Long modelProfileId;
     public String skillKeysJson;
     public String pluginKeysJson;
+    public String knowledgeBaseKeysJson;
     public Boolean isDefault;
     public Boolean enabled;
     public Instant createdAt;

@@ -13,6 +13,11 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface RunMapper {
 
+    String COLUMNS = "id, session_id, agent_profile_id, agent_kind, external_runtime_id, harness_extension_id, "
+            + "status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at";
+    String OPEN = "('QUEUED','PENDING','RUNNING','WAITING_CONFIRMATION')";
+    String RUNNING = "('PENDING','RUNNING','WAITING_CONFIRMATION')";
+
     @Insert("""
             INSERT INTO runs (session_id, agent_profile_id, agent_kind, external_runtime_id,
                               harness_extension_id, status, skill_key,
@@ -24,11 +29,7 @@ public interface RunMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(RunRow row);
 
-    @Select("""
-            SELECT id, session_id, agent_profile_id, agent_kind, external_runtime_id, harness_extension_id, status, skill_key,
-                   error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at
-            FROM runs WHERE id = #{id}
-            """)
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE id = #{id}")
     Optional<RunRow> findById(@Param("id") long id);
 
     @Select("""
@@ -39,6 +40,23 @@ public interface RunMapper {
             WHERE r.id = #{id} AND s.workspace_id = #{workspaceId}
             """)
     Optional<RunRow> findByIdAndWorkspace(@Param("id") long id, @Param("workspaceId") long workspaceId);
+
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE session_id = #{sessionId} AND status IN " + OPEN
+            + " ORDER BY CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END, id ASC LIMIT 1")
+    Optional<RunRow> findOpenBySession(@Param("sessionId") long sessionId);
+
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE session_id = #{sessionId} AND status IN " + RUNNING
+            + " ORDER BY id ASC LIMIT 1")
+    Optional<RunRow> findRunningBySession(@Param("sessionId") long sessionId);
+
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE session_id = #{sessionId} AND status = 'QUEUED' ORDER BY id ASC LIMIT 1")
+    Optional<RunRow> findNextQueued(@Param("sessionId") long sessionId);
+
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE session_id = #{sessionId} AND status IN " + OPEN + " ORDER BY id ASC")
+    List<RunRow> listOpenBySession(@Param("sessionId") long sessionId);
+
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE status IN " + OPEN + " ORDER BY id ASC")
+    List<RunRow> listOpenRuns();
 
     @Update("""
             UPDATE runs SET status = #{status}, error_code = #{errorCode}, error_message = #{errorMessage},

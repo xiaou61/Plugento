@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.knowledge.MemoryApi;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.model.ModelChunk;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
 import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
@@ -20,30 +21,28 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 长期记忆（工作区共享/个人）与滚动会话摘要：显式写入、可查看可删除；超阈值会话异步摘要。 */
 @Service
-@ConditionalOnProperty(prefix = "plugento.knowledge", name = "enabled", havingValue = "true")
 public class MemoryService implements MemoryApi {
 
     private static final Logger log = LoggerFactory.getLogger(MemoryService.class);
-    private static final int SUMMARY_THRESHOLD_MESSAGES = 10;
-    private static final int KEEP_RECENT_MESSAGES = 4;
 
     private final MemoryMapper memoryMapper;
     private final SessionSummaryMapper summaryMapper;
     private final ObjectProvider<ChatApi> chatApiProvider;
     private final ModelGateway modelGateway;
+    private final PlatformSettingsApi settingsApi;
 
     public MemoryService(MemoryMapper memoryMapper, SessionSummaryMapper summaryMapper,
-            ObjectProvider<ChatApi> chatApiProvider, ModelGateway modelGateway) {
+            ObjectProvider<ChatApi> chatApiProvider, ModelGateway modelGateway, PlatformSettingsApi settingsApi) {
         this.memoryMapper = memoryMapper;
         this.summaryMapper = summaryMapper;
         this.chatApiProvider = chatApiProvider;
         this.modelGateway = modelGateway;
+        this.settingsApi = settingsApi;
     }
 
     @Override
@@ -100,61 +99,118 @@ public class MemoryService implements MemoryApi {
         return summaryMapper.find(sessionId).orElse(null);
     }
 
-    /** 会话消息超过阈值时，把较早消息（保留最近 4 条）异步压缩为摘要；失败不影响主流程。 */
+    @Override
+    public SessionSummaryView getSessionSummary(long workspaceId, long userId, long sessionId) {
+        ChatApi chatApi = requireChatApi();
+        chatApi.getSession(workspaceId, userId, sessionId);
+        return toSummaryView(sessionId, summaryMapper.find(sessionId).orElse(null));
+    }
+
+    @Override
+    public SessionSummaryView refreshSessionSummary(long workspaceId, long userId, long sessionId) {
+        ChatApi chatApi = requireChatApi();
+        SessionDetail detail = chatApi.getSession(workspaceId, userId, sessionId);
+        int keepRecent = settingsApi.getInt(workspaceId, "memory.keepRecent");
+        if (detail.messages().size() <= keepRecent) {
+            throw new IllegalArgumentException("会话消息不足，无法生成会话纪要（至少需要 " + (keepRecent + 1) + " 条消息）");
+        }
+        boolean generated;
+        try {
+            generated = summarize(workspaceId, userId, sessionId, chatApi, 0, keepRecent, true);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("生成会话纪要失败：" + (e.getMessage() == null ? "模型调用失败" : e.getMessage()));
+        }
+        SessionSummaryRow latest = summaryMapper.find(sessionId).orElse(null);
+        if (!generated && (latest == null || latest.summary == null || latest.summary.isBlank())) {
+            throw new IllegalArgumentException("生成会话纪要失败，请检查模型配置");
+        }
+        return toSummaryView(sessionId, latest);
+    }
+
+    private ChatApi requireChatApi() {
+        ChatApi chatApi = chatApiProvider.getIfAvailable();
+        if (chatApi == null) {
+            throw new IllegalStateException("会话服务不可用");
+        }
+        return chatApi;
+    }
+
+    private static SessionSummaryView toSummaryView(long sessionId, SessionSummaryRow row) {
+        if (row == null) {
+            return new SessionSummaryView(sessionId, null, null, null);
+        }
+        return new SessionSummaryView(sessionId, row.summary, row.coveredUntilMessageId, row.updatedAt);
+    }
+
+    /** 会话消息超过阈值时，把较早消息（保留最近若干条）异步压缩为摘要；失败不影响主流程。 */
     public void maybeSummarize(long workspaceId, long userId, long sessionId) {
         try {
+            if (!settingsApi.getBoolean(workspaceId, "memory.autoSummarize")) {
+                return;
+            }
             ChatApi chatApi = chatApiProvider.getIfAvailable();
             if (chatApi == null) {
                 return;
             }
-            SessionDetail detail = chatApi.getSession(workspaceId, userId, sessionId);
-            List<MessageView> messages = detail.messages();
-            if (messages.size() <= SUMMARY_THRESHOLD_MESSAGES) {
-                return;
-            }
-            int olderCount = messages.size() - KEEP_RECENT_MESSAGES;
-            long lastOlderId = messages.get(olderCount - 1).id();
-            SessionSummaryRow existing = summaryMapper.find(sessionId).orElse(null);
-            if (existing != null && existing.coveredUntilMessageId != null
-                    && existing.coveredUntilMessageId >= lastOlderId) {
-                return;
-            }
-            StringBuilder transcript = new StringBuilder();
-            if (existing != null && existing.summary != null && !existing.summary.isBlank()) {
-                transcript.append("已有摘要：").append(existing.summary).append("\n\n");
-            }
-            for (int i = 0; i < olderCount && transcript.length() < 4000; i++) {
-                MessageView message = messages.get(i);
-                transcript.append(message.role()).append("：")
-                        .append(truncate(message.content(), 400)).append('\n');
-            }
-            ModelRequest request = new ModelRequest(null, String.valueOf(workspaceId), null, List.of(
-                    new ChatMessage("system",
-                            "你是会话摘要助手。请把下面的对话压缩为结构化摘要：用户目标、已确认事实与口径、"
-                                    + "未决事项、关键文件/产物。只输出摘要正文，200 字以内。"),
-                    new ChatMessage("user", transcript.toString())), List.of());
-            StringBuilder summary = new StringBuilder();
-            modelGateway.stream(request, chunk -> {
-                if (chunk.textDelta() != null) {
-                    summary.append(chunk.textDelta());
-                }
-            });
-            String text = summary.toString().trim();
-            if (text.isEmpty()) {
-                return;
-            }
-            Instant now = Instant.now();
-            SessionSummaryRow row = new SessionSummaryRow();
-            row.sessionId = sessionId;
-            row.workspaceId = workspaceId;
-            row.summary = truncate(text, 4000);
-            row.coveredUntilMessageId = lastOlderId;
-            row.createdAt = now;
-            row.updatedAt = now;
-            summaryMapper.upsert(row);
+            int threshold = settingsApi.getInt(workspaceId, "memory.summaryThreshold");
+            int keepRecent = settingsApi.getInt(workspaceId, "memory.keepRecent");
+            summarize(workspaceId, userId, sessionId, chatApi, threshold, keepRecent, false);
         } catch (RuntimeException e) {
             log.warn("生成会话摘要失败（session={}）：{}", sessionId, e.getMessage());
         }
+    }
+
+    private boolean summarize(long workspaceId, long userId, long sessionId, ChatApi chatApi, int threshold,
+            int keepRecent, boolean force) {
+        SessionDetail detail = chatApi.getSession(workspaceId, userId, sessionId);
+        List<MessageView> messages = detail.messages();
+        if (!force && messages.size() <= threshold) {
+            return false;
+        }
+        int olderCount = messages.size() - keepRecent;
+        if (olderCount <= 0) {
+            return false;
+        }
+        long lastOlderId = messages.get(olderCount - 1).id();
+        SessionSummaryRow existing = summaryMapper.find(sessionId).orElse(null);
+        if (!force && existing != null && existing.coveredUntilMessageId != null
+                && existing.coveredUntilMessageId >= lastOlderId) {
+            return false;
+        }
+        StringBuilder transcript = new StringBuilder();
+        if (existing != null && existing.summary != null && !existing.summary.isBlank()) {
+            transcript.append("已有摘要：").append(existing.summary).append("\n\n");
+        }
+        for (int i = 0; i < olderCount && transcript.length() < 4000; i++) {
+            MessageView message = messages.get(i);
+            transcript.append(message.role()).append("：")
+                    .append(truncate(message.content(), 400)).append('\n');
+        }
+        ModelRequest request = new ModelRequest(null, String.valueOf(workspaceId), null, List.of(
+                new ChatMessage("system",
+                        "你是会话摘要助手。请把下面的对话压缩为结构化摘要：用户目标、已确认事实与口径、"
+                                + "未决事项、关键文件/产物。只输出摘要正文，200 字以内。"),
+                new ChatMessage("user", transcript.toString())), List.of());
+        StringBuilder summary = new StringBuilder();
+        modelGateway.stream(request, chunk -> {
+            if (chunk.textDelta() != null) {
+                summary.append(chunk.textDelta());
+            }
+        });
+        String text = summary.toString().trim();
+        if (text.isEmpty()) {
+            return false;
+        }
+        Instant now = Instant.now();
+        SessionSummaryRow row = new SessionSummaryRow();
+        row.sessionId = sessionId;
+        row.workspaceId = workspaceId;
+        row.summary = truncate(text, 4000);
+        row.coveredUntilMessageId = lastOlderId;
+        row.createdAt = now;
+        row.updatedAt = now;
+        summaryMapper.upsert(row);
+        return true;
     }
 
     private MemoryView toView(MemoryRow row) {

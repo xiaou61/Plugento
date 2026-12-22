@@ -18,7 +18,14 @@ public interface ContextAugmenter {
             Long agentProfileId,
             String query,
             String skillPrompt,
-            List<String> attachmentLines) {}
+            List<String> attachmentLines,
+            Integer contextWindow) {
+
+        public ContextRequest(long workspaceId, long userId, long sessionId, long runId, Long agentProfileId,
+                String query, String skillPrompt, List<String> attachmentLines) {
+            this(workspaceId, userId, sessionId, runId, agentProfileId, query, skillPrompt, attachmentLines, null);
+        }
+    }
 
     record Citation(
             long kbId,

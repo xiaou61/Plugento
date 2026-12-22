@@ -3,11 +3,11 @@ package io.github.xiaou61.plugento.kernel.application;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
+import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
-import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +26,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
 
     private final ScheduledTaskMapper taskMapper;
     private final ChatApi chatApi;
+    private final TriggerDispatchApi triggerDispatch;
     private final long pollIntervalMs;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "plugento-scheduled-tasks");
@@ -34,9 +35,11 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     });
 
     public ScheduledTaskScheduler(ScheduledTaskMapper taskMapper, ChatApi chatApi,
+            TriggerDispatchApi triggerDispatch,
             @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
         this.chatApi = chatApi;
+        this.triggerDispatch = triggerDispatch;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -71,8 +74,8 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
                 continue; // 另一个副本已先 claim
             }
             try {
-                RunView started = chatApi.startRun(
-                        task.workspaceId, task.createdBy, task.sessionId, task.prompt, List.of(), null);
+                RunView started = triggerDispatch.startRun(
+                        task.workspaceId, task.createdBy, task.sessionId, task.prompt, "scheduled-task");
                 fired++;
                 recordTerminalResult(task, started, now);
             } catch (NotFoundException e) {

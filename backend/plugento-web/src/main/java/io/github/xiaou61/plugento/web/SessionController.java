@@ -27,6 +27,10 @@ public class SessionController {
 
     public record StartRunRequest(String content, java.util.List<Long> attachmentIds, String skillKey) {}
 
+    public record RewindRequest(Long eventId) {}
+
+    public record ForkRequest(Long throughEventId) {}
+
     private final ChatApi chatApi;
 
     public SessionController(ChatApi chatApi) {
@@ -49,10 +53,52 @@ public class SessionController {
         return chatApi.listSessions(user.workspaceId(), user.userId(), PageQuery.of(page, size));
     }
 
+    @GetMapping("/search")
+    public PageResult<SessionView> search(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return chatApi.searchSessions(user.workspaceId(), user.userId(), q, PageQuery.of(page, size));
+    }
+
     @GetMapping("/{sessionId}")
     public SessionDetail get(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long sessionId) {
         return chatApi.getSession(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    @AuditAction(action = "session.context.reset", description = "清空会话上下文", targetType = "session")
+    @PostMapping("/{sessionId}/context/reset")
+    public SessionDetail resetContext(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId) {
+        return chatApi.resetContext(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    @AuditAction(action = "session.compact", description = "压缩会话上下文", targetType = "session")
+    @PostMapping("/{sessionId}/compact")
+    public SessionDetail compact(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId) {
+        return chatApi.compactSession(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    @AuditAction(action = "session.rewind", description = "回退会话到指定事件", targetType = "session")
+    @PostMapping("/{sessionId}/rewind")
+    public SessionDetail rewind(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) RewindRequest request) {
+        if (request == null || request.eventId() == null) {
+            throw new IllegalArgumentException("缺少 eventId");
+        }
+        return chatApi.rewindSession(user.workspaceId(), user.userId(), sessionId, request.eventId());
+    }
+
+    @AuditAction(action = "session.fork", description = "分叉会话", targetType = "session")
+    @PostMapping("/{sessionId}/fork")
+    public SessionView fork(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) ForkRequest request) {
+        return chatApi.forkSession(user.workspaceId(), user.userId(), sessionId,
+                request == null ? null : request.throughEventId());
     }
 
     @AuditAction(action = "session.delete", description = "删除会话", targetType = "session")

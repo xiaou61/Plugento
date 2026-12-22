@@ -7,12 +7,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 企业微信互动确认过期扫描：超时未确认的待确认项自动按拒绝处理并通知用户。 */
+/** 企业微信互动确认过期扫描：超时未确认的待确认项自动按拒绝处理并通知用户（模块运行时关闭时静默处理）。 */
 @Component
-@ConditionalOnProperty(prefix = "plugento.wecom-channel", name = "enabled", havingValue = "true")
 public class WeComConfirmationExpiryScanner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(WeComConfirmationExpiryScanner.class);

@@ -82,14 +82,16 @@ public class ToolGatewayImpl implements ToolGateway {
         if (run == null) {
             return new ToolResult(call.id(), "Run 不存在", true, List.of());
         }
-        var resolvedOpt = toolRegistry.resolve(call.name());
+        var resolvedOpt = toolRegistry.resolve(call.name(), workspaceId);
         if (resolvedOpt.isEmpty()) {
             return new ToolResult(call.id(), "未知工具：" + call.name(), true, List.of());
         }
         ToolRegistry.Resolved resolved = resolvedOpt.get();
         if (run.agentProfileId != null) {
             var agentProfile = agentProfileMapper.findById(run.agentProfileId, workspaceId).orElse(null);
-            if (!AgentProfileService.pluginAllowed(agentProfile, resolved.registration().extensionId())) {
+            boolean allowed = !toolRegistry.requiresPluginGrant(resolved.registration())
+                    || AgentProfileService.pluginAllowed(agentProfile, resolved.registration().extensionId());
+            if (!allowed) {
                 return new ToolResult(call.id(),
                         "当前 Agent 未授权调用该插件工具（TOOL_NOT_ALLOWED）：" + call.name(), true, List.of());
             }
@@ -164,7 +166,8 @@ public class ToolGatewayImpl implements ToolGateway {
         try {
             ToolProvider provider = resolved.registration().provider();
             ToolResult raw = provider.invoke(call.name(), call.argumentsJson(),
-                    new ToolInvocationContext(workspaceId, run.sessionId, runId, call.id(), userId(run), null));
+                    new ToolInvocationContext(workspaceId, run.sessionId, runId, call.id(), userId(run), null,
+                            run.agentProfileId));
             List<ArtifactRef> artifacts = raw.artifacts();
             if (!raw.error() && !artifacts.isEmpty()) {
                 artifacts = artifactCollector.collect(workspaceId, run.sessionId, runId, artifacts);

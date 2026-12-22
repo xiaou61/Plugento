@@ -1,6 +1,6 @@
 # 10 · MCP 网关接入下的插件规范（草案）
 
-> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围与 Redis 多实例共享状态均已实现） · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围与 Redis 多实例共享状态均已实现） · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 > 架构图：[mcp-gateway-architecture.svg](../architecture/diagrams/mcp-gateway-architecture.svg) · 调用流程：[mcp-gateway-call-flow.svg](../architecture/diagrams/mcp-gateway-call-flow.svg)
 > 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)
 
@@ -242,7 +242,7 @@
   - 存储：SQLite `mcp_servers`（含 `tools_json` 缓存、`last_error`）与 `mcp_call_logs`（元数据、耗时、错误、产物名，不存正文）。
   - 产物上传回调：网关解析 `structuredContent.artifacts[{file|dataBase64,name,contentType}]`，stdio 从托管产物目录读取文件、远程 HTTP 用 base64；调用 `PLUGENTO_MCP_GATEWAY_CALLBACK_URL` multipart 上传（字段 `workspaceId/sessionId/runId/toolCallId/serverRef/tool/name/contentType/file`，Bearer `PLUGENTO_MCP_GATEWAY_CALLBACK_TOKEN`），回调返回 `{file,name}` 改写结果并清理临时文件；未配置或失败 → 该次调用 `isError=true`（「产物上传失败」）。Plugento 接收端点见下方 P1 记录。
   - 环境变量与部署说明见 `spec/operations/security-and-config.md` §5.5、`.env.example` 与 `mcp-gateway/README.md`。
-- **Plugento 侧**：`McpGatewayConfiguration` / `McpGatewayProperties` / `McpGatewayAdminProxyController`（能力 `mcp-gateway`、代理 `/api/v1/admin/mcp-gateway/**`、白名单 `overview/servers*/calls*`、写操作审计 `mcp-gateway.config`）；`application.yml` 新增 `plugento.mcp-gateway.enabled/base-url/token`；管理端新增与「路由网关」同级的「MCP 网关」菜单与基础管理页（`frontend/apps/admin/src/McpGatewayPanel.tsx`）。
+- **Plugento 侧**：`McpGatewayConfiguration` / `McpGatewayProperties` / `McpGatewayAdminProxyController`（能力 `mcp-gateway`、代理 `/api/v1/admin/mcp-gateway/**`、白名单 `overview/servers*/calls*`、写操作审计 `mcp-gateway.config`）；`application.yml` 新增 `plugento.mcp-gateway.enabled/base-url/token`；管理端新增与「路由网关」同级的「MCP 网关」菜单与基础管理页（`frontend/apps/admin/src/features/mcp-gateway/McpGatewayPanel.tsx` + 路由懒加载 `McpGatewayPage.tsx`）。
 - **测试与 CI**：`mcp-gateway` Go 测试（鉴权/CRUD/托管 stdio/HTTP MCP/产物回调）、`McpGatewayAdminProxyIntegrationTest`；CI 新增 `mcp-gateway` job。
 - **P1 Plugento 适配（2026-12-21 已实现）**：
   - 清单与校验：`ExtensionManager` 解析 `mcp`（`transport=gateway`、`serverRef`、`tools` 白名单或 `"*"`、`timeoutSeconds`）与 `skills[].tools`；`mcp` 与 `runtime` 互斥、仅 `tool-plugin` 可用、网关模式禁止 `config[].type=secret`。

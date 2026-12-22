@@ -1,0 +1,8 @@
+node_modules
+dist
+pnpm-lock.yaml
+gateway/internal/web/dist
+e2e
+
+# 既有大型面板，迁移自 src/McpGatewayPanel.tsx；后续单独格式化以免重命名 diff 过大
+apps/admin/src/features/mcp-gateway/McpGatewayPanel.tsx

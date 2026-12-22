@@ -228,6 +228,41 @@ class ChatFlowIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("运行失败时已流出的部分回答仍落库，用户可查看且下一轮上下文不丢")
+    void failedRunKeepsPartialAssistantText() throws Exception {
+        slotRegistry.register(SlotType.MODEL_PROVIDER, "test-stub", ModelProvider.class, new ModelProvider() {
+            @Override
+            public void stream(ModelRequest request, ModelEndpoint endpoint, Consumer<ModelChunk> onChunk) {
+                onChunk.accept(new ModelChunk("先检查一下目录结构", List.of(), false, null, null));
+                throw new IllegalStateException("model boom");
+            }
+        });
+        HttpResponse<String> login = postJson("/api/v1/auth/login",
+                Map.of("username", "admin", "password", "plugento-dev"), null);
+        assertThat(login.statusCode()).isEqualTo(200);
+        String access = login.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        HttpResponse<String> created = postJson("/api/v1/sessions", Map.of("title", "失败保留部分输出"), access);
+        assertThat(created.statusCode()).isEqualTo(200);
+        long sessionId = JSON.readTree(created.body()).get("id").asLong();
+        try {
+            HttpResponse<String> started = postJson("/api/v1/sessions/" + sessionId + "/runs",
+                    Map.of("content", "开始任务"), access);
+            assertThat(started.statusCode()).isEqualTo(200);
+            long runId = JSON.readTree(started.body()).get("id").asLong();
+            String status = TraceTestSupport.awaitQuery(jdbcTemplate,
+                    "SELECT status FROM runs WHERE id = ? AND status = 'FAILED' LIMIT 1", runId);
+            assertThat(status).isEqualTo("FAILED");
+            JsonNode messages = JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body()).get("messages");
+            assertThat(messages.size()).isEqualTo(2);
+            assertThat(messages.get(0).get("role").asText()).isEqualTo("USER");
+            assertThat(messages.get(1).get("role").asText()).isEqualTo("ASSISTANT");
+            assertThat(messages.get(1).get("content").asText()).isEqualTo("先检查一下目录结构");
+        } finally {
+            assertThat(delete("/api/v1/sessions/" + sessionId, access).statusCode()).isEqualTo(204);
+        }
+    }
+
     private HttpResponse<String> postJson(String path, Object body, String token) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path))
                 .timeout(Duration.ofSeconds(20))

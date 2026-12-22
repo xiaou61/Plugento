@@ -5,10 +5,13 @@ import io.github.xiaou61.plugento.external.persistence.ExternalAgentRow;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * 外部 Agent 进程启动器：LOCAL 为受信任本机模式，DOCKER 为推荐的隔离沙箱模式。
@@ -17,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 public final class SandboxLauncher {
 
     public static final String CONTAINER_WORKDIR = "/workspace";
+    /** 底座会话文件（~/.claude、~/.codex、~/.pi）都写在容器 HOME，挂到 /root 才能跨 Run 保留。 */
+    public static final String CONTAINER_HOME = "/root";
 
     private final ExternalAgentProperties properties;
 
@@ -24,12 +29,25 @@ public final class SandboxLauncher {
         this.properties = properties;
     }
 
-    public Path workspaceDir(long workspaceId, long sessionId) {
-        Path base = Path.of(properties.workspaceDir()).toAbsolutePath().normalize();
+    private Path workspacePath(Path base, long workspaceId, long sessionId) {
         Path dir = base.resolve("ws-" + workspaceId).resolve("s-" + sessionId).normalize();
         if (!dir.startsWith(base)) {
             throw new IllegalStateException("非法的工作目录路径");
         }
+        return dir;
+    }
+
+    private Path statePath(Path base, long workspaceId, long sessionId) {
+        Path dir = base.resolve("ws-" + workspaceId).resolve("agent-state").resolve("s-" + sessionId).normalize();
+        if (!dir.startsWith(base)) {
+            throw new IllegalStateException("非法的 Agent 状态目录路径");
+        }
+        return dir;
+    }
+
+    public Path workspaceDir(long workspaceId, long sessionId) {
+        Path base = Path.of(properties.workspaceDir()).toAbsolutePath().normalize();
+        Path dir = workspacePath(base, workspaceId, sessionId);
         try {
             Files.createDirectories(dir);
             return dir;
@@ -38,7 +56,46 @@ public final class SandboxLauncher {
         }
     }
 
-    public Launched launch(ExternalAgentRow row, List<String> command, Path workspaceDir, long runId,
+    /** 删除会话对应的外部工作区和底座状态目录（会话删除时调用）。 */
+    public void deleteSessionDirs(long workspaceId, long sessionId) {
+        Path base = Path.of(properties.workspaceDir()).toAbsolutePath().normalize();
+        for (Path target : List.of(workspacePath(base, workspaceId, sessionId), statePath(base, workspaceId, sessionId))) {
+            if (!Files.exists(target)) {
+                continue;
+            }
+            try (Stream<Path> walk = Files.walk(target)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                        // 尽力清理
+                    }
+                });
+            } catch (IOException ignored) {
+                // 尽力清理
+            }
+        }
+    }
+
+    /** 每个会话独立的底座 HOME 状态目录（挂载为容器 /root），用于 ACP 会话恢复。 */
+    public Path stateDir(long workspaceId, long sessionId) {
+        Path base = Path.of(properties.workspaceDir()).toAbsolutePath().normalize();
+        Path dir = statePath(base, workspaceId, sessionId);
+        try {
+            Files.createDirectories(dir);
+            try {
+                // 底座可能把 provider 密钥写进 ~/.codex 等配置，状态目录仅限宿主属主访问
+                Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+            } catch (UnsupportedOperationException ignored) {
+                // 非 POSIX 文件系统跳过权限收紧
+            }
+            return dir;
+        } catch (IOException e) {
+            throw new IllegalStateException("无法创建外部 Agent 状态目录：" + e.getMessage(), e);
+        }
+    }
+
+    public Launched launch(ExternalAgentRow row, List<String> command, Path workspaceDir, Path stateDir, long runId,
             Map<String, String> env) {
         if (command == null || command.isEmpty()) {
             throw new IllegalArgumentException("外部 Agent 启动命令为空");
@@ -47,7 +104,7 @@ public final class SandboxLauncher {
                 ? properties.defaultSandboxMode() : row.sandboxMode.trim().toUpperCase();
         try {
             if ("DOCKER".equals(mode)) {
-                return launchDocker(row, command, workspaceDir, runId, env);
+                return launchDocker(row, command, workspaceDir, stateDir, runId, env);
             }
             return launchLocal(command, workspaceDir, env);
         } catch (IOException e) {
@@ -74,8 +131,8 @@ public final class SandboxLauncher {
         return new Launched(builder.start(), workspaceDir.toAbsolutePath().toString(), false, null, null);
     }
 
-    private Launched launchDocker(ExternalAgentRow row, List<String> command, Path workspaceDir, long runId,
-            Map<String, String> env) throws IOException {
+    private Launched launchDocker(ExternalAgentRow row, List<String> command, Path workspaceDir, Path stateDir,
+            long runId, Map<String, String> env) throws IOException {
         String image = row.sandboxImage == null ? "" : row.sandboxImage.trim();
         if (image.isEmpty()) {
             throw new IllegalArgumentException("DOCKER 沙箱模式需要为连接器配置沙箱镜像（sandboxImage）");
@@ -93,6 +150,8 @@ public final class SandboxLauncher {
         args.add(CONTAINER_WORKDIR);
         args.add("--volume");
         args.add(workspaceDir.toAbsolutePath() + ":" + CONTAINER_WORKDIR + ":rw");
+        args.add("--volume");
+        args.add(stateDir.toAbsolutePath() + ":" + CONTAINER_HOME + ":rw");
         args.add("--network");
         args.add(properties.dockerNetwork());
         args.add("--cpus");

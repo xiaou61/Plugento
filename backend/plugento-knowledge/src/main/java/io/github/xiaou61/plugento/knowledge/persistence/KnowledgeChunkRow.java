@@ -17,4 +17,5 @@ public class KnowledgeChunkRow {
     public Instant createdAt;
     public String documentName;
     public Double score;
+    public Boolean hasEmbedding;
 }

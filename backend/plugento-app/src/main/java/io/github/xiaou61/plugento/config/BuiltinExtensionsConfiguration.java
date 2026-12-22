@@ -22,6 +22,7 @@ import io.github.xiaou61.plugento.kernel.api.model.ModelProvider;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.telemetry.TelemetryExporter;
+import io.github.xiaou61.plugento.kernel.api.tool.ModuleToolProvider;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trigger.TriggerProvider;
 import io.github.xiaou61.plugento.kernel.api.ui.UiHost;
@@ -105,6 +106,7 @@ public class BuiltinExtensionsConfiguration {
             UiHost uiHost,
             ExtensionConfigProvider extensionConfigProvider,
             ObjectProvider<McpGatewayClient> mcpGatewayClientProvider,
+            List<ModuleToolProvider> moduleToolProviders,
             @Value("${plugento.files.artifacts-dir:data/artifacts}") String artifactsDir,
             @Value("${plugento.acp.command:}") String acpCommand) {
         return args -> {
@@ -183,6 +185,10 @@ public class BuiltinExtensionsConfiguration {
             }
 
             String artifactRoot = Path.of(artifactsDir).toAbsolutePath().normalize().toString();
+            for (ModuleToolProvider provider : moduleToolProviders) {
+                toolRegistry.register(provider.extensionId(), provider.trustLevel(), provider);
+                log.info("已注册模块工具：{}（{} 个工具）", provider.extensionId(), provider.listTools().size());
+            }
             List<ExtensionManager.LoadedPlugin> plugins = extensionManager.loadPlugins();
             for (ExtensionManager.LoadedPlugin plugin : plugins) {
                 if (plugin.manifest().kind() != ExtensionKind.TOOL_PLUGIN) {

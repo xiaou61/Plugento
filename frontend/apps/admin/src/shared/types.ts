@@ -1,0 +1,79 @@
+/** 跨 feature / legacy 页面共享的 Admin 领域类型（Phase 2 随 feature 迁移后逐步收口到 @plugento/core）。 */
+export type AuditLogView = {
+  id: number;
+  actorId: number | null;
+  actorUsername: string | null;
+  actorDisplayName: string | null;
+  actorRole: string | null;
+  action: string;
+  description: string;
+  httpMethod: string | null;
+  path: string | null;
+  targetType: string | null;
+  targetId: string | null;
+  statusCode: number | null;
+  success: boolean;
+  errorMessage: string | null;
+  requestJson: string | null;
+  changesJson: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+};
+
+export type ExternalAgentView = {
+  id: number;
+  runtimeKey: string;
+  name: string;
+  icon: string;
+  category: string;
+  description: string;
+  protocol: string;
+  command: string[];
+  sandboxMode: string;
+  sandboxImage: string | null;
+  permissionMode: string;
+  env: Record<string, string>;
+  secretKeys: string[];
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** 扩展/插件管理视图（extensions 与 agents 插件选择共用）。 */
+export type ExtensionView = {
+  id: string;
+  name: string;
+  version: string;
+  kind: string;
+  description: string;
+  trustLevel: string;
+  enabled: boolean;
+  runtimeState: string;
+  builtin: boolean;
+  serverRef?: string | null;
+  removable?: boolean;
+};
+
+/** 技能管理视图（skills 与 agents 技能选择共用）。 */
+export type SkillAdminView = {
+  id: number | null;
+  key: string;
+  name: string;
+  description: string;
+  promptMd: string;
+  enabled: boolean;
+  builtin: boolean;
+  createdAt: string | null;
+};
+
+/** 知识库视图（knowledge 与 agents 知识库选择共用）。 */
+export type KnowledgeBaseView = {
+  id: number;
+  key: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};

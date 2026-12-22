@@ -122,6 +122,10 @@ class WeComChannelIntegrationTest {
             assertThat(channel.statusCode()).isEqualTo(200);
             assertThat(channel.body()).contains(CHANNEL_KEY).contains("\"hasCallbackToken\":true")
                     .doesNotContain(CALLBACK_TOKEN).doesNotContain(AES_KEY);
+            // 平台设置生效：确认超时改为 120 秒
+            assertThat(send("PUT", "/api/v1/admin/settings",
+                    Map.of("values", Map.of("wecom.confirmTimeoutSeconds", 120)), adminToken).statusCode())
+                    .isEqualTo(200);
 
             WeComCrypto crypto = new WeComCrypto(CALLBACK_TOKEN, AES_KEY, CORP_ID);
             String echostr = crypto.encrypt("hello-wecom");
@@ -144,6 +148,10 @@ class WeComChannelIntegrationTest {
             assertThat(taskId).startsWith("cf_");
             assertThat(card.path("touser").asText()).isEqualTo("zhangsan");
             assertThat(card.path("template_card").path("card_type").asText()).isEqualTo("button_interaction");
+            Long timeoutSeconds = jdbcTemplate.queryForObject(
+                    "SELECT TIMESTAMPDIFF(SECOND, created_at, expires_at) FROM channel_confirmations "
+                            + "WHERE task_id = ?", Long.class, taskId);
+            assertThat(timeoutSeconds).isBetween(115L, 125L);
 
             assertThat(postCardEvent(crypto, "zhangsan", taskId, "button_0", "1700000003").statusCode())
                     .isEqualTo(200);
@@ -351,6 +359,8 @@ class WeComChannelIntegrationTest {
             }
             jdbcTemplate.update("DELETE FROM external_identities WHERE provider_kind = 'wecom' AND issuer = ?",
                     CORP_ID);
+            jdbcTemplate.update("DELETE FROM workspace_settings WHERE workspace_id = 1 "
+                    + "AND setting_key = 'wecom.confirmTimeoutSeconds'");
         } catch (RuntimeException ignored) {
             // 清理失败不阻塞测试结果
         }

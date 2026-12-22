@@ -29,9 +29,20 @@ export type Message = {
   createdAt: string;
 };
 
+export type SessionEvent = {
+  id: number;
+  runId: number | null;
+  seq: number;
+  type: string;
+  payload: string;
+  createdAt: string;
+};
+
 export type SessionDetail = {
   session: Session;
   messages: Message[];
+  events: SessionEvent[];
+  activeRunId: number | null;
 };
 
 export type Skill = {
@@ -55,6 +66,7 @@ export type Agent = {
   category: string;
   skillKeys: string[];
   pluginKeys?: string[] | null;
+  knowledgeBaseKeys?: string[] | null;
   protocol?: string | null;
   permissionMode?: string | null;
   sandboxMode?: string | null;
@@ -92,4 +104,17 @@ export type PageResult<T> = {
   total: number;
   page: number;
   size: number;
+};
+
+export type ModuleView = {
+  id: string;
+  name: string;
+  description: string;
+  capabilities: string[];
+  adminMenus: string[];
+};
+
+export type CapabilitiesView = {
+  capabilities: string[];
+  modules: ModuleView[];
 };

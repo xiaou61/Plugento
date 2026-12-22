@@ -27,6 +27,16 @@ public interface KnowledgeChunkMapper {
     int deleteByKb(@Param("kbId") long kbId, @Param("workspaceId") long workspaceId);
 
     @Select("""
+            SELECT id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor, content_hash,
+                   embedding_model, created_at, CASE WHEN embedding IS NULL THEN 0 ELSE 1 END AS hasEmbedding
+            FROM knowledge_chunks
+            WHERE workspace_id = #{workspaceId} AND document_id = #{documentId}
+            ORDER BY ordinal ASC, id ASC
+            """)
+    List<KnowledgeChunkRow> listByDocument(@Param("workspaceId") long workspaceId,
+            @Param("documentId") long documentId);
+
+    @Select("""
             <script>
             SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.token_count,
                    c.anchor, c.content_hash, c.embedding_model, c.created_at,

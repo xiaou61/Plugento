@@ -127,7 +127,6 @@ export function LoginShell({
   );
 }
 
-
 type SsoProvider = { key: string; kind: string; name: string };
 
 /** 企业账号登录入口：仅在管理端配置了启用的 OIDC / 企业微信身份提供方时显示。 */

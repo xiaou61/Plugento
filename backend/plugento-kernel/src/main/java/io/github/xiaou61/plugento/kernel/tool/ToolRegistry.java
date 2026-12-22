@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.tool;
 
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
+import io.github.xiaou61.plugento.kernel.api.tool.ModuleToolProvider;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** 工具提供者注册表：汇总所有已装插件提供的工具，并把 origin / 可信等级一起交给内核。 */
+/** 工具提供者注册表：汇总所有已装插件/模块提供的工具，并把 origin / 可信等级一起交给内核。 */
 @Component
 public class ToolRegistry {
 
@@ -78,30 +79,79 @@ public class ToolRegistry {
         return !disabled.contains(extensionId);
     }
 
+    /** 全部已启用工具（不按工作区功能开关/Agent 授权过滤，供管理端与测试展示）。 */
     public List<ToolDescriptor> listDescriptors() {
         List<ToolDescriptor> out = new ArrayList<>();
         for (Registration registration : registrations) {
             if (disabled.contains(registration.extensionId())) {
                 continue;
             }
-            try {
-                for (ToolDescriptor descriptor : registration.provider().listTools()) {
-                    out.add(new ToolDescriptor(
-                            descriptor.name(),
-                            descriptor.description(),
-                            descriptor.inputSchemaJson(),
-                            descriptor.readOnly(),
-                            descriptor.destructive(),
-                            descriptor.origin() == null ? registration.extensionId() : descriptor.origin()));
-                }
-            } catch (RuntimeException e) {
-                log.warn("读取插件工具失败：extension={}，原因={}", registration.extensionId(), e.getMessage());
-            }
+            out.addAll(descriptorsOf(registration));
         }
         return out;
     }
 
+    /** 指定工作区与 Agent 可用插件范围下，模型可见的工具集合（模块工具按运行时开关与自身授权规则过滤）。 */
+    public List<ToolDescriptor> listDescriptors(long workspaceId, List<String> allowedPlugins) {
+        List<ToolDescriptor> out = new ArrayList<>();
+        for (Registration registration : registrations) {
+            if (disabled.contains(registration.extensionId()) || !isAvailable(registration, workspaceId)) {
+                continue;
+            }
+            if (requiresPluginGrant(registration) && allowedPlugins != null
+                    && !allowedPlugins.contains(registration.extensionId())) {
+                continue;
+            }
+            out.addAll(descriptorsOf(registration));
+        }
+        return out;
+    }
+
+    private static List<ToolDescriptor> descriptorsOf(Registration registration) {
+        List<ToolDescriptor> out = new ArrayList<>();
+        try {
+            for (ToolDescriptor descriptor : registration.provider().listTools()) {
+                out.add(new ToolDescriptor(
+                        descriptor.name(),
+                        descriptor.description(),
+                        descriptor.inputSchemaJson(),
+                        descriptor.readOnly(),
+                        descriptor.destructive(),
+                        descriptor.origin() == null ? registration.extensionId() : descriptor.origin()));
+            }
+        } catch (RuntimeException e) {
+            log.warn("读取插件工具失败：extension={}，原因={}", registration.extensionId(), e.getMessage());
+        }
+        return out;
+    }
+
+    public boolean requiresPluginGrant(Registration registration) {
+        if (registration.provider() instanceof ModuleToolProvider moduleProvider) {
+            return moduleProvider.requiresPluginGrant();
+        }
+        return true;
+    }
+
+    private static boolean isAvailable(Registration registration, long workspaceId) {
+        if (registration.provider() instanceof ModuleToolProvider moduleProvider) {
+            try {
+                return moduleProvider.available(workspaceId);
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public Optional<Resolved> resolve(String toolName) {
+        return resolveInternal(toolName, null);
+    }
+
+    public Optional<Resolved> resolve(String toolName, long workspaceId) {
+        return resolveInternal(toolName, workspaceId);
+    }
+
+    private Optional<Resolved> resolveInternal(String toolName, Long workspaceId) {
         if (toolName == null) {
             return Optional.empty();
         }
@@ -109,16 +159,21 @@ public class ToolRegistry {
             if (disabled.contains(registration.extensionId())) {
                 continue;
             }
-            if (toolName.startsWith(registration.extensionId() + "__")) {
-                try {
-                    for (ToolDescriptor descriptor : registration.provider().listTools()) {
-                        if (toolName.equals(descriptor.name())) {
-                            return Optional.of(new Resolved(registration, descriptor));
-                        }
+            if (workspaceId != null && !isAvailable(registration, workspaceId)) {
+                continue;
+            }
+            boolean moduleTool = registration.provider() instanceof ModuleToolProvider;
+            if (!moduleTool && !toolName.startsWith(registration.extensionId() + "__")) {
+                continue;
+            }
+            try {
+                for (ToolDescriptor descriptor : registration.provider().listTools()) {
+                    if (toolName.equals(descriptor.name())) {
+                        return Optional.of(new Resolved(registration, descriptor));
                     }
-                } catch (RuntimeException e) {
-                    log.warn("解析工具失败：extension={}，原因={}", registration.extensionId(), e.getMessage());
                 }
+            } catch (RuntimeException e) {
+                log.warn("解析工具失败：extension={}，原因={}", registration.extensionId(), e.getMessage());
             }
         }
         return Optional.empty();

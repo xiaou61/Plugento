@@ -1,6 +1,6 @@
 # 05 · 多 Agent、技能与市场
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 
 ## 1. 模型
 
@@ -100,8 +100,8 @@ Agent 只有一种实体——`AgentProfile`；每个 Agent 通过 `runtime_kind
 
 - **创建/编辑 Agent**：管理端「Agent 市场」新建或编辑弹窗提供「运行底座」下拉：`自建（Plugento 内置 Harness）` + 当前工作区已启用的运行底座（内置 Claude Code / Codex / Pi）。选择外部底座时隐藏模型配置/技能组合/系统提示词（这些字段不生效），Agent 的图标/名称/分类/简介/默认/启停仍然有效；`AgentProfileService` 校验 `runtimeKind`（`NATIVE` 或 `^[a-z0-9][a-z0-9-]*$`），非 `NATIVE` 时允许 `systemPrompt` 为空。
 - **运行底座配置（`agent_runtimes`）**：`runtimeKey`、名称/图标/分类/简介、`protocol=ACP`、`command_json`（容器内启动命令）、`sandboxMode`（默认 `DOCKER`；`LOCAL` 仅供内部/测试）、`sandboxImage`（默认 `plugento-agent-runtime:latest`，镜像定义见 `docker/agent-runtime/`）、`permissionMode(READ_ONLY/WORKSPACE_WRITE/FULL_AUTO)`、`env`（非密钥）、`secretEnv`（AES-256-GCM 加密，只返回 `secretKeys`）、`enabled`。模块开启后首次访问自动为工作区补齐三个内置底座（默认启用、Docker 沙箱、默认镜像、`FULL_AUTO`）：`claude-code`（容器内命令 `plugento-claude-acp.sh`，镜像内 OpenClaude + `@zed-industries/claude-code-acp`，通过 `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/openclaude` 接入 OpenAI 兼容接口）、`codex`（`plugento-codex-acp.sh`，写 `~/.codex/config.toml` 走 Responses API）、`pi`（`plugento-pi-acp.sh`，写 `~/.pi/agent/models.json` 与 `settings.json`）。三者都读取 `OPENAI_BASE_URL` / `OPENAI_MODEL`（env）与 `OPENAI_API_KEY`（secretEnv），由管理员在「运行底座」页填写。
-- **会话与运行**：会话只绑定 `agentProfileId`；创建会话时若 Agent 的 `runtimeKind` 非 `NATIVE`，内核通过 `AgentExecutionPort.supports/isAvailable` 检查对应底座是否启用，未启用返回 400。`runs`/`sessions` 的 `agent_kind` 记录运行底座 kind（`NATIVE` 或 `claude-code` 等）。运行时 `ChatService` 注入 `List<AgentExecutionPort>`，按 `runtimeKind` 通用查找端口（`NATIVE` 走内置 Harness，其他交给外部模块）；每个 Run 在独立会话工作区复制上传附件，按历史消息拼装 prompt，经 ACP stdio 与底座通信：`session/update` 文本映射为 `message.delta`/最终消息，`tool_call` 映射为 `tool.started`/`tool.finished` 卡片；`session/request_permission` 按权限档自动答复（`READ_ONLY` 仅读类，`WORKSPACE_WRITE` 允许读/改/删/移动，`FULL_AUTO` 全允许）。外部底座 Run 不使用工作台技能与工具确认卡，权限边界由权限档 + Docker 沙箱兜底。
-- **Docker 云端沙箱**：目前外部底座统一通过服务端 Docker 执行（`docker run --rm -i`、只挂载工作区到 `/workspace`、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、仅通过 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`）；取消/超时杀进程树并 `docker rm -f` 容器；超时默认 600 秒。`LOCAL` 模式仅保留给内部测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供该选项。
+- **会话与运行**：会话只绑定 `agentProfileId`；创建会话时若 Agent 的 `runtimeKind` 非 `NATIVE`，内核通过 `AgentExecutionPort.supports/isAvailable` 检查对应底座是否启用，未启用返回 400。`runs`/`sessions` 的 `agent_kind` 记录运行底座 kind（`NATIVE` 或 `claude-code` 等）。运行时 `ChatService` 注入 `List<AgentExecutionPort>`，按 `runtimeKind` 通用查找端口（`NATIVE` 走内置 Harness，其他交给外部模块）；每个 Run 在独立会话工作区复制上传附件，经 ACP stdio 与底座通信：首次运行 `session/new`，之后按 `external_agent_sessions` 映射（会话 + 运行底座 key）在底座声明 `agentCapabilities.loadSession` 时调用 `session/load` 恢复既有 ACP 会话（重放的历史 `session/update` 不映射到工作台），且只发送本轮用户消息；底座拒绝恢复（`ACP error`）或会话文件缺失时回退 `session/new`，由内核从会话事件流（`session_events`）按上下文预算重建降级 prompt（`AgentExecutionRequest.fallbackPrompt`），记录 `NOTICE(reset)`；恢复成功记录 `NOTICE(resume)`；新建/恢复得到的 ACP sessionId 都写回映射。`session/update` 文本映射为 `message.delta`/最终消息，`agent_thought_chunk` 映射为 `thought.delta`，`plan` 映射为 `plan.updated`，`tool_call`/`tool_call_update` 映射为 `tool.started`/`tool.finished`（含截断输出），并全部持久化为会话事件（`THOUGHT`/`PLAN`/`TOOL_CALL`/`TOOL_RESULT`）；`session/request_permission` 按权限档自动答复（`READ_ONLY` 仅读类，`WORKSPACE_WRITE` 允许读/改/删/移动，`FULL_AUTO` 全允许）。外部底座 Run 不使用工作台技能与工具确认卡，权限边界由权限档 + Docker 沙箱兜底。同一会话串行：已有未终态 Run 时新消息入队为 `QUEUED`，当前 Run 终态（含失败/取消）后自动拉起下一条；清空/压缩上下文与回退会调用 `AgentExecutionPort.resetSession` 丢弃 ACP 绑定，删除会话调用 `deleteSession` 清理映射与工作区/状态目录。见 [ADR-0028](../adr/ADR-0028-external-agent-acp-session-resume.md) 与 [ADR-0030](../adr/ADR-0030-session-journal-and-context-lifecycle.md)。
+- **Docker 云端沙箱**：目前外部底座统一通过服务端 Docker 执行（`docker run --rm -i`、挂载工作区到 `/workspace`、挂载每会话持久状态目录 `ws-<id>/agent-state/s-<sessionId>` 到容器 `/root` 以保留 `~/.claude`/`~/.codex`/`~/.pi` 会话文件（宿主目录 0700）、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、仅通过 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`）；取消/超时杀进程树并 `docker rm -f` 容器（超时先发 ACP `session/cancel` 给 1.5s 落盘宽限再销毁，终态事件在容器销毁后上报）；超时默认 1800 秒（`PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS` 可覆盖）。`LOCAL` 模式仅保留给内部测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供该选项。
 - **工作台**：`/api/v1/agents` 返回 `AgentCatalogItem`（`runtimeKind=NATIVE` 时 `kind=NATIVE`，否则 `kind=EXTERNAL` 且带 `runtimeKind`）；外部底座的 Agent 在选择器和卡片显示「外部」标签，顶栏展示 `外部 Agent · 底座：<runtimeKind>`，隐藏技能选择并提示由 Docker 云端沙箱独立执行；消息、工具卡片、SSE、Run 记录与追踪沿用统一外壳。
 - **管理端**：「能力接入」分组下按开关显示「运行底座」页：运行底座分页（名称/Key、协议与沙箱、权限档、命令/镜像、状态、编辑/删除），可编辑 Docker 镜像、容器内启动命令、env/secretEnv、权限档与启停；审计动作 `external.install/create/update/delete`。
 
@@ -109,5 +109,5 @@ Agent 只有一种实体——`AgentProfile`；每个 Agent 通过 `runtime_kind
 
 - 不删除仍被会话/运行引用的 Agent 时，运行期回退默认 Agent，不阻断历史读取。
 - 模板为代码内置常量；后续“市场”扩展（远程仓库、安装来源签名、技能依赖工具校验）需另立 ADR。
-- 外部运行底座暂不写回工作区生成的产物文件到工作台 Artifacts 列表，也不做多轮 ACP 会话恢复（每次 Run 基于会话历史重新建 ACP 会话）；后续可按底座能力声明补齐。
+- 外部运行底座暂不写回工作区生成的产物文件到工作台 Artifacts 列表；多轮记忆通过 `external_agent_sessions` 映射 + `session/load` 恢复底座自身会话实现（见 [ADR-0028](../adr/ADR-0028-external-agent-acp-session-resume.md)），底座不支持或会话缺失时回退为事件流重建的降级 prompt；清空/压缩/回退/删除会话会清理 ACP 绑定，删除会话同时清理工作区与状态目录。
 - 技能只影响提示词，不授予工具权限；工具权限仍由插件信任等级 + PolicyProvider 决定。

@@ -1,7 +1,7 @@
 {
   "name": "@plugento/admin",
   "private": true,
-  "version": "0.0.1-rc.1",
+  "version": "0.0.1-rc.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,9 @@
     "react-dom": "^19.0.0",
     "@plugento/core": "workspace:*",
     "@plugento/ui": "workspace:*",
-    "@plugento/gateway-admin": "workspace:*"
+    "@plugento/gateway-admin": "workspace:*",
+    "@plugento/app-kit": "workspace:*",
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

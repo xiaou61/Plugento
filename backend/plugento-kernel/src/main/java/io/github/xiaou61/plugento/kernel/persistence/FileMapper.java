@@ -46,4 +46,12 @@ public interface FileMapper {
             """)
     int attachToRun(@Param("id") long id, @Param("workspaceId") long workspaceId,
             @Param("sessionId") long sessionId, @Param("runId") long runId);
+
+    @Select("""
+            SELECT id, workspace_id, session_id, run_id, kind, name, mime_type, size,
+                   sha256, storage_key, created_at
+            FROM files WHERE run_id = #{runId} AND workspace_id = #{workspaceId} AND kind = 'UPLOAD'
+            ORDER BY id ASC
+            """)
+    List<FileRow> listUploadsByRun(@Param("runId") long runId, @Param("workspaceId") long workspaceId);
 }

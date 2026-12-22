@@ -24,6 +24,9 @@ public interface KnowledgeDocumentMapper {
     @Select("SELECT COUNT(*) FROM knowledge_documents WHERE workspace_id = #{workspaceId} AND kb_id = #{kbId}")
     long countByKb(@Param("workspaceId") long workspaceId, @Param("kbId") long kbId);
 
+    @Select("SELECT " + COLS + " FROM knowledge_documents WHERE status IN ('PENDING', 'PARSING', 'EMBEDDING')")
+    List<KnowledgeDocumentRow> listUnfinished();
+
     @Select("SELECT " + COLS + " FROM knowledge_documents WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<KnowledgeDocumentRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 

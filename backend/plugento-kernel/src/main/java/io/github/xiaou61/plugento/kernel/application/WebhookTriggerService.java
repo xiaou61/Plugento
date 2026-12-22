@@ -6,12 +6,13 @@ import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.admin.WebhookTriggerApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
-import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.common.RateLimitExceededException;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
+import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WebhookTriggerMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WebhookTriggerRow;
@@ -35,17 +36,20 @@ public class WebhookTriggerService implements WebhookTriggerApi {
 
     private final WebhookTriggerMapper mapper;
     private final SessionMapper sessionMapper;
-    private final ChatApi chatApi;
+    private final TriggerDispatchApi triggerDispatch;
     private final AuditLogApi auditLogApi;
     private final WebhookRateLimiter rateLimiter;
+    private final PlatformSettingsApi settingsApi;
 
-    public WebhookTriggerService(WebhookTriggerMapper mapper, SessionMapper sessionMapper, ChatApi chatApi,
-            AuditLogApi auditLogApi, WebhookRateLimiter rateLimiter) {
+    public WebhookTriggerService(WebhookTriggerMapper mapper, SessionMapper sessionMapper,
+            TriggerDispatchApi triggerDispatch, AuditLogApi auditLogApi, WebhookRateLimiter rateLimiter,
+            PlatformSettingsApi settingsApi) {
         this.mapper = mapper;
         this.sessionMapper = sessionMapper;
-        this.chatApi = chatApi;
+        this.triggerDispatch = triggerDispatch;
         this.auditLogApi = auditLogApi;
         this.rateLimiter = rateLimiter;
+        this.settingsApi = settingsApi;
     }
 
     @Override
@@ -78,6 +82,8 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         row.tokenPrefix = token.substring(0, 12);
         row.sessionId = sessionId;
         row.prompt = prompt;
+        row.rateLimitPerMinute = Boolean.TRUE.equals(input.usePlatformRateLimit()) || input.rateLimitPerMinute() == null
+                ? null : normalizeRateLimit(input.rateLimitPerMinute());
         row.enabled = input.enabled() == null || input.enabled();
         row.createdBy = userId;
         row.createdAt = now;
@@ -109,6 +115,11 @@ public class WebhookTriggerService implements WebhookTriggerApi {
                 throw new NotFoundException("会话不存在：" + input.sessionId());
             }
             row.sessionId = input.sessionId();
+        }
+        if (Boolean.TRUE.equals(input.usePlatformRateLimit())) {
+            row.rateLimitPerMinute = null;
+        } else if (input.rateLimitPerMinute() != null) {
+            row.rateLimitPerMinute = normalizeRateLimit(input.rateLimitPerMinute());
         }
         if (input.enabled() != null) {
             row.enabled = input.enabled();
@@ -144,10 +155,13 @@ public class WebhookTriggerService implements WebhookTriggerApi {
             prompt = prompt + "\n\n[Webhook 事件]\n" + Json.stringify(payload);
         }
         try {
-            if (!rateLimiter.tryAcquire(row.id)) {
+            int limitPerMinute = row.rateLimitPerMinute != null
+                    ? row.rateLimitPerMinute
+                    : settingsApi.getInt(row.workspaceId, "webhook.rateLimitPerMin");
+            if (!rateLimiter.tryAcquire(row.id, limitPerMinute)) {
                 throw new RateLimitExceededException("Webhook 触发过于频繁，请稍后再试");
             }
-            RunView run = chatApi.startRun(row.workspaceId, row.createdBy, row.sessionId, prompt, List.of(), null);
+            RunView run = triggerDispatch.startRun(row.workspaceId, row.createdBy, row.sessionId, prompt, "webhook");
             markTriggeredQuietly(row.id, null);
             recordFireAudit(row, true, null, 200);
             return new WebhookTriggerRunResult(run.id(), run.status());
@@ -201,6 +215,13 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         return 500;
     }
 
+    private static int normalizeRateLimit(int value) {
+        if (value < 0 || value > 600) {
+            throw new IllegalArgumentException("单触发器限流需在 0 到 600 之间（0 表示关闭限流）");
+        }
+        return value;
+    }
+
     private WebhookTriggerView toView(WebhookTriggerRow row) {
         return new WebhookTriggerView(
                 row.id,
@@ -208,6 +229,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
                 row.tokenPrefix,
                 row.sessionId,
                 row.prompt,
+                row.rateLimitPerMinute,
                 row.enabled == null || row.enabled,
                 row.createdBy,
                 row.lastTriggeredAt,
@@ -238,6 +260,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         out.put("name", row.name);
         out.put("sessionId", row.sessionId);
         out.put("prompt", row.prompt);
+        out.put("rateLimitPerMinute", row.rateLimitPerMinute);
         out.put("enabled", row.enabled);
         return out;
     }

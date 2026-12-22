@@ -1,7 +1,7 @@
 {
   "name": "@plugento/ui",
   "private": true,
-  "version": "0.0.1-rc.1",
+  "version": "0.0.1-rc.2",
   "type": "module",
   "exports": {
     ".": "./src/index.tsx",
@@ -11,7 +11,9 @@
     "@ant-design/icons": "^6.3.4",
     "@ant-design/pro-components": "^3.0.0",
     "@ant-design/x": "^2.10.0",
-    "antd": "^6.7.4"
+    "@ant-design/x-markdown": "2.10.0",
+    "antd": "^6.7.4",
+    "refractor": "^5.0.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",
@@ -21,5 +23,8 @@
   "peerDependencies": {
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
   }
 }

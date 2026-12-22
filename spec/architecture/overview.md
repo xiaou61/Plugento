@@ -1,6 +1,6 @@
 # 01 · 总体架构
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 
 ## 1. 架构图
 
@@ -14,7 +14,7 @@
 
 > 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`。
 
-## 2. 后端 12 个 Maven 模块
+## 2. 后端 14 个 Maven 模块
 
 坐标 `groupId=io.github.xiaou61`，基础包 `io.github.xiaou61.plugento.<module>`，Java 25 + Spring Boot 4.1.1。
 
@@ -30,7 +30,9 @@
 | `plugento-builtin-files` | `LocalFileStorage` | `common`、`kernel-api` | 无 |
 | `plugento-web` | REST/SSE 控制器、`AuthFilter`、`AuditLogInterceptor`、CORS、OTLP HTTP/gRPC、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
 | `plugento-extension-sdk-java` | Java 扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit | `common`、`kernel-api` | 无 |
-| `plugento-external-agent` | 可选外部 Agent 运行底座模块（默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、Docker 云端沙箱与测试用 LOCAL 沙箱、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 1 张：`agent_runtimes` |
+| `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、Docker 云端沙箱与测试用 LOCAL 沙箱、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 1 张：`agent_runtimes` |
+| `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
+| `plugento-knowledge` | 知识库与长期记忆模块（Bean 常驻，运行时开关 `features.knowledge` 默认关闭）：文档解析分块、关键词/向量混合检索、Embedding 配置、上下文增强（知识引用 + 会话纪要/长期记忆）、`KnowledgeApi`/`MemoryApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 7 张：`knowledge_bases`/`knowledge_documents`/`knowledge_chunks`/`run_knowledge_citations`/`embedding_profiles`/`session_summaries`/`agent_memories` |
 | `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移、`ModularityTest`、种子数据 | 全部模块 | 迁移脚本 |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
@@ -69,7 +71,9 @@
 
 Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工具，**不占用 14 个槽位**，由独立可选模块 `plugento-external-agent` 提供：
 
-- **模块注册表与能力清单**：可选模块启用时注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 对外返回能力集合与模块列表。前端只按能力清单渲染菜单/入口。
+- **模块注册表与能力清单**：可选模块注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`、可选功能开关 `featureKey`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 按当前工作区的功能开关（`workspace_settings` 的 `features.*`）过滤后返回能力集合与模块列表（见 [ADR-0023](../adr/ADR-0023-platform-runtime-settings.md)）。前端只按能力清单渲染菜单/入口。
+- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
+- **平台运行设置**：`plugento-kernel-api` 定义 `PlatformSettingsApi`，内核 `PlatformSettingsService` 以白名单定义（key、类型、范围、默认值、分组、说明）读写 `workspace_settings.value_json`，读取按「管理端覆盖 > 环境变量默认 > 代码默认」直读数据库并通过 `/api/v1/admin/settings` 暴露；写入校验类型/范围/交叉字段并记录审计 `settings.update`；当前驱动知识库/记忆/Webhook/企微参数与运行时开关。
 - **运行底座（Agent 的一种属性，不是独立 Agent）**：新建/编辑 Agent 时在「运行底座」选项里选择 `自建（NATIVE）` 或某个外部底座（内置 `claude-code` / `codex` / `pi`，可自定义）；外部底座由可选模块 `plugento-external-agent` 在 Docker 云端沙箱中执行。模块开启时自动为工作区补齐 3 个内置底座（默认启用、`sandbox_mode=DOCKER`、默认镜像 `plugento-agent-runtime:latest`（定义见 `docker/agent-runtime/`，内置 OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）、`FULL_AUTO`，可在管理端「运行底座」页修改命令/镜像/权限档/env/secretEnv）。
 - **开关**：`plugento.external-agents.enabled`（默认 `false`）；关闭时不注册该模块 Bean/Mapper/PlatformModule，`/api/v1/admin/external-agents/**` 返回 404，能力清单不含 `external-agents`，管理端不显示「运行底座」菜单，Agent 的运行底座只能选 `NATIVE`；模块开启时注册 `PlatformModule`（id `external-agents`，能力 `external-agents`，管理菜单 `external`）。
 - **泛化执行端口**：`kernel-api` 定义 `AgentExecutionPort`（`supports(kind)`、`isAvailable(workspaceId, kind)`、`start(AgentExecutionRequest, HarnessEventSink)`）与 `AgentCatalogContributor`（预留的目录贡献端口，当前外部模块不贡献独立 Agent）。`AgentProfile.runtime_kind` 决定运行底座：`NATIVE` 走内核默认 Harness 链路，其他值（如 `claude-code` / `codex` / `pi` 或自定义底座 key）由 `ChatService` 通用查找支持该 kind 的 `AgentExecutionPort` 启动；内核不引用任何具体可选模块类型。`AgentController` 返回 `AgentCatalogItem`（`kind=NATIVE/EXTERNAL`、`runtimeKind`），并聚合可选 `AgentCatalogContributor`。外部模块仍提供 `ExternalAgentAdminApi` 给管理端。
@@ -97,6 +101,13 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 - **多实例共享状态（2026-12-21 已实现，[ADR-0021](../adr/ADR-0021-mcp-gateway-redis-shared-state.md)）**：配置 `PLUGENTO_MCP_GATEWAY_REDIS_URL` 后，Server 配置/workspace 凭据/OAuth 配置/调用日志存 Redis（`store.RedisStore`），实时事件经 Redis Pub/Sub 广播、管理端变更经 `control` 频道让各实例失效缓存客户端，限流/熔断/活跃调用数/OAuth 令牌缓存共享；留空时仍为单实例本地 SQLite + 进程内状态。
 
 目标规范见 [extensions/mcp-gateway-plugin-spec.md](../extensions/mcp-gateway-plugin-spec.md)（[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)），设计图见 [diagrams/mcp-gateway-architecture.svg](diagrams/mcp-gateway-architecture.svg) 与 [diagrams/mcp-gateway-call-flow.svg](diagrams/mcp-gateway-call-flow.svg)。
+
+### 3.4 上下文增强、统一预算与模块内置工具（rc.2，[ADR-0025](../adr/ADR-0025-knowledge-base-and-memory.md) / [ADR-0026](../adr/ADR-0026-context-budget-and-module-tools.md)）
+
+- **ContextAugmenter SPI**：`kernel-api` 定义 `ContextAugmenter`，`ChatService` 对 NATIVE Run 收集所有增强器（知识库检索、会话纪要与长期记忆），传入 `contextWindow`，结果拼入 system prompt 并写 Trace `context.augmented`；知识/记忆分别受 `min(3000,25%)`、`min(1000,10%)` token 预算限制。
+- **ContextBudget**：`ContextBudget.fitHistory` 按 `llm_profiles.context_window`（Agent 绑定优先，否则默认/128000）的 80% 裁剪历史，保留 system 与最新用户消息，结果写 Trace `context.budget` 与 `llm_request_json.contextBudget`；`HarnessRequest.contextWindow` 让 `DefaultHarnessEngine` 每步模型调用前再次裁剪完整消息列表（含工具结果，保留最新 assistant 工具调用对）并限制单个工具结果长度；外部运行底座不套用该窗口。
+- **模块内置工具**：`ModuleToolProvider`（`extensionId/trustLevel/available(workspaceId)/requiresPluginGrant`）由 `BuiltinExtensionsConfiguration` 注册进 `ToolRegistry`；`knowledge` 模块提供 `knowledge_search`（只读）与 `memory_save`（写个人记忆，走确认卡与 `memory.create` 审计），随 `features.knowledge` 开关动态可见，不写内核 if 分支。
+- **触发统一**：`TriggerDispatchApi` 统一 Webhook、定时任务、企业微信渠道发起 Run 的入口；公开 Webhook 入口在解析前限制 1MB 请求体。
 
 ## 4. 核心运行时链路
 

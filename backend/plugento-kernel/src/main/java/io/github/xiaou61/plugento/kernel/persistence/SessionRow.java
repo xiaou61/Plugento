@@ -11,6 +11,7 @@ public class SessionRow {
     public String agentKind;
     public Long externalRuntimeId;
     public String title;
+    public Long contextClearMessageId;
     public Instant createdAt;
     public Instant updatedAt;
 }

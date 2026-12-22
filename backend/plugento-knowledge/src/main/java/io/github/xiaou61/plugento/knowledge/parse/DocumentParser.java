@@ -19,8 +19,14 @@ import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.jsoup.Jsoup;
 
-/** 知识文档解析：按格式抽取带锚点（标题/页码/工作表）的文本片段。 */
+/** 知识文档解析：按格式抽取带锚点（标题/页码/工作表）的文本片段，并限制页数/行数/总字符数。 */
 public final class DocumentParser {
+
+    private static final int MAX_PDF_PAGES = 500;
+    private static final int MAX_XLSX_ROWS_PER_SHEET = 20000;
+    private static final int MAX_XLSX_COLS = 200;
+    private static final int MAX_DOCX_BLOCKS = 5000;
+    private static final int MAX_TOTAL_CHARS = 5_000_000;
 
     public record Section(String anchor, String text) {}
 
@@ -29,7 +35,7 @@ public final class DocumentParser {
     public static List<Section> parse(Path file, String fileName) throws IOException {
         String name = fileName == null ? file.getFileName().toString() : fileName;
         String ext = extension(name);
-        return switch (ext) {
+        List<Section> sections = switch (ext) {
             case "md", "markdown" -> parseMarkdown(Files.readString(file, StandardCharsets.UTF_8));
             case "txt", "log" -> List.of(new Section("正文", Files.readString(file, StandardCharsets.UTF_8)));
             case "csv" -> List.of(new Section("CSV", Files.readString(file, StandardCharsets.UTF_8)));
@@ -41,6 +47,18 @@ public final class DocumentParser {
             case "xlsx" -> parseXlsx(file);
             default -> throw new IllegalArgumentException("不支持的文档类型：" + ext + "（支持 md/txt/csv/json/html/pdf/docx/xlsx）");
         };
+        enforceTotalChars(sections);
+        return sections;
+    }
+
+    private static void enforceTotalChars(List<Section> sections) {
+        long total = 0;
+        for (Section section : sections) {
+            total += section.text() == null ? 0 : section.text().length();
+            if (total > MAX_TOTAL_CHARS) {
+                throw new IllegalArgumentException("文档解析文本超过上限（最多 " + MAX_TOTAL_CHARS + " 字符）");
+            }
+        }
     }
 
     private static String extension(String fileName) {
@@ -73,6 +91,9 @@ public final class DocumentParser {
         List<Section> sections = new ArrayList<>();
         try (PDDocument document = Loader.loadPDF(file.toFile())) {
             int pages = document.getNumberOfPages();
+            if (pages > MAX_PDF_PAGES) {
+                throw new IllegalArgumentException("PDF 页数超过上限（最多 " + MAX_PDF_PAGES + " 页）");
+            }
             for (int page = 1; page <= pages; page++) {
                 PDFTextStripper stripper = new PDFTextStripper();
                 stripper.setStartPage(page);
@@ -88,14 +109,21 @@ public final class DocumentParser {
 
     private static List<Section> parseDocx(Path file) throws IOException {
         StringBuilder text = new StringBuilder();
+        int blocks = 0;
         try (XWPFDocument document = new XWPFDocument(Files.newInputStream(file))) {
             for (XWPFParagraph paragraph : document.getParagraphs()) {
+                if (++blocks > MAX_DOCX_BLOCKS) {
+                    throw new IllegalArgumentException("Word 文档段落/表格行超过上限（最多 " + MAX_DOCX_BLOCKS + " 块）");
+                }
                 if (!paragraph.getText().isBlank()) {
                     text.append(paragraph.getText()).append('\n');
                 }
             }
             for (XWPFTable table : document.getTables()) {
                 for (var row : table.getRows()) {
+                    if (++blocks > MAX_DOCX_BLOCKS) {
+                        throw new IllegalArgumentException("Word 文档段落/表格行超过上限（最多 " + MAX_DOCX_BLOCKS + " 块）");
+                    }
                     List<String> cells = new ArrayList<>();
                     row.getTableCells().forEach(cell -> cells.add(cell.getText().trim()));
                     text.append(String.join(" | ", cells)).append('\n');
@@ -111,9 +139,15 @@ public final class DocumentParser {
             for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
                 Sheet sheet = workbook.getSheetAt(i);
                 StringBuilder text = new StringBuilder();
+                int rows = 0;
                 for (Row row : sheet) {
+                    if (++rows > MAX_XLSX_ROWS_PER_SHEET) {
+                        throw new IllegalArgumentException("工作表「" + sheet.getSheetName()
+                                + "」行数超过上限（最多 " + MAX_XLSX_ROWS_PER_SHEET + " 行）");
+                    }
+                    int lastCell = Math.min(row.getLastCellNum(), MAX_XLSX_COLS);
                     List<String> cells = new ArrayList<>();
-                    for (int c = 0; c < row.getLastCellNum(); c++) {
+                    for (int c = 0; c < lastCell; c++) {
                         Cell cell = row.getCell(c);
                         cells.add(cell == null ? "" : cell.toString().trim());
                     }

@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -22,4 +23,25 @@ public interface MessageMapper {
             FROM messages WHERE session_id = #{sessionId} ORDER BY id ASC
             """)
     List<MessageRow> listBySession(@Param("sessionId") long sessionId);
+
+    @Select("""
+            SELECT id, session_id, role, content, run_id, created_at
+            FROM messages WHERE session_id = #{sessionId} AND id > #{afterId} ORDER BY id ASC
+            """)
+    List<MessageRow> listBySessionAfter(@Param("sessionId") long sessionId, @Param("afterId") long afterId);
+
+    @Select("SELECT COALESCE(MAX(id), 0) FROM messages WHERE session_id = #{sessionId}")
+    long maxIdBySession(@Param("sessionId") long sessionId);
+
+    @Select("""
+            SELECT id, session_id, role, content, run_id, created_at
+            FROM messages WHERE run_id = #{runId} AND role = 'USER' ORDER BY id ASC LIMIT 1
+            """)
+    MessageRow findUserMessageByRun(@Param("runId") long runId);
+
+    @Delete("DELETE FROM messages WHERE session_id = #{sessionId} AND id > #{afterId}")
+    int deleteAfter(@Param("sessionId") long sessionId, @Param("afterId") long afterId);
+
+    @Delete("DELETE FROM messages WHERE session_id = #{sessionId}")
+    int deleteBySession(@Param("sessionId") long sessionId);
 }

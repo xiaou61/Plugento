@@ -18,6 +18,8 @@ import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
 import io.github.xiaou61.plugento.kernel.api.identity.WeComCredentialProvider;
 import io.github.xiaou61.plugento.kernel.api.security.SecretCipher;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
+import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
 import java.io.StringReader;
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -33,8 +35,6 @@ import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.w3c.dom.Document;
@@ -43,7 +43,6 @@ import org.xml.sax.InputSource;
 
 /** 企业微信双向渠道：自建应用回调（验签/解密/去重）、消息触发 Run、互动卡片确认与结果回发。 */
 @Service
-@ConditionalOnProperty(prefix = "plugento.wecom-channel", name = "enabled", havingValue = "true")
 public class WeComChannelService implements WeComChannelApi {
 
     private static final Logger log = LoggerFactory.getLogger(WeComChannelService.class);
@@ -61,14 +60,15 @@ public class WeComChannelService implements WeComChannelApi {
     private final ChatApi chatApi;
     private final AuditLogApi auditLogApi;
     private final SecretCipher secretCipher;
+    private final PlatformSettingsApi settingsApi;
+    private final TriggerDispatchApi triggerDispatch;
     private final WeComClient client = new WeComClient();
-    private final long confirmTimeoutSeconds;
 
     public WeComChannelService(WeComChannelMapper channelMapper, ChannelConversationMapper conversationMapper,
             ChannelInboundMapper inboundMapper, ChannelConfirmationMapper confirmationMapper,
             WeComCredentialProvider credentialProvider, ExternalIdentityResolver identityResolver,
             ChatApi chatApi, AuditLogApi auditLogApi, SecretCipher secretCipher,
-            @Value("${plugento.wecom-channel.confirm-timeout-seconds:540}") long confirmTimeoutSeconds) {
+            PlatformSettingsApi settingsApi, TriggerDispatchApi triggerDispatch) {
         this.channelMapper = channelMapper;
         this.conversationMapper = conversationMapper;
         this.inboundMapper = inboundMapper;
@@ -78,7 +78,8 @@ public class WeComChannelService implements WeComChannelApi {
         this.chatApi = chatApi;
         this.auditLogApi = auditLogApi;
         this.secretCipher = secretCipher;
-        this.confirmTimeoutSeconds = confirmTimeoutSeconds;
+        this.settingsApi = settingsApi;
+        this.triggerDispatch = triggerDispatch;
     }
 
     // ---------- 管理端配置 ----------
@@ -319,11 +320,11 @@ public class WeComChannelService implements WeComChannelApi {
             sessionId = createConversationSession(channel, conversation, user);
         }
         try {
-            return chatApi.startRun(channel.workspaceId, user.userId(), sessionId, text, List.of(), null);
+            return triggerDispatch.startRun(channel.workspaceId, user.userId(), sessionId, text, "wecom");
         } catch (NotFoundException e) {
             // 会话被删除时自动重建
             sessionId = createConversationSession(channel, conversation, user);
-            return chatApi.startRun(channel.workspaceId, user.userId(), sessionId, text, List.of(), null);
+            return triggerDispatch.startRun(channel.workspaceId, user.userId(), sessionId, text, "wecom");
         }
     }
 
@@ -372,7 +373,8 @@ public class WeComChannelService implements WeComChannelApi {
                 row.toolName = toolName.length() > 255 ? toolName.substring(0, 255) : toolName;
                 row.argumentsPreview = argumentsPreview;
                 row.status = "PENDING";
-                row.expiresAt = Instant.now().plusSeconds(confirmTimeoutSeconds);
+                long timeoutSeconds = settingsApi.getInt(ctx.channel().workspaceId, "wecom.confirmTimeoutSeconds");
+                row.expiresAt = Instant.now().plusSeconds(timeoutSeconds);
                 row.createdAt = Instant.now();
                 confirmationMapper.insert(row);
                 Thread.ofVirtual().name("wecom-confirm-card-" + row.id).start(() -> sendConfirmationPrompt(
@@ -508,6 +510,9 @@ public class WeComChannelService implements WeComChannelApi {
         WeComChannelRow row = channelKey == null ? null : channelMapper.findByKey(channelKey).orElse(null);
         if (row == null || row.enabled == null || !row.enabled) {
             throw new NotFoundException("企业微信渠道不存在或已停用");
+        }
+        if (!settingsApi.isFeatureEnabled(row.workspaceId, "wecom-channel")) {
+            throw new NotFoundException("企业微信渠道模块未启用");
         }
         WeComCredentialProvider.Credentials creds = credentialProvider.wecomCredentials(row.providerId,
                 row.workspaceId);

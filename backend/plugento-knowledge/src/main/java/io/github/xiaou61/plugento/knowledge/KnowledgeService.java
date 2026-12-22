@@ -8,6 +8,7 @@ import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
 import io.github.xiaou61.plugento.kernel.api.security.SecretCipher;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.knowledge.parse.DocumentParser;
 import io.github.xiaou61.plugento.knowledge.parse.EmbeddingClient;
 import io.github.xiaou61.plugento.knowledge.parse.TextChunker;
@@ -38,20 +39,15 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 知识库核心服务：知识库/文档管理、解析分块、关键词+向量混合检索、引用落库。 */
 @Service
-@ConditionalOnProperty(prefix = "plugento.knowledge", name = "enabled", havingValue = "true")
 public class KnowledgeService implements KnowledgeApi {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeService.class);
     private static final Pattern KB_KEY = Pattern.compile("^[a-z0-9][a-z0-9-]{1,63}$");
-    private static final long MAX_DOCUMENT_BYTES = 20L * 1024 * 1024;
-    private static final int CHUNK_MAX_CHARS = 600;
-    private static final int CHUNK_OVERLAP = 80;
     private static final int MAX_VECTOR_CANDIDATES = 2000;
 
     public record Hit(long kbId, long documentId, long chunkId, String documentName, String anchor, String text,
@@ -63,11 +59,12 @@ public class KnowledgeService implements KnowledgeApi {
     private final KnowledgeCitationMapper citationMapper;
     private final EmbeddingProfileMapper embeddingMapper;
     private final SecretCipher secretCipher;
+    private final PlatformSettingsApi settingsApi;
     private final Path storageRoot;
 
     public KnowledgeService(KnowledgeBaseMapper baseMapper, KnowledgeDocumentMapper documentMapper,
             KnowledgeChunkMapper chunkMapper, KnowledgeCitationMapper citationMapper,
-            EmbeddingProfileMapper embeddingMapper, SecretCipher secretCipher,
+            EmbeddingProfileMapper embeddingMapper, SecretCipher secretCipher, PlatformSettingsApi settingsApi,
             @Value("${plugento.knowledge.dir:data/knowledge}") String storageDir) {
         this.baseMapper = baseMapper;
         this.documentMapper = documentMapper;
@@ -75,6 +72,7 @@ public class KnowledgeService implements KnowledgeApi {
         this.citationMapper = citationMapper;
         this.embeddingMapper = embeddingMapper;
         this.secretCipher = secretCipher;
+        this.settingsApi = settingsApi;
         this.storageRoot = Path.of(storageDir).toAbsolutePath().normalize();
     }
 
@@ -166,8 +164,9 @@ public class KnowledgeService implements KnowledgeApi {
         if (bytes == null || bytes.length == 0) {
             throw new IllegalArgumentException("文件内容为空");
         }
-        if (bytes.length > MAX_DOCUMENT_BYTES) {
-            throw new IllegalArgumentException("文档不能超过 20MB");
+        int maxDocMb = settingsApi.getInt(workspaceId, "knowledge.maxDocMB");
+        if (bytes.length > maxDocMb * 1024L * 1024L) {
+            throw new IllegalArgumentException("文档不能超过 " + maxDocMb + "MB");
         }
         String name = sanitizeFileName(fileName);
         String checksum = Digests.sha256Hex(bytes);
@@ -197,7 +196,6 @@ public class KnowledgeService implements KnowledgeApi {
         row.createdAt = now;
         row.updatedAt = now;
         documentMapper.insert(row);
-        indexDocument(row);
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("id", row.id);
         after.put("kbKey", kbKey);
@@ -205,6 +203,17 @@ public class KnowledgeService implements KnowledgeApi {
         after.put("sizeBytes", row.sizeBytes);
         after.put("status", row.status);
         AuditChanges.record(null, after);
+        long documentId = row.id;
+        Thread.ofVirtual().name("knowledge-index-" + documentId).start(() -> {
+            try {
+                KnowledgeDocumentRow pending = documentMapper.find(documentId, workspaceId).orElse(null);
+                if (pending != null) {
+                    indexDocument(pending);
+                }
+            } catch (RuntimeException e) {
+                log.warn("后台索引知识文档失败（doc={}）：{}", documentId, e.getMessage());
+            }
+        });
         return toDocumentView(row, base.kbKey);
     }
 
@@ -219,6 +228,35 @@ public class KnowledgeService implements KnowledgeApi {
         row.chunkCount = 0;
         indexDocument(row);
         return toDocumentView(row, base.kbKey);
+    }
+
+    public int reindexBase(long workspaceId, String kbKey) {
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        List<KnowledgeDocumentRow> docs = documentMapper.listPage(workspaceId, base.id, 1000, 0);
+        for (KnowledgeDocumentRow doc : docs) {
+            chunkMapper.deleteByDocument(doc.id, workspaceId);
+            doc.chunkCount = 0;
+            indexDocument(doc);
+        }
+        return docs.size();
+    }
+
+    public List<ChunkView> listChunks(long workspaceId, String kbKey, long documentId) {
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        KnowledgeDocumentRow row = documentMapper.find(documentId, workspaceId)
+                .orElseThrow(() -> new NotFoundException("文档不存在：" + documentId));
+        if (!row.kbId.equals(base.id)) {
+            throw new NotFoundException("文档不存在：" + documentId);
+        }
+        return chunkMapper.listByDocument(workspaceId, documentId).stream()
+                .map(chunk -> new ChunkView(
+                        chunk.id == null ? 0 : chunk.id,
+                        chunk.ordinal == null ? 0 : chunk.ordinal,
+                        chunk.anchor == null ? "" : chunk.anchor,
+                        chunk.text == null ? "" : chunk.text,
+                        chunk.tokenCount == null ? 0 : chunk.tokenCount,
+                        Boolean.TRUE.equals(chunk.hasEmbedding)))
+                .toList();
     }
 
     @Transactional
@@ -239,12 +277,28 @@ public class KnowledgeService implements KnowledgeApi {
         AuditChanges.record(before, null);
     }
 
+    /** 启动恢复：把上次进程退出前未完成解析/向量化的文档重新入索引（幂等重建）。 */
+    public void recoverUnfinishedIndexes() {
+        for (KnowledgeDocumentRow row : documentMapper.listUnfinished()) {
+            chunkMapper.deleteByDocument(row.id, row.workspaceId);
+            log.info("恢复未完成的知识文档索引（doc={}，status={}）", row.id, row.status);
+            indexDocument(row);
+        }
+    }
+
     private void indexDocument(KnowledgeDocumentRow row) {
         Instant now = Instant.now();
         try {
+            row.status = "PARSING";
+            row.errorMessage = null;
+            row.chunkCount = 0;
+            row.updatedAt = Instant.now();
+            documentMapper.updateStatus(row);
             Path file = Path.of(row.storedPath);
             List<DocumentParser.Section> sections = DocumentParser.parse(file, row.name);
-            List<TextChunker.Chunk> chunks = TextChunker.chunk(sections, CHUNK_MAX_CHARS, CHUNK_OVERLAP);
+            int chunkMaxChars = settingsApi.getInt(row.workspaceId, "knowledge.chunkMaxChars");
+            int chunkOverlap = settingsApi.getInt(row.workspaceId, "knowledge.chunkOverlap");
+            List<TextChunker.Chunk> chunks = TextChunker.chunk(sections, chunkMaxChars, chunkOverlap);
             if (chunks.isEmpty()) {
                 throw new IllegalArgumentException("未解析到可用文本内容");
             }
@@ -254,6 +308,9 @@ public class KnowledgeService implements KnowledgeApi {
             boolean lexicalOnly = true;
             if (embedding != null) {
                 try {
+                    row.status = "EMBEDDING";
+                    row.updatedAt = Instant.now();
+                    documentMapper.updateStatus(row);
                     String apiKey = decryptApiKey(embedding);
                     vectors = new ArrayList<>();
                     for (TextChunker.Chunk chunk : chunks) {
@@ -303,8 +360,14 @@ public class KnowledgeService implements KnowledgeApi {
     // ---------- 检索 ----------
 
     public List<Hit> retrieve(long workspaceId, String query, int topK) {
+        return retrieve(workspaceId, query, topK, null);
+    }
+
+    /** kbKeys 为 null 表示使用全部启用知识库；空列表表示不使用任何知识库；否则仅匹配指定 kbKey。 */
+    public List<Hit> retrieve(long workspaceId, String query, int topK, List<String> kbKeys) {
         List<Long> kbIds = baseMapper.listByWorkspace(workspaceId).stream()
                 .filter(base -> base.enabled == null || base.enabled)
+                .filter(base -> kbKeys == null || kbKeys.contains(base.kbKey))
                 .map(base -> base.id)
                 .toList();
         return search(workspaceId, kbIds, query, topK);
@@ -502,8 +565,30 @@ public class KnowledgeService implements KnowledgeApi {
         return secretCipher.decrypt(row.apiKeyEnc);
     }
 
-    private String testConnection(long workspaceId) {
-        return "";
+    public EmbeddingTestResult testEmbedding(long workspaceId, EmbeddingInput input) {
+        EmbeddingProfileRow saved = embeddingMapper.findDefault(workspaceId).orElse(null);
+        String baseUrl = input != null && input.baseUrl() != null && !input.baseUrl().isBlank()
+                ? requireHttpUrl(input.baseUrl(), "baseUrl")
+                : saved == null ? "" : saved.baseUrl;
+        String model = input != null && input.model() != null && !input.model().isBlank()
+                ? requireText(input.model(), "model", 160)
+                : saved == null ? "" : saved.model;
+        if (baseUrl.isBlank() || model.isBlank()) {
+            throw new IllegalArgumentException("请先配置 Embedding 服务的 baseUrl 与 model");
+        }
+        String apiKey = input != null && input.apiKey() != null && !input.apiKey().isBlank()
+                ? input.apiKey().trim()
+                : saved == null ? "" : decryptApiKey(saved);
+        long started = System.currentTimeMillis();
+        try {
+            float[] vector = EmbeddingClient.embed(baseUrl, model, apiKey, "ping");
+            long elapsed = System.currentTimeMillis() - started;
+            return new EmbeddingTestResult(true, "连接成功，返回向量维度 " + vector.length, elapsed);
+        } catch (RuntimeException e) {
+            long elapsed = System.currentTimeMillis() - started;
+            String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return new EmbeddingTestResult(false, truncate(message, 300), elapsed);
+        }
     }
 
     // ---------- helpers ----------

@@ -11,12 +11,19 @@ public record AgentExecutionRequest(
         String kind,
         long refId,
         List<ChatMessage> history,
-        List<Attachment> attachments) {
+        List<Attachment> attachments,
+        String fallbackPrompt) {
 
     public record Attachment(String name, String path) {}
 
     public AgentExecutionRequest {
         history = history == null ? List.of() : List.copyOf(history);
         attachments = attachments == null ? List.of() : List.copyOf(attachments);
+        fallbackPrompt = fallbackPrompt == null || fallbackPrompt.isBlank() ? null : fallbackPrompt;
+    }
+
+    public AgentExecutionRequest(long workspaceId, long sessionId, long runId, String kind, long refId,
+            List<ChatMessage> history, List<Attachment> attachments) {
+        this(workspaceId, sessionId, runId, kind, refId, history, attachments, null);
     }
 }

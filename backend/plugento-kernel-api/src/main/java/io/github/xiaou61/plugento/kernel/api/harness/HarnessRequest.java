@@ -19,10 +19,19 @@ public record HarnessRequest(
         List<ChatMessage> messages,
         List<ToolDescriptor> tools,
         ModelGateway modelGateway,
-        ToolGateway toolGateway) {
+        ToolGateway toolGateway,
+        int contextWindow) {
 
     public HarnessRequest {
         messages = messages == null ? List.of() : List.copyOf(messages);
         tools = tools == null ? List.of() : List.copyOf(tools);
+        contextWindow = contextWindow < 1024 ? 128000 : contextWindow;
+    }
+
+    public HarnessRequest(String runId, String sessionId, String workspaceId, String systemPrompt,
+            String modelProfileId, List<ChatMessage> messages, List<ToolDescriptor> tools,
+            ModelGateway modelGateway, ToolGateway toolGateway) {
+        this(runId, sessionId, workspaceId, systemPrompt, modelProfileId, messages, tools,
+                modelGateway, toolGateway, 128000);
     }
 }

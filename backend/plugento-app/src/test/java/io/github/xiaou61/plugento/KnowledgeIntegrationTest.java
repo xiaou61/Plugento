@@ -9,7 +9,9 @@ import io.github.xiaou61.plugento.kernel.api.model.ModelEndpoint;
 import io.github.xiaou61.plugento.kernel.api.model.ModelProvider;
 import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
+import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
+import io.github.xiaou61.plugento.knowledge.tools.KnowledgeToolProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -54,6 +56,9 @@ class KnowledgeIntegrationTest {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    KnowledgeToolProvider knowledgeToolProvider;
+
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build();
@@ -92,8 +97,11 @@ class KnowledgeIntegrationTest {
             assertThat(uploaded.statusCode()).isEqualTo(200);
             JsonNode doc = JSON.readTree(uploaded.body());
             long docId = doc.get("id").asLong();
-            assertThat(doc.get("status").asText()).isEqualTo("READY_LEXICAL");
-            assertThat(doc.get("chunkCount").asInt()).isPositive();
+            assertThat(doc.get("status").asText()).isEqualTo("PENDING");
+            await(() -> "READY_LEXICAL".equals(jdbcTemplate.queryForObject(
+                    "SELECT status FROM knowledge_documents WHERE id = ?", String.class, docId)), 15_000);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT chunk_count FROM knowledge_documents WHERE id = ?", Integer.class, docId)).isPositive();
 
             HttpResponse<String> lexicalSearch = send("POST",
                     "/api/v1/admin/knowledge-bases/" + KB_KEY + "/search",
@@ -145,6 +153,55 @@ class KnowledgeIntegrationTest {
                 assertThat(hybridSearch.statusCode()).isEqualTo(200);
                 assertThat(hybridSearch.body()).contains("对账口径说明.md");
 
+                // 分块预览、Embedding 测试连接与批量重建
+                HttpResponse<String> chunks = send("GET",
+                        "/api/v1/admin/knowledge-bases/" + KB_KEY + "/documents/" + docId + "/chunks", null, adminToken);
+                assertThat(chunks.statusCode()).isEqualTo(200);
+                JsonNode chunkNodes = JSON.readTree(chunks.body());
+                assertThat(chunkNodes.isArray()).isTrue();
+                assertThat(chunkNodes.size()).isPositive();
+                assertThat(chunkNodes.get(0).path("hasEmbedding").asBoolean()).isTrue();
+                HttpResponse<String> embTest = send("POST", "/api/v1/admin/knowledge-embedding/test",
+                        Map.of(), adminToken);
+                assertThat(embTest.statusCode()).isEqualTo(200);
+                assertThat(embTest.body()).contains("\"ok\":true");
+                HttpResponse<String> reindexAll = send("POST",
+                        "/api/v1/admin/knowledge-bases/" + KB_KEY + "/reindex", null, adminToken);
+                assertThat(reindexAll.statusCode()).isEqualTo(200);
+                assertThat(reindexAll.body()).contains("\"reindexed\":1");
+
+                // 内置工具：knowledge_search 检索并落引用，memory_save 写入个人长期记忆与审计
+                ToolInvocationContext toolContext = new ToolInvocationContext(1L, sessionId, 900001L, "call-1",
+                        1L, null, null);
+                var searchResult = knowledgeToolProvider.invoke("knowledge_search",
+                        "{\"query\":\"A002 金额差异\",\"topK\":3}", toolContext);
+                assertThat(searchResult.error()).isFalse();
+                assertThat(searchResult.content()).contains("对账口径说明.md").contains("A002");
+                var saveResult = knowledgeToolProvider.invoke("memory_save",
+                        "{\"title\":\"工具保存记忆\",\"content\":\"A002 需采购确认\"}", toolContext);
+                assertThat(saveResult.error()).isFalse();
+                assertThat(send("GET", "/api/v1/memory", null, adminToken).body())
+                        .contains("工具保存记忆").contains("A002 需采购确认");
+                assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE action = 'memory.create' "
+                                + "AND target_type = 'memory' AND request_json LIKE '%工具保存记忆%'", Long.class))
+                        .isPositive();
+
+                // 会话纪要查看与手动刷新
+                jdbcTemplate.update("INSERT INTO messages (session_id, role, content, created_at) VALUES (?, 'USER', '旧消息1', NOW(3))", sessionId);
+                jdbcTemplate.update("INSERT INTO messages (session_id, role, content, created_at) VALUES (?, 'ASSISTANT', '旧回答1', NOW(3))", sessionId);
+                jdbcTemplate.update("INSERT INTO messages (session_id, role, content, created_at) VALUES (?, 'USER', '旧消息2', NOW(3))", sessionId);
+                jdbcTemplate.update("INSERT INTO messages (session_id, role, content, created_at) VALUES (?, 'ASSISTANT', '旧回答2', NOW(3))", sessionId);
+                HttpResponse<String> refreshed = send("POST", "/api/v1/sessions/" + sessionId + "/summary/refresh",
+                        null, adminToken);
+                assertThat(refreshed.statusCode()).as(refreshed.body()).isEqualTo(200);
+                JsonNode refreshedNode = JSON.readTree(refreshed.body());
+                assertThat(refreshedNode.path("summary").asText()).isNotBlank();
+                HttpResponse<String> summaryGet = send("GET", "/api/v1/sessions/" + sessionId + "/summary",
+                        null, adminToken);
+                assertThat(summaryGet.statusCode()).isEqualTo(200);
+                assertThat(summaryGet.body()).contains("summary");
+
                 // 长期记忆与会话纪要注入
                 HttpResponse<String> memoryCreated = send("POST", "/api/v1/memory", Map.of(
                         "title", "A002 口径", "content", "A002 金额差异超过 50 元必须采购确认", "shared", true), adminToken);
@@ -167,6 +224,47 @@ class KnowledgeIntegrationTest {
                 assertThat(send("GET", "/api/v1/memory", null, adminToken).body()).doesNotContain("A002 口径");
                 jdbcTemplate.update("DELETE FROM session_summaries WHERE session_id = ?", sessionId);
 
+                // Agent 级知识库绑定：[] 不注入，指定 KB_KEY 才注入
+                HttpResponse<String> agentCreated = send("POST", "/api/v1/agent-profiles", Map.of(
+                        "name", "知识库绑定测试", "systemPrompt", "你是知识库绑定测试助手",
+                        "knowledgeBaseKeys", List.of()), adminToken);
+                assertThat(agentCreated.statusCode()).isEqualTo(200);
+                JsonNode agentNode = JSON.readTree(agentCreated.body());
+                long agentId = agentNode.get("id").asLong();
+                assertThat(agentNode.path("knowledgeBaseKeys").isArray()).isTrue();
+                assertThat(agentNode.path("knowledgeBaseKeys").size()).isZero();
+                long noKbSessionId = JSON.readTree(send("POST", "/api/v1/sessions",
+                        Map.of("title", "无知识库绑定", "agentProfileId", agentId), adminToken).body())
+                        .get("id").asLong();
+                long boundSessionId = 0;
+                try {
+                    lastModelRequest.set(null);
+                    assertThat(send("POST", "/api/v1/sessions/" + noKbSessionId + "/runs",
+                            Map.of("content", "A002 金额差异怎么处理？"), adminToken).statusCode()).isEqualTo(200);
+                    await(() -> lastModelRequest.get() != null, 10_000);
+                    assertThat(lastModelRequest.get().messages().get(0).content()).doesNotContain("【参考知识】");
+
+                    HttpResponse<String> bound = send("PATCH", "/api/v1/agent-profiles/" + agentId,
+                            Map.of("knowledgeBaseKeys", List.of(KB_KEY)), adminToken);
+                    assertThat(bound.statusCode()).isEqualTo(200);
+                    assertThat(JSON.readTree(bound.body()).path("knowledgeBaseKeys").toString()).contains(KB_KEY);
+                    boundSessionId = JSON.readTree(send("POST", "/api/v1/sessions",
+                            Map.of("title", "指定知识库绑定", "agentProfileId", agentId), adminToken).body())
+                            .get("id").asLong();
+                    lastModelRequest.set(null);
+                    assertThat(send("POST", "/api/v1/sessions/" + boundSessionId + "/runs",
+                            Map.of("content", "A002 金额差异怎么处理？"), adminToken).statusCode()).isEqualTo(200);
+                    await(() -> lastModelRequest.get() != null, 10_000);
+                    assertThat(lastModelRequest.get().messages().get(0).content())
+                            .contains("【参考知识】").contains("对账口径说明.md");
+                } finally {
+                    if (boundSessionId != 0) {
+                        send("DELETE", "/api/v1/sessions/" + boundSessionId, null, adminToken);
+                    }
+                    send("DELETE", "/api/v1/sessions/" + noKbSessionId, null, adminToken);
+                    send("DELETE", "/api/v1/agent-profiles/" + agentId, null, adminToken);
+                }
+
                 // 删除文档后不再命中
                 assertThat(send("DELETE", "/api/v1/admin/knowledge-bases/" + KB_KEY + "/documents/" + docId,
                         null, adminToken).statusCode()).isEqualTo(204);
@@ -174,6 +272,15 @@ class KnowledgeIntegrationTest {
                         "/api/v1/admin/knowledge-bases/" + KB_KEY + "/search",
                         Map.of("query", "A002 金额差异", "topK", 3), adminToken);
                 assertThat(afterDelete.body()).doesNotContain("对账口径说明.md");
+
+                // 平台设置生效：文档大小上限改为 1MB 后拒绝超过 1MB 的文档
+                HttpResponse<String> updateLimit = send("PUT", "/api/v1/admin/settings",
+                        Map.of("values", Map.of("knowledge.maxDocMB", 1)), adminToken);
+                assertThat(updateLimit.statusCode()).isEqualTo(200);
+                HttpResponse<String> rejected = upload(adminToken, KB_KEY, "too-big.txt",
+                        new byte[1024 * 1024 + 1]);
+                assertThat(rejected.statusCode()).isEqualTo(400);
+                assertThat(rejected.body()).contains("1MB");
             } finally {
                 send("DELETE", "/api/v1/sessions/" + sessionId, null, adminToken);
             }
@@ -211,6 +318,10 @@ class KnowledgeIntegrationTest {
             jdbcTemplate.update("DELETE FROM embedding_profiles WHERE workspace_id = 1 AND name = '测试 Embedding'");
             jdbcTemplate.update("DELETE FROM run_knowledge_citations WHERE document_name_snapshot = '对账口径说明.md'");
             jdbcTemplate.update("DELETE FROM agent_memories WHERE title = 'A002 口径'");
+            jdbcTemplate.update("DELETE FROM agent_memories WHERE title = '工具保存记忆'");
+            jdbcTemplate.update("DELETE FROM agent_profiles WHERE workspace_id = 1 AND name = '知识库绑定测试'");
+            jdbcTemplate.update("DELETE FROM workspace_settings WHERE workspace_id = 1 "
+                    + "AND setting_key LIKE 'knowledge.%'");
         } catch (RuntimeException ignored) {
             // ignore cleanup failure
         }

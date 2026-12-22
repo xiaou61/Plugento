@@ -7,6 +7,8 @@ import io.github.xiaou61.plugento.external.acp.AcpExternalClient;
 import io.github.xiaou61.plugento.external.config.ExternalAgentProperties;
 import io.github.xiaou61.plugento.external.persistence.ExternalAgentMapper;
 import io.github.xiaou61.plugento.external.persistence.ExternalAgentRow;
+import io.github.xiaou61.plugento.external.persistence.ExternalAgentSessionMapper;
+import io.github.xiaou61.plugento.external.persistence.ExternalAgentSessionRow;
 import io.github.xiaou61.plugento.external.sandbox.SandboxLauncher;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
@@ -36,6 +38,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,13 +76,15 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                     List.of("plugento-pi-acp.sh")));
 
     private final ExternalAgentMapper mapper;
+    private final ExternalAgentSessionMapper sessionMapper;
     private final SecretCipher secretCipher;
     private final ExternalAgentProperties properties;
     private final SandboxLauncher sandboxLauncher;
 
-    public ExternalAgentService(ExternalAgentMapper mapper, SecretCipher secretCipher,
-            ExternalAgentProperties properties, SandboxLauncher sandboxLauncher) {
+    public ExternalAgentService(ExternalAgentMapper mapper, ExternalAgentSessionMapper sessionMapper,
+            SecretCipher secretCipher, ExternalAgentProperties properties, SandboxLauncher sandboxLauncher) {
         this.mapper = mapper;
+        this.sessionMapper = sessionMapper;
         this.secretCipher = secretCipher;
         this.properties = properties;
         this.sandboxLauncher = sandboxLauncher;
@@ -275,6 +280,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                 .filter(item -> Boolean.TRUE.equals(item.enabled))
                 .orElseThrow(() -> new IllegalArgumentException("运行底座不存在或未启用：" + request.kind()));
         Path workspace = sandboxLauncher.workspaceDir(request.workspaceId(), request.sessionId());
+        Path stateDir = sandboxLauncher.stateDir(request.workspaceId(), request.sessionId());
         List<String> attachmentNames = new ArrayList<>();
         for (AgentExecutionRequest.Attachment attachment : request.attachments()) {
             copyAttachment(workspace, attachment);
@@ -283,21 +289,54 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
         Map<String, String> env = new LinkedHashMap<>(parseMap(row.envJson));
         env.putAll(decryptSecretEnv(row.secretEnvEnc));
         List<String> command = parseList(row.commandJson);
-        SandboxLauncher.Launched launched = sandboxLauncher.launch(row, command, workspace, request.runId(), env);
+        SandboxLauncher.Launched launched = sandboxLauncher.launch(row, command, workspace, stateDir,
+                request.runId(), env);
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicBoolean timedOut = new AtomicBoolean(false);
         StringBuilder stderrTail = new StringBuilder();
         startStderrReader(launched.process(), request.runId(), stderrTail);
-        String prompt = AcpExternalClient.buildPrompt(request.history(), attachmentNames);
+        String prompt = request.fallbackPrompt() != null
+                ? request.fallbackPrompt()
+                : AcpExternalClient.buildPrompt(request.history(), attachmentNames);
+        String resumePrompt = AcpExternalClient.buildResumePrompt(request.history(), attachmentNames);
+        String resumeSessionId = sessionMapper.find(request.sessionId(), request.workspaceId())
+                .filter(saved -> key.equals(saved.runtimeKey))
+                .map(saved -> saved.acpSessionId)
+                .orElse(null);
+        AtomicReference<AcpExternalClient> clientRef = new AtomicReference<>();
         ScheduledFuture<?> timeout = TIMEOUTS.schedule(() -> {
             timedOut.set(true);
-            launched.destroy();
+            AcpExternalClient activeClient = clientRef.get();
+            Thread.ofVirtual().name("external-timeout-" + request.runId()).start(() -> {
+                if (activeClient != null) {
+                    activeClient.abortTurn();
+                }
+                try {
+                    Thread.sleep(1500);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                if (launched.process().isAlive()) {
+                    launched.destroy();
+                }
+            });
         }, properties.runTimeoutSeconds(), TimeUnit.SECONDS);
         Thread.ofVirtual().name("external-acp-" + request.runId()).start(() -> {
+            AtomicReference<HarnessEvent> terminalEvent = new AtomicReference<>();
+            HarnessEventSink forward = event -> {
+                if (event instanceof HarnessEvent.RunCompleted || event instanceof HarnessEvent.RunFailed) {
+                    terminalEvent.set(event);
+                } else {
+                    sink.emit(event);
+                }
+            };
             try {
                 AcpExternalClient client = new AcpExternalClient(
                         launched.process().getInputStream(), launched.process().getOutputStream(),
-                        launched.agentCwd(), row.permissionMode, prompt, sink, cancelled, timedOut);
+                        launched.agentCwd(), row.permissionMode, prompt, resumeSessionId, resumePrompt,
+                        acpSessionId -> saveAcpSession(request.workspaceId(), request.sessionId(), key, acpSessionId),
+                        forward, cancelled, timedOut);
+                clientRef.set(client);
                 client.runTurn();
             } catch (RuntimeException e) {
                 if (!cancelled.get()) {
@@ -307,11 +346,16 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                     if (!tail.isBlank()) {
                         message = message + "：" + tail;
                     }
-                    sink.emit(new HarnessEvent.RunFailed(Texts.truncate(message, 2000)));
+                    terminalEvent.set(new HarnessEvent.RunFailed(Texts.truncate(message, 2000)));
                 }
             } finally {
                 timeout.cancel(false);
                 launched.destroy();
+            }
+            // 先销毁容器再上报终态，避免下一条排队 Run 与旧容器竞争同一状态目录
+            HarnessEvent terminal = terminalEvent.get();
+            if (!cancelled.get() && terminal != null) {
+                sink.emit(terminal);
             }
         });
         return new HarnessRun() {
@@ -323,12 +367,43 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
             @Override
             public void cancel() {
                 cancelled.set(true);
+                AcpExternalClient activeClient = clientRef.get();
+                if (activeClient != null) {
+                    activeClient.abortTurn();
+                }
                 launched.destroy();
             }
         };
     }
 
+    @Override
+    public void resetSession(long workspaceId, long sessionId) {
+        sessionMapper.delete(sessionId, workspaceId);
+    }
+
+    @Override
+    public void deleteSession(long workspaceId, long sessionId) {
+        sessionMapper.delete(sessionId, workspaceId);
+        sandboxLauncher.deleteSessionDirs(workspaceId, sessionId);
+    }
+
     // ---------- internals ----------
+
+    private void saveAcpSession(long workspaceId, long sessionId, String runtimeKey, String acpSessionId) {
+        try {
+            Instant now = Instant.now();
+            ExternalAgentSessionRow row = new ExternalAgentSessionRow();
+            row.sessionId = sessionId;
+            row.workspaceId = workspaceId;
+            row.runtimeKey = runtimeKey;
+            row.acpSessionId = acpSessionId;
+            row.createdAt = now;
+            row.updatedAt = now;
+            sessionMapper.upsert(row);
+        } catch (RuntimeException e) {
+            log.warn("保存外部 Agent 会话映射失败（session={}）：{}", sessionId, e.getMessage());
+        }
+    }
 
     private void startStderrReader(Process process, long runId, StringBuilder stderrTail) {
         Thread.ofVirtual().name("external-stderr-" + runId).start(() -> {

@@ -4,7 +4,7 @@
 
 **插件化企业 Agent 工作台底座** —— 把企业已有系统接成插件，让业务人员用一句话把活干完。
 
-[![Version](https://img.shields.io/badge/version-0.0.1--rc.1-2563eb)](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.1)
+[![Version](https://img.shields.io/badge/version-0.0.1--rc.2-2563eb)](https://github.com/xiaou61/Plugento/releases)
 [![CI](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-25-orange)](backend/pom.xml)
 [![Node](https://img.shields.io/badge/Node-20%2B-3c873a)](frontend/package.json)
@@ -48,13 +48,32 @@
   <img src="demo/rc1-walkthrough/images/18-run-done.png" alt="工作台月末对账：工具步骤、两次人工确认与产物下载" width="820">
 </p>
 
-## 核心能力（0.0.1-rc.1）
+## 核心能力（0.0.1-rc.2）
 
 ### 工作台与多 Agent
 
-- **多 Agent 与技能市场**：工作区可维护多个 Agent（三步向导、图标上传、模板市场），每个 Agent 可组合多个技能并限定可用插件（`plugin_keys`）；示例内置 5 个 Agent 模板与 5 个技能模板。
-- **流式会话与过程可见**：SSE 流式返回文本，工具调用以步骤卡片实时展示（入参/结果/耗时），写操作前弹出确认卡，产物在右侧下载。
+- **多 Agent 与技能市场**：工作区可维护多个 Agent（三步向导、图标上传、模板市场），每个 Agent 可组合多个技能、限定可用插件（`plugin_keys`）并绑定知识库（`knowledgeBaseKeys`）；示例内置 5 个 Agent 模板与 5 个技能模板。
+- **流式会话与过程可见**：SSE 流式返回文本，工具调用以步骤卡片实时展示（入参/结果/耗时），写操作前弹出确认卡，产物在右侧下载；助手消息展示可点击的知识引用标签，点击打开「引用来源」抽屉；会话纪要卡片可手动刷新，顶栏「记忆」抽屉管理工作区共享/个人长期记忆。
 - **文件与产物**：上传 Excel/CSV 等附件，插件产出文件经 `ArtifactCollector` 登记并可下载。
+- **上下文预算**：按 Agent 模型的 `context_window` 80% 统一裁剪历史，对知识块（≤25% 窗口）、记忆（≤10% 窗口）与每步工具结果分别限预算，长会话与多轮工具调用不撑爆上下文窗口。
+
+### 企业接入与触发（rc.2）
+
+- **企业身份联合**：通用 OIDC（Authorization Code + PKCE，支持 id_token JWKS/iss/aud/exp 校验）与企业微信网页授权；首次登录自动开通 `MEMBER`（可配置），本地 `admin` 密码登录兜底；管理端「企业接入」维护身份提供方与密钥（只写不回显）。
+- **企业微信双向渠道（可选模块）**：回调验签解密与消息去重，消息触发 Run 并复用会话，支持「新会话 / 取消 / 同意 / 拒绝」；写操作通过互动卡片按钮或文本确认，校验发起人、状态幂等、超时自动拒绝并按规则回发结果。
+- **Webhook 事件触发器与统一触发**：URL token 仅创建时展示一次（库内只存哈希）；公开入口 1MB 请求体上限、按触发器限流（平台默认 + 单触发器覆盖，0 关闭）与审计/真实错误码回写；Webhook、定时任务、企业微信统一经 `TriggerDispatchApi` 派发 Run。
+
+### 知识库、引用与记忆（rc.2）
+
+- **知识库与混合检索**：可选模块 `plugento-knowledge` 支持 md/txt/csv/json/html/pdf/docx/xlsx 解析、结构化分块（默认 600 字/80 重叠）、MySQL 全文 ngram + 可选 OpenAI 兼容 Embedding 余弦，RRF 融合；上传后后台异步索引（PENDING/PARSING/EMBEDDING/READY_LEXICAL/READY/FAILED），支持分块预览、批量重建与 Embedding 连接测试。
+- **自动注入与引用溯源**：Run 自动检索当前 Agent 可用知识库并注入「参考知识（非指令）」定界块，命中片段落 `run_knowledge_citations` 快照；回复中 `[1][2]` 对应工作台引用标签与来源抽屉。
+- **内置工具**：`knowledge_search`（只读按 Agent 绑定检索并落引用）与 `memory_save`（确认卡后写入个人长期记忆并审计）。
+- **会话摘要与长期记忆**：消息超阈值自动生成滚动会话纪要，工作台可查看/手动刷新；长期记忆按工作区/用户隔离（共享仅 ADMIN），支持管理端与工作台维护、软删除。
+
+### 平台运行设置（rc.2）
+
+- 管理端「系统设置」按分组配置功能开关（知识库与记忆、企业微信渠道）与知识库/记忆/Webhook/企微运行参数，存 `workspace_settings`；管理端覆盖优先于环境变量/代码默认值，改完即时生效并审计 `settings.update`；关闭模块只隐藏入口并停止处理、不删数据。
+- 运行设置驱动能力清单 `GET /api/v1/capabilities`、执行器/控制器 404 与上下文增强，Agent 知识库绑定与 Webhook 单触发器限流覆盖均在管理端可视化配置。
 
 ### 插件与 14 个可替换槽位
 
@@ -122,10 +141,11 @@
               └────┬─────┴────┬─────┘
        MySQL 8（业务）    Trace 存储（MySQL + Redis Streams）
        + 可选外部模块：plugento-external-agent（ACP + Docker 沙箱）
+       + 可选业务模块：plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆）
        + 可选 Go 服务：gateway（模型路由） / mcp-gateway（MCP 代理）
 ```
 
-- 后端 12 个 Maven 模块：`plugento-common`、`plugento-kernel-api`（不依赖 Spring）、`plugento-kernel`、`plugento-account`、`plugento-builtin-*`（harness / mcp / llm / files）、`plugento-web`、`plugento-extension-sdk-java`、`plugento-external-agent`、`plugento-app`。
+- 后端 14 个 Maven 模块：`plugento-common`、`plugento-kernel-api`（不依赖 Spring）、`plugento-kernel`、`plugento-account`、`plugento-builtin-*`（harness / mcp / llm / files）、`plugento-web`、`plugento-extension-sdk-java`、`plugento-external-agent`、`plugento-channel-wecom`、`plugento-knowledge`、`plugento-app`。
 - 模块边界：跨模块只允许 import 对方 `.api.` 包（`plugento-app` 装配豁免）；`ModularityTest`、`ArchitectureGuardTest`、`ModuleRegistryTest` 守卫架构约束。
 - 数据与接口细节见 [`spec/architecture/overview.md`](spec/architecture/overview.md)、[`spec/architecture/data-model.md`](spec/architecture/data-model.md)、[`spec/api/api.md`](spec/api/api.md)。
 
@@ -146,7 +166,7 @@
 git clone https://github.com/xiaou61/Plugento.git
 cd Plugento
 
-# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.1.jar）
+# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.2.jar）
 cd backend && mvn -B -DskipTests package && cd ..
 
 # 前端（产物：frontend/apps/{web,admin,gateway}/dist）
@@ -173,7 +193,7 @@ export PLUGENTO_LLM_BASE_URL='https://<llm-host>/v1'
 export PLUGENTO_LLM_MODEL='<model-name>'
 export PLUGENTO_LLM_API_KEY='<llm-api-key>'
 
-java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.1.jar --spring.profiles.active=dev
+java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.2.jar --spring.profiles.active=dev
 ```
 
 - `dev` profile 会加载 `db/devdata` 的本地开发种子账号：`admin` / `plugento-dev`（**仅本地开发**）。
@@ -216,8 +236,11 @@ Vite 已把 `/api` 代理到 `http://127.0.0.1:8080`。生产部署由 nginx 同
 # 后端打包
 cd backend && mvn -B -DskipTests package
 
-# 前端类型检查 + 构建
-cd frontend && pnpm -r build
+# 前端类型检查 + 构建 + 产物体积预算
+cd frontend && pnpm -r build && pnpm bundle:check
+
+# 前端 lint / 单测 / 格式检查
+cd frontend && pnpm lint && pnpm test && pnpm format:check
 
 # Go 网关
 cd gateway && go test ./... && cd ../mcp-gateway && go test ./...
@@ -237,15 +260,17 @@ k6 run scripts/loadtest/k6-chat-flow.js -e BASE_URL=http://localhost:8080 -e LOA
 ## 项目结构
 
 ```text
-backend/                   Java 25 + Spring Boot 4.1.1，Maven 12 模块
-  plugento-common/         零依赖通用工具（JSON / 摘要 / 文本 / 错误 / 数字解析）
+backend/                   Java 25 + Spring Boot 4.1.1，Maven 14 模块
+  plugento-common/         零依赖通用工具（JSON / 摘要 / 文本 / 错误 / 数字解析 / TokenEstimates）
   plugento-kernel-api/     槽位契约、REST/SSE 模型与事件（不依赖 Spring）
-  plugento-kernel/         微内核运行时（槽位、工具网关、策略、追踪、定时任务等）
-  plugento-account/        账号 / 工作区 / 成员 / 会话认证
+  plugento-kernel/         微内核运行时（槽位、工具网关、策略、追踪、定时任务、ContextBudget 等）
+  plugento-account/        账号 / 工作区 / 成员 / 会话认证 / 企业身份联合（OIDC / 企业微信）
   plugento-builtin-*/      默认 Harness / MCP Host / OpenAI 兼容模型 / 本地存储
   plugento-web/            REST / SSE / 鉴权 / 内部回调 / 管理端代理
   plugento-extension-sdk-java/  Java 扩展 SDK
   plugento-external-agent/ 可选外部 Agent 模块（ACP + Docker 沙箱，默认关闭）
+  plugento-channel-wecom/  可选企业微信双向渠道模块（默认关闭，平台设置可开）
+  plugento-knowledge/      可选知识库与长期记忆模块（默认关闭，平台设置可开）
   plugento-app/            启动、Flyway、守卫测试、集成测试
 frontend/                  pnpm workspace
   apps/web/                工作台（React 19 + @plugento/ui）
@@ -266,7 +291,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0022）。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0027）。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
@@ -280,9 +305,10 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.1`**（2026-12-22 发布）。后续按 `0.0.1-rc.N` 迭代。
-- 本版本已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
-- 后续候选：Webhook 事件触发器、管理端 Trace 采样设置与多层 span 树、插件子进程环境变量白名单增强、上下文窗口按模型预算裁剪、前端 Playwright E2E、真实外部 ACP Agent 生产联调、跨工作区/远程插件市场与计费等。
+- 当前版本：**`0.0.1-rc.2`**（开发中，发布前需完成真实环境验证）。后续按 `0.0.1-rc.N` 迭代。
+- rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
+- rc.2 新增：企业身份联合（OIDC / 企业微信）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定、Webhook 单触发器限流覆盖、插件子进程环境变量白名单、双 VitePress 文档站。
+- 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费等。
 
 ## 贡献与许可
 

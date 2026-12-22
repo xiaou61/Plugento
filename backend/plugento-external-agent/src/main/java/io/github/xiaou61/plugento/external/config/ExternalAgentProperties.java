@@ -20,7 +20,7 @@ public record ExternalAgentProperties(
                 ? "DOCKER" : defaultSandboxMode.trim().toUpperCase();
         dockerCommand = dockerCommand == null || dockerCommand.isBlank() ? "docker" : dockerCommand.trim();
         dockerNetwork = dockerNetwork == null || dockerNetwork.isBlank() ? "bridge" : dockerNetwork.trim();
-        runTimeoutSeconds = runTimeoutSeconds == null || runTimeoutSeconds <= 0 ? 600 : runTimeoutSeconds;
+        runTimeoutSeconds = runTimeoutSeconds == null || runTimeoutSeconds <= 0 ? 1800 : runTimeoutSeconds;
         defaultDockerImage = defaultDockerImage == null || defaultDockerImage.isBlank()
                 ? "plugento-agent-runtime:latest" : defaultDockerImage.trim();
     }

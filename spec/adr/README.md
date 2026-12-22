@@ -26,6 +26,14 @@
 | [ADR-0020](ADR-0020-mcp-gateway-plugin-contract.md) | MCP 网关接入下的插件契约（插件 = 能力接入包） | Accepted | 2026-12-21 |
 | [ADR-0021](ADR-0021-mcp-gateway-redis-shared-state.md) | MCP 网关多实例共享状态采用可选 Redis 模式 | Accepted | 2026-12-21 |
 | [ADR-0022](ADR-0022-dual-vitepress-docs-sites.md) | 双 VitePress 文档站（技术架构直出 spec + 业务使用手册） | Accepted | 2026-12-22 |
+| [ADR-0023](ADR-0023-platform-runtime-settings.md) | 平台运行设置（管理台可配开关与参数） | Accepted | 2026-12-22 |
+| [ADR-0024](ADR-0024-enterprise-sso-and-wecom-channel.md) | 企业身份联合与企业微信双向渠道 | Accepted | 2026-12-22 |
+| [ADR-0025](ADR-0025-knowledge-base-and-memory.md) | 知识库、引用溯源与长期记忆 | Accepted | 2026-12-22 |
+| [ADR-0026](ADR-0026-context-budget-and-module-tools.md) | 统一上下文预算与模块内置工具 | Accepted | 2026-12-22 |
+| [ADR-0027](ADR-0027-frontend-modular-architecture.md) | 前端模块化架构（路由壳 + feature 切片 + app-kit） | Accepted | 2026-12-22 |
+| [ADR-0028](ADR-0028-external-agent-acp-session-resume.md) | 外部 Agent ACP 会话恢复与多轮记忆 | Accepted | 2026-12-22 |
+| [ADR-0029](ADR-0029-agent-output-markdown-rendering.md) | Agent 输出 Markdown 渲染（@ant-design/x-markdown） | Accepted | 2026-12-22 |
+| [ADR-0030](ADR-0030-session-journal-and-context-lifecycle.md) | 会话事件流（journal）、单会话串行排队与上下文生命周期 | Accepted | 2026-12-22 |
 
 ## 模板
 

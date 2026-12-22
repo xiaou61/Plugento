@@ -14,6 +14,7 @@ public interface WebhookTriggerApi {
             String tokenPrefix,
             long sessionId,
             String prompt,
+            Integer rateLimitPerMinute,
             boolean enabled,
             long createdBy,
             Instant lastTriggeredAt,
@@ -21,7 +22,12 @@ public interface WebhookTriggerApi {
             Instant createdAt,
             Instant updatedAt) {}
 
-    record WebhookTriggerInput(String name, Long sessionId, String prompt, Boolean enabled) {}
+    /**
+     * rateLimitPerMinute 为 null 时创建=跟随平台设置、更新=保持原值；
+     * usePlatformRateLimit=true 时清空单触发器覆盖，重新跟随平台设置。
+     */
+    record WebhookTriggerInput(String name, Long sessionId, String prompt, Boolean enabled,
+            Integer rateLimitPerMinute, Boolean usePlatformRateLimit) {}
 
     record WebhookTriggerCreateResult(WebhookTriggerView trigger, String token) {}
 

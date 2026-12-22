@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.io.IOException;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -35,10 +36,13 @@ public class KnowledgeController {
 
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ChatApi chatApi;
+    private final PlatformSettingsApi settingsApi;
 
-    public KnowledgeController(ObjectProvider<KnowledgeApi> knowledgeApi, ChatApi chatApi) {
+    public KnowledgeController(ObjectProvider<KnowledgeApi> knowledgeApi, ChatApi chatApi,
+            PlatformSettingsApi settingsApi) {
         this.knowledgeApi = knowledgeApi;
         this.chatApi = chatApi;
+        this.settingsApi = settingsApi;
     }
 
     @GetMapping("/admin/knowledge-bases")
@@ -46,7 +50,7 @@ public class KnowledgeController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return api().listBases(user.workspaceId(), new PageQuery(page, size));
+        return api(user.workspaceId()).listBases(user.workspaceId(), new PageQuery(page, size));
     }
 
     @AuditAction(action = "knowledge.create", description = "新增知识库", targetType = "knowledge-base")
@@ -57,7 +61,7 @@ public class KnowledgeController {
         if (input == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        return api().createBase(user.workspaceId(), user.userId(), input.key(), input.name(),
+        return api(user.workspaceId()).createBase(user.workspaceId(), user.userId(), input.key(), input.name(),
                 input.description(), input.enabled());
     }
 
@@ -70,7 +74,7 @@ public class KnowledgeController {
         if (input == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        return api().updateBase(user.workspaceId(), kbKey, input.name(), input.description(), input.enabled());
+        return api(user.workspaceId()).updateBase(user.workspaceId(), kbKey, input.name(), input.description(), input.enabled());
     }
 
     @AuditAction(action = "knowledge.delete", description = "删除知识库", targetType = "knowledge-base")
@@ -78,7 +82,7 @@ public class KnowledgeController {
     public ResponseEntity<Void> deleteBase(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String kbKey) {
-        api().deleteBase(user.workspaceId(), kbKey);
+        api(user.workspaceId()).deleteBase(user.workspaceId(), kbKey);
         return ResponseEntity.noContent().build();
     }
 
@@ -88,7 +92,7 @@ public class KnowledgeController {
             @PathVariable String kbKey,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return api().listDocuments(user.workspaceId(), kbKey, new PageQuery(page, size));
+        return api(user.workspaceId()).listDocuments(user.workspaceId(), kbKey, new PageQuery(page, size));
     }
 
     @AuditAction(action = "knowledge.document.upload", description = "上传知识文档",
@@ -100,7 +104,7 @@ public class KnowledgeController {
             @PathVariable String kbKey,
             @RequestParam("file") MultipartFile file) {
         try {
-            return api().uploadDocument(user.workspaceId(), user.userId(), kbKey,
+            return api(user.workspaceId()).uploadDocument(user.workspaceId(), user.userId(), kbKey,
                     file.getOriginalFilename(), file.getContentType(), file.getBytes());
         } catch (IOException e) {
             throw new IllegalArgumentException("读取上传文件失败");
@@ -114,7 +118,7 @@ public class KnowledgeController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String kbKey,
             @PathVariable long id) {
-        api().deleteDocument(user.workspaceId(), kbKey, id);
+        api(user.workspaceId()).deleteDocument(user.workspaceId(), kbKey, id);
         return ResponseEntity.noContent().build();
     }
 
@@ -125,7 +129,24 @@ public class KnowledgeController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String kbKey,
             @PathVariable long id) {
-        return api().reindexDocument(user.workspaceId(), kbKey, id);
+        return api(user.workspaceId()).reindexDocument(user.workspaceId(), kbKey, id);
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/documents/{id}/chunks")
+    public List<KnowledgeApi.ChunkView> listChunks(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        return api(user.workspaceId()).listChunks(user.workspaceId(), kbKey, id);
+    }
+
+    @AuditAction(action = "knowledge.document.reindex", description = "重建知识库文档索引",
+            targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/reindex")
+    public java.util.Map<String, Integer> reindexBase(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey) {
+        return java.util.Map.of("reindexed", api(user.workspaceId()).reindexBase(user.workspaceId(), kbKey));
     }
 
     @PostMapping("/admin/knowledge-bases/{kbKey}/search")
@@ -136,13 +157,13 @@ public class KnowledgeController {
         if (request == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        return api().search(user.workspaceId(), kbKey, request.query(), request.topK() == null ? 5 : request.topK());
+        return api(user.workspaceId()).search(user.workspaceId(), kbKey, request.query(), request.topK() == null ? 5 : request.topK());
     }
 
     @GetMapping("/admin/knowledge-embedding")
     public KnowledgeApi.EmbeddingView getEmbedding(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
-        return api().getEmbedding(user.workspaceId());
+        return api(user.workspaceId()).getEmbedding(user.workspaceId());
     }
 
     @AuditAction(action = "knowledge.embedding.update", description = "修改 Embedding 配置",
@@ -151,7 +172,16 @@ public class KnowledgeController {
     public KnowledgeApi.EmbeddingView saveEmbedding(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @RequestBody KnowledgeApi.EmbeddingInput input) {
-        return api().saveEmbedding(user.workspaceId(), input);
+        return api(user.workspaceId()).saveEmbedding(user.workspaceId(), input);
+    }
+
+    @AuditAction(action = "knowledge.embedding.test", description = "测试 Embedding 连接",
+            targetType = "knowledge-embedding")
+    @PostMapping("/admin/knowledge-embedding/test")
+    public KnowledgeApi.EmbeddingTestResult testEmbedding(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody(required = false) KnowledgeApi.EmbeddingInput input) {
+        return api(user.workspaceId()).testEmbedding(user.workspaceId(), input);
     }
 
     @GetMapping("/runs/{runId}/citations")
@@ -159,10 +189,13 @@ public class KnowledgeController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long runId) {
         chatApi.getRun(user.workspaceId(), user.userId(), runId);
-        return api().listCitations(user.workspaceId(), runId);
+        return api(user.workspaceId()).listCitations(user.workspaceId(), runId);
     }
 
-    private KnowledgeApi api() {
+    private KnowledgeApi api(long workspaceId) {
+        if (!settingsApi.isFeatureEnabled(workspaceId, "knowledge")) {
+            throw new NotFoundException("知识库模块未启用");
+        }
         KnowledgeApi api = knowledgeApi.getIfAvailable();
         if (api == null) {
             throw new NotFoundException("知识库模块未启用");

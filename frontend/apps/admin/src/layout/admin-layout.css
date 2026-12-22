@@ -1,0 +1,198 @@
+.plugento-admin-shell {
+  min-height: 100vh;
+  background: #f5f7fb;
+}
+
+/* 左侧导航：白底 + 细分割线 */
+.plugento-admin-sider {
+  position: sticky !important;
+  top: 0;
+  height: 100vh !important;
+  background: #ffffff !important;
+  border-right: 1px solid var(--pl-border);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.plugento-admin-sider.ant-layout-sider-light {
+  background: #ffffff !important;
+}
+
+.plugento-admin-logo {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--pl-border-soft);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--pl-ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.plugento-admin-logo .ant-avatar {
+  background: #2563eb;
+}
+
+.plugento-admin-logo span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ant-layout-sider-collapsed .plugento-admin-logo {
+  justify-content: center;
+  padding: 0;
+}
+
+.ant-layout-sider-collapsed .plugento-admin-logo span {
+  display: none;
+}
+
+.plugento-admin-sider .ant-menu {
+  background: transparent !important;
+  border-inline-end: none !important;
+  padding: 8px 0 16px;
+  font-weight: 500;
+}
+
+.plugento-admin-sider .ant-menu-item-group-title {
+  padding: 14px 20px 6px !important;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #94a3b8 !important;
+}
+
+.plugento-admin-sider .ant-menu-item {
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+/* 顶栏：白底 + 底部分割线，内容与页面主体同宽居中 */
+.plugento-admin-header {
+  display: flex !important;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 64px !important;
+  line-height: normal !important;
+  padding: 0 24px !important;
+  background: #ffffff !important;
+  border-bottom: 1px solid var(--pl-border);
+}
+
+.plugento-admin-header-inner {
+  width: 100%;
+  max-width: 1480px;
+  min-width: 0;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.plugento-admin-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plugento-admin-heading .ant-typography {
+  margin: 0 !important;
+}
+
+.plugento-admin-heading h4.ant-typography {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.plugento-admin-subtitle {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plugento-admin-header-actions {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.plugento-admin-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  padding: 4px 10px;
+  border: 1px solid var(--pl-border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.plugento-admin-user .ant-avatar {
+  background: #e8f0ff;
+  color: #2563eb;
+}
+
+.plugento-admin-user-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 140px;
+  line-height: 1.2;
+}
+
+.plugento-admin-user-text .ant-typography {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plugento-admin-content {
+  min-width: 0;
+  padding: 20px 24px 36px;
+}
+
+.plugento-admin-page {
+  width: 100%;
+  max-width: 1480px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+@media (max-width: 1100px) {
+  .plugento-admin-user {
+    display: none;
+  }
+
+  .plugento-admin-header {
+    padding: 0 16px !important;
+  }
+
+  .plugento-admin-content {
+    padding: 16px;
+  }
+
+  .plugento-admin-subtitle {
+    max-width: 300px;
+  }
+}
+
+@media (max-width: 760px) {
+  .plugento-admin-subtitle {
+    display: none;
+  }
+}
+
+.plugento-brand-avatar {
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
+}
+
+.plugento-admin-sider .ant-menu.plugento-admin-menu {
+  padding: 4px 8px 16px;
+}

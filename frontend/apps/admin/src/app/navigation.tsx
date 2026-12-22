@@ -1,0 +1,47 @@
+import { accessRoute } from '../features/access';
+import { agentsRoute } from '../features/agents';
+import { externalRoute } from '../features/external';
+import { extensionsRoute } from '../features/extensions';
+import { gatewayRoute } from '../features/gateway';
+import { knowledgeRoute } from '../features/knowledge';
+import { logsRoute } from '../features/logs';
+import { mcpGatewayRoute } from '../features/mcp-gateway';
+import { membersRoute } from '../features/members';
+import { modelsRoute } from '../features/models';
+import { runsRoute } from '../features/runs';
+import { scheduledRoute } from '../features/scheduled';
+import { settingsRoute } from '../features/settings';
+import { skillsRoute } from '../features/skills';
+import { slotsRoute } from '../features/slots';
+import { usageRoute } from '../features/usage';
+import { webhooksRoute } from '../features/webhooks';
+import { ADMIN_TABS, type AdminFeatureRoute, type AdminMenuGroup, type Tab } from './route-types';
+
+const featureRoutes: AdminFeatureRoute[] = [
+  agentsRoute,
+  skillsRoute,
+  knowledgeRoute,
+  modelsRoute,
+  slotsRoute,
+  extensionsRoute,
+  gatewayRoute,
+  mcpGatewayRoute,
+  externalRoute,
+  runsRoute,
+  scheduledRoute,
+  webhooksRoute,
+  usageRoute,
+  logsRoute,
+  membersRoute,
+  accessRoute,
+  settingsRoute,
+];
+
+const routeByKey = new Map<Tab, AdminFeatureRoute>(featureRoutes.map((route) => [route.key, route]));
+
+/** 全量路由元数据（按侧栏顺序）；菜单按 capability 过滤，路由全部保留以支持直达 URL。 */
+export const ADMIN_ROUTES: AdminFeatureRoute[] = ADMIN_TABS.map((key) => routeByKey.get(key)).filter(
+  (route): route is AdminFeatureRoute => route != null,
+);
+
+export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = ['智能体', '能力接入', '运行治理', '组织管理'];

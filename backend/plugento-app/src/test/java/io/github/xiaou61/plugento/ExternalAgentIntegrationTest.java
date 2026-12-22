@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -30,6 +31,9 @@ class ExternalAgentIntegrationTest {
 
     @LocalServerPort
     int port;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    JdbcTemplate jdbcTemplate;
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -132,10 +136,38 @@ class ExternalAgentIntegrationTest {
             assertThat(detail.statusCode()).isEqualTo(200);
             String messages = JSON.readTree(detail.body()).path("messages").toString();
             assertThat(messages).contains("外部 ACP 收到：请检查工作区", "（已授权）");
+            String events = JSON.readTree(detail.body()).path("events").toString();
+            assertThat(events).contains("USER_MESSAGE", "THOUGHT", "PLAN", "TOOL_CALL", "TOOL_RESULT",
+                    "ASSISTANT_MESSAGE", "正在分析请求", "检查工作区", "读取结果 OK");
+
+            // 第二轮：同一会话通过 session/load 恢复 ACP 会话，只发送本轮新消息，历史回放不映射到工作台
+            HttpResponse<String> secondStarted = postJson("/api/v1/sessions/" + sessionId + "/runs",
+                    Map.of("content", "第二轮问题"), access);
+            assertThat(secondStarted.statusCode()).as(secondStarted.body()).isEqualTo(200);
+            long secondRunId = JSON.readTree(secondStarted.body()).get("id").asLong();
+            assertThat(awaitRun(access, secondRunId)).as("外部底座第二轮运行最终状态").isEqualTo("COMPLETED");
+            JsonNode secondMessages = JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body()).path("messages");
+            String secondAssistant = null;
+            for (JsonNode message : secondMessages) {
+                if (message.path("runId").asLong() == secondRunId && "ASSISTANT".equals(message.path("role").asText())) {
+                    secondAssistant = message.path("content").asText();
+                }
+            }
+            assertThat(secondAssistant).as("第二轮应恢复既有 ACP 会话").isNotNull()
+                    .contains("（已恢复）外部 ACP 收到：第二轮问题")
+                    .doesNotContain("请检查工作区")
+                    .doesNotContain("历史回放");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT acp_session_id FROM external_agent_sessions WHERE session_id = ? AND runtime_key = ?",
+                    String.class, sessionId, key)).isEqualTo("sess_external_1");
+            String secondEvents = JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body())
+                    .path("events").toString();
+            assertThat(secondEvents).contains("NOTICE").contains("resume").contains("已恢复上次会话上下文");
 
             HttpResponse<String> sse = get("/api/v1/runs/" + runId + "/events?afterSeq=0", access);
             assertThat(sse.statusCode()).isEqualTo(200);
-            assertThat(sse.body()).contains("message.delta", "tool.started", "tool.finished", "run.finished");
+            assertThat(sse.body()).contains("message.delta", "thought.delta", "plan.updated",
+                    "tool.started", "tool.finished", "run.finished");
 
             HttpResponse<String> audit = get("/api/v1/admin/audit-logs?page=1&size=20&action=external.create", access);
             assertThat(audit.statusCode()).isEqualTo(200);
@@ -153,7 +185,71 @@ class ExternalAgentIntegrationTest {
                 delete("/api/v1/agent-profiles/" + agentId, access);
             }
             if (sessionId > 0) {
+                jdbcTemplate.update("DELETE FROM external_agent_sessions WHERE session_id = ?", sessionId);
                 delete("/api/v1/sessions/" + sessionId, access);
+            }
+            delete("/api/v1/admin/external-agents/" + runtimeId, access);
+        }
+    }
+
+    @Test
+    @DisplayName("ACP 会话恢复被拒绝时回退新建会话，并携带完整历史 prompt")
+    void externalRuntimeFallsBackToNewSessionWhenLoadRejected() throws Exception {
+        String access = login();
+        String key = "fake-acp-noload-" + System.nanoTime();
+        String script = Path.of("src/test/resources/fake_external_acp_agent.py").toAbsolutePath().toString();
+        Map<String, Object> runtimeInput = new LinkedHashMap<>();
+        runtimeInput.put("runtimeKey", key);
+        runtimeInput.put("name", "Fake ACP NoLoad " + key);
+        runtimeInput.put("icon", "🧪");
+        runtimeInput.put("category", "测试");
+        runtimeInput.put("protocol", "ACP");
+        runtimeInput.put("command", List.of("python", script));
+        runtimeInput.put("sandboxMode", "LOCAL");
+        runtimeInput.put("permissionMode", "FULL_AUTO");
+        runtimeInput.put("env", Map.of("FAKE_REJECT_LOAD", "1"));
+        runtimeInput.put("enabled", true);
+        HttpResponse<String> createdRuntime = postJson("/api/v1/admin/external-agents", runtimeInput, access);
+        assertThat(createdRuntime.statusCode()).as(createdRuntime.body()).isEqualTo(200);
+        long runtimeId = JSON.readTree(createdRuntime.body()).get("id").asLong();
+        long agentId = -1;
+        long sessionId = -1;
+        try {
+            Map<String, Object> agentInput = new LinkedHashMap<>();
+            agentInput.put("name", "Fake 回退 Agent " + key);
+            agentInput.put("category", "测试");
+            agentInput.put("runtimeKind", key);
+            agentInput.put("enabled", true);
+            HttpResponse<String> createdAgent = postJson("/api/v1/agent-profiles", agentInput, access);
+            assertThat(createdAgent.statusCode()).as(createdAgent.body()).isEqualTo(200);
+            agentId = JSON.readTree(createdAgent.body()).get("id").asLong();
+            HttpResponse<String> session = postJson("/api/v1/sessions",
+                    Map.of("title", "外部底座回退测试", "agentProfileId", agentId), access);
+            assertThat(session.statusCode()).as(session.body()).isEqualTo(200);
+            sessionId = JSON.readTree(session.body()).get("id").asLong();
+            long firstRunId = JSON.readTree(postJson("/api/v1/sessions/" + sessionId + "/runs",
+                    Map.of("content", "第一轮问题"), access).body()).get("id").asLong();
+            assertThat(awaitRun(access, firstRunId)).isEqualTo("COMPLETED");
+            long secondRunId = JSON.readTree(postJson("/api/v1/sessions/" + sessionId + "/runs",
+                    Map.of("content", "第二轮问题"), access).body()).get("id").asLong();
+            assertThat(awaitRun(access, secondRunId)).isEqualTo("COMPLETED");
+            String secondAssistant = null;
+            for (JsonNode message : JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body()).path("messages")) {
+                if (message.path("runId").asLong() == secondRunId && "ASSISTANT".equals(message.path("role").asText())) {
+                    secondAssistant = message.path("content").asText();
+                }
+            }
+            assertThat(secondAssistant).as("回退后应把历史拼进新会话 prompt").isNotNull()
+                    .contains("用户：第一轮问题")
+                    .contains("第二轮问题")
+                    .doesNotContain("（已恢复）");
+        } finally {
+            if (sessionId > 0) {
+                jdbcTemplate.update("DELETE FROM external_agent_sessions WHERE session_id = ?", sessionId);
+                delete("/api/v1/sessions/" + sessionId, access);
+            }
+            if (agentId > 0) {
+                delete("/api/v1/agent-profiles/" + agentId, access);
             }
             delete("/api/v1/admin/external-agents/" + runtimeId, access);
         }

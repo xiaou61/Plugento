@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """外部 Agent 集成测试用 fake ACP agent：流式文本、tool_call、权限请求与最终结果。"""
 import json
+import os
 import sys
 
 for stream in (sys.stdin, sys.stdout):
@@ -19,6 +20,7 @@ def send(obj):
 pending_permission = None
 pending_prompt = None
 pending_session = None
+loaded_session = None
 prompt_text = ""
 
 
@@ -43,6 +45,7 @@ def finish_permission(answer):
             "sessionUpdate": "tool_call_update",
             "toolCallId": "tc-1",
             "status": "completed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "读取结果 OK"}}],
         },
     }})
     send({"jsonrpc": "2.0", "id": pending_prompt, "result": {"stopReason": "end_turn"}})
@@ -51,7 +54,7 @@ def finish_permission(answer):
 
 
 def handle(request):
-    global pending_permission, pending_prompt, pending_session, prompt_text
+    global pending_permission, pending_prompt, pending_session, loaded_session, prompt_text
     if "method" not in request and "id" in request and pending_permission == request.get("id"):
         finish_permission(request)
         return
@@ -60,11 +63,27 @@ def handle(request):
     if method == "initialize":
         send({"jsonrpc": "2.0", "id": request_id, "result": {
             "protocolVersion": 1,
-            "agentCapabilities": {},
+            "agentCapabilities": {"loadSession": True},
             "agentInfo": {"name": "fake-external-acp", "version": "0.1.0"},
         }})
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "sess_external_1"}})
+    elif method == "session/load":
+        params = request.get("params") or {}
+        sid = params.get("sessionId") or ""
+        if os.environ.get("FAKE_REJECT_LOAD") == "1" or not sid.startswith("sess_"):
+            send({"jsonrpc": "2.0", "id": request_id,
+                  "error": {"code": -32002, "message": "Session not found: %s" % sid}})
+            return
+        loaded_session = sid
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": sid,
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "历史回放"},
+            },
+        }})
+        send({"jsonrpc": "2.0", "id": request_id, "result": {}})
     elif method == "session/prompt":
         params = request.get("params") or {}
         pending_session = params.get("sessionId")
@@ -73,8 +92,26 @@ def handle(request):
         send({"jsonrpc": "2.0", "method": "session/update", "params": {
             "sessionId": pending_session,
             "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "正在分析请求…"},
+            },
+        }})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": pending_session,
+            "update": {
+                "sessionUpdate": "plan",
+                "entries": [
+                    {"content": "检查工作区", "priority": "high", "status": "in_progress"},
+                    {"content": "给出结论", "priority": "medium", "status": "pending"},
+                ],
+            },
+        }})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": pending_session,
+            "update": {
                 "sessionUpdate": "agent_message_chunk",
-                "content": {"type": "text", "text": "外部 ACP 收到：" + prompt_text},
+                "content": {"type": "text",
+                            "text": ("（已恢复）" if pending_session == loaded_session else "") + "外部 ACP 收到：" + prompt_text},
             },
         }})
         send({"jsonrpc": "2.0", "method": "session/update", "params": {

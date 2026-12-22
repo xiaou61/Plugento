@@ -12,9 +12,23 @@ public interface ChatApi {
 
     PageResult<SessionView> listSessions(long workspaceId, long userId, PageQuery query);
 
+    PageResult<SessionView> searchSessions(long workspaceId, long userId, String keyword, PageQuery query);
+
     SessionDetail getSession(long workspaceId, long userId, long sessionId);
 
     void deleteSession(long workspaceId, long userId, long sessionId);
+
+    /** 清空会话上下文（历史记录与事件保留，下一轮从空上下文开始）。 */
+    SessionDetail resetContext(long workspaceId, long userId, long sessionId);
+
+    /** 压缩会话上下文：生成摘要并重置运行底座绑定，后续上下文只带摘要。 */
+    SessionDetail compactSession(long workspaceId, long userId, long sessionId);
+
+    /** 回退会话到指定事件：删除其后的事件/消息并重置运行底座绑定。 */
+    SessionDetail rewindSession(long workspaceId, long userId, long sessionId, long throughEventId);
+
+    /** 从会话（可选的某个事件处）分叉出新会话。 */
+    SessionView forkSession(long workspaceId, long userId, long sessionId, Long throughEventId);
 
     /** 可用技能（来自已装插件贡献的技能文件）。 */
     List<SkillView> listSkills(long workspaceId);

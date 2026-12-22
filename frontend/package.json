@@ -1,11 +1,29 @@
 {
   "name": "plugento-frontend",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "pnpm --filter @plugento/web dev",
     "dev:web": "pnpm --filter @plugento/web dev",
     "dev:admin": "pnpm --filter @plugento/admin dev",
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "format": "prettier --write \"apps/**/src/**/*.{ts,tsx,css}\" \"packages/**/src/**/*.{ts,tsx,css}\" \"*.{js,ts,json}\"",
+    "format:check": "prettier --check \"apps/admin/src/**/*.{ts,tsx}\" \"apps/web/src/**/*.{ts,tsx}\" \"packages/app-kit/src/**/*.{ts,tsx}\" \"packages/core/src/**/*.{ts,tsx}\" \"packages/ui/src/**/*.{ts,tsx}\" \"scripts/*.mjs\" \"eslint.config.js\" \"vitest.config.ts\" \"vitest.setup.ts\"",
+    "bundle:check": "node scripts/check-bundle-budget.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "jsdom": "^26.1.0",
+    "prettier": "^3.10.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -66,6 +66,42 @@ class WebhookTriggerIntegrationTest {
             assertThat(fired.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(fired.body()).get("runId").asLong()).isPositive();
 
+            // 平台设置生效：把限流调为 1 次/分钟后，同一窗口内再次触发返回 429
+            try {
+                assertThat(send("PUT", "/api/v1/admin/settings",
+                        Map.of("values", Map.of("webhook.rateLimitPerMin", 1)), token).statusCode()).isEqualTo(200);
+                HttpResponse<String> limited = send("POST", "/api/v1/triggers/webhook/" + webhookToken,
+                        Map.of("event", "order.created"), null);
+                assertThat(limited.statusCode()).isEqualTo(429);
+            } finally {
+                jdbcTemplate.update("DELETE FROM workspace_settings WHERE workspace_id = 1 "
+                        + "AND setting_key = 'webhook.rateLimitPerMin'");
+            }
+
+            // 单触发器限流覆盖优先于平台设置：固定 1 次/分 → 429；改 0 关闭限流 → 放行；恢复跟随平台
+            HttpResponse<String> overrideOne = send("PATCH", "/api/v1/admin/webhook-triggers/" + triggerId,
+                    Map.of("rateLimitPerMinute", 1), token);
+            assertThat(overrideOne.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(overrideOne.body()).path("rateLimitPerMinute").asInt()).isEqualTo(1);
+            assertThat(send("POST", "/api/v1/triggers/webhook/" + webhookToken,
+                    Map.of("event", "order.created"), null).statusCode()).isEqualTo(429);
+            assertThat(send("PATCH", "/api/v1/admin/webhook-triggers/" + triggerId,
+                    Map.of("rateLimitPerMinute", 0), token).statusCode()).isEqualTo(200);
+            assertThat(send("POST", "/api/v1/triggers/webhook/" + webhookToken,
+                    Map.of("event", "order.created"), null).statusCode()).isEqualTo(200);
+            HttpResponse<String> followPlatform = send("PATCH", "/api/v1/admin/webhook-triggers/" + triggerId,
+                    Map.of("usePlatformRateLimit", true), token);
+            assertThat(followPlatform.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(followPlatform.body()).path("rateLimitPerMinute").isNull()).isTrue();
+            assertThat(send("PATCH", "/api/v1/admin/webhook-triggers/" + triggerId,
+                    Map.of("rateLimitPerMinute", 601), token).statusCode()).isEqualTo(400);
+
+            // 公开入口请求体上限：超过 1MB 直接拒绝，不进入解析/触发
+            Map<String, Object> hugeBody = new LinkedHashMap<>();
+            hugeBody.put("blob", "x".repeat(1024 * 1024 + 100));
+            assertThat(send("POST", "/api/v1/triggers/webhook/" + webhookToken, hugeBody, null).statusCode())
+                    .isEqualTo(400);
+
             HttpResponse<String> fireLogs = send("GET",
                     "/api/v1/admin/audit-logs?page=1&size=10&action=webhook-trigger.fire", null, token);
             assertThat(fireLogs.statusCode()).isEqualTo(200);

@@ -26,6 +26,10 @@ public interface KnowledgeApi {
     record EmbeddingInput(String name, String baseUrl, String model, Integer dimensions, String apiKey,
             Boolean enabled) {}
 
+    record ChunkView(long id, int ordinal, String anchor, String text, int tokenCount, boolean hasEmbedding) {}
+
+    record EmbeddingTestResult(boolean ok, String message, long latencyMs) {}
+
     PageResult<KnowledgeBaseView> listBases(long workspaceId, PageQuery query);
 
     KnowledgeBaseView createBase(long workspaceId, long actorId, String key, String name, String description,
@@ -42,6 +46,10 @@ public interface KnowledgeApi {
 
     DocumentView reindexDocument(long workspaceId, String kbKey, long documentId);
 
+    int reindexBase(long workspaceId, String kbKey);
+
+    List<ChunkView> listChunks(long workspaceId, String kbKey, long documentId);
+
     void deleteDocument(long workspaceId, String kbKey, long documentId);
 
     List<SearchHit> search(long workspaceId, String kbKey, String query, int topK);
@@ -49,6 +57,8 @@ public interface KnowledgeApi {
     EmbeddingView getEmbedding(long workspaceId);
 
     EmbeddingView saveEmbedding(long workspaceId, EmbeddingInput input);
+
+    EmbeddingTestResult testEmbedding(long workspaceId, EmbeddingInput input);
 
     List<CitationView> listCitations(long workspaceId, long runId);
 }

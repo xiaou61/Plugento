@@ -15,4 +15,10 @@ public interface AgentExecutionPort {
     boolean isAvailable(long workspaceId, String kind);
 
     HarnessRun start(AgentExecutionRequest request, HarnessEventSink sink);
+
+    /** 清空会话上下文时由内核调用：丢弃底座会话绑定，下一次 Run 重新建立上下文。 */
+    default void resetSession(long workspaceId, long sessionId) {}
+
+    /** 删除会话时由内核调用：清理该会话的执行侧绑定与状态目录。 */
+    default void deleteSession(long workspaceId, long sessionId) {}
 }

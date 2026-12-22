@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.web;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.knowledge.MemoryApi;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
@@ -23,15 +24,17 @@ public class MemoryController {
     public record MemoryInput(String title, String content, Boolean shared, Long agentProfileId) {}
 
     private final ObjectProvider<MemoryApi> memoryApi;
+    private final PlatformSettingsApi settingsApi;
 
-    public MemoryController(ObjectProvider<MemoryApi> memoryApi) {
+    public MemoryController(ObjectProvider<MemoryApi> memoryApi, PlatformSettingsApi settingsApi) {
         this.memoryApi = memoryApi;
+        this.settingsApi = settingsApi;
     }
 
     @GetMapping("/memory")
     public List<MemoryApi.MemoryView> list(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
-        return api().list(user.workspaceId(), user.userId());
+        return api(user.workspaceId()).list(user.workspaceId(), user.userId());
     }
 
     @AuditAction(action = "memory.create", description = "新增长期记忆", targetType = "memory")
@@ -42,7 +45,7 @@ public class MemoryController {
         if (input == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        return api().create(user.workspaceId(), user.userId(), input.title(), input.content(),
+        return api(user.workspaceId()).create(user.workspaceId(), user.userId(), input.title(), input.content(),
                 input.shared() != null && input.shared(), input.agentProfileId(), "ADMIN".equals(user.role()));
     }
 
@@ -51,11 +54,29 @@ public class MemoryController {
     public ResponseEntity<Void> delete(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id) {
-        api().delete(user.workspaceId(), user.userId(), "ADMIN".equals(user.role()), id);
+        api(user.workspaceId()).delete(user.workspaceId(), user.userId(), "ADMIN".equals(user.role()), id);
         return ResponseEntity.noContent().build();
     }
 
-    private MemoryApi api() {
+    @GetMapping("/sessions/{sessionId}/summary")
+    public MemoryApi.SessionSummaryView sessionSummary(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId) {
+        return api(user.workspaceId()).getSessionSummary(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    @AuditAction(action = "memory.summary.refresh", description = "刷新会话纪要", targetType = "session")
+    @PostMapping("/sessions/{sessionId}/summary/refresh")
+    public MemoryApi.SessionSummaryView refreshSessionSummary(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId) {
+        return api(user.workspaceId()).refreshSessionSummary(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    private MemoryApi api(long workspaceId) {
+        if (!settingsApi.isFeatureEnabled(workspaceId, "knowledge")) {
+            throw new NotFoundException("记忆模块未启用");
+        }
         MemoryApi api = memoryApi.getIfAvailable();
         if (api == null) {
             throw new NotFoundException("记忆模块未启用");

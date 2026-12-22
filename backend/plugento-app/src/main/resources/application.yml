@@ -61,12 +61,15 @@ plugento:
   scheduled-tasks:
     poll-interval-ms: ${PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS:15000}
   webhook:
+    # 默认限流值，管理端「系统设置」可覆盖
     rate-limit-per-minute: ${PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE:60}
   wecom-channel:
+    # enabled / confirm-timeout-seconds 为默认值，管理端「系统设置」可覆盖；expiry-scan-seconds 为部署级扫描间隔
     enabled: ${PLUGENTO_WECOM_CHANNEL_ENABLED:false}
     confirm-timeout-seconds: ${PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS:540}
     expiry-scan-seconds: ${PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS:15}
   knowledge:
+    # enabled 为默认值，管理端「系统设置」可覆盖；dir 为文档存储目录（部署级）
     enabled: ${PLUGENTO_KNOWLEDGE_ENABLED:false}
     dir: ${PLUGENTO_KNOWLEDGE_DIR:data/knowledge}
   acp:
@@ -78,7 +81,7 @@ plugento:
     default-docker-image: ${PLUGENTO_EXTERNAL_DEFAULT_DOCKER_IMAGE:plugento-agent-runtime:latest}
     docker-command: ${PLUGENTO_EXTERNAL_DOCKER_COMMAND:docker}
     docker-network: ${PLUGENTO_EXTERNAL_DOCKER_NETWORK:bridge}
-    run-timeout-seconds: ${PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS:600}
+    run-timeout-seconds: ${PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS:1800}
   llm:
     default:
       base-url: ${PLUGENTO_LLM_BASE_URL:}

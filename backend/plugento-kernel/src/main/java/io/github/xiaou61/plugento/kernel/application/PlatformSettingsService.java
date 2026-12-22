@@ -1,0 +1,371 @@
+package io.github.xiaou61.plugento.kernel.application;
+
+import io.github.xiaou61.plugento.common.util.AuditChanges;
+import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
+import io.github.xiaou61.plugento.kernel.persistence.WorkspaceSettingMapper;
+import io.github.xiaou61.plugento.kernel.persistence.WorkspaceSettingRow;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * 平台设置服务：白名单定义 + 校验 + 审计；值持久化在 workspace_settings.value_json。
+ * 不做进程内缓存，每次按工作区直读（配置行数量很少），保证多实例与管理端修改即时生效。
+ */
+@Service
+public class PlatformSettingsService implements PlatformSettingsApi {
+
+    private static final Logger log = LoggerFactory.getLogger(PlatformSettingsService.class);
+
+    private static final String GROUP_FEATURES = "features";
+    private static final String GROUP_KNOWLEDGE = "knowledge";
+    private static final String GROUP_TRIGGERS = "triggers";
+
+    private enum Type {
+        BOOL, INT
+    }
+
+    private record Def(String key, String group, String label, String description, Type type,
+            Object defaultValue, Integer min, Integer max) {}
+
+    private final WorkspaceSettingMapper mapper;
+    private final List<Def> definitions;
+    private final Map<String, Def> byKey;
+
+    public PlatformSettingsService(WorkspaceSettingMapper mapper, Environment environment) {
+        this.mapper = mapper;
+        this.definitions = List.of(
+                boolDef("features.knowledge", GROUP_FEATURES, "知识库与记忆",
+                        "启用知识库文档管理、检索注入、引用与长期记忆、会话纪要；关闭只隐藏入口并停止处理，不删除已有数据",
+                        environment.getProperty("plugento.knowledge.enabled", Boolean.class, false)),
+                boolDef("features.wecom-channel", GROUP_FEATURES, "企业微信渠道",
+                        "启用企业微信双向消息渠道、互动卡片确认与过期通知；关闭后回调与管理接口返回 404",
+                        environment.getProperty("plugento.wecom-channel.enabled", Boolean.class, false)),
+                intDef("knowledge.topK", GROUP_KNOWLEDGE, "检索 TopK",
+                        "每次运行检索知识库时返回的候选片段数（1~20）", 5, 1, 20),
+                intDef("knowledge.maxContextHits", GROUP_KNOWLEDGE, "注入片段上限",
+                        "拼入系统提示词并记录引用的片段数量上限（1~10）", 5, 1, 10),
+                intDef("knowledge.chunkMaxChars", GROUP_KNOWLEDGE, "分块最大字符数",
+                        "文档解析分块的单块字符上限（200~2000），修改后需重建索引生效", 600, 200, 2000),
+                intDef("knowledge.chunkOverlap", GROUP_KNOWLEDGE, "分块重叠字符数",
+                        "滑窗切分的相邻块重叠字符数（0~400），必须小于分块最大字符数", 80, 0, 400),
+                intDef("knowledge.maxDocMB", GROUP_KNOWLEDGE, "文档大小上限（MB）",
+                        "单个知识文档上传大小上限（1~25MB），受上传请求 25MB 限制", 20, 1, 25),
+                intDef("memory.summaryThreshold", GROUP_KNOWLEDGE, "会话摘要阈值",
+                        "会话消息数超过该值后异步压缩较早消息（6~50），需大于保留最近消息数", 10, 6, 50),
+                intDef("memory.keepRecent", GROUP_KNOWLEDGE, "摘要保留最近消息数",
+                        "生成会话纪要时保留不压缩的最近消息条数（2~10）", 4, 2, 10),
+                intDef("memory.maxInjected", GROUP_KNOWLEDGE, "记忆注入上限",
+                        "每次运行最多注入的长期记忆条数（1~20）", 10, 1, 20),
+                boolDef("memory.autoSummarize", GROUP_KNOWLEDGE, "自动生成会话纪要",
+                        "关闭后不再触发会话摘要生成（已有纪要与长期记忆仍按当前值注入）", true),
+                intDef("webhook.rateLimitPerMin", GROUP_TRIGGERS, "Webhook 限流（次/分钟）",
+                        "每个 Webhook 触发器每分钟允许的请求数，0 表示关闭限流（0~600）",
+                        environment.getProperty("plugento.webhook.rate-limit-per-minute", Integer.class, 60), 0, 600),
+                intDef("wecom.confirmTimeoutSeconds", GROUP_TRIGGERS, "企业微信确认超时（秒）",
+                        "互动卡片/文本确认等待时长，超时自动按拒绝处理（60~540，受工具确认 10 分钟上限约束）",
+                        environment.getProperty("plugento.wecom-channel.confirm-timeout-seconds", Integer.class, 540),
+                        60, 540));
+        Map<String, Def> index = new LinkedHashMap<>();
+        for (Def def : definitions) {
+            index.put(def.key(), def);
+        }
+        this.byKey = Map.copyOf(index);
+    }
+
+    private static Def boolDef(String key, String group, String label, String description, boolean defaultValue) {
+        return new Def(key, group, label, description, Type.BOOL, defaultValue, null, null);
+    }
+
+    private static Def intDef(String key, String group, String label, String description, int defaultValue,
+            int min, int max) {
+        return new Def(key, group, label, description, Type.INT, defaultValue, min, max);
+    }
+
+    @Override
+    public boolean isFeatureEnabled(long workspaceId, String moduleId) {
+        String key = "features." + moduleId;
+        if (!byKey.containsKey(key)) {
+            return true;
+        }
+        return getBoolean(workspaceId, key);
+    }
+
+    @Override
+    public boolean getBoolean(long workspaceId, String key) {
+        Def def = requireDef(key, Type.BOOL);
+        return (Boolean) effective(def, rawValues(workspaceId));
+    }
+
+    @Override
+    public int getInt(long workspaceId, String key) {
+        Def def = requireDef(key, Type.INT);
+        return (Integer) effective(def, rawValues(workspaceId));
+    }
+
+    @Override
+    public SettingsView getSettings(long workspaceId) {
+        Map<String, Object> raw = rawValues(workspaceId);
+        Map<String, List<SettingItemView>> grouped = new LinkedHashMap<>();
+        Map<String, String> titles = new LinkedHashMap<>();
+        for (Def def : definitions) {
+            titles.putIfAbsent(def.group(), groupTitle(def.group()));
+            grouped.computeIfAbsent(def.group(), ignored -> new ArrayList<>())
+                    .add(new SettingItemView(def.key(), def.label(), def.description(),
+                            def.type() == Type.BOOL ? "bool" : "int",
+                            effective(def, raw), def.defaultValue(), raw.containsKey(def.key()),
+                            def.min(), def.max()));
+        }
+        List<SettingGroupView> groups = new ArrayList<>();
+        grouped.forEach((groupKey, items) -> groups.add(new SettingGroupView(groupKey, titles.get(groupKey),
+                groupDescription(groupKey), items)));
+        return new SettingsView(groups);
+    }
+
+    @Override
+    @Transactional
+    public SettingsView updateSettings(long workspaceId, Map<String, Object> values) {
+        if (values == null || values.isEmpty()) {
+            throw new IllegalArgumentException("至少需要修改一个设置项");
+        }
+        Map<String, Object> raw = rawValues(workspaceId);
+        Map<String, Object> coerced = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            Def def = requireKnown(entry.getKey());
+            coerced.put(def.key(), coerce(def, entry.getValue()));
+        }
+        Map<String, Object> merged = new HashMap<>(raw);
+        merged.putAll(coerced);
+        validateRelations(merged);
+
+        Map<String, Object> before = new LinkedHashMap<>();
+        Map<String, Object> after = new LinkedHashMap<>();
+        Instant now = Instant.now();
+        for (Map.Entry<String, Object> entry : coerced.entrySet()) {
+            Def def = byKey.get(entry.getKey());
+            Object current = effective(def, raw);
+            if (current.equals(entry.getValue())) {
+                continue;
+            }
+            if (entry.getValue().equals(def.defaultValue())) {
+                if (raw.containsKey(def.key())) {
+                    mapper.delete(workspaceId, def.key());
+                }
+            } else {
+                mapper.upsert(workspaceId, def.key(), Json.stringify(entry.getValue()), now);
+            }
+            before.put(def.key(), current);
+            after.put(def.key(), entry.getValue());
+        }
+        if (!after.isEmpty()) {
+            AuditChanges.record("settings", before, after);
+        }
+        return getSettings(workspaceId);
+    }
+
+    @Override
+    @Transactional
+    public SettingsView resetSettings(long workspaceId, List<String> keys) {
+        List<String> targets = keys == null || keys.isEmpty()
+                ? definitions.stream().map(Def::key).toList()
+                : keys;
+        Map<String, Object> raw = rawValues(workspaceId);
+        Map<String, Object> before = new LinkedHashMap<>();
+        Map<String, Object> after = new LinkedHashMap<>();
+        for (String key : targets) {
+            Def def = requireKnown(key);
+            if (!raw.containsKey(key)) {
+                continue;
+            }
+            Object current = raw.get(key);
+            if (!current.equals(def.defaultValue())) {
+                before.put(def.key(), current);
+                after.put(def.key(), def.defaultValue());
+            }
+            mapper.delete(workspaceId, key);
+        }
+        if (!after.isEmpty()) {
+            AuditChanges.record("settings", before, after);
+        }
+        return getSettings(workspaceId);
+    }
+
+    // ---------- 解析与校验 ----------
+
+    private Def requireKnown(String key) {
+        Def def = key == null ? null : byKey.get(key);
+        if (def == null) {
+            throw new IllegalArgumentException("未知设置项：" + key);
+        }
+        return def;
+    }
+
+    private Def requireDef(String key, Type expected) {
+        Def def = requireKnown(key);
+        if (def.type() != expected) {
+            throw new IllegalStateException("设置项类型不匹配：" + key);
+        }
+        return def;
+    }
+
+    private Map<String, Object> rawValues(long workspaceId) {
+        Map<String, Object> out = new HashMap<>();
+        for (WorkspaceSettingRow row : mapper.listByWorkspace(workspaceId)) {
+            Def def = row.settingKey == null ? null : byKey.get(row.settingKey);
+            if (def == null) {
+                continue;
+            }
+            Object parsed = parse(def, row.valueJson);
+            if (parsed != null) {
+                out.put(def.key(), parsed);
+            } else {
+                log.warn("工作区 {} 的设置项 {} 值不合法，按默认值处理", workspaceId, def.key());
+            }
+        }
+        return out;
+    }
+
+    private static Object parse(Def def, String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = Json.mapper().readTree(json);
+            Object value = parseNode(def, node);
+            if (value == null) {
+                return null;
+            }
+            return inRange(def, value) ? value : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Object parseNode(Def def, JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (def.type() == Type.BOOL) {
+            if (node.isBoolean()) {
+                return node.asBoolean();
+            }
+            if (node.isTextual()) {
+                String text = node.asText().trim();
+                if ("true".equalsIgnoreCase(text)) {
+                    return Boolean.TRUE;
+                }
+                if ("false".equalsIgnoreCase(text)) {
+                    return Boolean.FALSE;
+                }
+            }
+            return null;
+        }
+        if (node.isIntegralNumber()) {
+            return node.asInt();
+        }
+        if (node.isTextual()) {
+            try {
+                return Integer.parseInt(node.asText().trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Object coerce(Def def, Object value) {
+        if (value == null) {
+            throw new IllegalArgumentException(def.label() + " 不能为空");
+        }
+        if (def.type() == Type.BOOL) {
+            if (value instanceof Boolean bool) {
+                return bool;
+            }
+            if (value instanceof String text) {
+                if ("true".equalsIgnoreCase(text.trim())) {
+                    return Boolean.TRUE;
+                }
+                if ("false".equalsIgnoreCase(text.trim())) {
+                    return Boolean.FALSE;
+                }
+            }
+            throw new IllegalArgumentException(def.label() + " 必须为布尔值");
+        }
+        int number;
+        if (value instanceof Number raw) {
+            double asDouble = raw.doubleValue();
+            if (Double.isNaN(asDouble) || Double.isInfinite(asDouble) || asDouble != Math.rint(asDouble)) {
+                throw new IllegalArgumentException(def.label() + " 必须为整数");
+            }
+            if (asDouble < Integer.MIN_VALUE || asDouble > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException(def.label() + " 超出整数范围");
+            }
+            number = raw.intValue();
+        } else if (value instanceof String text) {
+            try {
+                number = Integer.parseInt(text.trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(def.label() + " 必须为整数");
+            }
+        } else {
+            throw new IllegalArgumentException(def.label() + " 必须为整数");
+        }
+        if (!inRange(def, number)) {
+            throw new IllegalArgumentException(def.label() + " 需在 " + def.min() + " 到 " + def.max() + " 之间");
+        }
+        return number;
+    }
+
+    private static boolean inRange(Def def, Object value) {
+        if (def.type() != Type.INT) {
+            return true;
+        }
+        int number = (Integer) value;
+        return (def.min() == null || number >= def.min()) && (def.max() == null || number <= def.max());
+    }
+
+    private void validateRelations(Map<String, Object> merged) {
+        int chunkMax = (Integer) effective(byKey.get("knowledge.chunkMaxChars"), merged);
+        int overlap = (Integer) effective(byKey.get("knowledge.chunkOverlap"), merged);
+        if (overlap >= chunkMax) {
+            throw new IllegalArgumentException("分块重叠字符数必须小于分块最大字符数");
+        }
+        int threshold = (Integer) effective(byKey.get("memory.summaryThreshold"), merged);
+        int keepRecent = (Integer) effective(byKey.get("memory.keepRecent"), merged);
+        if (keepRecent >= threshold) {
+            throw new IllegalArgumentException("摘要保留最近消息数必须小于会话摘要阈值");
+        }
+    }
+
+    private static Object effective(Def def, Map<String, Object> raw) {
+        return raw.getOrDefault(def.key(), def.defaultValue());
+    }
+
+    private static String groupTitle(String group) {
+        return switch (group) {
+            case GROUP_FEATURES -> "功能开关";
+            case GROUP_KNOWLEDGE -> "知识库与记忆";
+            case GROUP_TRIGGERS -> "触发与渠道";
+            default -> group;
+        };
+    }
+
+    private static String groupDescription(String group) {
+        return switch (group) {
+            case GROUP_FEATURES -> "控制可选模块是否启用；关闭只隐藏入口并停止处理，不删除已有数据";
+            case GROUP_KNOWLEDGE -> "文档分块、检索注入与会话记忆摘要参数；分块参数在文档重建索引后生效";
+            case GROUP_TRIGGERS -> "Webhook 限流与企业微信确认超时；修改后对后续请求与确认生效";
+            default -> "";
+        };
+    }
+}

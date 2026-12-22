@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 最后更新：2026-12-22
+> 状态：Active · 版本：`0.0.1-rc.2` · 最后更新：2026-12-22
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -9,7 +9,7 @@
 spec/
 ├── README.md                         本文件：导航与维护约定
 ├── product/
-│   ├── overview.md                   产品定位、角色、rc.1 范围、核心原则、版本策略
+│   ├── overview.md                   产品定位、角色、rc.1/rc.2 范围、核心原则、版本策略
 │   └── product/glossary.md                   术语表
 ├── architecture/
 │   ├── overview.md                   总体架构、11 个模块、14 个槽位、运行时链路、前端结构、部署拓扑
@@ -37,7 +37,7 @@ spec/
 
 | 目录 | 文档 | 内容 |
 | --- | --- | --- |
-| `product/` | [overview.md](product/overview.md) | 产品定位、目标用户与角色、rc.1 范围、明确不做、核心原则、版本策略 |
+| `product/` | [overview.md](product/overview.md) | 产品定位、目标用户与角色、rc.1/rc.2 范围、明确不做、核心原则、版本策略 |
 | `product/` | [product/glossary.md](product/glossary.md) | 术语表（ubiquitous language） |
 | `architecture/` | [overview.md](architecture/overview.md) | 总体/业务架构图、模块依赖规则、14 槽位、核心运行时链路、前端包结构、部署拓扑 |
 | `architecture/` | [data-model.md](architecture/data-model.md) | 数据表、实体关系、Run/扩展/Refresh Token 状态机、保留与迁移规则 |
@@ -88,4 +88,4 @@ spec/
 
 3. **ADR**：影响架构、数据模型、接口契约、安全边界、UI 体系、部署方式的决策，在 `adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [adr/README.md](adr/README.md)）；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
-5. **版本口径**：当前 `0.0.1-rc.1`，后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持一致；不自行发版、不打 tag。
+5. **版本口径**：当前 `0.0.1-rc.2`，后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持一致；不自行发版、不打 tag。

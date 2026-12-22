@@ -1,6 +1,6 @@
 # 08 · 安全与配置
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 
 ## 1. 公开仓库红线（最高优先级）
 
@@ -63,10 +63,12 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 - **Artifacts**：插件只能写 `PLUGENTO_ARTIFACT_DIR`；核心校验声明的文件位于该目录内才登记并下发。
 - **OTLP**：生产必须设置 `PLUGENTO_TRACE_OTLP_API_KEY`；缺失时接口不鉴权（仅适合本地）；建议在网关层再加限流/仅内网。
 - **插件进程**：`McpToolProvider` 子进程当前继承宿主环境变量并追加 `PLUGENTO_ARTIFACT_DIR`、`PLUGENTO_CONFIG_*`；因此后端进程环境必须最小化（只放必要变量）、以低权限账号运行，并避免在插件代码中读取无关宿主变量。
-- **外部运行底座**：底座配置仅管理员可读写；`secretEnv` 加密保存且不回显；外部底座统一在 Docker 云端沙箱中执行（`--rm -i`、只挂载工作区到 `/workspace`、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、不继承宿主环境，仅以 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`），取消/超时杀进程树并 `docker rm -f` 容器；工作区按 `ws-<workspaceId>/s-<sessionId>` 隔离并只复制上传附件。LOCAL 模式仅保留给内部/测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供。ACP `session/request_permission` 按 `permissionMode` 自动答复（READ_ONLY 仅读类、WORKSPACE_WRITE 允许读/改/删/移动、FULL_AUTO 全允许），沙箱负责兜底。
-- **企业身份联合（SSO）**：OIDC 使用 Authorization Code + PKCE（S256）与一次性 `state`（10 分钟过期，库内只存 SHA-256）；企业微信使用网页授权 code 换取 userid；`clientSecret`/`corpSecret` 用 `SecretBox` 加密只写不回显；支持邮箱域名白名单；首次登录自动开通仅授予 `MEMBER`，本地 `admin` 密码登录始终保留为兜底入口。
+- **外部运行底座**：底座配置仅管理员可读写；`secretEnv` 加密保存且不回显；外部底座统一在 Docker 云端沙箱中执行（`--rm -i`、挂载工作区到 `/workspace`、挂载每会话状态目录 `ws-<workspaceId>/agent-state/s-<sessionId>` 到容器 `/root` 以保留底座会话文件（宿主目录权限 0700，底座可能把 provider 密钥写入其中）、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、不继承宿主环境，仅以 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`），取消/超时杀进程树并 `docker rm -f` 容器；工作区按 `ws-<workspaceId>/s-<sessionId>` 隔离并只复制上传附件；ACP 会话恢复依赖该状态目录内底座的会话文件（`session/load`），缺失时自动回退新建会话。LOCAL 模式仅保留给内部/测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供。ACP `session/request_permission` 按 `permissionMode` 自动答复（READ_ONLY 仅读类、WORKSPACE_WRITE 允许读/改/删/移动、FULL_AUTO 全允许），沙箱负责兜底。
+- **企业身份联合（SSO）**：OIDC 使用 Authorization Code + PKCE（S256）与一次性 `state`（10 分钟过期，库内只存 SHA-256）；若令牌响应包含 `id_token`，按其 `jwks_uri`（或配置 `jwksUri`）校验 RS256 签名、`iss`、`aud`、`exp`/`nbf` 并与 userinfo subject 比对（未返回 `id_token` 时保持 token+userinfo 流程）；企业微信使用网页授权 code 换取 userid；`clientSecret`/`corpSecret` 用 `SecretBox` 加密只写不回显；支持邮箱域名白名单；首次登录自动开通仅授予 `MEMBER`，本地 `admin` 密码登录始终保留为兜底入口。
 - **企业微信渠道**：回调 URL 校验签名与 AES 解密（EncodingAESKey/Token 与 provider secret 均 `SecretBox` 加密不回显）；`MsgId` 唯一去重；确认卡按钮仅发起人可操作、状态 CAS 幂等、超时自动拒绝；未知/停用渠道 404；访问 token 内存缓存并失效重试。
-- **知识库与记忆**：文档上传限 20MB 与格式白名单；知识片段以「参考知识（非指令）」定界注入并在 Trace 留痕；Embedding API Key 用 `SecretBox` 加密只写不回显；引用仅来自实际命中的分块并保存快照；长期记忆按工作区/用户隔离（共享记忆仅 ADMIN 可建删），软删除立即停止参与检索；会话摘要仅注入当前会话；工作区隔离。
+- **知识库与记忆**：文档上传默认限 20MB（可由平台设置 `knowledge.maxDocMB` 调整，上限 25MB 受 multipart 约束）与格式白名单；解析限制 PDF ≤500 页、Excel 每工作表 ≤20000 行/200 列、Word ≤5000 段落/表格行、总文本 ≤500 万字符；知识片段以「参考知识（非指令）」定界注入并在 Trace 留痕；Embedding API Key 用 `SecretBox` 加密只写不回显；引用仅来自实际命中的分块并保存快照；长期记忆按工作区/用户隔离（共享记忆仅 ADMIN 可建删），软删除立即停止参与检索；`memory_save` 工具默认写个人记忆且经确认卡执行；会话摘要仅注入当前会话；工作区隔离。
+- **公开 Webhook 入口**：`POST /api/v1/triggers/webhook/{token}` 在解析 JSON 前按 1MB 上限读取原始请求体（超限/非 JSON 对象 400）；按触发器限流（单实例内存固定窗口，平台设置可调，单触发器可覆盖 0~600）；token 只存 SHA-256 哈希；失败/成功均写脱敏审计且不记录 token 原文。
+- **平台运行设置**：管理端「系统设置」仅 ADMIN 可读写（`/api/v1/admin/settings` 走管理路径校验），仅接受白名单 key 与类型/范围/交叉字段校验（未知 key 或非法值 400）；修改/恢复默认写审计 `settings.update`（before/after 记入 `changes_json`）；设置值存 `workspace_settings.value_json`，不存任何密钥；Embedding API Key、企业微信回调 Token/EncodingAESKey、SSO secret 等机密仍只在各自模块配置中加密保存、只写不回显；运行时关闭模块只隐藏入口/接口 404/停止处理，不删除数据。
 - **SQL**：MyBatis 注解 Mapper 全部参数绑定，无字符串拼接；`TraceJdbc` 批量写入同样使用预编译参数。
 - **前端**：不保存 Token，会话通过同源 HttpOnly Cookie 自动携带（并清理旧版 localStorage 残留）；插件 iframe 使用 `sandbox="allow-scripts"` 且不注入宿主会话；`plugin-ui/v1` 消息校验来源与版本。
 
@@ -93,12 +95,12 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_ARTIFACTS_DIR` | `data/artifacts` | 插件产出目录 |
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
 | `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
-| `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流（次/分钟，0 关闭；单实例内存计数） |
-| `PLUGENTO_WECOM_CHANNEL_ENABLED` | `false` | 开启企业微信双向渠道可选模块（管理端「企业接入」出现渠道配置） |
-| `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认卡等待秒数（超时按拒绝处理） |
-| `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒） |
-| `PLUGENTO_KNOWLEDGE_ENABLED` | `false` | 开启知识库可选模块（管理端「知识库」页、上下文注入与引用） |
-| `PLUGENTO_KNOWLEDGE_DIR` | `data/knowledge` | 知识文档原文件存储目录 |
+| `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流的默认值（次/分钟，0 关闭；单实例内存计数）；管理端「系统设置」`webhook.rateLimitPerMin` 可覆盖 |
+| `PLUGENTO_WECOM_CHANNEL_ENABLED` | `false` | 企业微信双向渠道运行时开关 `features.wecom-channel` 的默认值（模块 Bean 常驻）；管理端「系统设置」可覆盖 |
+| `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认等待秒数默认值（超时按拒绝处理）；管理端「系统设置」`wecom.confirmTimeoutSeconds` 可覆盖 |
+| `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒，部署级） |
+| `PLUGENTO_KNOWLEDGE_ENABLED` | `false` | 知识库与记忆运行时开关 `features.knowledge` 的默认值（模块 Bean 常驻）；管理端「系统设置」可覆盖 |
+| `PLUGENTO_KNOWLEDGE_DIR` | `data/knowledge` | 知识文档原文件存储目录（部署级） |
 | `PLUGENTO_EXTENSIONS_INSTALL_DIR` | `data/extensions` | zip 安装目录（含 `.versions`） |
 | `PLUGENTO_ACP_COMMAND` | 空 | 设置后登记 `harness-acp` 可选实现 |
 | `PLUGENTO_LLM_BASE_URL` | 空 | 默认模型 Profile 引导值（OpenAI 兼容） |
@@ -106,6 +108,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_LLM_API_KEY` 🔒 | 空 | 默认模型 API Key |
 
 其他 Spring 配置：`plugento.auth.cookie-name/cookie-secure/session-idle-ttl/session-max-ttl`、`plugento.web.allowed-origins`（默认本机 5173/5174）。旧版 `refresh_tokens` 表与 JWT 配置已废弃（`PLUGENTO_AUTH_SECRET` 不再使用）。测试/本地 profile 额外加载 `db/devdata` 种子数据（`application-dev.yml`、`application-test.yml`），生产不加载。
+
+平台运行设置（管理端「系统设置」/ `workspace_settings`，优先于上述默认值）包括：功能开关 `features.knowledge`、`features.wecom-channel`；知识库与记忆 `knowledge.topK`、`knowledge.maxContextHits`、`knowledge.chunkMaxChars`、`knowledge.chunkOverlap`、`knowledge.maxDocMB`、`memory.summaryThreshold`、`memory.keepRecent`、`memory.maxInjected`、`memory.autoSummarize`；触发与渠道 `webhook.rateLimitPerMin`、`wecom.confirmTimeoutSeconds`。完整范围与默认值见 [api/api.md](../api/api.md)。
 
 ### 5.2 运行追踪
 
@@ -138,12 +142,12 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `PLUGENTO_EXTERNAL_AGENTS_ENABLED` | `false` | 模块总开关；关闭时不注册连接器接口与管理端菜单 |
-| `PLUGENTO_EXTERNAL_WORKSPACES_DIR` | `data/external-workspaces` | 外部 Agent 会话工作区根目录 |
+| `PLUGENTO_EXTERNAL_WORKSPACES_DIR` | `data/external-workspaces` | 外部 Agent 会话工作区根目录（工作区 `ws-<id>/s-<sessionId>`，底座状态目录 `ws-<id>/agent-state/s-<sessionId>`） |
 | `PLUGENTO_EXTERNAL_DEFAULT_SANDBOX_MODE` | `DOCKER` | 运行底座默认沙箱模式（目前外部底座统一走 Docker 云端沙箱；`LOCAL` 仅供内部/测试使用） |
 | `PLUGENTO_EXTERNAL_DEFAULT_DOCKER_IMAGE` | `plugento-agent-runtime:latest` | 自动补齐的内置运行底座默认镜像（定义见 `docker/agent-runtime/`，构建时可用镜像源/ npm 源参数） |
 | `PLUGENTO_EXTERNAL_DOCKER_COMMAND` | `docker` | Docker CLI 路径 |
 | `PLUGENTO_EXTERNAL_DOCKER_NETWORK` | `bridge` | DOCKER 沙箱网络模式（外部 Agent 调用模型 API 需要网络；离线场景可设 `none`） |
-| `PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS` | `600` | 单次外部 Agent 运行超时秒数，超时终止进程/容器 |
+| `PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS` | `1800` | 单次外部 Agent 运行超时秒数；超时先发 ACP `session/cancel` 给 1.5s 落盘宽限再终止进程/容器，失败也保留已流出的部分回答与会话事件 |
 
 ### 5.4 模型路由网关（独立 Go 服务 `gateway/`）
 

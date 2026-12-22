@@ -71,6 +71,12 @@ public class AgentProfileService implements AgentProfileApi {
     }
 
     @Override
+    public AgentProfileView get(long workspaceId, long id) {
+        return mapper.findById(id, workspaceId).map(this::toView)
+                .orElseThrow(() -> new NotFoundException("Agent 不存在"));
+    }
+
+    @Override
     public List<AgentTemplate> templates() {
         return TEMPLATES;
     }
@@ -131,6 +137,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.modelProfileId = input.modelProfileId();
         row.skillKeysJson = serializeSkillKeys(input.skillKeys());
         row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
+        row.knowledgeBaseKeysJson = serializePluginKeys(input.knowledgeBaseKeys());
         row.isDefault = isDefault;
         row.enabled = input.enabled() == null || input.enabled();
         row.createdAt = now;
@@ -173,6 +180,9 @@ public class AgentProfileService implements AgentProfileApi {
             }
             if (input.pluginKeys() != null) {
                 row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
+            }
+            if (input.knowledgeBaseKeys() != null) {
+                row.knowledgeBaseKeysJson = serializePluginKeys(input.knowledgeBaseKeys());
             }
             if (input.enabled() != null) {
                 row.enabled = input.enabled();
@@ -263,6 +273,11 @@ public class AgentProfileService implements AgentProfileApi {
         }
     }
 
+    /** 与 pluginKeys 同语义：NULL/空 JSON 返回 null（不限制），非法 JSON 按空列表（fail-closed）。 */
+    public static List<String> parseKnowledgeBaseKeys(String json) {
+        return parsePluginKeys(json);
+    }
+
     /** null 表示兼容旧行为（不限制，序列化为 SQL NULL）；空列表序列化为 "[]"（不授予任何插件工具）。 */
     private static String serializePluginKeys(List<String> pluginKeys) {
         if (pluginKeys == null) {
@@ -320,6 +335,7 @@ public class AgentProfileService implements AgentProfileApi {
         map.put("modelProfileId", row.modelProfileId);
         map.put("skillKeys", parseSkillKeys(row.skillKeysJson));
         map.put("pluginKeys", parsePluginKeys(row.pluginKeysJson));
+        map.put("knowledgeBaseKeys", parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson));
         map.put("isDefault", Boolean.TRUE.equals(row.isDefault));
         map.put("enabled", Boolean.TRUE.equals(row.enabled));
         return map;
@@ -332,6 +348,7 @@ public class AgentProfileService implements AgentProfileApi {
                 row.category == null || row.category.isBlank() ? DEFAULT_CATEGORY : row.category,
                 parseSkillKeys(row.skillKeysJson),
                 row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind,
-                parsePluginKeys(row.pluginKeysJson));
+                parsePluginKeys(row.pluginKeysJson),
+                parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson));
     }
 }

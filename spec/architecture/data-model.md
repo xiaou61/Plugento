@@ -1,6 +1,6 @@
 # 02 · 领域与数据模型
 
-> 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 
 ## 1. 数据表总览（40 张 MySQL + 6 张 Gateway SQLite）
 
@@ -15,7 +15,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `memberships` | id, workspace_id, user_id, role(ADMIN/MEMBER), created_at | 成员关系与角色 |
 | `auth_sessions` | id, user_id, workspace_id, token_hash(唯一，SHA-256), created_at, last_seen_at, expires_at, revoked_at, ip, user_agent；索引 `(user_id)`、`(expires_at)` | 服务端不透明会话；Cookie 只保存随机令牌，库中只存哈希；`revoked_at` 即时吊销，`last_seen_at` 用于滑动空闲超时 |
 | `refresh_tokens` | id, user_id, token_hash(SHA-256), family_id, expires_at, revoked_at, created_at | 旧版 refresh token 哈希链（已废弃，不再读写；保留表兼容历史数据） |
-| `workspace_settings` | workspace_id, settings_json, updated_at | 工作区配置预留表 |
+| `workspace_settings` | id, workspace_id, setting_key(≤64), value_json, updated_at；唯一键 `(workspace_id, setting_key)` | 平台运行设置：功能开关与知识库/记忆/Webhook/企微参数，`value_json` 存标量 JSON；管理端覆盖值优先于环境变量/代码默认值，修改即时生效并记审计 `settings.update` |
 | `sso_providers` | id, workspace_id, provider_key(唯一), kind(oidc/wecom), name, enabled, config_json, secret_enc, created_by, created_at, updated_at | 企业身份提供方（OIDC / 企业微信网页授权）；`secret_enc` 用 `SecretBox` 加密只写不回显 |
 | `external_identities` | id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at；唯一键 `(provider_kind, issuer, subject)` | 外部身份与本地用户映射（首次登录可按配置自动开通 MEMBER） |
 | `sso_login_states` | state_hash(PK), provider_id, return_to, redirect_uri, code_verifier, expires_at, created_at | SSO 登录一次性 state（10 分钟过期）与 PKCE verifier，回调校验后立即删除 |
@@ -31,12 +31,13 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `extension_install_versions` | id, installation_id, version, manifest_json, package_path, active, installed_at | zip 安装版本归档与回滚（`package_path` 位于 `.versions` 下） |
 | `extension_configs` | id, installation_id, config_key, value_enc, is_secret, updated_at；唯一键 `(installation_id, config_key)` | 扩展配置；secret 字段加密存储 |
 | `capability_bindings` | id, workspace_id, slot, extension_id, config_json, priority, enabled, created_at | 槽位绑定记录（当前运行时以 `SlotRegistry` 为准并同步落库） |
-| `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`） |
+| `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`）；`knowledge_base_keys_json` 存可用知识库 key 列表（`NULL`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库），知识检索按 Agent 过滤（迁移 `V20261222160000__agent_knowledge_and_webhook_limit.sql`） |
 | `skills` | id, workspace_id, skill_key, name, description, prompt_md, enabled, created_at；唯一键 `(workspace_id, skill_key)` | 工作区自定义技能；与插件技能合并展示 |
 | `scheduled_tasks` | id, workspace_id, session_id, name, cron_expression, prompt, enabled, created_by, last_run_at, last_error, created_at, updated_at；索引 `(workspace_id, enabled)`、`(enabled)` | 定时触发器：按 cron（UTC）周期自动向 session 发起 Run；`last_run_at` 原子 claim 防多副本重复；Run 异步，终态后回写 last_run_at/last_error，会话不存在时停用任务 |
-| `webhook_triggers` | id, workspace_id, name, token_hash, token_prefix, session_id, prompt, enabled, created_by, last_triggered_at, last_error, created_at, updated_at；唯一键 `(token_hash)` | Webhook 事件触发器：URL token（只存 SHA-256 哈希与 prefix）POST 触发生成会话 Run |
-| `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, created_at, updated_at | 会话；绑定 AgentProfile；`agent_kind` 记录创建时的运行底座；按 `updated_at DESC, id DESC` 排序 |
-| `messages` | id, session_id, role(USER/ASSISTANT/SYSTEM), content, run_id, created_at | 对话消息 |
+| `webhook_triggers` | id, workspace_id, name, token_hash, token_prefix, session_id, prompt, rate_limit_per_minute, enabled, created_by, last_triggered_at, last_error, created_at, updated_at；唯一键 `(token_hash)` | Webhook 事件触发器：URL token（只存 SHA-256 哈希与 prefix）POST 触发生成会话 Run；`rate_limit_per_minute` 为单触发器限流覆盖（NULL=跟随平台设置 `webhook.rateLimitPerMin`，0=关闭限流，0~600） |
+| `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, context_clear_message_id(最近一次上下文清空/压缩的消息边界，NULL 表示不截断), created_at, updated_at | 会话；绑定 AgentProfile；`agent_kind` 记录创建时的运行底座；`context_clear_message_id` 之后的消息才进入原生模型历史；按 `updated_at DESC, id DESC` 排序 |
+| `messages` | id, session_id, role(USER/ASSISTANT/SYSTEM), content, run_id, created_at | 对话消息（模型历史与摘要用；失败/取消也保存已流出的部分回答） |
+| `session_events` | id, session_id, run_id, seq(单 Run 内递增，会话级事件为 0), type(USER_MESSAGE/ASSISTANT_MESSAGE/THOUGHT/PLAN/TOOL_CALL/TOOL_RESULT/NOTICE/CONTEXT_BOUNDARY/QUEUED_MESSAGE), payload_json, created_at；索引 `(session_id, id)`、`(run_id)` | 会话事件流（journal）：记录用户/助手消息（含 `messageId` 映射）、思考块、计划、工具调用/结果（含截断输出）、恢复/降级/取消/中断通知、上下文边界与排队消息；前端按 id 顺序恢复完整时间线，外部底座降级 prompt 按预算从此重建；删除会话时清理 |
 | `runs` | id, session_id, agent_profile_id, agent_kind, external_runtime_id(旧字段), status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at | Run 状态机与汇总（业务库强一致）；`agent_kind` 为运行底座 kind，非 NATIVE 时由外部 Agent 模块执行 |
 | `run_steps` | id, run_id, seq, type, tool_name, request_json, response_json, status, error_message, started_at, finished_at | 旧步骤表（兼容历史数据；新 Run 步骤写入 Trace 库，管理端无 Trace 数据时回退读取） |
 | `event_outbox` | id, event_type, payload_json, status, created_at, processed_at | 事件 outbox 预留表 |
@@ -58,8 +59,9 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
 | `agent_runtimes` | id, workspace_id, runtime_key(同工作区唯一), name, icon, category, description, protocol(ACP), command_json, env_json, secret_env_enc, sandbox_mode(默认 DOCKER；LOCAL 仅供内部/测试), sandbox_image, permission_mode(READ_ONLY/WORKSPACE_WRITE/FULL_AUTO), enabled, created_at, updated_at；唯一键 `(workspace_id, runtime_key)` | 外部 Agent **运行底座**定义；模块开启后按工作区自动补齐 `claude-code`/`codex`/`pi`（默认启用、Docker 沙箱、默认镜像 `node:22-bookworm-slim`）；`secret_env_enc` 用 `SecretBox` 加密，接口只返回 `secretKeys` 名称 |
+| `external_agent_sessions` | session_id(PK), workspace_id, runtime_key, acp_session_id, created_at, updated_at | 外部底座 ACP 会话映射：同一 Plugento 会话在同一 `runtime_key` 下复用 ACP sessionId，下一次 Run 调 `session/load` 恢复多轮记忆；恢复失败或切换底座时回到 `session/new` 并覆盖该行；清空/压缩/回退/会话删除时删除该行（删除同时清理 `ws-<id>/s-<session>` 与 `ws-<id>/agent-state/s-<session>` 目录） |
 
-### 1.6 企业微信渠道（`plugento-channel-wecom`，4 张；模块默认关闭）
+### 1.6 企业微信渠道（`plugento-channel-wecom`，4 张；运行时开关 `features.wecom-channel` 默认关闭）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -68,17 +70,17 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `channel_inbound_messages` | id, channel_id, msg_id, created_at；唯一键 `(channel_id, msg_id)` | 入站消息去重（企业微信回调重试只处理一次） |
 | `channel_confirmations` | id, task_id(唯一), channel_id, workspace_id, user_id, external_user_id, session_id, run_id, step_id, tool_name, arguments_preview, status(PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED), expires_at, decided_at, created_at | 互动卡片/文本确认台账；状态 CAS 幂等，超时自动按拒绝处理 |
 
-### 1.7 知识库与记忆（`plugento-knowledge`，7 张；模块默认关闭）
+### 1.7 知识库与记忆（`plugento-knowledge`，7 张；运行时开关 `features.knowledge` 默认关闭）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
 | `knowledge_bases` | id, workspace_id, kb_key(工作区唯一), name, description, enabled, created_by, created_at, updated_at | 工作区知识库 |
-| `knowledge_documents` | id, workspace_id, kb_id, name, mime_type, size_bytes, checksum_sha256, stored_path, status(PENDING/READY/READY_LEXICAL/FAILED), error_message, chunk_count, created_by, created_at, updated_at, indexed_at | 知识文档；上传后同步解析分块（≤20MB，支持 md/txt/csv/json/html/pdf/docx/xlsx），向量化失败降级为 READY_LEXICAL |
-| `knowledge_chunks` | id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor(标题/页码/工作表), content_hash, embedding(LONGBLOB float32), embedding_model, created_at；FULLTEXT `ft_knowledge_chunks_text` WITH PARSER ngram | 分块；关键词（MySQL FTS ngram / LIKE 兜底）+ 向量（余弦）RRF 融合检索 |
+| `knowledge_documents` | id, workspace_id, kb_id, name, mime_type, size_bytes, checksum_sha256, stored_path, status(PENDING/PARSING/EMBEDDING/READY/READY_LEXICAL/FAILED), error_message, chunk_count, created_by, created_at, updated_at, indexed_at | 知识文档；上传后异步入索引（PENDING→PARSING→EMBEDDING→READY_LEXICAL/READY，进程重启时会恢复未完成状态的文档；默认 ≤20MB，由 `knowledge.maxDocMB` 调整，支持 md/txt/csv/json/html/pdf/docx/xlsx），向量化失败降级为 READY_LEXICAL |
+| `knowledge_chunks` | id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor(标题/页码/工作表), content_hash, embedding(LONGBLOB float32), embedding_model, created_at；FULLTEXT `ft_knowledge_chunks_text` WITH PARSER ngram | 分块（默认 600 字/80 重叠，由 `knowledge.chunkMaxChars`/`knowledge.chunkOverlap` 控制，修改后重建索引生效）；关键词（MySQL FTS ngram / LIKE 兜底）+ 向量（余弦）RRF 融合检索 |
 | `run_knowledge_citations` | id, workspace_id, run_id, session_id, kb_id, document_id, chunk_id, rank_no, score, document_name_snapshot, anchor_snapshot, snippet_snapshot, created_at | Run 知识引用快照（文档删除后仍可展示历史引用） |
 | `embedding_profiles` | id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, is_default, enabled, created_at, updated_at | 工作区 Embedding 配置（OpenAI 兼容 `/embeddings`，API Key 加密只写不回显） |
-| `session_summaries` | session_id(PK), workspace_id, summary, covered_until_message_id, created_at, updated_at | 滚动会话摘要：消息超过 10 条时异步把较早消息（保留最近 4 条）交给当前默认模型压缩，后续 Run 注入并只带摘要覆盖点之后消息 |
-| `agent_memories` | id, workspace_id, agent_profile_id NULL, user_id NULL, title, content, status(ACTIVE/DELETED), source_session_id, created_by, created_at, updated_at | 长期记忆：`user_id NULL`=工作区共享（仅 ADMIN 可建/删），非空=个人；每轮按当前用户 + Agent 注入 ACTIVE 记忆（最多 10 条） |
+| `session_summaries` | session_id(PK), workspace_id, summary, covered_until_message_id, created_at, updated_at | 滚动会话摘要：默认消息超过 10 条时异步把较早消息（保留最近 4 条）交给当前默认模型压缩，后续 Run 注入并只带摘要覆盖点之后消息；支持工作台查看与 `POST /api/v1/sessions/{id}/summary/refresh` 手动刷新；阈值/保留条数/自动摘要开关由平台设置 `memory.summaryThreshold`/`memory.keepRecent`/`memory.autoSummarize` 控制 |
+| `agent_memories` | id, workspace_id, agent_profile_id NULL, user_id NULL, title, content, status(ACTIVE/DELETED), source_session_id, created_by, created_at, updated_at | 长期记忆：`user_id NULL`=工作区共享（仅 ADMIN 可建/删），非空=个人；每轮按当前用户 + Agent 注入 ACTIVE 记忆（默认最多 10 条，由平台设置 `memory.maxInjected` 控制） |
 
 ### 1.8 模型路由网关（`gateway/` 独立 SQLite，6 张）
 
@@ -110,7 +112,7 @@ runs 1 ── 1 trace_runs；run_id 关联 audit_logs(target_type='run')
 
 ### 3.1 Run 状态
 
-`PENDING → RUNNING → COMPLETED | FAILED | CANCELLED`；工具需要确认时 `RUNNING → WAITING_CONFIRMATION → RUNNING`（同意）或继续流程；取消/超时 → `CANCELLED`。Run 终态后不可再变更；取消接口幂等。
+`PENDING → RUNNING → COMPLETED | FAILED | CANCELLED`；同一会话已有未终态 Run 时，新 Run 以 `QUEUED` 入队（`QUEUED → RUNNING`），当前 Run 终态后内核按 id 顺序自动拉起下一条排队 Run（同会话单写者）；工具需要确认时 `RUNNING → WAITING_CONFIRMATION → RUNNING`（同意）或继续流程；取消/超时 → `CANCELLED`。Run 终态后不可再变更；取消接口幂等。`COMPLETED` 只落最终文本；`FAILED`/`CANCELLED` 也会把已通过 `message.delta` 流出的部分回答作为 `ASSISTANT` 消息落库（`run_id` 指向该 Run），避免用户与下一轮上下文丢失。Run 的每个阶段同步追加 `session_events`（用户消息在 Run 真正开始时落库并从 `QUEUED_MESSAGE` 转为 `USER_MESSAGE`），`FAILED`/`CANCELLED` 记录对应 `NOTICE`；后端启动恢复时把遗留 `PENDING/RUNNING/WAITING_CONFIRMATION` 标为 `FAILED/INTERRUPTED` 并写 `NOTICE(interrupted)`，遗留 `QUEUED` 重新调度。
 
 ### 3.2 步骤 / Span 状态
 
@@ -130,7 +132,7 @@ runs 1 ── 1 trace_runs；run_id 关联 audit_logs(target_type='run')
 
 ### 3.5 外部 Agent 运行
 
-运行底座非 `NATIVE` 的 Agent 所发起的 Run 复用相同状态机：`PENDING → RUNNING → COMPLETED | FAILED | CANCELLED`；`WAITING_CONFIRMATION` 不用于外部底座（ACP 权限请求按底座 `permission_mode` 自动答复，边界由 Docker 沙箱兜底）。取消/超时时终止外部进程树并 `docker rm -f` 容器。
+运行底座非 `NATIVE` 的 Agent 所发起的 Run 复用相同状态机：`PENDING → RUNNING → COMPLETED | FAILED | CANCELLED`；`WAITING_CONFIRMATION` 不用于外部底座（ACP 权限请求按底座 `permission_mode` 自动答复，边界由 Docker 沙箱兜底）。取消/超时时终止外部进程树并 `docker rm -f` 容器。每个外部会话在宿主保留独立状态目录（挂载为容器 `/root`），底座自身的会话文件用于下次 Run 的 `session/load` 恢复；超时先发 ACP `session/cancel` 给 1.5s 落盘宽限再销毁，且终态事件在容器销毁后才上报，避免下一条排队 Run 与旧容器竞争状态目录。外部底座不可恢复时降级 prompt 由 `session_events` 按上下文预算（`ContextBudget`，默认 128k 窗口）重建，并记录 `NOTICE(reset)`；恢复成功记录 `NOTICE(resume)`。
 
 ### 3.6 保留与清理
 
