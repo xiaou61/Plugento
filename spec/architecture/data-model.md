@@ -2,7 +2,7 @@
 
 > 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
-## 1. 数据表总览（33 张 MySQL + 6 张 Gateway SQLite）
+## 1. 数据表总览（38 张 MySQL + 6 张 Gateway SQLite）
 
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接。
 
@@ -68,7 +68,17 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `channel_inbound_messages` | id, channel_id, msg_id, created_at；唯一键 `(channel_id, msg_id)` | 入站消息去重（企业微信回调重试只处理一次） |
 | `channel_confirmations` | id, task_id(唯一), channel_id, workspace_id, user_id, external_user_id, session_id, run_id, step_id, tool_name, arguments_preview, status(PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED), expires_at, decided_at, created_at | 互动卡片/文本确认台账；状态 CAS 幂等，超时自动按拒绝处理 |
 
-### 1.7 模型路由网关（`gateway/` 独立 SQLite，6 张）
+### 1.7 知识库（`plugento-knowledge`，5 张；模块默认关闭）
+
+| 表 | 关键列 | 说明 |
+| --- | --- | --- |
+| `knowledge_bases` | id, workspace_id, kb_key(工作区唯一), name, description, enabled, created_by, created_at, updated_at | 工作区知识库 |
+| `knowledge_documents` | id, workspace_id, kb_id, name, mime_type, size_bytes, checksum_sha256, stored_path, status(PENDING/READY/READY_LEXICAL/FAILED), error_message, chunk_count, created_by, created_at, updated_at, indexed_at | 知识文档；上传后同步解析分块（≤20MB，支持 md/txt/csv/json/html/pdf/docx/xlsx），向量化失败降级为 READY_LEXICAL |
+| `knowledge_chunks` | id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor(标题/页码/工作表), content_hash, embedding(LONGBLOB float32), embedding_model, created_at；FULLTEXT `ft_knowledge_chunks_text` WITH PARSER ngram | 分块；关键词（MySQL FTS ngram / LIKE 兜底）+ 向量（余弦）RRF 融合检索 |
+| `run_knowledge_citations` | id, workspace_id, run_id, session_id, kb_id, document_id, chunk_id, rank_no, score, document_name_snapshot, anchor_snapshot, snippet_snapshot, created_at | Run 知识引用快照（文档删除后仍可展示历史引用） |
+| `embedding_profiles` | id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, is_default, enabled, created_at, updated_at | 工作区 Embedding 配置（OpenAI 兼容 `/embeddings`，API Key 加密只写不回显） |
+
+### 1.8 模型路由网关（`gateway/` 独立 SQLite，6 张）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |

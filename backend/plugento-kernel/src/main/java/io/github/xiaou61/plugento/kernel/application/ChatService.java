@@ -14,6 +14,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.SessionView;
 import io.github.xiaou61.plugento.kernel.api.chat.SkillView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.context.ContextProvider;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.telemetry.TelemetryExporter;
@@ -59,11 +60,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** 会话与 Run 用例：状态机、步骤落库、Harness 调度与确认的组合层。 */
 @Service
 public class ChatService implements ChatApi {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private static final class ActiveRun {
         final AtomicBoolean cancelled = new AtomicBoolean();
@@ -97,6 +102,7 @@ public class ChatService implements ChatApi {
     private final ContextBuilder contextBuilder;
     private final RunEventHub runEventHub;
     private final List<AgentExecutionPort> executionPorts;
+    private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
 
     public ChatService(SessionMapper sessionMapper,
@@ -114,7 +120,8 @@ public class ChatService implements ChatApi {
             ConfirmationGate confirmationGate,
             ContextBuilder contextBuilder,
             RunEventHub runEventHub,
-            List<AgentExecutionPort> executionPorts) {
+            List<AgentExecutionPort> executionPorts,
+            List<ContextAugmenter> contextAugmenters) {
         this.sessionMapper = sessionMapper;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
@@ -131,6 +138,7 @@ public class ChatService implements ChatApi {
         this.contextBuilder = contextBuilder;
         this.runEventHub = runEventHub;
         this.executionPorts = executionPorts == null ? List.of() : List.copyOf(executionPorts);
+        this.contextAugmenters = contextAugmenters == null ? List.of() : List.copyOf(contextAugmenters);
     }
 
     @Override
@@ -275,6 +283,32 @@ public class ChatService implements ChatApi {
                     ? String.valueOf(agentProfile.modelProfileId)
                     : null;
             String systemPrompt = contextProvider.buildSystemPrompt(basePrompt, skillPrompt, attachmentLines);
+            if (!contextAugmenters.isEmpty()) {
+                StringBuilder augmentedPrompt = new StringBuilder(systemPrompt);
+                ContextAugmenter.ContextRequest augmentRequest = new ContextAugmenter.ContextRequest(
+                        workspaceId, userId, sessionId, run.id,
+                        agentProfile == null ? null : agentProfile.id, content, skillPrompt, attachmentLines);
+                for (ContextAugmenter augmenter : contextAugmenters) {
+                    try {
+                        ContextAugmenter.ContextAugmentation augmentation = augmenter.augment(augmentRequest);
+                        if (augmentation == null) {
+                            continue;
+                        }
+                        if (augmentation.promptBlock() != null && !augmentation.promptBlock().isBlank()) {
+                            augmentedPrompt.append("\n\n").append(augmentation.promptBlock());
+                        }
+                        if (augmentation.attributes() != null && !augmentation.attributes().isEmpty()) {
+                            traceRecorder.recordEvent(new TraceRecorder.Event(
+                                    java.util.UUID.randomUUID().toString(), workspaceId, run.id, traceId,
+                                    active.llmSpanId, active.llmSeq, "context.augmented", augmenter.name(),
+                                    "SUCCESS", Json.stringifyOrFallback(augmentation.attributes(), "{}"), now));
+                        }
+                    } catch (RuntimeException e) {
+                        log.warn("上下文增强失败（{}）：{}", augmenter.name(), e.getMessage());
+                    }
+                }
+                systemPrompt = augmentedPrompt.toString();
+            }
             List<String> allowedPlugins = agentProfile == null
                     ? null
                     : AgentProfileService.parsePluginKeys(agentProfile.pluginKeysJson);

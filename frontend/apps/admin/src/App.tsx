@@ -321,7 +321,7 @@ type RunTraceView = {
   auditLogs: AuditLogView[];
 };
 
-type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'external' | 'members' | 'access' | 'runs' | 'scheduled' | 'webhooks' | 'usage' | 'logs';
+type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'knowledge' | 'external' | 'members' | 'access' | 'runs' | 'scheduled' | 'webhooks' | 'usage' | 'logs';
 type LoginValues = { username: string; password: string };
 type LlmForm = {
   name: string;
@@ -421,6 +421,46 @@ type WeComChannelForm = {
   callbackToken?: string;
   encodingAesKey?: string;
 };
+type KnowledgeBaseView = {
+  id: number;
+  key: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+type KnowledgeDocumentView = {
+  id: number;
+  kbKey: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: string;
+  errorMessage: string | null;
+  chunkCount: number;
+  createdAt: string;
+  indexedAt: string | null;
+};
+type KnowledgeSearchHit = {
+  chunkId: number;
+  documentId: number;
+  documentName: string;
+  anchor: string;
+  snippet: string;
+  score: number;
+};
+type EmbeddingConfigView = {
+  id: number;
+  name: string;
+  baseUrl: string;
+  model: string;
+  dimensions: number | null;
+  hasApiKey: boolean;
+  enabled: boolean;
+};
+type KnowledgeBaseForm = { key?: string; name: string; description?: string; enabled?: boolean };
+type EmbeddingConfigForm = { name?: string; baseUrl: string; model: string; dimensions?: number; apiKey?: string };
 type LogFilters = { keyword?: string; action?: string; success?: string };
 type PagedData<T> = { data: T[]; total: number; success: boolean };
 
@@ -432,6 +472,7 @@ const TAB_TITLES: Record<Tab, string> = {
   'mcp-gateway': 'MCP 网关',
   agents: 'Agent 市场',
   skills: '技能市场',
+  knowledge: '知识库',
   external: '运行底座',
   members: '成员管理',
   access: '企业接入',
@@ -450,6 +491,7 @@ const TAB_SUBTITLES: Record<Tab, string> = {
   'mcp-gateway': 'MCP Server 登记与工具代理：远程 HTTP / 网关托管 stdio、凭据注入与调用日志',
   agents: '管理多 Agent：每个 Agent 可组合多个技能并绑定到会话',
   skills: '管理插件技能与自定义技能，可从模板市场快速安装',
+  knowledge: '企业知识库：上传文档自动解析分块，Run 自动检索注入并生成可点击引用',
   external: '管理 Agent 可选的运行底座（Claude Code / Codex / Pi），在 Docker 云端沙箱中执行',
   members: '管理当前工作区的成员与角色',
   access: '配置企业单点登录（OIDC / 企业微信网页授权）与成员自动开通',
@@ -503,12 +545,17 @@ function menuItemsWithCapabilities(
   externalEnabled: boolean,
   gatewayEnabled: boolean,
   mcpGatewayEnabled: boolean,
+  knowledgeEnabled: boolean,
 ): MenuProps['items'] {
   const items = MENU_ITEMS ?? [];
-  if (!externalEnabled && !gatewayEnabled && !mcpGatewayEnabled) {
+  if (!externalEnabled && !gatewayEnabled && !mcpGatewayEnabled && !knowledgeEnabled) {
     return items;
   }
   return items.map((group) => {
+    if (group && 'label' in group && group.label === '智能体' && 'children' in group) {
+      if (!knowledgeEnabled) return group;
+      return { ...group, children: [...(group.children ?? []), { key: 'knowledge', label: '知识库', icon: <AppstoreOutlined /> }] };
+    }
     if (group && 'label' in group && group.label === '能力接入' && 'children' in group) {
       const extra: NonNullable<MenuProps['items']> = [];
       if (gatewayEnabled) {
@@ -1235,6 +1282,14 @@ export default function App() {
   const [editingSso, setEditingSso] = useState<SsoProviderView | null>(null);
   const [wecomChannels, setWecomChannels] = useState<WeComChannelView[]>([]);
   const [wecomModalOpen, setWecomModalOpen] = useState(false);
+  const [knowledgeEnabled, setKnowledgeEnabled] = useState(false);
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseView[]>([]);
+  const [knowledgeBaseKey, setKnowledgeBaseKey] = useState<string | null>(null);
+  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocumentView[]>([]);
+  const [knowledgeSearchQuery, setKnowledgeSearchQuery] = useState('');
+  const [knowledgeSearchHits, setKnowledgeSearchHits] = useState<KnowledgeSearchHit[]>([]);
+  const [embeddingConfig, setEmbeddingConfig] = useState<EmbeddingConfigView | null>(null);
+  const [embeddingModalOpen, setEmbeddingModalOpen] = useState(false);
   const [editingWecomChannel, setEditingWecomChannel] = useState<WeComChannelView | null>(null);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
@@ -1333,6 +1388,7 @@ export default function App() {
         setExternalEnabled(enabled);
         setGatewayEnabled(caps.capabilities.includes('model-gateway'));
         setMcpGatewayEnabled(caps.capabilities.includes('mcp-gateway'));
+        setKnowledgeEnabled(caps.capabilities.includes('knowledge'));
         if (enabled) {
           apiRequest<ExternalAgentStatus>('/api/v1/admin/external-agents/status', token)
             .then((status) => {
@@ -1350,6 +1406,7 @@ export default function App() {
         setExternalEnabled(false);
         setGatewayEnabled(false);
         setMcpGatewayEnabled(false);
+        setKnowledgeEnabled(false);
         setExternalStatus(null);
       });
     return () => {
@@ -1412,6 +1469,26 @@ export default function App() {
       })
       .catch((e) => message.error(e instanceof Error ? e.message : '加载 Agent 市场失败'));
   }, [tab, token, reloadKey, message]);
+
+  useEffect(() => {
+    if (tab !== 'knowledge' || !token || !knowledgeEnabled) return;
+    apiRequest<PageResult<KnowledgeBaseView>>('/api/v1/admin/knowledge-bases?page=1&size=50', token)
+      .then((page) => setKnowledgeBases(page.items))
+      .catch((e) => message.error(e instanceof Error ? e.message : '加载知识库失败'));
+    apiRequest<EmbeddingConfigView | null>('/api/v1/admin/knowledge-embedding', token)
+      .then((config) => setEmbeddingConfig(config && config.id ? config : null))
+      .catch(() => setEmbeddingConfig(null));
+  }, [tab, token, reloadKey, knowledgeEnabled, message]);
+
+  useEffect(() => {
+    if (!knowledgeBaseKey || tab !== 'knowledge' || !token) return;
+    apiRequest<PageResult<KnowledgeDocumentView>>(
+      `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents?page=1&size=50`,
+      token,
+    )
+      .then((page) => setKnowledgeDocs(page.items))
+      .catch((e) => message.error(e instanceof Error ? e.message : '加载知识文档失败'));
+  }, [knowledgeBaseKey, tab, token, reloadKey, message]);
 
   useEffect(() => {
     if (tab !== 'access' || !token) return;
@@ -2577,7 +2654,7 @@ export default function App() {
         <Menu
           mode="inline"
           selectedKeys={[tab]}
-          items={menuItemsWithCapabilities(externalEnabled, gatewayEnabled, mcpGatewayEnabled)}
+          items={menuItemsWithCapabilities(externalEnabled, gatewayEnabled, mcpGatewayEnabled, knowledgeEnabled)}
           onClick={({ key }) => {
             setError('');
             setTab(key as Tab);
@@ -3242,6 +3319,301 @@ export default function App() {
           </Flex>
         )}
 
+        {tab === 'knowledge' && (
+          <Flex vertical gap={16}>
+            <ListPanel
+              title="知识库"
+              hint="工作区知识库：上传文档自动解析分块，Run 时按问题检索并注入参考片段，生成可追溯引用"
+              extra={
+                <Space>
+                  <Button
+                    onClick={() => setEmbeddingModalOpen(true)}
+                  >
+                    Embedding 配置{embeddingConfig?.model ? ` · ${embeddingConfig.model}` : '（未配置）'}
+                  </Button>
+                  <ModalForm<KnowledgeBaseForm>
+                    title="新增知识库"
+                    width={520}
+                    trigger={
+                      <Button type="primary" icon={<PlusOutlined />}>
+                        新增知识库
+                      </Button>
+                    }
+                    onFinish={async (values) => {
+                      if (!token) return false;
+                      try {
+                        await apiRequest('/api/v1/admin/knowledge-bases', token, {
+                          method: 'POST',
+                          body: JSON.stringify({ ...values, enabled: values.enabled !== false }),
+                        });
+                        message.success('知识库已创建');
+                        reload();
+                        return true;
+                      } catch (e) {
+                        message.error(e instanceof Error ? e.message : '创建失败');
+                        return false;
+                      }
+                    }}
+                  >
+                    <ProFormText
+                      name="key"
+                      label="知识库 Key"
+                      placeholder="例如 supplier-recon"
+                      rules={[{ required: true, message: '请输入 key' }]}
+                    />
+                    <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
+                    <ProFormTextArea name="description" label="说明" />
+                    <ProFormSwitch name="enabled" label="启用" initialValue />
+                  </ModalForm>
+                </Space>
+              }
+            >
+              <Table<KnowledgeBaseView>
+                rowKey="id"
+                dataSource={knowledgeBases}
+                pagination={false}
+                columns={[
+                  { title: '名称', dataIndex: 'name', width: 180, ellipsis: true },
+                  {
+                    title: 'Key',
+                    dataIndex: 'key',
+                    width: 170,
+                    render: (_, record) => <Typography.Text code>{record.key}</Typography.Text>,
+                  },
+                  { title: '说明', dataIndex: 'description', ellipsis: true },
+                  {
+                    title: '状态',
+                    dataIndex: 'enabled',
+                    width: 90,
+                    render: (_, record) => (
+                      <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '启用' : '停用'} />
+                    ),
+                  },
+                  {
+                    title: '操作',
+                    width: 180,
+                    render: (_, record) => (
+                      <Space size={4}>
+                        <Button
+                          size="small"
+                          type={knowledgeBaseKey === record.key ? 'primary' : 'link'}
+                          onClick={() => {
+                            setKnowledgeBaseKey(record.key);
+                            setKnowledgeSearchHits([]);
+                          }}
+                        >
+                          管理文档
+                        </Button>
+                        <Popconfirm
+                          title="确认删除这个知识库及其文档？"
+                          onConfirm={async () => {
+                            if (!token) return;
+                            try {
+                              await apiRequest(`/api/v1/admin/knowledge-bases/${encodeURIComponent(record.key)}`, token, {
+                                method: 'DELETE',
+                              });
+                              message.success('知识库已删除');
+                              if (knowledgeBaseKey === record.key) {
+                                setKnowledgeBaseKey(null);
+                                setKnowledgeDocs([]);
+                              }
+                              reload();
+                            } catch (e) {
+                              message.error(e instanceof Error ? e.message : '删除失败');
+                            }
+                          }}
+                        >
+                          <Button size="small" danger type="link">
+                            删除
+                          </Button>
+                        </Popconfirm>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            </ListPanel>
+
+            {knowledgeBaseKey && (
+              <ListPanel
+                title={`文档管理 · ${knowledgeBaseKey}`}
+                hint="支持 md / txt / csv / json / html / pdf / docx / xlsx（≤20MB）；上传后同步解析分块，配置 Embedding 后可重建向量索引"
+                extra={
+                  <Upload
+                    showUploadList={false}
+                    accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.pdf,.docx,.xlsx"
+                    customRequest={async (options) => {
+                      if (!token) return;
+                      const file = options.file as File;
+                      const form = new FormData();
+                      form.append('file', file);
+                      try {
+                        const result = await uploadForm<KnowledgeDocumentView>(
+                          `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents`,
+                          token,
+                          form,
+                        );
+                        if (result.status === 'FAILED') {
+                          message.warning(`文档已上传但解析失败：${result.errorMessage ?? ''}`);
+                        } else {
+                          message.success(`文档已上传（${result.chunkCount} 个分块）`);
+                        }
+                        options.onSuccess?.(result);
+                        reload();
+                      } catch (e) {
+                        message.error(e instanceof Error ? e.message : '上传失败');
+                        options.onError?.(e as Error);
+                      }
+                    }}
+                  >
+                    <Button type="primary" icon={<UploadOutlined />}>
+                      上传文档
+                    </Button>
+                  </Upload>
+                }
+              >
+                <Table<KnowledgeDocumentView>
+                  rowKey="id"
+                  dataSource={knowledgeDocs}
+                  pagination={false}
+                  columns={[
+                    { title: '文档', dataIndex: 'name', width: 220, ellipsis: true },
+                    {
+                      title: '状态',
+                      dataIndex: 'status',
+                      width: 140,
+                      render: (_, record) => (
+                        <Tag color={record.status === 'READY' ? 'green' : record.status === 'READY_LEXICAL' ? 'blue' : record.status === 'FAILED' ? 'red' : 'gold'}>
+                          {record.status}
+                        </Tag>
+                      ),
+                    },
+                    { title: '分块', dataIndex: 'chunkCount', width: 80 },
+                    {
+                      title: '错误',
+                      dataIndex: 'errorMessage',
+                      ellipsis: true,
+                      render: (_, record) => record.errorMessage || '—',
+                    },
+                    {
+                      title: '操作',
+                      width: 160,
+                      render: (_, record) => (
+                        <Space size={4}>
+                          <Button
+                            size="small"
+                            type="link"
+                            onClick={async () => {
+                              if (!token) return;
+                              try {
+                                await apiRequest(
+                                  `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents/${record.id}/reindex`,
+                                  token,
+                                  { method: 'POST' },
+                                );
+                                message.success('索引已重建');
+                                reload();
+                              } catch (e) {
+                                message.error(e instanceof Error ? e.message : '重建失败');
+                              }
+                            }}
+                          >
+                            重建索引
+                          </Button>
+                          <Popconfirm
+                            title="确认删除这个文档？"
+                            onConfirm={async () => {
+                              if (!token) return;
+                              try {
+                                await apiRequest(
+                                  `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents/${record.id}`,
+                                  token,
+                                  { method: 'DELETE' },
+                                );
+                                message.success('文档已删除');
+                                reload();
+                              } catch (e) {
+                                message.error(e instanceof Error ? e.message : '删除失败');
+                              }
+                            }}
+                          >
+                            <Button size="small" danger type="link">
+                              删除
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+                <Flex gap={8} style={{ marginTop: 16 }}>
+                  <Input
+                    placeholder="召回测试：输入一个问题，查看命中的知识片段"
+                    value={knowledgeSearchQuery}
+                    onChange={(event) => setKnowledgeSearchQuery(event.target.value)}
+                    onPressEnter={async () => {
+                      if (!token || !knowledgeSearchQuery.trim()) return;
+                      try {
+                        const hits = await apiRequest<KnowledgeSearchHit[]>(
+                          `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/search`,
+                          token,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({ query: knowledgeSearchQuery.trim(), topK: 5 }),
+                          },
+                        );
+                        setKnowledgeSearchHits(hits);
+                      } catch (e) {
+                        message.error(e instanceof Error ? e.message : '检索失败');
+                      }
+                    }}
+                  />
+                  <Button
+                    onClick={async () => {
+                      if (!token || !knowledgeSearchQuery.trim()) return;
+                      try {
+                        const hits = await apiRequest<KnowledgeSearchHit[]>(
+                          `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/search`,
+                          token,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({ query: knowledgeSearchQuery.trim(), topK: 5 }),
+                          },
+                        );
+                        setKnowledgeSearchHits(hits);
+                      } catch (e) {
+                        message.error(e instanceof Error ? e.message : '检索失败');
+                      }
+                    }}
+                  >
+                    检索测试
+                  </Button>
+                </Flex>
+                {knowledgeSearchHits.length > 0 && (
+                  <List
+                    style={{ marginTop: 12 }}
+                    size="small"
+                    bordered
+                    dataSource={knowledgeSearchHits}
+                    renderItem={(hit) => (
+                      <List.Item>
+                        <List.Item.Meta
+                          title={`${hit.documentName}${hit.anchor ? ` · ${hit.anchor}` : ''}`}
+                          description={
+                            <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2 }}>
+                              {hit.snippet}
+                            </Typography.Paragraph>
+                          }
+                        />
+                      </List.Item>
+                    )}
+                  />
+                )}
+              </ListPanel>
+            )}
+          </Flex>
+        )}
+
         {tab === 'external' && (
           <ListPanel
             title="运行底座"
@@ -3756,6 +4128,52 @@ export default function App() {
             rules={editingWecomChannel ? [] : [{ required: true, message: '请输入 EncodingAESKey' }]}
           />
           <ProFormSwitch name="enabled" label="启用" />
+        </ModalForm>
+
+        <ModalForm<EmbeddingConfigForm>
+          key={embeddingConfig ? `embedding-${embeddingConfig.id}` : 'embedding-new'}
+          open={embeddingModalOpen}
+          onOpenChange={setEmbeddingModalOpen}
+          title="Embedding 配置（OpenAI 兼容 /embeddings）"
+          width={560}
+          modalProps={{ destroyOnHidden: true }}
+          initialValues={{
+            name: embeddingConfig?.name ?? '默认 Embedding',
+            baseUrl: embeddingConfig?.baseUrl ?? '',
+            model: embeddingConfig?.model ?? '',
+            dimensions: embeddingConfig?.dimensions ?? undefined,
+            apiKey: '',
+          }}
+          onFinish={async (values) => {
+            if (!token) return false;
+            try {
+              await apiRequest('/api/v1/admin/knowledge-embedding', token, {
+                method: 'PUT',
+                body: JSON.stringify({ ...values, apiKey: values.apiKey || undefined }),
+              });
+              message.success('Embedding 配置已保存；已上传文档可点「重建索引」生成向量');
+              reload();
+              return true;
+            } catch (e) {
+              message.error(e instanceof Error ? e.message : '保存失败');
+              return false;
+            }
+          }}
+        >
+          <ProFormText name="name" label="配置名称" />
+          <ProFormText
+            name="baseUrl"
+            label="Base URL"
+            placeholder="https://api.example.com/v1"
+            rules={[{ required: true, message: '请输入 Base URL' }]}
+          />
+          <ProFormText name="model" label="Embedding 模型" rules={[{ required: true, message: '请输入模型名' }]} />
+          <ProFormDigit name="dimensions" label="维度（可选）" min={1} />
+          <ProFormText.Password
+            name="apiKey"
+            label="API Key"
+            placeholder={embeddingConfig?.hasApiKey ? '已配置，留空保持不变' : '只写不回显'}
+          />
         </ModalForm>
 
         {tab === 'runs' && (

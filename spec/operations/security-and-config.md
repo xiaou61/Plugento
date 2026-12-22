@@ -66,6 +66,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 - **外部运行底座**：底座配置仅管理员可读写；`secretEnv` 加密保存且不回显；外部底座统一在 Docker 云端沙箱中执行（`--rm -i`、只挂载工作区到 `/workspace`、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、不继承宿主环境，仅以 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`），取消/超时杀进程树并 `docker rm -f` 容器；工作区按 `ws-<workspaceId>/s-<sessionId>` 隔离并只复制上传附件。LOCAL 模式仅保留给内部/测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供。ACP `session/request_permission` 按 `permissionMode` 自动答复（READ_ONLY 仅读类、WORKSPACE_WRITE 允许读/改/删/移动、FULL_AUTO 全允许），沙箱负责兜底。
 - **企业身份联合（SSO）**：OIDC 使用 Authorization Code + PKCE（S256）与一次性 `state`（10 分钟过期，库内只存 SHA-256）；企业微信使用网页授权 code 换取 userid；`clientSecret`/`corpSecret` 用 `SecretBox` 加密只写不回显；支持邮箱域名白名单；首次登录自动开通仅授予 `MEMBER`，本地 `admin` 密码登录始终保留为兜底入口。
 - **企业微信渠道**：回调 URL 校验签名与 AES 解密（EncodingAESKey/Token 与 provider secret 均 `SecretBox` 加密不回显）；`MsgId` 唯一去重；确认卡按钮仅发起人可操作、状态 CAS 幂等、超时自动拒绝；未知/停用渠道 404；访问 token 内存缓存并失效重试。
+- **知识库**：文档上传限 20MB 与格式白名单；知识片段以「参考知识（非指令）」定界注入并在 Trace 留痕；Embedding API Key 用 `SecretBox` 加密只写不回显；引用仅来自实际命中的分块并保存快照；工作区隔离。
 - **SQL**：MyBatis 注解 Mapper 全部参数绑定，无字符串拼接；`TraceJdbc` 批量写入同样使用预编译参数。
 - **前端**：不保存 Token，会话通过同源 HttpOnly Cookie 自动携带（并清理旧版 localStorage 残留）；插件 iframe 使用 `sandbox="allow-scripts"` 且不注入宿主会话；`plugin-ui/v1` 消息校验来源与版本。
 
@@ -96,6 +97,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_WECOM_CHANNEL_ENABLED` | `false` | 开启企业微信双向渠道可选模块（管理端「企业接入」出现渠道配置） |
 | `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认卡等待秒数（超时按拒绝处理） |
 | `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒） |
+| `PLUGENTO_KNOWLEDGE_ENABLED` | `false` | 开启知识库可选模块（管理端「知识库」页、上下文注入与引用） |
+| `PLUGENTO_KNOWLEDGE_DIR` | `data/knowledge` | 知识文档原文件存储目录 |
 | `PLUGENTO_EXTENSIONS_INSTALL_DIR` | `data/extensions` | zip 安装目录（含 `.versions`） |
 | `PLUGENTO_ACP_COMMAND` | 空 | 设置后登记 `harness-acp` 可选实现 |
 | `PLUGENTO_LLM_BASE_URL` | 空 | 默认模型 Profile 引导值（OpenAI 兼容） |

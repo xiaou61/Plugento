@@ -63,6 +63,7 @@ type PendingConfirmation = {
 };
 
 type Artifact = { fileId: number; name: string; mimeType?: string; size?: number };
+type Citation = { id: number; kbId: number; documentId: number; chunkId: number; rankNo: number; score: number; documentName: string; anchor: string; snippet: string };
 
 type LoginValues = { username: string; password: string };
 
@@ -119,6 +120,7 @@ export default function App() {
   const [toolCards, setToolCards] = useState<ToolCard[]>([]);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [citations, setCitations] = useState<Citation[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -179,6 +181,7 @@ export default function App() {
     setStreamingText('');
     setToolCards([]);
     setArtifacts([]);
+    setCitations([]);
     setPendingConfirmation(null);
     setAttachments([]);
     setError('');
@@ -266,16 +269,19 @@ export default function App() {
     setStreamingText('');
     setToolCards([]);
     setArtifacts([]);
+    setCitations([]);
     setPendingConfirmation(null);
     setMessages((prev) => [
       ...prev,
       { id: Date.now(), role: 'USER', content, runId: null, createdAt: new Date().toISOString() },
     ]);
+    let submittedRunId: number | null = null;
     try {
       const run = await apiRequest<{ id: number }>(`/api/v1/sessions/${currentSessionId}/runs`, token, {
         method: 'POST',
         body: JSON.stringify({ content, attachmentIds, skillKey }),
       });
+      submittedRunId = run.id;
       await streamSse(`/api/v1/runs/${run.id}/events?afterSeq=0`, token, (type, data) => {
         if (type === 'message.delta' && typeof data.text === 'string') {
           setStreamingText((prev) => prev + data.text);
@@ -329,6 +335,14 @@ export default function App() {
         setMessages(detail.messages);
         setStreamingText('');
         await loadSessions(token);
+        if (submittedRunId != null) {
+          try {
+            const cite = await apiRequest<Citation[]>(`/api/v1/runs/${submittedRunId}/citations`, token);
+            setCitations(Array.isArray(cite) ? cite : []);
+          } catch {
+            // 知识库模块未启用或无引用
+          }
+        }
       } catch {
         // 保留当前界面，错误已在上面展示
       }
@@ -857,6 +871,34 @@ export default function App() {
                 </List.Item>
               )}
             />
+            {citations.length > 0 && (
+              <div style={{ borderTop: `1px solid ${antdToken.colorBorder}`, maxHeight: '46%', overflowY: 'auto', padding: '10px 12px' }}>
+                <Flex align="center" justify="space-between" style={{ marginBottom: 6 }}>
+                  <Typography.Text strong>知识引用</Typography.Text>
+                  <Tag color="blue">{citations.length}</Tag>
+                </Flex>
+                <List
+                  size="small"
+                  split={false}
+                  dataSource={citations}
+                  renderItem={(citation) => (
+                    <List.Item style={{ padding: '6px 0', display: 'block' }}>
+                      <Typography.Text strong style={{ fontSize: 12 }}>
+                        [{citation.rankNo}] {citation.documentName}
+                        {citation.anchor ? ` · ${citation.anchor}` : ''}
+                      </Typography.Text>
+                      <Typography.Paragraph
+                        type="secondary"
+                        style={{ margin: '4px 0 0', fontSize: 12 }}
+                        ellipsis={{ rows: 3, tooltip: citation.snippet }}
+                      >
+                        {citation.snippet}
+                      </Typography.Paragraph>
+                    </List.Item>
+                  )}
+                />
+              </div>
+            )}
           </aside>
         </Layout.Content>
       </Layout>

@@ -1,0 +1,41 @@
+package io.github.xiaou61.plugento.knowledge.persistence;
+
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+@Mapper
+public interface EmbeddingProfileMapper {
+
+    String COLS = "id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, "
+            + "is_default, enabled, created_at, updated_at";
+
+    @Select("SELECT " + COLS + " FROM embedding_profiles WHERE workspace_id = #{workspaceId} "
+            + "AND enabled = 1 ORDER BY is_default DESC, id ASC LIMIT 1")
+    Optional<EmbeddingProfileRow> findDefault(@Param("workspaceId") long workspaceId);
+
+    @Select("SELECT " + COLS + " FROM embedding_profiles WHERE workspace_id = #{workspaceId} ORDER BY id ASC")
+    List<EmbeddingProfileRow> listByWorkspace(@Param("workspaceId") long workspaceId);
+
+    @Insert("""
+            INSERT INTO embedding_profiles (workspace_id, name, provider_kind, base_url, model, dimensions,
+                                            api_key_enc, is_default, enabled, created_at, updated_at)
+            VALUES (#{workspaceId}, #{name}, #{providerKind}, #{baseUrl}, #{model}, #{dimensions},
+                    #{apiKeyEnc}, #{isDefault}, #{enabled}, #{createdAt}, #{updatedAt})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insert(EmbeddingProfileRow row);
+
+    @Update("""
+            UPDATE embedding_profiles SET name = #{name}, base_url = #{baseUrl}, model = #{model},
+                   dimensions = #{dimensions}, api_key_enc = #{apiKeyEnc}, enabled = #{enabled},
+                   updated_at = #{updatedAt}
+            WHERE id = #{id} AND workspace_id = #{workspaceId}
+            """)
+    int update(EmbeddingProfileRow row);
+}

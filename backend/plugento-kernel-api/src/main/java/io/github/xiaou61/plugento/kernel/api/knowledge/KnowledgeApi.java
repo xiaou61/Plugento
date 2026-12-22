@@ -1,0 +1,54 @@
+package io.github.xiaou61.plugento.kernel.api.knowledge;
+
+import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import java.time.Instant;
+import java.util.List;
+
+/** 知识库模块（可选能力）对 Web 层暴露的管理与引用查询端口。 */
+public interface KnowledgeApi {
+
+    record KnowledgeBaseView(long id, String key, String name, String description, boolean enabled,
+            Instant createdAt, Instant updatedAt) {}
+
+    record DocumentView(long id, String kbKey, String name, String mimeType, long sizeBytes, String status,
+            String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt) {}
+
+    record SearchHit(long chunkId, long documentId, String documentName, String anchor, String snippet,
+            double score) {}
+
+    record CitationView(long id, long kbId, long documentId, long chunkId, int rankNo, double score,
+            String documentName, String anchor, String snippet) {}
+
+    record EmbeddingView(long id, String name, String baseUrl, String model, Integer dimensions,
+            boolean hasApiKey, boolean enabled) {}
+
+    record EmbeddingInput(String name, String baseUrl, String model, Integer dimensions, String apiKey,
+            Boolean enabled) {}
+
+    PageResult<KnowledgeBaseView> listBases(long workspaceId, PageQuery query);
+
+    KnowledgeBaseView createBase(long workspaceId, long actorId, String key, String name, String description,
+            Boolean enabled);
+
+    KnowledgeBaseView updateBase(long workspaceId, String kbKey, String name, String description, Boolean enabled);
+
+    void deleteBase(long workspaceId, String kbKey);
+
+    PageResult<DocumentView> listDocuments(long workspaceId, String kbKey, PageQuery query);
+
+    DocumentView uploadDocument(long workspaceId, long actorId, String kbKey, String fileName, String mimeType,
+            byte[] bytes);
+
+    DocumentView reindexDocument(long workspaceId, String kbKey, long documentId);
+
+    void deleteDocument(long workspaceId, String kbKey, long documentId);
+
+    List<SearchHit> search(long workspaceId, String kbKey, String query, int topK);
+
+    EmbeddingView getEmbedding(long workspaceId);
+
+    EmbeddingView saveEmbedding(long workspaceId, EmbeddingInput input);
+
+    List<CitationView> listCitations(long workspaceId, long runId);
+}

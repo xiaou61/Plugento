@@ -66,6 +66,9 @@ plugento:
     enabled: ${PLUGENTO_WECOM_CHANNEL_ENABLED:false}
     confirm-timeout-seconds: ${PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS:540}
     expiry-scan-seconds: ${PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS:15}
+  knowledge:
+    enabled: ${PLUGENTO_KNOWLEDGE_ENABLED:false}
+    dir: ${PLUGENTO_KNOWLEDGE_DIR:data/knowledge}
   acp:
     command: ${PLUGENTO_ACP_COMMAND:}
   external-agents:

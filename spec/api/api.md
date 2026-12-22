@@ -95,6 +95,18 @@
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
+| GET | `/api/v1/admin/knowledge-bases?page=&size=` | 知识库分页 `KnowledgeBaseView{id,key,name,description,enabled,createdAt,updatedAt}` |
+| POST | `/api/v1/admin/knowledge-bases` | 新建知识库 `{key,name,description?,enabled?}`；审计 `knowledge.create` |
+| PATCH | `/api/v1/admin/knowledge-bases/{kbKey}` | 修改知识库 name/description/enabled；审计 `knowledge.update` |
+| DELETE | `/api/v1/admin/knowledge-bases/{kbKey}` | 删除知识库（级联文档/分块/文件）；审计 `knowledge.delete` |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents?page=&size=` | 文档分页（状态、错误、分块数、时间） |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents` | multipart 上传文档（≤20MB；支持 md/txt/csv/json/html/pdf/docx/xlsx），同步解析分块；有 Embedding 配置时向量化否则 READY_LEXICAL；审计 `knowledge.document.upload` |
+| DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}` | 删除文档与分块/原文件（历史引用快照保留）；审计 `knowledge.document.delete` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/reindex` | 重建文档索引；审计 `knowledge.document.reindex` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/search` | 召回测试 `{query,topK}` → `[{chunkId,documentId,documentName,anchor,snippet,score}]` |
+| GET | `/api/v1/admin/knowledge-embedding` | Embedding 配置（只回显 hasApiKey） |
+| PUT | `/api/v1/admin/knowledge-embedding` | 保存 Embedding 配置 `{name,baseUrl,model,dimensions?,apiKey?,enabled?}`；审计 `knowledge.embedding.update` |
+| GET | `/api/v1/runs/{runId}/citations` | 登录用户查看自己 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,...}]` |
 | GET | `/api/v1/admin/wecom-channels` | 企业微信渠道列表（不返回回调 Token/EncodingAESKey，仅 has*） |
 | POST | `/api/v1/admin/wecom-channels` | 新增渠道 `{channelKey,name,providerId,defaultAgentProfileId?,enabled?,callbackToken,encodingAesKey}`（复用 wecom 类型身份提供方凭据）；审计 `wecom-channel.create` |
 | PATCH | `/api/v1/admin/wecom-channels/{id}` | 修改 name/providerId/defaultAgentProfileId/enabled，callbackToken/encodingAesKey 留空保持；审计 `wecom-channel.update` |
@@ -215,7 +227,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`。
 
 ## 8. 错误与审计注意点
 
