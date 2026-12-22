@@ -143,7 +143,7 @@ cd backend && mvn -B -DskipTests package
 ## 7. 当前测试与交付缺口
 
 - 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话 → Run 的 smoke，`run_start_duration`/`chat_flow_fail_rate` 阈值）+ `scripts/loadtest/slo-baseline.md`（v0 草稿，正式 SLO 仍待拍板，见 `.agent/topics/agent-run-tracing.md` §6）。
-- 前端缺少自动化单测/E2E 脚本入库（当前以构建检查 + 部署后浏览器自测为主）。
+- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→创建会话→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke，`playwright.config.ts` + README）；仍以构建检查 + 部署后浏览器自测为主。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 
