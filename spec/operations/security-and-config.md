@@ -40,7 +40,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 会话生命周期 | 滑动空闲超时 `PLUGENTO_AUTH_SESSION_IDLE_TTL`（默认 `12h`）+ 绝对上限 `PLUGENTO_AUTH_SESSION_MAX_TTL`（默认 `7d`）；每次请求校验未吊销/未过期并实时加载成员角色；活跃时每 60s 节流更新 `last_seen_at`；登出/删除成员即时吊销（`revoked_at`） |
 | CSRF 防护 | Cookie `SameSite=Lax` + 非 GET/HEAD 的 `/api/v1/**` 校验 `Sec-Fetch-Site`（仅允许 `same-origin`/`none`）与 `Origin`/`Referer` 同源（或命中 `plugento.web.allowed-origins` 开发源），跨站返回 403；HTTPS 反代需设置 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端 `server.forward-headers-strategy=framework` 才能正确识别同源并避免 Spring CORS 误判 |
 | 角色 | `ADMIN` / `MEMBER`；`AuthFilter` 对管理员路径（`/api/v1/extensions/**`、`/slots/**`、`/llm-profiles/**`、`/agent-profiles/**`、`/members/**`、`/admin/**`）校验 `ADMIN`，否则 403 |
-| 公开端点 | `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`；`GET /api/v1/auth/sso/**`（企业单点登录：一次性 state + PKCE、回调校验后签发不透明会话）；`GET /api/v1/agent-icons/{fileName}`；`POST /api/v1/triggers/webhook/{token}`（URL bearer token，仅存 SHA-256 哈希；无效/停用 404，超限 429，成功记 `webhook-trigger.fire` 审计且不记录 token 原文）；非 `/api/v1/` 路径（如 OTLP `/v1/traces` 由自身 key 校验）不经 `AuthFilter` |
+| 公开端点 | `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`；`GET /api/v1/auth/sso/**`（企业单点登录：一次性 state + PKCE、回调校验后签发不透明会话）；`GET/POST /api/v1/channels/wecom/{channelKey}/callback`（企业微信回调：SHA1 验签 + AES-256-CBC 解密 + receiveid=CorpID 校验 + MsgId 去重）；`GET /api/v1/agent-icons/{fileName}`；`POST /api/v1/triggers/webhook/{token}`（URL bearer token，仅存 SHA-256 哈希；无效/停用 404，超限 429，成功记 `webhook-trigger.fire` 审计且不记录 token 原文）；非 `/api/v1/` 路径（如 OTLP `/v1/traces` 由自身 key 校验）不经 `AuthFilter` |
 | 会话归属 | 会话/Run/文件接口校验当前用户为所有者；跨工作区不可见 |
 | CORS | `plugento.web.allowed-origins`（默认仅 `http://localhost:5173`、`http://localhost:5174` 开发端口）；生产同源经 nginx，不放开 `*` |
 | 管理端点 | 仅暴露 `health,info`，`health` 不显示细节 |
@@ -65,6 +65,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 - **插件进程**：`McpToolProvider` 子进程当前继承宿主环境变量并追加 `PLUGENTO_ARTIFACT_DIR`、`PLUGENTO_CONFIG_*`；因此后端进程环境必须最小化（只放必要变量）、以低权限账号运行，并避免在插件代码中读取无关宿主变量。
 - **外部运行底座**：底座配置仅管理员可读写；`secretEnv` 加密保存且不回显；外部底座统一在 Docker 云端沙箱中执行（`--rm -i`、只挂载工作区到 `/workspace`、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、不继承宿主环境，仅以 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`），取消/超时杀进程树并 `docker rm -f` 容器；工作区按 `ws-<workspaceId>/s-<sessionId>` 隔离并只复制上传附件。LOCAL 模式仅保留给内部/测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供。ACP `session/request_permission` 按 `permissionMode` 自动答复（READ_ONLY 仅读类、WORKSPACE_WRITE 允许读/改/删/移动、FULL_AUTO 全允许），沙箱负责兜底。
 - **企业身份联合（SSO）**：OIDC 使用 Authorization Code + PKCE（S256）与一次性 `state`（10 分钟过期，库内只存 SHA-256）；企业微信使用网页授权 code 换取 userid；`clientSecret`/`corpSecret` 用 `SecretBox` 加密只写不回显；支持邮箱域名白名单；首次登录自动开通仅授予 `MEMBER`，本地 `admin` 密码登录始终保留为兜底入口。
+- **企业微信渠道**：回调 URL 校验签名与 AES 解密（EncodingAESKey/Token 与 provider secret 均 `SecretBox` 加密不回显）；`MsgId` 唯一去重；确认卡按钮仅发起人可操作、状态 CAS 幂等、超时自动拒绝；未知/停用渠道 404；访问 token 内存缓存并失效重试。
 - **SQL**：MyBatis 注解 Mapper 全部参数绑定，无字符串拼接；`TraceJdbc` 批量写入同样使用预编译参数。
 - **前端**：不保存 Token，会话通过同源 HttpOnly Cookie 自动携带（并清理旧版 localStorage 残留）；插件 iframe 使用 `sandbox="allow-scripts"` 且不注入宿主会话；`plugin-ui/v1` 消息校验来源与版本。
 
@@ -92,6 +93,9 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
 | `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
 | `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流（次/分钟，0 关闭；单实例内存计数） |
+| `PLUGENTO_WECOM_CHANNEL_ENABLED` | `false` | 开启企业微信双向渠道可选模块（管理端「企业接入」出现渠道配置） |
+| `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认卡等待秒数（超时按拒绝处理） |
+| `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒） |
 | `PLUGENTO_EXTENSIONS_INSTALL_DIR` | `data/extensions` | zip 安装目录（含 `.versions`） |
 | `PLUGENTO_ACP_COMMAND` | 空 | 设置后登记 `harness-acp` 可选实现 |
 | `PLUGENTO_LLM_BASE_URL` | 空 | 默认模型 Profile 引导值（OpenAI 兼容） |

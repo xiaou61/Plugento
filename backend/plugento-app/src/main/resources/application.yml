@@ -62,6 +62,10 @@ plugento:
     poll-interval-ms: ${PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS:15000}
   webhook:
     rate-limit-per-minute: ${PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE:60}
+  wecom-channel:
+    enabled: ${PLUGENTO_WECOM_CHANNEL_ENABLED:false}
+    confirm-timeout-seconds: ${PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS:540}
+    expiry-scan-seconds: ${PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS:15}
   acp:
     command: ${PLUGENTO_ACP_COMMAND:}
   external-agents:

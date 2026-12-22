@@ -38,6 +38,10 @@ public interface SsoApi {
     /** 回调换取身份、映射/开通本地成员并签发与本地登录一致的不透明会话。 */
     CallbackResult completeLogin(String key, String code, String state, String ip, String userAgent);
 
+    /** 渠道等非登录场景：按外部身份解析或开通工作区成员（角色 MEMBER），返回本地用户。 */
+    UserView ensureExternalUser(long workspaceId, String providerKind, String issuer, String subject,
+            String email, String displayName, String usernameHint, boolean autoProvision);
+
     List<ProviderView> listProviders(long workspaceId);
 
     ProviderView createProvider(long workspaceId, long actorId, ProviderInput input);

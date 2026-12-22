@@ -150,6 +150,8 @@ public class AuthFilter extends OncePerRequestFilter {
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/auth/sso/"))
                 || ("POST".equalsIgnoreCase(method) && "/api/v1/internal/mcp-gateway/artifacts".equals(path))
                 || ("POST".equalsIgnoreCase(method) && path.startsWith("/api/v1/triggers/webhook/"))
+                || (("GET".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method))
+                        && path.startsWith("/api/v1/channels/wecom/"))
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/agent-icons/"));
     }
 

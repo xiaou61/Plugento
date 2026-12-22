@@ -5,7 +5,7 @@
 
 ## 1. 通用约定
 
-- **认证**：除公开端点（`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/sso/**`、`GET /api/v1/agent-icons/{fileName}`、`POST /v1/traces`、`POST /api/v1/triggers/webhook/{token}`）外，均需有效的 HttpOnly Cookie 会话 `plugento_session`（服务端 `auth_sessions` 哈希校验；可选兼容 Bearer 同一不透明会话令牌，非 JWT）。非 GET/HEAD 的 `/api/v1/**` 写请求校验 `Origin`/`Referer` 同源或 `Sec-Fetch-Site`（允许 `same-origin`/`none` 及 `plugento.web.allowed-origins` 开发源），跨站返回 403。
+- **认证**：除公开端点（`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/sso/**`、`GET/POST /api/v1/channels/wecom/{channelKey}/callback`、`GET /api/v1/agent-icons/{fileName}`、`POST /v1/traces`、`POST /api/v1/triggers/webhook/{token}`）外，均需有效的 HttpOnly Cookie 会话 `plugento_session`（服务端 `auth_sessions` 哈希校验；可选兼容 Bearer 同一不透明会话令牌，非 JWT）。非 GET/HEAD 的 `/api/v1/**` 写请求校验 `Origin`/`Referer` 同源或 `Sec-Fetch-Site`（允许 `same-origin`/`none` 及 `plugento.web.allowed-origins` 开发源），跨站返回 403。
 - **管理员路径**：`/api/v1/extensions/**`、`/api/v1/slots/**`、`/api/v1/llm-profiles/**`、`/api/v1/agent-profiles/**`、`/api/v1/members/**`、`/api/v1/admin/**`；非 ADMIN 返回 403。
 - **统一分页**：查询参数 `page`（默认 1）、`size`（默认 10，最大 100）；响应：
   ```json
@@ -95,6 +95,12 @@
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
+| GET | `/api/v1/admin/wecom-channels` | 企业微信渠道列表（不返回回调 Token/EncodingAESKey，仅 has*） |
+| POST | `/api/v1/admin/wecom-channels` | 新增渠道 `{channelKey,name,providerId,defaultAgentProfileId?,enabled?,callbackToken,encodingAesKey}`（复用 wecom 类型身份提供方凭据）；审计 `wecom-channel.create` |
+| PATCH | `/api/v1/admin/wecom-channels/{id}` | 修改 name/providerId/defaultAgentProfileId/enabled，callbackToken/encodingAesKey 留空保持；审计 `wecom-channel.update` |
+| DELETE | `/api/v1/admin/wecom-channels/{id}` | 删除渠道；审计 `wecom-channel.delete` |
+| GET | `/api/v1/channels/wecom/{channelKey}/callback?msg_signature=&timestamp=&nonce=&echostr=` | 公开回调 URL 验证：校验签名并 AES 解密 echostr 返回明文；渠道不存在/停用 404 |
+| POST | `/api/v1/channels/wecom/{channelKey}/callback?msg_signature=&timestamp=&nonce=` | 公开回调：验签+AES 解密→按 MsgId 去重→文本消息异步触发会话 Run（按 userid 映射/自动开通 MEMBER，复用会话，支持「新会话/取消/同意/拒绝」）；`template_card_event` 按 `TaskId` 与按钮 `EventKey` 回写确认（仅发起人可操作，幂等，超时自动拒绝）；返回 `success`；审计 `channel.wecom.inbound` / `channel.wecom.confirm` |
 | GET | `/api/v1/admin/sso-providers` | 身份提供方列表（不返回 secret，仅 `hasSecret`） |
 | POST | `/api/v1/admin/sso-providers` | 新增身份提供方 `{key,kind,name,enabled?,config,secret?}`（`kind=oidc/wecom`；secret 加密保存）；审计 `sso.create` |
 | PATCH | `/api/v1/admin/sso-providers/{id}` | 修改 name/config/enabled，secret 留空保持；审计 `sso.update` |
@@ -209,7 +215,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`。
 
 ## 8. 错误与审计注意点
 

@@ -17,6 +17,8 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Digests;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
+import io.github.xiaou61.plugento.kernel.api.identity.WeComCredentialProvider;
 import io.github.xiaou61.plugento.kernel.api.security.SecretCipher;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -43,7 +45,7 @@ import tools.jackson.databind.JsonNode;
 
 /** 企业身份联合：通用 OIDC（Authorization Code + PKCE）与企业微信网页授权，登录后签发本地不透明会话。 */
 @Service
-public class SsoService implements SsoApi {
+public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCredentialProvider {
 
     private static final Pattern PROVIDER_KEY = Pattern.compile("^[a-z0-9][a-z0-9-]{1,63}$");
     private static final List<String> KINDS = List.of("oidc", "wecom");
@@ -335,9 +337,66 @@ public class SsoService implements SsoApi {
 
     private SessionLogin loginOrProvision(SsoProviderRow provider, Map<String, Object> config, Claims claims,
             String ip, String userAgent) {
+        ResolvedMember resolved = resolveOrCreateMember(provider.workspaceId, provider.kind, claims.issuer(),
+                claims.subject(), claims.email(), claims.displayName(), claims.usernameHint(),
+                autoProvision(config));
+        return accountService.issueSession(resolved.user(), resolved.membership(), ip, userAgent);
+    }
+
+    @Override
+    public io.github.xiaou61.plugento.account.api.UserView ensureExternalUser(long workspaceId,
+            String providerKind, String issuer, String subject, String email, String displayName,
+            String usernameHint, boolean autoProvision) {
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("外部用户标识不能为空");
+        }
+        ResolvedMember resolved = resolveOrCreateMember(workspaceId, providerKind, issuer, subject, email,
+                displayName, usernameHint, autoProvision);
+        UserRow user = resolved.user();
+        MembershipRow membership = resolved.membership();
+        return new io.github.xiaou61.plugento.account.api.UserView(
+                user.id, user.username, user.displayName, membership.role, membership.workspaceId);
+    }
+
+    @Override
+    public ExternalIdentityResolver.ResolvedUser resolve(long workspaceId, String providerKind, String issuer,
+            String subject, String email, String displayName, String usernameHint, boolean autoProvision) {
+        ResolvedMember resolved = resolveOrCreateMember(workspaceId, providerKind, issuer, subject, email,
+                displayName, usernameHint, autoProvision);
+        UserRow user = resolved.user();
+        return new ExternalIdentityResolver.ResolvedUser(user.id, user.username, user.displayName,
+                resolved.membership().role, workspaceId);
+    }
+
+    @Override
+    public WeComCredentialProvider.Credentials wecomCredentials(long providerId, long workspaceId) {
+        SsoProviderRow row = providerMapper.find(providerId, workspaceId)
+                .orElseThrow(() -> new NotFoundException("企业微信身份提供方不存在：" + providerId));
+        if (!"wecom".equals(row.kind)) {
+            throw new IllegalArgumentException("所选身份提供方不是企业微信类型");
+        }
+        if (row.enabled == null || !row.enabled) {
+            throw new IllegalStateException("企业微信身份提供方已停用");
+        }
+        Map<String, Object> config = configOf(row);
+        String apiBase = cfgStr(config, "apiBase");
+        if (apiBase.isBlank()) {
+            apiBase = "https://qyapi.weixin.qq.com";
+        }
+        String secret = decryptSecret(row);
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("企业微信身份提供方未配置应用 Secret");
+        }
+        return new WeComCredentialProvider.Credentials(cfgStr(config, "corpId"), cfgStr(config, "agentId"),
+                apiBase.replaceAll("/+$", ""), secret, autoProvision(config));
+    }
+
+    private record ResolvedMember(UserRow user, MembershipRow membership) {}
+
+    private ResolvedMember resolveOrCreateMember(long workspaceId, String providerKind, String issuer,
+            String subject, String email, String displayName, String usernameHint, boolean autoProvision) {
         Instant now = Instant.now();
-        ExternalIdentityRow identity = identityMapper
-                .find(provider.kind, claims.issuer(), claims.subject()).orElse(null);
+        ExternalIdentityRow identity = identityMapper.find(providerKind, issuer, subject).orElse(null);
         if (identity != null) {
             UserRow user = userMapper.findById(identity.userId)
                     .orElseThrow(() -> new UnauthenticatedException("关联的本地账号不存在"));
@@ -346,13 +405,18 @@ public class SsoService implements SsoApi {
             }
             MembershipRow membership = membershipMapper.findFirstByUser(user.id)
                     .orElseThrow(() -> new UnauthenticatedException("账号未加入任何工作区"));
-            identityMapper.updateLogin(identity.id, claims.email(), claims.displayName(), now);
-            return accountService.issueSession(user, membership, ip, userAgent);
+            identityMapper.updateLogin(identity.id,
+                    email != null ? email : identity.email,
+                    displayName != null ? displayName : identity.displayName, now);
+            return new ResolvedMember(user, membership);
         }
-        if (!autoProvision(config)) {
+        if (!autoProvision) {
             throw new UnauthenticatedException("该企业账号尚未开通工作区成员，请联系管理员");
         }
-        String username = uniqueUsername(provider.kind, claims);
+        Claims claims = new Claims(issuer, subject, email == null ? "" : email,
+                displayName == null || displayName.isBlank() ? subject : displayName,
+                usernameHint == null ? "" : usernameHint);
+        String username = uniqueUsername(providerKind, claims);
         UserRow user = new UserRow();
         user.username = username;
         user.passwordHash = passwordEncoder.encode(randomToken(32));
@@ -364,23 +428,23 @@ public class SsoService implements SsoApi {
         userMapper.insert(user);
 
         MembershipRow membership = new MembershipRow();
-        membership.workspaceId = provider.workspaceId;
+        membership.workspaceId = workspaceId;
         membership.userId = user.id;
         membership.role = "MEMBER";
         membership.createdAt = now;
         membershipMapper.insert(membership);
 
         ExternalIdentityRow created = new ExternalIdentityRow();
-        created.providerKind = provider.kind;
-        created.issuer = claims.issuer();
-        created.subject = claims.subject();
+        created.providerKind = providerKind;
+        created.issuer = issuer;
+        created.subject = subject;
         created.userId = user.id;
-        created.email = truncate(claims.email(), 255);
+        created.email = truncate(email, 255);
         created.displayName = truncate(claims.displayName(), 255);
         created.createdAt = now;
         created.lastLoginAt = now;
         identityMapper.insert(created);
-        return accountService.issueSession(user, membership, ip, userAgent);
+        return new ResolvedMember(user, membership);
     }
 
     private String uniqueUsername(String kind, Claims claims) {

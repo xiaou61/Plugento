@@ -33,7 +33,7 @@ HTTP 请求
 ```
 
 - 全局认证事件（登录/登录失败/刷新/刷新失败/退出）写 `workspace_id=0`；管理端审计查询可见全局事件 + 当前工作区事件。
-- 审计动作共 44 个（认证 5 + 业务 39，含 `webhook-trigger.*`、`auth.sso.login`、`sso.*`），完整清单见 [api/api.md](../api/api.md#6-审计动作清单)。
+- 审计动作共 49 个（认证 5 + 业务 44，含 `webhook-trigger.*`、`auth.sso.login`、`sso.*`、`wecom-channel.*`、`channel.wecom.*`），完整清单见 [api/api.md](../api/api.md#6-审计动作清单)。
 - `run.start` 通过请求属性 `plugento.audit.targetId` 回填 `runId`，使运行记录与操作日志可以互链。
 - 登录失败时记录尝试的用户名（如有）、IP、UA 与失败原因；密码绝不出现在 `requestJson`/`changesJson`。
 

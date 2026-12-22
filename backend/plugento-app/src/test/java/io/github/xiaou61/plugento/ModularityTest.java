@@ -46,6 +46,7 @@ class ModularityTest {
             "plugento-web",
             "plugento-extension-sdk-java",
             "plugento-external-agent",
+            "plugento-channel-wecom",
             "plugento-app");
 
     private static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
@@ -60,6 +61,7 @@ class ModularityTest {
             Map.entry("plugento-web", Set.of("plugento-common", "plugento-kernel-api", "plugento-kernel", "plugento-account")),
             Map.entry("plugento-extension-sdk-java", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-external-agent", Set.of("plugento-common", "plugento-kernel-api")),
+            Map.entry("plugento-channel-wecom", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-app", Set.of(
                     "plugento-common",
                     "plugento-kernel-api",
@@ -71,7 +73,8 @@ class ModularityTest {
                     "plugento-builtin-files",
                     "plugento-web",
                     "plugento-extension-sdk-java",
-                    "plugento-external-agent")));
+                    "plugento-external-agent",
+                    "plugento-channel-wecom")));
 
     private static final Map<String, String> PACKAGE_ROOT_TO_MODULE = Map.ofEntries(
             Map.entry("common", "plugento-common"),
@@ -84,7 +87,8 @@ class ModularityTest {
             Map.entry("builtin.files", "plugento-builtin-files"),
             Map.entry("web", "plugento-web"),
             Map.entry("sdk", "plugento-extension-sdk-java"),
-            Map.entry("external", "plugento-external-agent"));
+            Map.entry("external", "plugento-external-agent"),
+            Map.entry("channel.wecom", "plugento-channel-wecom"));
 
     private static final Pattern IMPORT = Pattern.compile(
             "^\\s*import\\s+(?:static\\s+)?io\\.github\\.xiaou61\\.plugento\\.([A-Za-z0-9_.]+)\\s*;");

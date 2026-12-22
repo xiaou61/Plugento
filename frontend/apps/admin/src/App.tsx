@@ -400,6 +400,27 @@ type SsoProviderForm = {
   secret?: string;
   autoProvision?: boolean;
 };
+type WeComChannelView = {
+  id: number;
+  channelKey: string;
+  name: string;
+  providerId: number;
+  defaultAgentProfileId: number | null;
+  enabled: boolean;
+  hasCallbackToken: boolean;
+  hasEncodingAesKey: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+type WeComChannelForm = {
+  channelKey?: string;
+  name: string;
+  providerId: number;
+  defaultAgentProfileId?: number;
+  enabled?: boolean;
+  callbackToken?: string;
+  encodingAesKey?: string;
+};
 type LogFilters = { keyword?: string; action?: string; success?: string };
 type PagedData<T> = { data: T[]; total: number; success: boolean };
 
@@ -1212,6 +1233,9 @@ export default function App() {
   const [ssoProviders, setSsoProviders] = useState<SsoProviderView[]>([]);
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
   const [editingSso, setEditingSso] = useState<SsoProviderView | null>(null);
+  const [wecomChannels, setWecomChannels] = useState<WeComChannelView[]>([]);
+  const [wecomModalOpen, setWecomModalOpen] = useState(false);
+  const [editingWecomChannel, setEditingWecomChannel] = useState<WeComChannelView | null>(null);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
   const [gatewayPluginOpen, setGatewayPluginOpen] = useState(false);
@@ -1391,9 +1415,15 @@ export default function App() {
 
   useEffect(() => {
     if (tab !== 'access' || !token) return;
-    apiRequest<SsoProviderView[]>('/api/v1/admin/sso-providers', token)
-      .then(setSsoProviders)
-      .catch((e) => message.error(e instanceof Error ? e.message : '加载身份提供方失败'));
+    Promise.all([
+      apiRequest<SsoProviderView[]>('/api/v1/admin/sso-providers', token),
+      apiRequest<WeComChannelView[]>('/api/v1/admin/wecom-channels', token).catch(() => [] as WeComChannelView[]),
+    ])
+      .then(([providers, channels]) => {
+        setSsoProviders(providers);
+        setWecomChannels(channels);
+      })
+      .catch((e) => message.error(e instanceof Error ? e.message : '加载企业接入配置失败'));
   }, [tab, token, reloadKey, message]);
 
   useEffect(() => {
@@ -3242,6 +3272,7 @@ export default function App() {
         )}
 
         {tab === 'access' && (
+          <Flex vertical gap={16}>
           <ListPanel
             title="企业接入"
             hint="企业单点登录：OIDC（Authorization Code + PKCE）与企业微信网页授权；启用后登录页出现对应入口，首次登录可按配置自动开通 MEMBER 成员"
@@ -3343,6 +3374,105 @@ export default function App() {
               ]}
             />
           </ListPanel>
+          <ListPanel
+            title="企业微信渠道"
+            hint="自建应用接收消息回调 → 触发 Run → 互动卡片/文本确认 → 结果发回企业微信；回调 Token 与 EncodingAESKey 加密保存、只写不回显"
+            extra={
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingWecomChannel(null);
+                  setWecomModalOpen(true);
+                }}
+              >
+                新增企业微信渠道
+              </Button>
+            }
+          >
+            <Table<WeComChannelView>
+              rowKey="id"
+              dataSource={wecomChannels}
+              pagination={false}
+              columns={[
+                { title: '名称', dataIndex: 'name', width: 160, ellipsis: true },
+                {
+                  title: 'Channel Key',
+                  dataIndex: 'channelKey',
+                  width: 150,
+                  render: (_, record) => <Typography.Text code>{record.channelKey}</Typography.Text>,
+                },
+                {
+                  title: '企业微信应用',
+                  width: 200,
+                  ellipsis: true,
+                  render: (_, record) => {
+                    const provider = ssoProviders.find((item) => item.id === record.providerId);
+                    return provider ? `${provider.name}（${provider.key}）` : `#${record.providerId}`;
+                  },
+                },
+                {
+                  title: '默认 Agent',
+                  dataIndex: 'defaultAgentProfileId',
+                  width: 110,
+                  render: (_, record) => (record.defaultAgentProfileId ? `#${record.defaultAgentProfileId}` : '工作区默认'),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'enabled',
+                  width: 90,
+                  render: (_, record) => (
+                    <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '启用' : '停用'} />
+                  ),
+                },
+                {
+                  title: '回调路径',
+                  width: 280,
+                  render: (_, record) => (
+                    <Typography.Text code copyable style={{ fontSize: 12 }}>
+                      {`/api/v1/channels/wecom/${record.channelKey}/callback`}
+                    </Typography.Text>
+                  ),
+                },
+                {
+                  title: '操作',
+                  width: 130,
+                  render: (_, record) => (
+                    <Space size={4}>
+                      <Button
+                        size="small"
+                        type="link"
+                        onClick={() => {
+                          setEditingWecomChannel(record);
+                          setWecomModalOpen(true);
+                        }}
+                      >
+                        编辑
+                      </Button>
+                      <Popconfirm
+                        title="确认删除这个企业微信渠道？"
+                        onConfirm={async () => {
+                          if (!token) return;
+                          try {
+                            await apiRequest(`/api/v1/admin/wecom-channels/${record.id}`, token, { method: 'DELETE' });
+                            message.success('企业微信渠道已删除');
+                            reload();
+                          } catch (e) {
+                            message.error(e instanceof Error ? e.message : '删除失败');
+                          }
+                        }}
+                      >
+                        <Button size="small" danger type="link">
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          </ListPanel>
+          </Flex>
         )}
 
         {tab === 'members' && (
@@ -3540,6 +3670,91 @@ export default function App() {
             rules={editingSso ? [] : [{ required: true, message: '请输入密钥' }]}
           />
           <ProFormSwitch name="autoProvision" label="首次登录自动开通 MEMBER 成员" />
+          <ProFormSwitch name="enabled" label="启用" />
+        </ModalForm>
+
+        <ModalForm<WeComChannelForm>
+          key={editingWecomChannel ? `wecom-${editingWecomChannel.id}` : 'wecom-new'}
+          open={wecomModalOpen}
+          onOpenChange={setWecomModalOpen}
+          title={editingWecomChannel ? `编辑企业微信渠道：${editingWecomChannel.name}` : '新增企业微信渠道'}
+          width={600}
+          modalProps={{ destroyOnHidden: true }}
+          initialValues={
+            editingWecomChannel
+              ? {
+                  channelKey: editingWecomChannel.channelKey,
+                  name: editingWecomChannel.name,
+                  providerId: editingWecomChannel.providerId,
+                  defaultAgentProfileId: editingWecomChannel.defaultAgentProfileId ?? undefined,
+                  enabled: editingWecomChannel.enabled,
+                  callbackToken: '',
+                  encodingAesKey: '',
+                }
+              : { enabled: true }
+          }
+          onFinish={async (values) => {
+            if (!token) return false;
+            const body = {
+              channelKey: values.channelKey,
+              name: values.name,
+              providerId: Number(values.providerId),
+              defaultAgentProfileId: values.defaultAgentProfileId ? Number(values.defaultAgentProfileId) : undefined,
+              enabled: values.enabled !== false,
+              callbackToken: values.callbackToken || undefined,
+              encodingAesKey: values.encodingAesKey || undefined,
+            };
+            try {
+              if (editingWecomChannel) {
+                await apiRequest(`/api/v1/admin/wecom-channels/${editingWecomChannel.id}`, token, {
+                  method: 'PATCH',
+                  body: JSON.stringify(body),
+                });
+                message.success('企业微信渠道已更新');
+              } else {
+                await apiRequest('/api/v1/admin/wecom-channels', token, {
+                  method: 'POST',
+                  body: JSON.stringify(body),
+                });
+                message.success('企业微信渠道已新增');
+              }
+              reload();
+              return true;
+            } catch (e) {
+              message.error(e instanceof Error ? e.message : '保存失败');
+              return false;
+            }
+          }}
+        >
+          <ProFormText
+            name="channelKey"
+            label="Channel Key（回调路径标识）"
+            disabled={!!editingWecomChannel}
+            placeholder="例如 corp-wecom"
+            rules={[{ required: true, message: '请输入 Channel Key' }]}
+          />
+          <ProFormText name="name" label="显示名称" rules={[{ required: true, message: '请输入显示名称' }]} />
+          <ProFormSelect
+            name="providerId"
+            label="企业微信身份提供方（复用其 corpId / agentId / secret）"
+            options={ssoProviders
+              .filter((provider) => provider.kind === 'wecom')
+              .map((provider) => ({ value: provider.id, label: `${provider.name}（${provider.key}）` }))}
+            rules={[{ required: true, message: '请先在企业身份提供方中配置企业微信类型' }]}
+          />
+          <ProFormDigit name="defaultAgentProfileId" label="默认 Agent ID（可选，留空使用工作区默认 Agent）" min={1} />
+          <ProFormText.Password
+            name="callbackToken"
+            label="回调 Token"
+            placeholder={editingWecomChannel?.hasCallbackToken ? '已配置，留空保持不变' : '与企微后台接收消息配置一致'}
+            rules={editingWecomChannel ? [] : [{ required: true, message: '请输入回调 Token' }]}
+          />
+          <ProFormText.Password
+            name="encodingAesKey"
+            label="EncodingAESKey（43 位）"
+            placeholder={editingWecomChannel?.hasEncodingAesKey ? '已配置，留空保持不变' : '与企微后台接收消息配置一致'}
+            rules={editingWecomChannel ? [] : [{ required: true, message: '请输入 EncodingAESKey' }]}
+          />
           <ProFormSwitch name="enabled" label="启用" />
         </ModalForm>
 

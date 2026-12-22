@@ -2,7 +2,7 @@
 
 > 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
-## 1. 数据表总览（29 张 MySQL + 6 张 Gateway SQLite）
+## 1. 数据表总览（33 张 MySQL + 6 张 Gateway SQLite）
 
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接。
 
@@ -59,7 +59,16 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | --- | --- | --- |
 | `agent_runtimes` | id, workspace_id, runtime_key(同工作区唯一), name, icon, category, description, protocol(ACP), command_json, env_json, secret_env_enc, sandbox_mode(默认 DOCKER；LOCAL 仅供内部/测试), sandbox_image, permission_mode(READ_ONLY/WORKSPACE_WRITE/FULL_AUTO), enabled, created_at, updated_at；唯一键 `(workspace_id, runtime_key)` | 外部 Agent **运行底座**定义；模块开启后按工作区自动补齐 `claude-code`/`codex`/`pi`（默认启用、Docker 沙箱、默认镜像 `node:22-bookworm-slim`）；`secret_env_enc` 用 `SecretBox` 加密，接口只返回 `secretKeys` 名称 |
 
-### 1.6 模型路由网关（`gateway/` 独立 SQLite，6 张）
+### 1.6 企业微信渠道（`plugento-channel-wecom`，4 张；模块默认关闭）
+
+| 表 | 关键列 | 说明 |
+| --- | --- | --- |
+| `wecom_channels` | id, workspace_id, channel_key(唯一), name, provider_id, default_agent_profile_id, callback_token_enc, encoding_aes_key_enc, enabled, created_by, created_at, updated_at | 企业微信自建应用渠道配置；`provider_id` 复用 `sso_providers`（kind=wecom）的 corpId/agentId/secret；回调 Token 与 EncodingAESKey 加密保存只写不回显 |
+| `channel_conversations` | id, workspace_id, channel_id, external_user_id, user_id, session_id, agent_profile_id, last_run_id, created_at, updated_at；唯一键 `(channel_id, external_user_id)` | 企业微信 userid 与本地成员/会话的映射；发送「新会话」时重置 session_id |
+| `channel_inbound_messages` | id, channel_id, msg_id, created_at；唯一键 `(channel_id, msg_id)` | 入站消息去重（企业微信回调重试只处理一次） |
+| `channel_confirmations` | id, task_id(唯一), channel_id, workspace_id, user_id, external_user_id, session_id, run_id, step_id, tool_name, arguments_preview, status(PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED), expires_at, decided_at, created_at | 互动卡片/文本确认台账；状态 CAS 幂等，超时自动按拒绝处理 |
+
+### 1.7 模型路由网关（`gateway/` 独立 SQLite，6 张）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |

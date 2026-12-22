@@ -30,6 +30,7 @@
     <module>plugento-web</module>
     <module>plugento-extension-sdk-java</module>
     <module>plugento-external-agent</module>
+    <module>plugento-channel-wecom</module>
     <module>plugento-app</module>
   </modules>
 
@@ -96,6 +97,11 @@
       <dependency>
         <groupId>io.github.xiaou61</groupId>
         <artifactId>plugento-external-agent</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.xiaou61</groupId>
+        <artifactId>plugento-channel-wecom</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
