@@ -71,6 +71,11 @@ public class LocalAccountService implements AccountApi {
         }
         MembershipRow membership = membershipMapper.findFirstByUser(user.id)
                 .orElseThrow(() -> new UnauthenticatedException("账号未加入任何工作区"));
+        return issueSession(user, membership, ip, userAgent);
+    }
+
+    /** 为已认证用户签发与本地登录一致的服务端不透明会话（SSO 登录复用）。 */
+    SessionLogin issueSession(UserRow user, MembershipRow membership, String ip, String userAgent) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String sessionToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

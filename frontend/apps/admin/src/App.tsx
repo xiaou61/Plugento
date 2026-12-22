@@ -44,6 +44,7 @@ import {
   List,
   LockOutlined,
   LoginShell,
+  SsoLoginButtons,
   LogoutOutlined,
   Menu,
   Modal,
@@ -68,6 +69,7 @@ import {
   StarOutlined,
   Steps,
   Switch,
+  Table,
   Tabs,
   Tag,
   TeamOutlined,
@@ -319,7 +321,7 @@ type RunTraceView = {
   auditLogs: AuditLogView[];
 };
 
-type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'external' | 'members' | 'runs' | 'scheduled' | 'webhooks' | 'usage' | 'logs';
+type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'external' | 'members' | 'access' | 'runs' | 'scheduled' | 'webhooks' | 'usage' | 'logs';
 type LoginValues = { username: string; password: string };
 type LlmForm = {
   name: string;
@@ -371,6 +373,33 @@ type WebhookTriggerView = {
   updatedAt: string;
 };
 type WebhookTriggerForm = { name: string; sessionId: number; prompt: string; enabled?: boolean };
+type SsoProviderView = {
+  id: number;
+  key: string;
+  kind: string;
+  name: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  hasSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+type SsoProviderForm = {
+  key?: string;
+  kind: string;
+  name: string;
+  enabled?: boolean;
+  issuer?: string;
+  clientId?: string;
+  scopes?: string;
+  allowedDomains?: string;
+  corpId?: string;
+  agentId?: string;
+  apiBase?: string;
+  authorizeEndpoint?: string;
+  secret?: string;
+  autoProvision?: boolean;
+};
 type LogFilters = { keyword?: string; action?: string; success?: string };
 type PagedData<T> = { data: T[]; total: number; success: boolean };
 
@@ -384,6 +413,7 @@ const TAB_TITLES: Record<Tab, string> = {
   skills: '技能市场',
   external: '运行底座',
   members: '成员管理',
+  access: '企业接入',
   runs: '运行记录',
   scheduled: '定时任务',
   webhooks: 'Webhook 触发器',
@@ -401,6 +431,7 @@ const TAB_SUBTITLES: Record<Tab, string> = {
   skills: '管理插件技能与自定义技能，可从模板市场快速安装',
   external: '管理 Agent 可选的运行底座（Claude Code / Codex / Pi），在 Docker 云端沙箱中执行',
   members: '管理当前工作区的成员与角色',
+  access: '配置企业单点登录（OIDC / 企业微信网页授权）与成员自动开通',
   runs: '查看 Agent 运行记录与步骤时间线',
   scheduled: '按 cron 表达式定时向会话发起 Run',
   webhooks: '用 URL token 触发会话 Run 的事件入口',
@@ -440,7 +471,10 @@ const MENU_ITEMS: MenuProps['items'] = [
   {
     type: 'group',
     label: '组织管理',
-    children: [{ key: 'members', label: '成员管理', icon: <TeamOutlined /> }],
+    children: [
+      { key: 'members', label: '成员管理', icon: <TeamOutlined /> },
+      { key: 'access', label: '企业接入', icon: <ApiOutlined /> },
+    ],
   },
 ];
 
@@ -1175,6 +1209,9 @@ export default function App() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [newWebhookToken, setNewWebhookToken] = useState<string | null>(null);
+  const [ssoProviders, setSsoProviders] = useState<SsoProviderView[]>([]);
+  const [ssoModalOpen, setSsoModalOpen] = useState(false);
+  const [editingSso, setEditingSso] = useState<SsoProviderView | null>(null);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
   const [gatewayPluginOpen, setGatewayPluginOpen] = useState(false);
@@ -1350,6 +1387,13 @@ export default function App() {
         setAgentSkills(skillPageResult.items);
       })
       .catch((e) => message.error(e instanceof Error ? e.message : '加载 Agent 市场失败'));
+  }, [tab, token, reloadKey, message]);
+
+  useEffect(() => {
+    if (tab !== 'access' || !token) return;
+    apiRequest<SsoProviderView[]>('/api/v1/admin/sso-providers', token)
+      .then(setSsoProviders)
+      .catch((e) => message.error(e instanceof Error ? e.message : '加载身份提供方失败'));
   }, [tab, token, reloadKey, message]);
 
   useEffect(() => {
@@ -1938,6 +1982,7 @@ export default function App() {
           <Button type="primary" htmlType="submit" block size="large" loading={loggingIn}>
             进入管理端
           </Button>
+          <SsoLoginButtons returnTo="/admin/" />
         </Form>
       </LoginShell>
     );
@@ -3196,6 +3241,110 @@ export default function App() {
           </ListPanel>
         )}
 
+        {tab === 'access' && (
+          <ListPanel
+            title="企业接入"
+            hint="企业单点登录：OIDC（Authorization Code + PKCE）与企业微信网页授权；启用后登录页出现对应入口，首次登录可按配置自动开通 MEMBER 成员"
+            extra={
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingSso(null);
+                  setSsoModalOpen(true);
+                }}
+              >
+                新增身份提供方
+              </Button>
+            }
+          >
+            <Table<SsoProviderView>
+              rowKey="id"
+              dataSource={ssoProviders}
+              pagination={false}
+              columns={[
+                { title: '名称', dataIndex: 'name', width: 180, ellipsis: true },
+                {
+                  title: 'Provider Key',
+                  dataIndex: 'key',
+                  width: 160,
+                  render: (_, record) => <Typography.Text code>{record.key}</Typography.Text>,
+                },
+                {
+                  title: '类型',
+                  dataIndex: 'kind',
+                  width: 110,
+                  render: (_, record) => (
+                    <Tag color={record.kind === 'wecom' ? 'green' : 'blue'}>
+                      {record.kind === 'wecom' ? '企业微信' : 'OIDC'}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: '配置',
+                  ellipsis: true,
+                  render: (_, record) =>
+                    record.kind === 'wecom'
+                      ? `corpId ${String(record.config.corpId ?? '')} · agentId ${String(record.config.agentId ?? '')}`
+                      : String(record.config.issuer ?? ''),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'enabled',
+                  width: 90,
+                  render: (_, record) => (
+                    <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '启用' : '停用'} />
+                  ),
+                },
+                {
+                  title: '回调路径',
+                  width: 250,
+                  render: (_, record) => (
+                    <Typography.Text code copyable style={{ fontSize: 12 }}>
+                      {`/api/v1/auth/sso/${record.key}/callback`}
+                    </Typography.Text>
+                  ),
+                },
+                {
+                  title: '操作',
+                  width: 130,
+                  render: (_, record) => (
+                    <Space size={4}>
+                      <Button
+                        size="small"
+                        type="link"
+                        onClick={() => {
+                          setEditingSso(record);
+                          setSsoModalOpen(true);
+                        }}
+                      >
+                        编辑
+                      </Button>
+                      <Popconfirm
+                        title="确认删除这个身份提供方？"
+                        onConfirm={async () => {
+                          if (!token) return;
+                          try {
+                            await apiRequest(`/api/v1/admin/sso-providers/${record.id}`, token, { method: 'DELETE' });
+                            message.success('身份提供方已删除');
+                            reload();
+                          } catch (e) {
+                            message.error(e instanceof Error ? e.message : '删除失败');
+                          }
+                        }}
+                      >
+                        <Button size="small" danger type="link">
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          </ListPanel>
+        )}
+
         {tab === 'members' && (
           <ListPanel
             title="成员列表"
@@ -3252,6 +3401,147 @@ export default function App() {
             />
           </ListPanel>
         )}
+
+        <ModalForm<SsoProviderForm>
+          key={editingSso ? `sso-${editingSso.id}` : 'sso-new'}
+          open={ssoModalOpen}
+          onOpenChange={setSsoModalOpen}
+          title={editingSso ? `编辑身份提供方：${editingSso.name}` : '新增身份提供方'}
+          width={600}
+          modalProps={{ destroyOnHidden: true }}
+          initialValues={
+            editingSso
+              ? {
+                  key: editingSso.key,
+                  kind: editingSso.kind,
+                  name: editingSso.name,
+                  enabled: editingSso.enabled,
+                  issuer: String(editingSso.config.issuer ?? ''),
+                  clientId: String(editingSso.config.clientId ?? ''),
+                  scopes: String(editingSso.config.scopes ?? 'openid profile email'),
+                  allowedDomains: String(editingSso.config.allowedDomains ?? ''),
+                  corpId: String(editingSso.config.corpId ?? ''),
+                  agentId: String(editingSso.config.agentId ?? ''),
+                  apiBase: String(editingSso.config.apiBase ?? ''),
+                  authorizeEndpoint: String(editingSso.config.authorizeEndpoint ?? ''),
+                  autoProvision: editingSso.config.autoProvision !== false,
+                  secret: '',
+                }
+              : {
+                  kind: 'oidc',
+                  enabled: true,
+                  scopes: 'openid profile email',
+                  autoProvision: true,
+                }
+          }
+          onFinish={async (values) => {
+            if (!token) return false;
+            const config: Record<string, unknown> =
+              values.kind === 'wecom'
+                ? {
+                    corpId: values.corpId,
+                    agentId: values.agentId,
+                    apiBase: values.apiBase || undefined,
+                    authorizeEndpoint: values.authorizeEndpoint || undefined,
+                    allowedDomains: values.allowedDomains || undefined,
+                    autoProvision: values.autoProvision !== false,
+                  }
+                : {
+                    issuer: values.issuer,
+                    clientId: values.clientId,
+                    scopes: values.scopes || 'openid profile email',
+                    allowedDomains: values.allowedDomains || undefined,
+                    autoProvision: values.autoProvision !== false,
+                  };
+            const body = {
+              key: values.key,
+              kind: values.kind,
+              name: values.name,
+              enabled: values.enabled !== false,
+              config,
+              secret: values.secret || undefined,
+            };
+            try {
+              if (editingSso) {
+                await apiRequest(`/api/v1/admin/sso-providers/${editingSso.id}`, token, {
+                  method: 'PATCH',
+                  body: JSON.stringify(body),
+                });
+                message.success('身份提供方已更新');
+              } else {
+                await apiRequest('/api/v1/admin/sso-providers', token, {
+                  method: 'POST',
+                  body: JSON.stringify(body),
+                });
+                message.success('身份提供方已新增');
+              }
+              reload();
+              return true;
+            } catch (e) {
+              message.error(e instanceof Error ? e.message : '保存失败');
+              return false;
+            }
+          }}
+        >
+          <ProFormText
+            name="key"
+            label="Provider Key（登录入口路径标识）"
+            disabled={!!editingSso}
+            placeholder="例如 corp-oidc / wecom"
+            rules={[{ required: true, message: '请输入 Provider Key' }]}
+          />
+          <ProFormSelect
+            name="kind"
+            label="类型"
+            disabled={!!editingSso}
+            options={[
+              { value: 'oidc', label: 'OIDC（OpenID Connect 标准）' },
+              { value: 'wecom', label: '企业微信（网页授权登录）' },
+            ]}
+            rules={[{ required: true, message: '请选择类型' }]}
+          />
+          <ProFormText name="name" label="显示名称" rules={[{ required: true, message: '请输入显示名称' }]} />
+          <ProFormDependency name={['kind']}>
+            {({ kind }) =>
+              kind === 'wecom' ? (
+                <>
+                  <ProFormText name="corpId" label="企业 CorpID" rules={[{ required: true, message: '请输入 CorpID' }]} />
+                  <ProFormText name="agentId" label="应用 AgentId" rules={[{ required: true, message: '请输入 AgentId' }]} />
+                  <ProFormText
+                    name="apiBase"
+                    label="API Base（可选，默认企业微信官方地址）"
+                    placeholder="https://qyapi.weixin.qq.com"
+                  />
+                  <ProFormText
+                    name="authorizeEndpoint"
+                    label="授权端点（可选，默认企业微信 OAuth2 网页授权）"
+                    placeholder="https://open.weixin.qq.com/connect/oauth2/authorize"
+                  />
+                </>
+              ) : (
+                <>
+                  <ProFormText
+                    name="issuer"
+                    label="Issuer / Discovery 地址"
+                    placeholder="https://idp.example.com/realms/corp"
+                    rules={[{ required: true, message: '请输入 Issuer' }]}
+                  />
+                  <ProFormText name="clientId" label="Client ID" rules={[{ required: true, message: '请输入 Client ID' }]} />
+                  <ProFormText name="scopes" label="Scopes" placeholder="openid profile email" />
+                </>
+              )
+            }
+          </ProFormDependency>
+          <ProFormText name="allowedDomains" label="允许的邮箱域名（逗号分隔，可选）" placeholder="example.com,corp.example.com" />
+          <ProFormText.Password
+            name="secret"
+            label="Client Secret / 企业微信应用 Secret"
+            placeholder={editingSso?.hasSecret ? '已配置，留空保持不变' : '请输入密钥（只写不回显）'}
+            rules={editingSso ? [] : [{ required: true, message: '请输入密钥' }]}
+          />
+          <ProFormSwitch name="autoProvision" label="首次登录自动开通 MEMBER 成员" />
+          <ProFormSwitch name="enabled" label="启用" />
+        </ModalForm>
 
         {tab === 'runs' && (
           <ListPanel title="运行列表" hint="点击「详情」查看步骤瀑布、事件与关联审计日志">

@@ -5,7 +5,7 @@
 
 ## 1. 通用约定
 
-- **认证**：除公开端点（`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/agent-icons/{fileName}`、`POST /v1/traces`、`POST /api/v1/triggers/webhook/{token}`）外，均需有效的 HttpOnly Cookie 会话 `plugento_session`（服务端 `auth_sessions` 哈希校验；可选兼容 Bearer 同一不透明会话令牌，非 JWT）。非 GET/HEAD 的 `/api/v1/**` 写请求校验 `Origin`/`Referer` 同源或 `Sec-Fetch-Site`（允许 `same-origin`/`none` 及 `plugento.web.allowed-origins` 开发源），跨站返回 403。
+- **认证**：除公开端点（`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/sso/**`、`GET /api/v1/agent-icons/{fileName}`、`POST /v1/traces`、`POST /api/v1/triggers/webhook/{token}`）外，均需有效的 HttpOnly Cookie 会话 `plugento_session`（服务端 `auth_sessions` 哈希校验；可选兼容 Bearer 同一不透明会话令牌，非 JWT）。非 GET/HEAD 的 `/api/v1/**` 写请求校验 `Origin`/`Referer` 同源或 `Sec-Fetch-Site`（允许 `same-origin`/`none` 及 `plugento.web.allowed-origins` 开发源），跨站返回 403。
 - **管理员路径**：`/api/v1/extensions/**`、`/api/v1/slots/**`、`/api/v1/llm-profiles/**`、`/api/v1/agent-profiles/**`、`/api/v1/members/**`、`/api/v1/admin/**`；非 ADMIN 返回 403。
 - **统一分页**：查询参数 `page`（默认 1）、`size`（默认 10，最大 100）；响应：
   ```json
@@ -22,6 +22,9 @@
 | POST | `/login` | 公开 | `{username,password}` → `{user,expiresInSeconds}` 并 `Set-Cookie: plugento_session=<随机不透明会话>; Path=/; HttpOnly; SameSite=Lax; Max-Age=<sessionMaxTtl>`（HTTPS 时可配 `Secure`）；响应体不含任何 Token；成功记 `auth.login`，失败记 `auth.login.failed`（`workspace_id=0`，密码脱敏） |
 | POST | `/logout` | 公开 | 读取 Cookie 对应会话并吊销（`revoked_at`），返回 204 并 `Set-Cookie` 清除（`Max-Age=0`）；记 `auth.logout`（有效会话记录操作者） |
 | GET | `/me` | 登录 | 当前用户 `UserView(id,username,displayName,role,workspaceId)`；登录态通过 Cookie 会话恢复 |
+| GET | `/sso/providers` | 公开 | 已启用的企业身份提供方列表 `[{key,kind,name}]`（登录页据此显示企业登录按钮） |
+| GET | `/sso/{key}/login?returnTo=` | 公开 | 生成一次性 state 并 302 跳转到 IdP（OIDC 带 PKCE S256；企业微信走网页授权）；`returnTo` 仅允许站内相对路径 |
+| GET | `/sso/{key}/callback?code=&state=` | 公开 | 校验 state → 换取外部身份 → 映射/自动开通本地成员（`external_identities`）→ 签发与本地登录相同的 HttpOnly 会话 Cookie 并 302 回 `returnTo`；成功记 `auth.sso.login`，失败记 `auth.sso.login.failed` |
 
 ## 3. 工作台接口
 
@@ -92,6 +95,10 @@
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
+| GET | `/api/v1/admin/sso-providers` | 身份提供方列表（不返回 secret，仅 `hasSecret`） |
+| POST | `/api/v1/admin/sso-providers` | 新增身份提供方 `{key,kind,name,enabled?,config,secret?}`（`kind=oidc/wecom`；secret 加密保存）；审计 `sso.create` |
+| PATCH | `/api/v1/admin/sso-providers/{id}` | 修改 name/config/enabled，secret 留空保持；审计 `sso.update` |
+| DELETE | `/api/v1/admin/sso-providers/{id}` | 删除身份提供方；审计 `sso.delete` |
 | GET | `/api/v1/admin/scheduled-tasks?page=&size=` | 定时触发器分页：`ScheduledTaskView{id,sessionId,name,cronExpression,prompt,enabled,createdBy,lastRunAt,lastError,nextRunAt,createdAt,updatedAt}` |
 | POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
 | PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
@@ -202,7 +209,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`。
 
 ## 8. 错误与审计注意点
 

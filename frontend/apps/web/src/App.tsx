@@ -27,6 +27,7 @@ import {
   List,
   LockOutlined,
   LoginShell,
+  SsoLoginButtons,
   LogoutOutlined,
   PaperClipOutlined,
   PlusOutlined,
@@ -480,6 +481,7 @@ export default function App() {
           <Button type="primary" htmlType="submit" block size="large" loading={loggingIn}>
             进入工作台
           </Button>
+          <SsoLoginButtons returnTo="/" />
           {import.meta.env.DEV && (
             <Typography.Text
               type="secondary"

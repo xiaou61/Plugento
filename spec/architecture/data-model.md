@@ -2,11 +2,11 @@
 
 > 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
-## 1. 数据表总览（26 张 MySQL + 6 张 Gateway SQLite）
+## 1. 数据表总览（29 张 MySQL + 6 张 Gateway SQLite）
 
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接。
 
-### 1.1 账号与工作区（`plugento-account`，6 张）
+### 1.1 账号与工作区（`plugento-account`，9 张）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -16,6 +16,9 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `auth_sessions` | id, user_id, workspace_id, token_hash(唯一，SHA-256), created_at, last_seen_at, expires_at, revoked_at, ip, user_agent；索引 `(user_id)`、`(expires_at)` | 服务端不透明会话；Cookie 只保存随机令牌，库中只存哈希；`revoked_at` 即时吊销，`last_seen_at` 用于滑动空闲超时 |
 | `refresh_tokens` | id, user_id, token_hash(SHA-256), family_id, expires_at, revoked_at, created_at | 旧版 refresh token 哈希链（已废弃，不再读写；保留表兼容历史数据） |
 | `workspace_settings` | workspace_id, settings_json, updated_at | 工作区配置预留表 |
+| `sso_providers` | id, workspace_id, provider_key(唯一), kind(oidc/wecom), name, enabled, config_json, secret_enc, created_by, created_at, updated_at | 企业身份提供方（OIDC / 企业微信网页授权）；`secret_enc` 用 `SecretBox` 加密只写不回显 |
+| `external_identities` | id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at；唯一键 `(provider_kind, issuer, subject)` | 外部身份与本地用户映射（首次登录可按配置自动开通 MEMBER） |
+| `sso_login_states` | state_hash(PK), provider_id, return_to, redirect_uri, code_verifier, expires_at, created_at | SSO 登录一次性 state（10 分钟过期）与 PKCE verifier，回调校验后立即删除 |
 
 ### 1.2 内核业务与扩展（`plugento-kernel`，15 张）
 

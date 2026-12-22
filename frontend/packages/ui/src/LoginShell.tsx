@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Typography } from 'antd';
+import { SafetyCertificateOutlined, WechatOutlined } from '@ant-design/icons';
+import { Button, Divider, Typography } from 'antd';
 
 export type LoginFeature = {
   icon?: ReactNode;
@@ -121,6 +123,40 @@ export function LoginShell({
           {copyright && <div className="plugento-login-copyright">{copyright}</div>}
         </section>
       </div>
+    </div>
+  );
+}
+
+
+type SsoProvider = { key: string; kind: string; name: string };
+
+/** 企业账号登录入口：仅在管理端配置了启用的 OIDC / 企业微信身份提供方时显示。 */
+export function SsoLoginButtons({ returnTo = '/' }: { returnTo?: string }) {
+  const [providers, setProviders] = useState<SsoProvider[]>([]);
+  useEffect(() => {
+    fetch('/api/v1/auth/sso/providers')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list) => setProviders(Array.isArray(list) ? list : []))
+      .catch(() => setProviders([]));
+  }, []);
+  if (providers.length === 0) return null;
+  return (
+    <div style={{ marginTop: 14 }}>
+      <Divider plain style={{ fontSize: 12, color: '#94a3b8', margin: '6px 0 12px' }}>
+        或使用企业账号登录
+      </Divider>
+      {providers.map((provider) => (
+        <Button
+          key={provider.key}
+          block
+          size="large"
+          href={`/api/v1/auth/sso/${encodeURIComponent(provider.key)}/login?returnTo=${encodeURIComponent(returnTo)}`}
+          icon={provider.kind === 'wecom' ? <WechatOutlined /> : <SafetyCertificateOutlined />}
+          style={{ marginBottom: 8 }}
+        >
+          {provider.kind === 'wecom' ? '企业微信登录' : '企业 SSO 登录'} · {provider.name}
+        </Button>
+      ))}
     </div>
   );
 }
