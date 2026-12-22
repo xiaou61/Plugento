@@ -1,6 +1,6 @@
 # 专题：Agent 输出的美观与流式渲染（Agent Output Rendering）
 
-> 状态：调研（2026-12-22）→ **P0 已落地**（2026-12-22，`@plugento/ui` 的 `MarkdownContent`，见 [ADR-0029](../../spec/adr/ADR-0029-agent-output-markdown-rendering.md)）· P1/P2 待排期
+> 状态：调研（2026-12-22）→ **P0 + P1 已落地**（2026-12-22，`@plugento/ui/markdown` 的 `MarkdownContent`，见 [ADR-0029](../../spec/adr/ADR-0029-agent-output-markdown-rendering.md)）· P2 待排期
 > 相关：`spec/frontend/ux.md`（§4 工作台）、`spec/api/api.md`（Run SSE 事件）、`frontend/apps/web/src/features/chat/MessageList.tsx`、`frontend/packages/ui`、`.agent/topics/knowledge-and-context.md`
 
 ## 0. 一页结论
@@ -406,7 +406,7 @@ idle ─────────────────────────
 
 ---
 
-## 9. 落地记录（2026-12-22，P0）
+## 9. 落地记录（2026-12-22，P0 + P1）
 
 已实现（详见 ADR-0029、`spec/frontend/ux.md`）：
 
@@ -420,3 +420,13 @@ idle ─────────────────────────
 - **未开 `typewriter` / `tail`**：流式对象只保留 `hasNextChunk` + `incremental` + `incompleteMarkdown: 'complete'`，避免打字机延迟，白蓝企业风保持克制。
 - **CJK 加粗暂未修**：`#2102`（`marked-cjk-friendly`，`cjkFriendly`）已合入 main 但未进 2.10.0；升级后开启，或期间用 `config` 传 marked 扩展。
 - 体积余量：工作台 434.8/469 KB（约 34 KB）。P1 的 KaTeX、Mermaid 必须懒加载；若总 gzip 超预算需按 §7 第 6 条拍板。
+
+### P1 补充（同日）
+
+- **CJK 强调**：`marked-cjk-friendly@0.1.4` + 移植 ant-design/x#2102 的 tokenizer 包装（`markdownCjkExtension.ts`），`**中文（括注）。**后文` 正常加粗、纯英文不变；等 XMarkdown 发版内置 `cjkFriendly` 后可移除。
+- **公式（KaTeX）**：内容可能含数学（`$`/`\(`/`\[`）时动态 `import('@ant-design/x-markdown/plugins/Latex')`；`$5 到 $10` 按插件规则不误判；懒加载 chunk 约 76 KB gz。
+- **Mermaid**：围栏闭合（`streamStatus=done`）后才动态 `import('./renderMermaid')`（`mermaid@11.17.2`，`securityLevel: 'strict'`、白蓝主题变量）；流式期只显示代码，失败回退源码并提示「图表渲染失败，显示源码」；相关懒加载 chunk 合计约 0.9 MB gz，仅在出现图表时下载。
+- **动效**：流式期开启文本淡入（160ms ease-out）与尾光标 `▋`；`prefers-reduced-motion` 下关闭动画；仍未开 `typewriter`。
+- **代码块/表格**：流式期 `pre` 贴底跟随、上滚取消；表格限高 360px + 表头吸顶。
+- **消息级复制**：助手消息悬停操作新增「复制」（复制原始 Markdown）。
+- **导出与体积预算**：`MarkdownContent` 改从 `@plugento/ui/markdown` 子路径导出（`@plugento/ui` 入口重导出会让管理端打入 Mermaid/KaTeX 懒加载 chunk，管理端合计一度 1741 KB）；`check-bundle-budget.mjs` 改为「首屏（`index.html` 入口 + modulepreload）/ 单 chunk / 含懒加载合计」三项：工作台 439.2/480 KB 首屏、1369.0/1600 KB 合计；管理端 752.9/950 KB 合计（首屏 272.1 KB）。

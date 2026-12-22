@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'antd';
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { refractor } from 'refractor/core';
@@ -33,17 +33,24 @@ import XMarkdown, {
   type StreamingOption,
   type XMarkdownProps,
 } from '@ant-design/x-markdown';
+import { CJK_EXTENSION } from './markdownCjkExtension';
 
 /**
  * @plugento/ui 的 Agent 输出 Markdown 渲染：基于 @ant-design/x-markdown，
- * 统一流式容错、代码高亮/复制、表格横滚、链接与外链图片的安全默认值。
+ * 统一流式容错、代码高亮/复制、公式与 Mermaid 懒加载、表格横滚、链接与外链图片的安全默认值。
  */
 
-// 流式期按标题分段（只重解析尾段）；半截强调/行内码/链接文字先按已写完显示，避免露出原始标记。
+type MarkdownConfig = NonNullable<XMarkdownProps['config']>;
+
+// 流式期按标题分段（只重解析尾段）；半截强调/行内码/链接文字先按已写完显示，避免露出原始标记；
+// 新文本淡入 + 尾部光标，prefers-reduced-motion 下由 base.css 关闭动画。
 const STREAMING: StreamingOption = {
   hasNextChunk: true,
   incremental: true,
   incompleteMarkdown: 'complete',
+  enableAnimation: true,
+  animationConfig: { fadeDuration: 160, easing: 'ease-out' },
+  tail: true,
 };
 
 // 只注册常用语言（按需引入 refractor 语言包，避免把全部 Prism 语言打进产物）。
@@ -208,28 +215,77 @@ function MarkdownPre({ children }: ComponentProps) {
   return <>{children}</>;
 }
 
-const CodeBlock = memo(function CodeBlock(props: ComponentProps) {
-  const { block } = props;
-  const code = textOf(props.children).replace(/\n$/, '');
-  if (!block) {
-    return <code className="plugento-md-inline-code">{code}</code>;
-  }
-  const languageToken = firstWord(props.lang);
+function BlockCode({ code, languageToken, streaming }: { code: string; languageToken: string; streaming: boolean }) {
   const language = PRISM_LANGUAGE[languageToken.toLowerCase()];
-  // 围栏已闭合 = done；未闭合的流式代码块禁用复制
-  const streaming = props.streamStatus === 'loading';
   const tokens = language && code && code.length <= CODE_HIGHLIGHT_LIMIT ? highlightTokens(code, language) : undefined;
+  const isMermaid = languageToken.toLowerCase() === 'mermaid';
+  const [diagram, setDiagram] = useState<{ code: string; svg?: string; failed?: boolean }>();
+  const preRef = useRef<HTMLPreElement | null>(null);
+  const pinnedRef = useRef(true);
+
+  // Mermaid 只在围栏闭合（streamStatus=done）后懒加载渲染器并出图；失败回退源码
+  useEffect(() => {
+    if (!isMermaid || streaming || !code) return;
+    let alive = true;
+    void import('./renderMermaid')
+      .then(({ renderMermaid }) => renderMermaid(code))
+      .then(
+        (svg) => {
+          if (alive) setDiagram({ code, svg });
+        },
+        () => {
+          if (alive) setDiagram({ code, failed: true });
+        },
+      );
+    return () => {
+      alive = false;
+    };
+  }, [isMermaid, streaming, code]);
+
+  // 流式期代码块贴底跟随；用户上滚后停止跟随，回到底部后恢复
+  useEffect(() => {
+    const el = preRef.current;
+    if (!el || !streaming || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [code, streaming]);
+
+  function handlePreScroll() {
+    const el = preRef.current;
+    if (!el) return;
+    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
+  }
+
+  const rendered = !streaming && diagram?.code === code;
+  const showDiagram = isMermaid && rendered && Boolean(diagram?.svg);
+  const mermaidFailed = isMermaid && rendered && Boolean(diagram?.failed);
+
   return (
     <div className="plugento-code-block">
       <div className="plugento-code-head">
-        <span className="plugento-code-lang">{languageToken || 'text'}</span>
+        <div className="plugento-code-left">
+          <span className="plugento-code-lang">{languageToken || 'text'}</span>
+          {mermaidFailed && <span className="plugento-code-note">图表渲染失败，显示源码</span>}
+        </div>
         <CopyButton text={code} disabled={streaming || !code} />
       </div>
-      <pre className="plugento-code-plain">
-        <code>{tokens ? renderTokens(tokens) : code}</code>
-      </pre>
+      {showDiagram ? (
+        <div className="plugento-mermaid" dangerouslySetInnerHTML={{ __html: diagram?.svg as string }} />
+      ) : (
+        <pre ref={preRef} onScroll={handlePreScroll} className="plugento-code-plain">
+          <code>{tokens ? renderTokens(tokens) : code}</code>
+        </pre>
+      )}
     </div>
   );
+}
+
+const CodeBlock = memo(function CodeBlock(props: ComponentProps) {
+  const code = textOf(props.children).replace(/\n$/, '');
+  if (!props.block) {
+    return <code className="plugento-md-inline-code">{code}</code>;
+  }
+  // 围栏已闭合 = done；未闭合的流式代码块禁用复制并保持代码视图
+  return <BlockCode code={code} languageToken={firstWord(props.lang)} streaming={props.streamStatus === 'loading'} />;
 }, arePropsEqualIgnoringDomNode);
 
 function isSafeHref(href: string): boolean {
@@ -273,7 +329,7 @@ function MarkdownImage(props: ComponentProps) {
   const alt = typeof props.alt === 'string' ? props.alt : '';
   if (!src || !isAllowedImageSrc(src)) {
     return (
-      <span className="plugento-md-image-blocked" title={src ? `已隐藏外链图片：${src}` : undefined}>
+      <span className="plugento-md-image-blocked" title={src ? `已隐藏外链图片：${src}` : ''}>
         [图片已隐藏{alt ? `：${alt}` : ''}]
       </span>
     );
@@ -297,6 +353,10 @@ const MARKDOWN_COMPONENTS: XMarkdownProps['components'] = {
   table: MarkdownTable,
 };
 
+function mayHaveMath(text: string): boolean {
+  return text.includes('$') || text.includes('\\(') || text.includes('\\[');
+}
+
 export type MarkdownContentProps = {
   content: string;
   /** 流式进行中：增量解析并按已写完显示半截语法；结束后按最终原文渲染。 */
@@ -305,11 +365,34 @@ export type MarkdownContentProps = {
 };
 
 export function MarkdownContent({ content, streaming = false, className }: MarkdownContentProps) {
+  const [mathExtensions, setMathExtensions] = useState<MarkdownConfig['extensions']>();
+  const wantsMath = mayHaveMath(content);
+
+  // 公式（KaTeX）按需懒加载，未出现数学语法不加载插件与样式
+  useEffect(() => {
+    if (!wantsMath || mathExtensions) return;
+    let alive = true;
+    import('@ant-design/x-markdown/plugins/Latex')
+      .then(({ default: Latex }) => {
+        if (alive) setMathExtensions(Latex());
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [wantsMath, mathExtensions]);
+
+  const config = useMemo<MarkdownConfig>(() => {
+    if (!mathExtensions || mathExtensions.length === 0) return CJK_EXTENSION;
+    return { ...CJK_EXTENSION, extensions: [...(CJK_EXTENSION.extensions ?? []), ...mathExtensions] };
+  }, [mathExtensions]);
+
   return (
     <XMarkdown
       className={className ? `plugento-md ${className}` : 'plugento-md'}
       content={content}
       components={MARKDOWN_COMPONENTS}
+      config={config}
       streaming={streaming ? STREAMING : false}
       escapeRawHtml
       disableDefaultStyles

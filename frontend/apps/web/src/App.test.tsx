@@ -8,6 +8,13 @@ vi.mock('@plugento/core', () => ({
   uploadForm: vi.fn(),
 }));
 
+vi.mock('@plugento/ui/markdown', async () => {
+  const React = await import('react');
+  return {
+    MarkdownContent: ({ content }: { content?: React.ReactNode }) => React.createElement('div', null, content ?? null),
+  };
+});
+
 vi.mock('@plugento/ui', async () => {
   const React = await import('react');
   type Props = Record<string, unknown> & { children?: React.ReactNode };
@@ -101,6 +108,7 @@ vi.mock('@plugento/ui', async () => {
     Button: make('Button'),
     Card: make('Card'),
     CheckOutlined: make('CheckOutlined'),
+    CopyOutlined: make('CopyOutlined'),
     DeploymentUnitOutlined: make('DeploymentUnitOutlined'),
     DownOutlined: make('DownOutlined'),
     DownloadOutlined: make('DownloadOutlined'),
@@ -114,7 +122,6 @@ vi.mock('@plugento/ui', async () => {
     List,
     LockOutlined: make('LockOutlined'),
     LoginShell: make('LoginShell'),
-    MarkdownContent: make('MarkdownContent'),
     SsoLoginButtons: make('SsoLoginButtons'),
     LogoutOutlined: make('LogoutOutlined'),
     PaperClipOutlined: make('PaperClipOutlined'),
@@ -285,14 +292,63 @@ describe('App 会话事件时间线', () => {
         session: sessionA,
         messages: [],
         events: [
-          { id: 1, runId: 10, seq: 1, type: 'USER_MESSAGE', payload: payload({ content: '帮我看看仓库', messageId: 11 }), createdAt: now },
+          {
+            id: 1,
+            runId: 10,
+            seq: 1,
+            type: 'USER_MESSAGE',
+            payload: payload({ content: '帮我看看仓库', messageId: 11 }),
+            createdAt: now,
+          },
           { id: 2, runId: 10, seq: 2, type: 'THOUGHT', payload: payload({ text: '先读一下配置' }), createdAt: now },
-          { id: 3, runId: 10, seq: 3, type: 'PLAN', payload: payload({ entries: [{ content: '检查配置', status: 'in_progress' }] }), createdAt: now },
-          { id: 4, runId: 10, seq: 4, type: 'TOOL_CALL', payload: payload({ stepId: 7, toolName: 'ReadFile', argumentsJson: '{"path":"README.md"}' }), createdAt: now },
-          { id: 5, runId: 10, seq: 5, type: 'TOOL_RESULT', payload: payload({ stepId: 7, error: false, output: '读取完成' }), createdAt: now },
-          { id: 6, runId: 10, seq: 6, type: 'ASSISTANT_MESSAGE', payload: payload({ content: '看完了', messageId: 12 }), createdAt: now },
-          { id: 7, runId: null, seq: 0, type: 'NOTICE', payload: payload({ kind: 'resume', message: '已恢复上次会话上下文' }), createdAt: now },
-          { id: 8, runId: 11, seq: 0, type: 'QUEUED_MESSAGE', payload: payload({ content: '排队的问题' }), createdAt: now },
+          {
+            id: 3,
+            runId: 10,
+            seq: 3,
+            type: 'PLAN',
+            payload: payload({ entries: [{ content: '检查配置', status: 'in_progress' }] }),
+            createdAt: now,
+          },
+          {
+            id: 4,
+            runId: 10,
+            seq: 4,
+            type: 'TOOL_CALL',
+            payload: payload({ stepId: 7, toolName: 'ReadFile', argumentsJson: '{"path":"README.md"}' }),
+            createdAt: now,
+          },
+          {
+            id: 5,
+            runId: 10,
+            seq: 5,
+            type: 'TOOL_RESULT',
+            payload: payload({ stepId: 7, error: false, output: '读取完成' }),
+            createdAt: now,
+          },
+          {
+            id: 6,
+            runId: 10,
+            seq: 6,
+            type: 'ASSISTANT_MESSAGE',
+            payload: payload({ content: '看完了', messageId: 12 }),
+            createdAt: now,
+          },
+          {
+            id: 7,
+            runId: null,
+            seq: 0,
+            type: 'NOTICE',
+            payload: payload({ kind: 'resume', message: '已恢复上次会话上下文' }),
+            createdAt: now,
+          },
+          {
+            id: 8,
+            runId: 11,
+            seq: 0,
+            type: 'QUEUED_MESSAGE',
+            payload: payload({ content: '排队的问题' }),
+            createdAt: now,
+          },
         ],
         activeRunId: null,
       },

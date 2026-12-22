@@ -49,7 +49,7 @@
 - `cd frontend && pnpm lint`：ESLint flat config（禁止业务/共享包直接依赖 antd 系列、`@plugento/core` 不依赖 React、`react-hooks` 规则）。
 - `cd frontend && pnpm test`：Vitest + Testing Library（`@plugento/core` HTTP 客户端、`@plugento/app-kit` Auth/Capabilities Provider、`@plugento/ui` AgentIcon、管理端路由注册表、工作台会话切换/会话纪要/知识引用；jsdom 环境，RTL 每例自动 cleanup）。
 - `cd frontend && pnpm -r typecheck`：各应用/包 TypeScript 类型检查（含 `packages/ui`）；`pnpm format:check` 检查管理端、工作台、`packages/ui`、`app-kit`、`core` 源码与 `scripts/*.mjs`、工具链配置的 Prettier 格式（管理端 `McpGatewayPanel.tsx` 迁移自旧文件暂列 `.prettierignore`）。
-- `cd frontend && pnpm bundle:check`：读取 `apps/admin/dist/assets` 与 `apps/web/dist/assets` 的 JS gzip 体积并按预算校验（管理端合计 ≤950 KB、单 chunk ≤420 KB；工作台合计/单 chunk ≤480 KB），CI 在 `pnpm -r build` 后执行。
+- `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏/合计 ≤950 KB、单 chunk ≤420 KB；工作台：首屏 ≤480 KB、单 chunk ≤480 KB、含懒加载合计 ≤1600 KB），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
 - `cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs`：TS 插件 SDK 单测。

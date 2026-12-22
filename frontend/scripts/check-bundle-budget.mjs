@@ -5,18 +5,35 @@ import zlib from 'node:zlib';
 
 /**
  * 前端产物体积预算（gzip 后 JS 字节）：
- * 构建后检查管理端 / 工作台的总体与单 chunk 体积，超出即失败，防止路由拆分被悄悄打回单包。
+ * - 首屏 JS：dist/index.html 入口脚本与 modulepreload 静态 chunk（首次打开即下载）；
+ * - 单 chunk：任意 JS 文件（含懒加载）的上限，防止单个包失控；
+ * - 合计：含懒加载 chunk 的总量；工作台的公式（KaTeX）与 Mermaid 渲染器按需懒加载、不占首屏，单列合计上限。
+ * 超出即失败，防止依赖膨胀或路由拆分被悄悄打回单包。
  */
 const budgets = [
-  { app: 'admin', label: '管理端', maxTotalGzipBytes: 950_000, maxChunkGzipBytes: 420_000 },
-  { app: 'web', label: '工作台', maxTotalGzipBytes: 480_000, maxChunkGzipBytes: 480_000 },
+  {
+    app: 'admin',
+    label: '管理端',
+    maxInitialGzipBytes: 950_000,
+    maxChunkGzipBytes: 420_000,
+    maxTotalGzipBytes: 950_000,
+  },
+  {
+    app: 'web',
+    label: '工作台',
+    maxInitialGzipBytes: 480_000,
+    maxChunkGzipBytes: 480_000,
+    maxTotalGzipBytes: 1_600_000,
+  },
 ];
 
 let failed = false;
 for (const budget of budgets) {
-  const assetsDir = path.resolve('apps', budget.app, 'dist', 'assets');
-  if (!fs.existsSync(assetsDir)) {
-    console.error(`[bundle-budget] 缺少 ${assetsDir}，请先执行 pnpm -r build`);
+  const distDir = path.resolve('apps', budget.app, 'dist');
+  const assetsDir = path.join(distDir, 'assets');
+  const indexHtml = path.join(distDir, 'index.html');
+  if (!fs.existsSync(assetsDir) || !fs.existsSync(indexHtml)) {
+    console.error(`[bundle-budget] 缺少 ${assetsDir} 或 index.html，请先执行 pnpm -r build`);
     failed = true;
     continue;
   }
@@ -27,15 +44,24 @@ for (const budget of budgets) {
       return { file, gzipBytes: zlib.gzipSync(content).length };
     })
     .sort((a, b) => b.gzipBytes - a.gzipBytes);
+  const byFile = new Map(sizes.map((item) => [item.file, item.gzipBytes]));
+  const html = fs.readFileSync(indexHtml, 'utf8');
+  const initialFiles = new Set(
+    Array.from(html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"]+\.js)"/g), (match) => match[1]),
+  );
+  const initialGzipBytes = Array.from(initialFiles).reduce((sum, file) => sum + (byFile.get(file) ?? 0), 0);
   const totalGzipBytes = sizes.reduce((sum, item) => sum + item.gzipBytes, 0);
   const largest = sizes[0] ?? { file: '(none)', gzipBytes: 0 };
-  const totalKb = (totalGzipBytes / 1024).toFixed(1);
-  const largestKb = (largest.gzipBytes / 1024).toFixed(1);
+  const kb = (bytes) => (bytes / 1024).toFixed(1);
+  const initialLimit = (budget.maxInitialGzipBytes / 1024).toFixed(0);
   const totalLimit = (budget.maxTotalGzipBytes / 1024).toFixed(0);
   const chunkLimit = (budget.maxChunkGzipBytes / 1024).toFixed(0);
-  const ok = totalGzipBytes <= budget.maxTotalGzipBytes && largest.gzipBytes <= budget.maxChunkGzipBytes;
+  const ok =
+    initialGzipBytes <= budget.maxInitialGzipBytes &&
+    totalGzipBytes <= budget.maxTotalGzipBytes &&
+    largest.gzipBytes <= budget.maxChunkGzipBytes;
   console.log(
-    `[bundle-budget] ${budget.label}(${budget.app}) ${ok ? 'OK' : 'OVER'} · JS gzip 合计 ${totalKb}/${totalLimit} KB · 最大 chunk ${largest.file} ${largestKb}/${chunkLimit} KB`,
+    `[bundle-budget] ${budget.label}(${budget.app}) ${ok ? 'OK' : 'OVER'} · 首屏 JS gzip ${kb(initialGzipBytes)}/${initialLimit} KB · 最大 chunk ${largest.file} ${kb(largest.gzipBytes)}/${chunkLimit} KB · 合计（含懒加载）${kb(totalGzipBytes)}/${totalLimit} KB`,
   );
   if (!ok) failed = true;
 }

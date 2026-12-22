@@ -572,7 +572,8 @@ body {
 
 .plugento-md .plugento-md-table-wrap {
   margin: 8px 0;
-  overflow-x: auto;
+  max-height: 360px;
+  overflow: auto;
   border: 1px solid var(--pl-border-soft);
   border-radius: 8px;
 }
@@ -604,6 +605,9 @@ body {
 }
 
 .plugento-md th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: #f8fafc;
   font-weight: 600;
   color: var(--pl-ink);
@@ -634,8 +638,38 @@ body {
   color: #64748b;
 }
 
+.plugento-md .plugento-code-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .plugento-md .plugento-code-lang {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.plugento-md .plugento-code-note {
+  color: #b45309;
+  font-size: 12px;
+}
+
+.plugento-md .plugento-mermaid {
+  padding: 12px;
+  overflow-x: auto;
+  background: #ffffff;
+}
+
+.plugento-md .plugento-mermaid svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.plugento-md .xmd-tail {
+  margin-left: 2px;
+  color: var(--pl-primary);
 }
 
 .plugento-md .plugento-code-copy {

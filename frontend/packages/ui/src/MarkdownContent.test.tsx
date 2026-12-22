@@ -2,6 +2,13 @@ import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MarkdownContent } from './MarkdownContent';
 
+vi.mock('./renderMermaid', () => ({
+  renderMermaid: vi.fn(async (code: string) => {
+    if (code.includes('BROKEN')) throw new Error('bad diagram');
+    return `<svg data-testid="mermaid-svg"><text>${code}</text></svg>`;
+  }),
+}));
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -61,14 +68,55 @@ describe('MarkdownContent', () => {
     expect(container.querySelector('.plugento-code-block')?.textContent).toContain('const a = 1');
   });
 
-  it('流式半截加粗按已写完显示，未知语言回退为纯代码文本', () => {
+  it('流式半截加粗按已写完显示并带尾光标，未知语言回退为纯代码文本', () => {
     const { container, rerender } = render(<MarkdownContent content={'**加粗中'} streaming />);
-    expect(container.querySelector('strong')?.textContent).toBe('加粗中');
+    expect(container.querySelector('strong')?.textContent).toContain('加粗中');
     expect(container.textContent).not.toContain('**');
+    expect(container.querySelector('.xmd-tail')).not.toBeNull();
 
-    rerender(<MarkdownContent content={'```mermaid\ngraph TD\n```'} />);
-    expect(container.querySelector('.plugento-code-lang')?.textContent).toBe('mermaid');
-    expect(container.querySelector('.plugento-code-plain')?.textContent).toContain('graph TD');
+    rerender(<MarkdownContent content={'**加粗中'} />);
+    expect(container.querySelector('.xmd-tail')).toBeNull();
+
+    rerender(<MarkdownContent content={'```unknownlang\nfoo bar\n```'} />);
+    expect(container.querySelector('.plugento-code-lang')?.textContent).toBe('unknownlang');
+    expect(container.querySelector('.plugento-code-plain')?.textContent).toContain('foo bar');
+  });
+
+  it('中文标点紧邻加粗按 CJK 友好规则生效，纯英文行为不变', () => {
+    const { container } = render(
+      <MarkdownContent content={['**中文（括注）。**后文', '', 'plain **bold** text'].join('\n')} />,
+    );
+    const strongs = Array.from(container.querySelectorAll('strong')).map((el) => el.textContent);
+    expect(strongs).toContain('中文（括注）。');
+    expect(strongs).toContain('bold');
+  });
+
+  it('公式按需懒加载 KaTeX，货币金额不被识别为公式', async () => {
+    const { container } = render(<MarkdownContent content={'质能方程 $E = mc^2$\n\n价格 $5 到 $10'} />);
+    await waitFor(() => expect(container.querySelector('.katex')).not.toBeNull(), { timeout: 5000 });
+    expect(container.querySelectorAll('.katex')).toHaveLength(1);
+    expect(container.textContent).toContain('价格 $5 到 $10');
+  });
+
+  it('Mermaid 围栏闭合后才出图，失败回退源码', async () => {
+    const open = '```mermaid\ngraph TD;\nA-->B';
+    const closed = `${open}\n\`\`\``;
+    const { container, rerender } = render(<MarkdownContent content={open} streaming />);
+    expect(container.querySelector('.plugento-mermaid')).toBeNull();
+    expect(container.querySelector('.plugento-code-block')?.textContent).toContain('graph TD;');
+    expect(container.querySelector<HTMLButtonElement>('.plugento-code-copy')?.disabled).toBe(true);
+
+    rerender(<MarkdownContent content={closed} />);
+    await waitFor(() => expect(container.querySelector('.plugento-mermaid svg')).not.toBeNull());
+    expect(container.querySelector('.plugento-mermaid')?.textContent).toContain('graph TD;');
+    expect(container.querySelector<HTMLButtonElement>('.plugento-code-copy')?.disabled).toBe(false);
+
+    rerender(<MarkdownContent content={'```mermaid\nBROKEN\n```'} />);
+    await waitFor(() =>
+      expect(container.querySelector('.plugento-code-note')?.textContent).toBe('图表渲染失败，显示源码'),
+    );
+    expect(container.querySelector('.plugento-mermaid')).toBeNull();
+    expect(container.querySelector('.plugento-code-plain')?.textContent).toContain('BROKEN');
   });
 
   it('转义原始 HTML、拦截危险链接并隐藏外链图片', () => {

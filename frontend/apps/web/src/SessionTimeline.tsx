@@ -1,6 +1,45 @@
+import { useState } from 'react';
 import type { SessionEvent } from '@plugento/core';
-import { Alert, Bubble, Button, Card, Flex, MarkdownContent, Popconfirm, Space, Tag, Typography } from '@plugento/ui';
+import {
+  Alert,
+  Bubble,
+  Button,
+  Card,
+  CheckOutlined,
+  CopyOutlined,
+  Flex,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography,
+} from '@plugento/ui';
+import { MarkdownContent } from '@plugento/ui/markdown';
 import type { Citation, PlanEntry } from './shared/types';
+
+function CopyMessageButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // 剪贴板不可用（非安全上下文等）时不改变按钮状态
+    }
+  }
+
+  return (
+    <Button
+      size="small"
+      type="link"
+      icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+      onClick={() => void handleCopy()}
+    >
+      {copied ? '已复制' : '复制'}
+    </Button>
+  );
+}
 
 export type TimelineItem =
   | { kind: 'user'; key: string; eventId?: number; content: string }
@@ -227,16 +266,19 @@ export function TimelineView({
                     ))}
                   </Flex>
                 )}
-                {item.eventId != null && onFork && (
+                {!streaming && (
                   <div className="plugento-msg-actions">
-                    <Button
-                      size="small"
-                      type="link"
-                      disabled={actionsDisabled}
-                      onClick={() => onFork(item.eventId as number)}
-                    >
-                      从此分叉
-                    </Button>
+                    <CopyMessageButton text={item.content} />
+                    {item.eventId != null && onFork && (
+                      <Button
+                        size="small"
+                        type="link"
+                        disabled={actionsDisabled}
+                        onClick={() => onFork(item.eventId as number)}
+                      >
+                        从此分叉
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

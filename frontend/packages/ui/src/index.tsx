@@ -45,6 +45,7 @@ export {
   BarChartOutlined,
   CheckOutlined,
   ClockCircleOutlined,
+  CopyOutlined,
   DeploymentUnitOutlined,
   DownOutlined,
   DownloadOutlined,
@@ -80,8 +81,6 @@ export {
 } from '@ant-design/pro-components';
 export type { ProColumns } from '@ant-design/pro-components';
 export { PlugentoProvider, plugentoTheme } from './theme';
-export { MarkdownContent } from './MarkdownContent';
-export type { MarkdownContentProps } from './MarkdownContent';
 export { AgentIcon } from './AgentIcon';
 export { LoginShell, SsoLoginButtons } from './LoginShell';
 export type { LoginFeature, LoginShellProps } from './LoginShell';
