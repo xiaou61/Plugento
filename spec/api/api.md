@@ -36,7 +36,7 @@
 | POST | `/api/v1/sessions` | 登录 | `{title?, agentProfileId?}` → `SessionView(…,agentProfileId,agentKind)`；缺省用默认 Agent；若所选 Agent 的 `runtimeKind` 非 `NATIVE`，对应运行底座未启用/不存在返回 400；`agentKind` 记录运行时底座 kind |
 | GET | `/api/v1/sessions?page=&size=` | 登录 | 当前用户会话分页 `PageResult<SessionView>`（按 updated_at desc） |
 | GET | `/api/v1/sessions/search?q=&page=&size=` | 登录 | 会话历史搜索（匹配标题、消息内容与事件载荷，`LOCATE` 子串匹配）：`PageResult<SessionView>` |
-| GET | `/api/v1/sessions/{sessionId}` | 登录/所有者 | `SessionDetail(session, messages[], events[], activeRunId)`；`events` 为 `SessionEventView(id, runId, seq, type, payload(JSON 字符串), createdAt)`，`type` 取 `USER_MESSAGE` / `ASSISTANT_MESSAGE`（含 `partial`）/ `THOUGHT` / `PLAN` / `TOOL_CALL` / `TOOL_RESULT` / `NOTICE` / `CONTEXT_BOUNDARY` / `QUEUED_MESSAGE`；`activeRunId` 为当前未终态 Run（RUNNING/PENDING/WAITING_CONFIRMATION/QUEUED 优先运行中），用于前端重连事件流 |
+| GET | `/api/v1/sessions/{sessionId}` | 登录/所有者 | `SessionDetail(session, messages[], events[], activeRunId)`；`events` 为 `SessionEventView(id, runId, seq, type, payload(JSON 字符串), createdAt)`，`type` 取 `USER_MESSAGE` / `ASSISTANT_MESSAGE`（含 `partial`）/ `THOUGHT` / `PLAN` / `TOOL_CALL` / `TOOL_RESULT` / `NOTICE` / `CONTEXT_BOUNDARY` / `QUEUED_MESSAGE`；`activeRunId` 为当前未终态 Run（RUNNING/PENDING/WAITING_CONFIRMATION/QUEUED 优先运行中），用于前端重连事件流；`feedbackByRun` 为当前用户在该会话各 Run 的反馈映射（`runId → UP/DOWN`，未反馈的 Run 不出现） |
 | DELETE | `/api/v1/sessions/{sessionId}` | 登录/所有者 | 204；取消未终态 Run，删除会话的消息、事件，并调用运行底座端口清理外部绑定与状态目录 |
 | POST | `/api/v1/sessions/{sessionId}/context/reset` | 登录/所有者 | 清空当前上下文（要求会话空闲，否则 400）：追加 `CONTEXT_BOUNDARY(reason=clear)` 事件、更新上下文边界、重置外部底座 ACP 绑定；历史事件与消息保留；返回 `SessionDetail`；审计 `session.context.reset` |
 | POST | `/api/v1/sessions/{sessionId}/compact` | 登录/所有者 | 压缩当前上下文（要求空闲）：当前上下文交给模型生成 ≤400 字摘要，追加 `CONTEXT_BOUNDARY(reason=compact, summary)`，写入一条 `【此前对话摘要】` 系统历史消息并重置外部底座绑定，后续上下文只带摘要与新消息；返回 `SessionDetail`；无模型/无可压缩内容返回 400；审计 `session.compact` |
@@ -45,9 +45,13 @@
 | GET | `/api/v1/sessions/{sessionId}/summary` | 登录/所有者 | 会话纪要 `{sessionId,summary,coveredUntilMessageId,updatedAt}`（尚未生成时 summary 为 null；知识库模块关闭时 404） |
 | POST | `/api/v1/sessions/{sessionId}/summary/refresh` | 登录/所有者 | 手动刷新会话纪要：把较早消息（保留最近 `memory.keepRecent` 条）交给模型压缩并写入 `session_summaries`；消息不足返回 400；审计 `memory.summary.refresh` |
 | POST | `/api/v1/sessions/{sessionId}/runs` | 登录/所有者 | `{content, attachmentIds[], skillKey?}` → `RunView`；审计 `run.start`（targetId=runId）。非 NATIVE 运行底座的 Agent 忽略 `skillKey`：附件复制到会话工作区，在 Docker 云端沙箱中运行对应底座的 ACP 会话。同一会话同时只允许一个活跃 Run：已有未终态 Run 时新建 Run 状态为 `QUEUED`（落 `QUEUED_MESSAGE` 事件，待当前 Run 结束后自动按序执行）；无活跃 Run 时立即执行 |
+| POST | `/api/v1/sessions/{sessionId}/regenerate` | 登录/所有者 | 重新生成最后一条用户提问的回答（要求会话空闲，否则 400；无用户提问或内容为空 400）：清理该提问之后的助手/思考/工具/通知事件与消息并重置外部底座绑定，复用用户消息、原 Run 的 `skill_key` 与上传附件（`files.run_id` 转到新 Run）重新发起 Run，不新增 `USER_MESSAGE`；返回新 `RunView`；审计 `run.regenerate`（targetId=runId） |
 | GET | `/api/v1/runs/{runId}` | 登录/所有者 | Run 状态、tokens、错误、时间 |
 | POST | `/api/v1/runs/{runId}/confirm` | 登录/所有者 | `{stepId, approve}` 幂等；审计 `run.confirm` |
 | POST | `/api/v1/runs/{runId}/cancel` | 登录/所有者 | 取消运行；审计 `run.cancel` |
+| GET | `/api/v1/runs/{runId}/feedback` | 登录/所有者 | 当前用户对该 Run 的反馈 `{runId, rating(UP/DOWN 或 null), updatedAt}` |
+| PUT | `/api/v1/runs/{runId}/feedback` | 登录/所有者 | `{rating: UP\|DOWN}`（其它值 400）：按 `(run_id, user_id)` 幂等覆盖写入 `run_feedback`；返回反馈视图；审计 `run.feedback` |
+| DELETE | `/api/v1/runs/{runId}/feedback` | 登录/所有者 | 204；清除当前用户对该 Run 的反馈；审计 `run.feedback.clear` |
 | GET | `/api/v1/runs/{runId}/events?afterSeq=` | 登录/所有者 | SSE 事件流 |
 | POST | `/api/v1/files` | 登录 | multipart `file` 上传；审计 `file.upload`；返回 `FileView` |
 | GET | `/api/v1/files/{fileId}/content` | 登录/所有者 | 下载文件内容 |
@@ -247,11 +251,11 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`、`memory.create`、`memory.delete`、`settings.update`、`memory.summary.refresh`、`knowledge.embedding.test`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.regenerate`、`run.confirm`、`run.cancel`、`run.feedback`、`run.feedback.clear`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`、`memory.create`、`memory.delete`、`settings.update`、`memory.summary.refresh`、`knowledge.embedding.test`。
 
 ## 8. 错误与审计注意点
 
 - 不记录请求体中的密码/令牌/密钥：`AuditRequestCachingFilter` 仅缓存 JSON（64KB 上限），`WebAuditSupport` 对敏感键统一替换 `******`（字符串截断 400、整体 JSON 截断 4000）。
-- 审计写入失败只打 warn，不影响业务请求；创建类接口可通过请求属性 `plugento.audit.targetId` 指定目标 ID（`run.start` 已使用）。
+- 审计写入失败只打 warn，不影响业务请求；创建类接口可通过请求属性 `plugento.audit.targetId` 指定目标 ID（`run.start`、`run.regenerate` 已使用）。
 - OTLP 端点 `/v1/traces` 与 `/api/v1/**` 的认证机制独立；生产通过 nginx 将 `/v1/traces` 反代到后端。
 - 外部 Agent 的 `secretEnv` 在审计请求体中被 `WebAuditSupport` 脱敏，响应只含 `secretKeys`；`command`/`env` 属于管理员配置的可信运行参数。

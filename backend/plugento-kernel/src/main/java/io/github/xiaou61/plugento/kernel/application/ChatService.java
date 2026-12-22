@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.common.util.Texts;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.chat.RunFeedbackView;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
@@ -42,6 +43,8 @@ import io.github.xiaou61.plugento.kernel.persistence.LlmProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.LlmProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.MessageMapper;
 import io.github.xiaou61.plugento.kernel.persistence.MessageRow;
+import io.github.xiaou61.plugento.kernel.persistence.RunFeedbackMapper;
+import io.github.xiaou61.plugento.kernel.persistence.RunFeedbackRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionEventMapper;
@@ -61,6 +64,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -103,6 +107,7 @@ public class ChatService implements ChatApi {
     private final MessageMapper messageMapper;
     private final RunMapper runMapper;
     private final SessionEventMapper sessionEventMapper;
+    private final RunFeedbackMapper runFeedbackMapper;
     private final TraceRecorder traceRecorder;
     private final FileMapper fileMapper;
     private final SlotRegistry slotRegistry;
@@ -125,6 +130,7 @@ public class ChatService implements ChatApi {
             MessageMapper messageMapper,
             RunMapper runMapper,
             SessionEventMapper sessionEventMapper,
+            RunFeedbackMapper runFeedbackMapper,
             TraceRecorder traceRecorder,
             FileMapper fileMapper,
             SlotRegistry slotRegistry,
@@ -144,6 +150,7 @@ public class ChatService implements ChatApi {
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
+        this.runFeedbackMapper = runFeedbackMapper;
         this.traceRecorder = traceRecorder;
         this.fileMapper = fileMapper;
         this.slotRegistry = slotRegistry;
@@ -231,7 +238,13 @@ public class ChatService implements ChatApi {
                         row.type, row.payloadJson, row.createdAt))
                 .toList();
         Long activeRunId = runMapper.findOpenBySession(sessionId).map(row -> row.id).orElse(null);
-        return new SessionDetail(toView(session), messages, events, activeRunId);
+        Map<Long, String> feedbackByRun = new LinkedHashMap<>();
+        for (RunFeedbackRow row : runFeedbackMapper.listRatingsBySession(sessionId, userId)) {
+            if (row.runId != null && row.rating != null) {
+                feedbackByRun.put(row.runId, row.rating);
+            }
+        }
+        return new SessionDetail(toView(session), messages, events, activeRunId, feedbackByRun);
     }
 
     @Override
@@ -490,7 +503,70 @@ public class ChatService implements ChatApi {
         return toView(runMapper.findById(run.id).orElse(run));
     }
 
+    @Override
+    public RunView regenerateLast(long workspaceId, long userId, long sessionId) {
+        requireOwnedSession(workspaceId, userId, sessionId);
+        synchronized (sessionLock(sessionId)) {
+            if (runMapper.findOpenBySession(sessionId).isPresent()) {
+                throw new IllegalArgumentException("会话正在运行或排队中，请先等待完成或取消");
+            }
+            SessionEventRow lastUser = null;
+            for (SessionEventRow event : sessionEventMapper.listBySession(sessionId)) {
+                if ("USER_MESSAGE".equals(event.type)) {
+                    lastUser = event;
+                }
+            }
+            if (lastUser == null) {
+                throw new IllegalArgumentException("没有可重新生成的提问");
+            }
+            Object rawContent = readPayload(lastUser.payloadJson).get("content");
+            String content = rawContent == null ? "" : String.valueOf(rawContent);
+            if (content.isBlank()) {
+                throw new IllegalArgumentException("上一轮提问内容为空，无法重新生成");
+            }
+            Long previousRunId = lastUser.runId;
+            RunRow previousRun = previousRunId == null ? null : runMapper.findById(previousRunId).orElse(null);
+            String skillKey = previousRun == null ? null : previousRun.skillKey;
+            // 清理最后一条用户消息之后的助手/思考/工具/通知事件与消息，并重置外部运行底座绑定
+            rewindSession(workspaceId, userId, sessionId, lastUser.id);
+            SessionRow freshSession = requireOwnedSession(workspaceId, userId, sessionId);
+            AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, freshSession);
+            String agentKind = agentProfile == null ? "NATIVE"
+                    : AgentProfileService.normalizeRuntimeKind(agentProfile.runtimeKind);
+            boolean nativeRun = "NATIVE".equals(agentKind);
+            if (nativeRun) {
+                buildSkillPrompt(workspaceId, agentProfile, skillKey);
+            } else {
+                AgentExecutionPort port = findExecutionPort(agentKind);
+                if (port == null || !port.isAvailable(workspaceId, agentKind)) {
+                    throw new IllegalArgumentException("运行底座未启用或不存在：" + agentKind);
+                }
+            }
+            Instant now = Instant.now();
+            RunRow run = new RunRow();
+            run.sessionId = sessionId;
+            run.agentProfileId = agentProfile == null ? null : agentProfile.id;
+            run.agentKind = agentKind;
+            run.externalRuntimeId = null;
+            run.skillKey = nativeRun && skillKey != null && !skillKey.isBlank() ? skillKey.trim() : null;
+            run.startedAt = now;
+            run.status = "PENDING";
+            runMapper.insert(run);
+            if (previousRunId != null) {
+                fileMapper.reassignUploadsToRun(workspaceId, previousRunId, run.id);
+            }
+            sessionMapper.touch(sessionId, now);
+            executeRun(workspaceId, freshSession, run, agentProfile, content);
+            return toView(runMapper.findById(run.id).orElse(run));
+        }
+    }
+
     private void executeRun(long workspaceId, SessionRow session, RunRow run, AgentProfileRow agentProfile) {
+        executeRun(workspaceId, session, run, agentProfile, null);
+    }
+
+    private void executeRun(long workspaceId, SessionRow session, RunRow run, AgentProfileRow agentProfile,
+            String existingUserContent) {
         long sessionId = session.id;
         Instant now = Instant.now();
         SessionEventRow queuedEvent = sessionEventMapper.findFirstByRunAndType(run.id, "QUEUED_MESSAGE").orElse(null);
@@ -498,8 +574,10 @@ public class ChatService implements ChatApi {
         if (queuedEvent != null) {
             Object raw = readPayload(queuedEvent.payloadJson).get("content");
             content = raw == null ? "" : String.valueOf(raw);
-        }
-        if (content.isBlank()) {
+        } else if (existingUserContent != null) {
+            // 重新生成：复用最后一条用户消息，不新增 USER_MESSAGE 事件与消息
+            content = existingUserContent;
+        } else {
             MessageRow existing = messageMapper.findUserMessageByRun(run.id);
             content = existing == null || existing.content == null ? "" : existing.content;
         }
@@ -793,6 +871,40 @@ public class ChatService implements ChatApi {
     public RunView getRun(long workspaceId, long userId, long runId) {
         RunRow run = requireOwnedRun(workspaceId, userId, runId);
         return toView(run);
+    }
+
+    @Override
+    public RunFeedbackView setRunFeedback(long workspaceId, long userId, long runId, String rating) {
+        requireOwnedRun(workspaceId, userId, runId);
+        String normalized = rating == null ? "" : rating.trim().toUpperCase(Locale.ROOT);
+        if (!"UP".equals(normalized) && !"DOWN".equals(normalized)) {
+            throw new IllegalArgumentException("反馈类型只能是 UP 或 DOWN");
+        }
+        Instant now = Instant.now();
+        RunFeedbackRow row = new RunFeedbackRow();
+        row.workspaceId = workspaceId;
+        row.runId = runId;
+        row.userId = userId;
+        row.rating = normalized;
+        row.createdAt = now;
+        row.updatedAt = now;
+        runFeedbackMapper.upsert(row);
+        RunFeedbackRow saved = runFeedbackMapper.findByRunAndUser(runId, userId).orElse(row);
+        return new RunFeedbackView(runId, saved.rating, saved.updatedAt);
+    }
+
+    @Override
+    public void clearRunFeedback(long workspaceId, long userId, long runId) {
+        requireOwnedRun(workspaceId, userId, runId);
+        runFeedbackMapper.deleteByRunAndUser(runId, userId);
+    }
+
+    @Override
+    public RunFeedbackView getRunFeedback(long workspaceId, long userId, long runId) {
+        requireOwnedRun(workspaceId, userId, runId);
+        return runFeedbackMapper.findByRunAndUser(runId, userId)
+                .map(row -> new RunFeedbackView(runId, row.rating, row.updatedAt))
+                .orElse(new RunFeedbackView(runId, null, null));
     }
 
     @Override

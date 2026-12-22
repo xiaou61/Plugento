@@ -36,7 +36,22 @@ public interface ChatApi {
     RunView startRun(long workspaceId, long userId, long sessionId, String content,
             List<Long> attachmentIds, String skillKey);
 
+    /**
+     * 重新生成会话最后一条用户提问的回答：清理该提问之后的助手/思考/工具/通知事件与消息（保留用户消息、
+     * 附件与技能选择），重置外部运行底座绑定后以同一提问重新发起 Run；会话需空闲。
+     */
+    RunView regenerateLast(long workspaceId, long userId, long sessionId);
+
     RunView getRun(long workspaceId, long userId, long runId);
+
+    /** 设置当前用户对 Run 的反馈（UP / DOWN，幂等覆盖）。 */
+    RunFeedbackView setRunFeedback(long workspaceId, long userId, long runId, String rating);
+
+    /** 清除当前用户对 Run 的反馈。 */
+    void clearRunFeedback(long workspaceId, long userId, long runId);
+
+    /** 当前用户对 Run 的反馈（未反馈时 rating 为 null）。 */
+    RunFeedbackView getRunFeedback(long workspaceId, long userId, long runId);
 
     void cancelRun(long workspaceId, long userId, long runId);
 

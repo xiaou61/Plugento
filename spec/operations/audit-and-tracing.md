@@ -33,9 +33,9 @@ HTTP 请求
 ```
 
 - 全局认证事件（登录/登录失败/刷新/刷新失败/退出）写 `workspace_id=0`；管理端审计查询可见全局事件 + 当前工作区事件。
-- 审计动作共 61 个（认证 5 + 业务 56，含 `webhook-trigger.*`、`auth.sso.login`、`sso.*`、`wecom-channel.*`、`channel.wecom.*`、`knowledge.*`、`memory.*`、`settings.update`、`memory.summary.refresh`、`knowledge.embedding.test`）
+- 审计动作共 64 个（认证 5 + 业务 59，含 `webhook-trigger.*`、`auth.sso.login`、`sso.*`、`wecom-channel.*`、`channel.wecom.*`、`knowledge.*`、`memory.*`、`settings.update`、`memory.summary.refresh`、`knowledge.embedding.test`、`run.regenerate`、`run.feedback`、`run.feedback.clear`）
 - 知识检索与记忆注入通过 Trace 事件 `context.augmented`（augmenter=knowledge/memory，含命中数、chunkIds、memories 数与 hasSummary）记录；上下文预算分配通过 Trace 事件 `context.budget`（contextWindow、inputBudgetTokens、fixedTokens、historyTokens、historyMessagesKept/Dropped）记录；`memory_save` 工具调用写 `memory.create` 审计，`knowledge_search` 只读不写审计、引用写入 `run_knowledge_citations`。完整清单见 [api/api.md](../api/api.md#6-审计动作清单)。
-- `run.start` 通过请求属性 `plugento.audit.targetId` 回填 `runId`，使运行记录与操作日志可以互链。
+- `run.start` / `run.regenerate` 通过请求属性 `plugento.audit.targetId` 回填 `runId`，使运行记录与操作日志可以互链。
 - 登录失败时记录尝试的用户名（如有）、IP、UA 与失败原因；密码绝不出现在 `requestJson`/`changesJson`。
 
 ### 2. 查询与展示

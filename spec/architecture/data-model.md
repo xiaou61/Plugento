@@ -2,7 +2,7 @@
 
 > 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
 
-## 1. 数据表总览（40 张 MySQL + 6 张 Gateway SQLite）
+## 1. 数据表总览（41 张 MySQL + 6 张 Gateway SQLite）
 
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接。
 
@@ -20,7 +20,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `external_identities` | id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at；唯一键 `(provider_kind, issuer, subject)` | 外部身份与本地用户映射（首次登录可按配置自动开通 MEMBER） |
 | `sso_login_states` | state_hash(PK), provider_id, return_to, redirect_uri, code_verifier, expires_at, created_at | SSO 登录一次性 state（10 分钟过期）与 PKCE verifier，回调校验后立即删除 |
 
-### 1.2 内核业务与扩展（`plugento-kernel`，15 张）
+### 1.2 内核业务与扩展（`plugento-kernel`，16 张）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -40,6 +40,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `session_events` | id, session_id, run_id, seq(单 Run 内递增，会话级事件为 0), type(USER_MESSAGE/ASSISTANT_MESSAGE/THOUGHT/PLAN/TOOL_CALL/TOOL_RESULT/NOTICE/CONTEXT_BOUNDARY/QUEUED_MESSAGE), payload_json, created_at；索引 `(session_id, id)`、`(run_id)` | 会话事件流（journal）：记录用户/助手消息（含 `messageId` 映射）、思考块、计划、工具调用/结果（含截断输出）、恢复/降级/取消/中断通知、上下文边界与排队消息；前端按 id 顺序恢复完整时间线，外部底座降级 prompt 按预算从此重建；删除会话时清理 |
 | `runs` | id, session_id, agent_profile_id, agent_kind, external_runtime_id(旧字段), status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at | Run 状态机与汇总（业务库强一致）；`agent_kind` 为运行底座 kind，非 NATIVE 时由外部 Agent 模块执行 |
 | `run_steps` | id, run_id, seq, type, tool_name, request_json, response_json, status, error_message, started_at, finished_at | 旧步骤表（兼容历史数据；新 Run 步骤写入 Trace 库，管理端无 Trace 数据时回退读取） |
+| `run_feedback` | id, workspace_id, run_id, user_id, rating(UP/DOWN), created_at, updated_at；唯一键 `(run_id, user_id)`、索引 `(workspace_id, run_id)` | 运行反馈（点赞/点踩）：按用户与 Run 唯一，幂等覆盖、可删除；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；迁移 `V20261222210000__run_feedback.sql` |
 | `event_outbox` | id, event_type, payload_json, status, created_at, processed_at | 事件 outbox 预留表 |
 
 ### 1.3 审计（`plugento-kernel`，1 张）
@@ -105,7 +106,7 @@ agent_runtimes 1 ── N agent_profiles (runtime_kind=runtime_key)
 sessions 1 ── N messages
 sessions 1 ── N runs ── N run_steps (旧) / trace_spans / trace_events / usage_records
 extension_installations 1 ── N extension_install_versions / extension_configs
-runs 1 ── 1 trace_runs；run_id 关联 audit_logs(target_type='run')
+runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_logs(target_type='run')
 ```
 
 ## 3. 状态机
@@ -159,5 +160,18 @@ runs 1 ── 1 trace_runs；run_id 关联 audit_logs(target_type='run')
   7. `V20261219213000__external_agents.sql` — `agent_runtimes`；`sessions`/`runs` 增加 `agent_kind`、`external_runtime_id`
   8. `V20261219220000__agent_runtime_kind.sql` — `agent_profiles.runtime_kind`（默认 `NATIVE`）
   9. `V20261219230000__widen_agent_kind.sql` — `sessions.agent_kind`/`runs.agent_kind` 放宽到 VARCHAR(64)
+  10. `V20261219240000__llm_context_window.sql` — `llm_profiles.context_window`
+  11. `V20261219250000__auth_sessions.sql` — `auth_sessions`（服务端不透明会话）
+  12. `V20261221100000__agent_plugin_keys.sql` — `agent_profiles.plugin_keys_json`
+  13. `V20261221150000__scheduled_tasks.sql` — `scheduled_tasks`
+  14. `V20261221160000__webhook_triggers.sql` — `webhook_triggers`
+  15. `V20261222120000__enterprise_sso.sql` — `sso_providers` / `external_identities` / `sso_login_states`
+  16. `V20261222130000__wecom_channel.sql` — 企业微信渠道表
+  17. `V20261222140000__knowledge.sql` — 知识库 / 文档 / 分块 / 引用 / Embedding 配置
+  18. `V20261222150000__memory.sql` — 会话摘要与长期记忆
+  19. `V20261222160000__agent_knowledge_and_webhook_limit.sql` — `agent_profiles.knowledge_base_keys_json`、`webhook_triggers.rate_limit_per_minute`
+  20. `V20261222180000__external_agent_sessions.sql` — `external_agent_sessions`
+  21. `V20261222190000__session_events.sql` — `session_events`、`sessions.context_clear_message_id`
+  22. `V20261222210000__run_feedback.sql` — `run_feedback`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

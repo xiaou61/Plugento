@@ -3,15 +3,20 @@ package io.github.xiaou61.plugento.web;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
+import io.github.xiaou61.plugento.kernel.api.chat.RunFeedbackView;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import java.io.IOException;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,6 +27,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class RunController {
 
     public record ConfirmRequest(long stepId, boolean approve) {}
+
+    public record FeedbackRequest(String rating) {}
 
     private final ChatApi chatApi;
 
@@ -45,6 +52,29 @@ public class RunController {
     public RunView get(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long runId) {
         return chatApi.getRun(user.workspaceId(), user.userId(), runId);
+    }
+
+    @GetMapping("/{runId}/feedback")
+    public RunFeedbackView feedback(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long runId) {
+        return chatApi.getRunFeedback(user.workspaceId(), user.userId(), runId);
+    }
+
+    @AuditAction(action = "run.feedback", description = "提交运行反馈", targetType = "run")
+    @PutMapping("/{runId}/feedback")
+    public RunFeedbackView setFeedback(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long runId,
+            @RequestBody(required = false) FeedbackRequest request) {
+        return chatApi.setRunFeedback(user.workspaceId(), user.userId(), runId,
+                request == null ? null : request.rating());
+    }
+
+    @AuditAction(action = "run.feedback.clear", description = "清除运行反馈", targetType = "run")
+    @DeleteMapping("/{runId}/feedback")
+    public ResponseEntity<Void> clearFeedback(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long runId) {
+        chatApi.clearRunFeedback(user.workspaceId(), user.userId(), runId);
+        return ResponseEntity.noContent().build();
     }
 
     @AuditAction(action = "run.cancel", description = "取消 Agent 运行", targetType = "run")

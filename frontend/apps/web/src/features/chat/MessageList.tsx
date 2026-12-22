@@ -53,6 +53,9 @@ export function MessageList({
   actionsDisabled,
   onRewind,
   onFork,
+  feedbackByRun,
+  onFeedback,
+  onRegenerate,
 }: {
   messages: Message[];
   events: SessionEvent[];
@@ -75,6 +78,9 @@ export function MessageList({
   actionsDisabled?: boolean;
   onRewind?: (eventId: number) => void;
   onFork?: (eventId: number) => void;
+  feedbackByRun: Record<number, 'UP' | 'DOWN'>;
+  onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
+  onRegenerate?: () => void;
 }) {
   const { token: antdToken } = theme.useToken();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -179,6 +185,9 @@ export function MessageList({
               onFork={onFork}
               citationsByRun={citationsByRun}
               onOpenCitation={onOpenCitation}
+              feedbackByRun={feedbackByRun}
+              onFeedback={onFeedback}
+              onRegenerate={onRegenerate}
             />
             {pendingConfirmation && (
               <Card

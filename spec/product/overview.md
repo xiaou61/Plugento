@@ -39,7 +39,7 @@
 14. **定时任务**：管理端按 Cron（UTC，6 段）创建定时触发器，到期以创建者身份向绑定会话发起 Run；多副本原子 claim、异步终态回写、会话缺失自动停用；迁移 `V20261221150000__scheduled_tasks.sql`。
 15. **审计保留清理与 Trace 周期接管**：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS` 可配置清理过期 `audit_logs`（默认关闭）；Redis Streams pending 消息按 `PLUGENTO_TRACE_PENDING_RECLAIM_INTERVAL_MS` 周期 `XAUTOCLAIM` 接管并重放。
 
-### 3.1 rc.2 已实现范围（企业接入与触发 · 知识与上下文 · 平台可配）
+### 3.1 rc.2 已实现范围（企业接入与触发 · 知识与上下文 · 平台可配 · 会话与前端体验）
 
 1. **企业身份联合**：通用 OIDC（Authorization Code + PKCE S256 + 一次性 state，若返回 id_token 则按 JWKS 校验 RS256/iss/aud/exp）与企业微信网页授权；`sso_providers`/`external_identities`/`sso_login_states`；首次登录按配置自动开通仅 `MEMBER`，本地 `admin` 始终兜底；管理端「企业接入」页。
 2. **企业微信双向渠道（可选模块）**：回调验签 + AES-256-CBC 解密 + CorpId 校验 + MsgId 去重；消息触发 Run、会话映射，支持「新会话 / 取消 / 同意 / 拒绝」；互动卡片 `template_card(button_interaction)` 确认（发起人校验、状态 CAS 幂等、超时自动拒绝与过期扫描）；访问 token 缓存重试；`features.wecom-channel` 运行时开关。
@@ -48,7 +48,11 @@
 5. **上下文预算**：`ContextBudget` 按 `llm_profiles.context_window` 的 80% 统一裁剪历史（知识/记忆注入各有上限），`DefaultHarnessEngine` 每步模型调用前重新裁剪含工具结果的完整消息；Trace 记录 `context.budget`。
 6. **会话摘要与长期记忆**：消息超阈值异步摘要写入 `session_summaries`，工作台展示会话纪要并可手动刷新；`agent_memories` 支持共享/个人记忆、管理端与工作台维护、软删除；内置 `memory_save`（需确认卡，写个人记忆）与 `knowledge_search`（只读检索并落引用）工具。
 7. **平台运行设置**：管理端「系统设置」白名单配置功能开关（知识库与记忆、企微渠道）与知识库/记忆/Webhook/企微运行参数，值存 `workspace_settings`，管理端覆盖优先于环境变量/代码默认，修改即时生效并审计 `settings.update`；Agent 级 `knowledgeBaseKeys` 绑定与 Webhook 单触发器限流覆盖。
-8. **文档与发布形态**：按「企业接入与触发 / 知识与上下文」两条主线同步 `spec/`、ADR-0023～0026 与双 VitePress 文档站。
+8. **外部 Agent ACP 会话恢复（ADR-0028）**：`external_agent_sessions` 持久化会话映射；每会话沙箱状态目录挂载 `/root` 保留底座会话文件；`session/load` 恢复（忽略重放 update、只发本轮新消息），失败自动回退 `session/new`；运行超时默认 1800s。
+9. **会话事件流、排队与上下文生命周期（ADR-0030）**：`session_events` 作为时间线与恢复真源；同会话单写者 `QUEUED` 排队与自动拉起、应用启动恢复；`reset / compact / rewind / fork / search`；工作台按事件恢复思考/计划/工具/通知/边界并支持回退、分叉、排队取消。
+10. **前端模块化架构（ADR-0027）**：React Router 路由化与 admin/web feature 垂直切片；`@plugento/app-kit`（AuthProvider、CapabilitiesProvider、AppProviders）与 `@plugento/core` 统一 ApiClient；`@plugento/ui` 受控导出与样式分层；ESLint/Prettier/Vitest + Testing Library、bundle 体积预算与 CI 工程化门槛。
+11. **Agent 输出 Markdown 渲染与消息操作（ADR-0029）**：`@plugento/ui/markdown` 的 `MarkdownContent` 支持流式增量解析/半截语法补全/淡入尾光标、CJK 强调、代码高亮与复制、表格滚动、KaTeX 公式与 Mermaid（懒加载 + 围栏闭合门控 + 失败回退）、链接/图片/HTML 安全默认值、行内引用 `[n]`、查看原文；工作台消息悬停操作含复制、从此分叉、最后一条助手消息「重新生成」（复用最后一条用户提问与附件/技能重跑）以及「有帮助 / 没帮助」反馈（`run_feedback` 落库并随会话回显）。
+12. **文档与发布形态**：按「企业接入与触发 / 知识与上下文 / 会话与前端体验」主线同步 `spec/`、ADR-0023～0030 与双 VitePress 文档站（ADR-0022）。
 
 ## 4. 明确不在 rc.1 范围 / 后续候选
 

@@ -17,6 +17,22 @@ export const chatApi = {
       method: 'POST',
     });
   },
+  regenerate(token: string, sessionId: number): Promise<{ id: number; status?: string }> {
+    return apiRequest<{ id: number; status?: string }>(`/api/v1/sessions/${sessionId}/regenerate`, token, {
+      method: 'POST',
+    });
+  },
+  setFeedback(token: string, runId: number, rating: 'UP' | 'DOWN'): Promise<void> {
+    return apiRequest<void>(`/api/v1/runs/${runId}/feedback`, token, {
+      method: 'PUT',
+      body: JSON.stringify({ rating }),
+    });
+  },
+  clearFeedback(token: string, runId: number): Promise<void> {
+    return apiRequest<void>(`/api/v1/runs/${runId}/feedback`, token, {
+      method: 'DELETE',
+    });
+  },
   citations(token: string, runId: number): Promise<Citation[]> {
     return apiRequest<Citation[]>(`/api/v1/runs/${runId}/citations`, token);
   },

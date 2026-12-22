@@ -54,4 +54,12 @@ public interface FileMapper {
             ORDER BY id ASC
             """)
     List<FileRow> listUploadsByRun(@Param("runId") long runId, @Param("workspaceId") long workspaceId);
+
+    /** 重新生成时把上一轮 Run 的附件上传文件转到新 Run（产物文件保留在原 Run）。 */
+    @Update("""
+            UPDATE files SET run_id = #{newRunId}
+            WHERE run_id = #{oldRunId} AND workspace_id = #{workspaceId} AND kind = 'UPLOAD'
+            """)
+    int reassignUploadsToRun(@Param("workspaceId") long workspaceId, @Param("oldRunId") long oldRunId,
+            @Param("newRunId") long newRunId);
 }

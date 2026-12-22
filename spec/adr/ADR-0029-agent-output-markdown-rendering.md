@@ -1,7 +1,7 @@
 # ADR-0029 · Agent 输出 Markdown 渲染采用 @ant-design/x-markdown
 
 - 状态：Accepted
-- 日期：2026-12-22（P0 落地区间当日补充 P1：CJK 强调、公式与 Mermaid 懒加载、流式动效、消息复制）
+- 日期：2026-12-22（P0 落地区间当日补充 P1：CJK 强调、公式与 Mermaid 懒加载、流式动效、消息复制；P2：行内引用、查看原文、长会话优化、重新生成与反馈）
 - 相关：[frontend/ux.md](../frontend/ux.md)、[ADR-0003](ADR-0003-clean-white-blue-enterprise-ui.md)、[testing-and-delivery.md](../operations/testing-and-delivery.md)
 
 ## 背景
@@ -23,7 +23,10 @@
     - 行内引用：`markdownCitationExtension`（marked 行内扩展）把 `[n]` 转为自定义标签 `cite-ref`，`MarkdownContent` 新增 `citationRanks` + `onCitationClick`，仅当序号命中传入引用且提供回调时渲染为可点击角标（`.plugento-md-cite`），未命中/未传保持原文；不匹配 `[n](...)` 链接与引用链接，代码块/行内代码由 marked 先行消费不受影响；`SessionTimeline` 把每条助手消息的运行引用 `rankNo` 与 `onOpenCitation(runId, rank)` 传入，底部引用标签保留。
     - 长会话：`MessageList` 的 `timelineItems` 按 `events/messages/liveRunId` 做 `useMemo`（流式增量不重复解析历史事件）；`TimelineView` 拆出 `memo` 化的行组件（`UserRow`/`AssistantRow`/…），回调经 ref 读取、`common` 对象稳定，历史行在流式更新时不重渲染；`.plugento-timeline-row` 使用 `content-visibility: auto` + `contain-intrinsic-size: auto 56px`，视口外行跳过渲染布局（浏览器接管滚动锚定）。
     - 思考/工具/引用与消息 part 的持久化回放已由 ADR-0030 的 `session_events` 时间线覆盖，不另建表。
-11. **未做/待拍板**：①「重新生成」与「反馈（点赞/点踩）」——后端目前没有对应接口与持久化（无再生 Run、无反馈表/查询），涉及产品语义（仅末轮重跑？是否落库并纳入审计/管理端统计？），未擅自新增接口；②页内查找——当前依赖浏览器原生查找，未自研查找条。
+11. **重新生成与反馈（P2 补齐）**：
+    - 重新生成：`POST /api/v1/sessions/{sessionId}/regenerate` 只重跑会话最后一条用户提问——要求会话空闲（否则 400）、存在非空 `USER_MESSAGE`（否则 400）；复用 rewind 语义清理该提问之后的助手/思考/工具/通知事件与消息并重置外部底座绑定，保留用户消息与 `USER_MESSAGE` 事件（不新增），复用原 Run 的 `skill_key` 与上传附件（`files.run_id` 转到新 Run），发起新 Run 并返回 `RunView`；审计 `run.regenerate`（targetId=runId）；工作台仅在最后一条助手消息悬停操作显示「重新生成」（运行中禁用）。
+    - 反馈：新增 `run_feedback`（迁移 `V20261222210000__run_feedback.sql`，唯一键 `(run_id, user_id)`，rating `UP/DOWN`）与 `GET/PUT/DELETE /api/v1/runs/{runId}/feedback`（PUT 幂等覆盖、DELETE 清除，取值非法 400，非本人 Run 404）；写接口审计 `run.feedback` / `run.feedback.clear`；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；工作台助手消息悬停操作提供「有帮助 / 没帮助」（再次点击取消）。管理端统计面板暂不做（审计中心可查反馈动作）。
+    - 页内查找仍由浏览器原生查找承担，未自研查找条。
 
 ## 后果（正面 / 代价 / 约束）
 

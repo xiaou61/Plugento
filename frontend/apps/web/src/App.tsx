@@ -166,9 +166,12 @@ export default function App() {
               summaryRefreshing={chat.summaryRefreshing}
               onRefreshSummary={() => void chat.refreshSummary()}
               currentAgentIsExternal={currentAgentIsExternal}
-              actionsDisabled={chat.busy || chat.contextBusy}
+              actionsDisabled={chat.busy || chat.sending || chat.contextBusy}
               onRewind={(eventId) => void chat.rewindToEvent(eventId)}
               onFork={(eventId) => void chat.forkSession(eventId)}
+              feedbackByRun={chat.feedbackByRun}
+              onFeedback={(runId, rating) => void chat.setFeedback(runId, rating)}
+              onRegenerate={() => void chat.regenerateLast()}
             />
             <Composer
               skills={workspace.skills}

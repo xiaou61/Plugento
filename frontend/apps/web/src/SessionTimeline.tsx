@@ -7,10 +7,13 @@ import {
   Card,
   CheckOutlined,
   CopyOutlined,
+  DislikeOutlined,
   Flex,
+  LikeOutlined,
   Popconfirm,
   Space,
   Tag,
+  Tooltip,
   Typography,
 } from '@plugento/ui';
 import { MarkdownContent } from '@plugento/ui/markdown';
@@ -79,6 +82,8 @@ type RowHandlers = {
   rewind: (eventId: number) => void;
   fork: (eventId: number) => void;
   openCitation: (runId: number, rank?: number) => void;
+  feedback: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
+  regenerate: () => void;
 };
 
 type RowCommon = {
@@ -86,6 +91,8 @@ type RowCommon = {
   canRewind: boolean;
   canFork: boolean;
   canCite: boolean;
+  canFeedback: boolean;
+  canRegenerate: boolean;
   handlers: RowHandlers;
 };
 
@@ -238,10 +245,14 @@ const AssistantRow = memo(function AssistantRow({
   item,
   common,
   citations,
+  feedback,
+  isLastAssistant,
 }: {
   item: AssistantItem;
   common: RowCommon;
   citations?: Citation[];
+  feedback?: 'UP' | 'DOWN';
+  isLastAssistant?: boolean;
 }) {
   const [showSource, setShowSource] = useState(false);
   const runId = item.runId;
@@ -300,6 +311,40 @@ const AssistantRow = memo(function AssistantRow({
           <Button size="small" type="link" aria-pressed={showSource} onClick={() => setShowSource((value) => !value)}>
             {showSource ? '查看渲染' : '查看原文'}
           </Button>
+          {item.runId != null && common.canFeedback && (
+            <>
+              <Tooltip title="有帮助">
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label="有帮助"
+                  aria-pressed={feedback === 'UP'}
+                  icon={<LikeOutlined />}
+                  onClick={() => common.handlers.feedback(item.runId as number, feedback === 'UP' ? null : 'UP')}
+                />
+              </Tooltip>
+              <Tooltip title="没帮助">
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label="没帮助"
+                  aria-pressed={feedback === 'DOWN'}
+                  icon={<DislikeOutlined />}
+                  onClick={() => common.handlers.feedback(item.runId as number, feedback === 'DOWN' ? null : 'DOWN')}
+                />
+              </Tooltip>
+            </>
+          )}
+          {isLastAssistant && common.canRegenerate && (
+            <Button
+              size="small"
+              type="link"
+              disabled={common.actionsDisabled}
+              onClick={() => common.handlers.regenerate()}
+            >
+              重新生成
+            </Button>
+          )}
           {item.eventId != null && common.canFork && (
             <Button
               size="small"
@@ -397,6 +442,9 @@ export type TimelineViewProps = {
   actionsDisabled?: boolean;
   citationsByRun?: Record<number, Citation[]>;
   onOpenCitation?: (runId: number, rank?: number) => void;
+  feedbackByRun?: Record<number, 'UP' | 'DOWN'>;
+  onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
+  onRegenerate?: () => void;
 };
 
 export function TimelineView({
@@ -406,25 +454,47 @@ export function TimelineView({
   actionsDisabled,
   citationsByRun,
   onOpenCitation,
+  feedbackByRun,
+  onFeedback,
+  onRegenerate,
 }: TimelineViewProps) {
   // 回调经 ref 读取最新值，行组件的 props 才能保持稳定（长会话流式时历史行不重渲染）
-  const liveHandlers = useRef({ onRewind, onFork, onOpenCitation });
-  liveHandlers.current = { onRewind, onFork, onOpenCitation };
+  const liveHandlers = useRef({ onRewind, onFork, onOpenCitation, onFeedback, onRegenerate });
+  liveHandlers.current = { onRewind, onFork, onOpenCitation, onFeedback, onRegenerate };
   const handlers = useMemo<RowHandlers>(
     () => ({
       rewind: (eventId) => liveHandlers.current.onRewind?.(eventId),
       fork: (eventId) => liveHandlers.current.onFork?.(eventId),
       openCitation: (runId, rank) => liveHandlers.current.onOpenCitation?.(runId, rank),
+      feedback: (runId, rating) => liveHandlers.current.onFeedback?.(runId, rating),
+      regenerate: () => liveHandlers.current.onRegenerate?.(),
     }),
     [],
   );
   const canRewind = Boolean(onRewind);
   const canFork = Boolean(onFork);
   const canCite = Boolean(onOpenCitation);
+  const canFeedback = Boolean(onFeedback);
+  const canRegenerate = Boolean(onRegenerate);
   const common = useMemo<RowCommon>(
-    () => ({ actionsDisabled, canRewind, canFork, canCite, handlers }),
-    [actionsDisabled, canRewind, canFork, canCite, handlers],
+    () => ({
+      actionsDisabled,
+      canRewind,
+      canFork,
+      canCite,
+      canFeedback,
+      canRegenerate,
+      handlers,
+    }),
+    [actionsDisabled, canRewind, canFork, canCite, canFeedback, canRegenerate, handlers],
   );
+  let lastAssistantKey: string | null = null;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (items[index].kind === 'assistant') {
+      lastAssistantKey = items[index].key;
+      break;
+    }
+  }
 
   return (
     <Flex vertical gap={12}>
@@ -436,7 +506,16 @@ export function TimelineView({
             break;
           case 'assistant': {
             const citations = item.runId != null && citationsByRun ? citationsByRun[item.runId] : undefined;
-            row = <AssistantRow item={item} common={common} citations={citations} />;
+            const feedback = item.runId != null && feedbackByRun ? feedbackByRun[item.runId] : undefined;
+            row = (
+              <AssistantRow
+                item={item}
+                common={common}
+                citations={citations}
+                feedback={feedback}
+                isLastAssistant={item.key === lastAssistantKey}
+              />
+            );
             break;
           }
           case 'thought':

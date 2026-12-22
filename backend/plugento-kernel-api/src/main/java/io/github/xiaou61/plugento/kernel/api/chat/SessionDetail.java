@@ -1,16 +1,23 @@
 package io.github.xiaou61.plugento.kernel.api.chat;
 
 import java.util.List;
+import java.util.Map;
 
 public record SessionDetail(SessionView session, List<MessageView> messages, List<SessionEventView> events,
-        Long activeRunId) {
+        Long activeRunId, Map<Long, String> feedbackByRun) {
 
     public SessionDetail {
         messages = messages == null ? List.of() : List.copyOf(messages);
         events = events == null ? List.of() : List.copyOf(events);
+        feedbackByRun = feedbackByRun == null ? Map.of() : Map.copyOf(feedbackByRun);
+    }
+
+    public SessionDetail(SessionView session, List<MessageView> messages, List<SessionEventView> events,
+            Long activeRunId) {
+        this(session, messages, events, activeRunId, Map.of());
     }
 
     public SessionDetail(SessionView session, List<MessageView> messages) {
-        this(session, messages, List.of(), null);
+        this(session, messages, List.of(), null, Map.of());
     }
 }

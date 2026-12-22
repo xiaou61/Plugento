@@ -51,6 +51,7 @@ export function useChatSession({
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsByRun, setCitationsByRun] = useState<Record<number, Citation[]>>({});
+  const [feedbackByRun, setFeedbackByRun] = useState<Record<number, 'UP' | 'DOWN'>>({});
   const [citationRunId, setCitationRunId] = useState<number | null>(null);
   const [citationDrawer, setCitationDrawer] = useState<{ runId: number; rank?: number } | null>(null);
   const [summary, setSummary] = useState<SessionSummaryView | null>(null);
@@ -90,6 +91,7 @@ export function useChatSession({
     setArtifacts([]);
     setCitations([]);
     setCitationsByRun({});
+    setFeedbackByRun({});
     setCitationRunId(null);
     setCitationDrawer(null);
     setSummary(null);
@@ -104,11 +106,14 @@ export function useChatSession({
     if (viewTokenRef.current !== viewToken) return;
     setMessages(detail.messages ?? []);
     setEvents(detail.events ?? []);
+    setFeedbackByRun(detail.feedbackByRun ?? {});
     if (detail.session.agentProfileId != null) {
       onSelectAgent(detail.session.agentProfileId);
     }
     const runIds = Array.from(
-      new Set((detail.messages ?? []).map((message) => message.runId).filter((runId): runId is number => runId != null)),
+      new Set(
+        (detail.messages ?? []).map((message) => message.runId).filter((runId): runId is number => runId != null),
+      ),
     );
     if (runIds.length > 0) {
       const entries = await Promise.all(
@@ -171,9 +176,7 @@ export function useChatSession({
       const isError = Boolean(data.error);
       const output = typeof data.output === 'string' ? data.output : undefined;
       setToolCards((prev) =>
-        prev.map((card) =>
-          card.stepId === stepId ? { ...card, status: isError ? 'error' : 'done', output } : card,
-        ),
+        prev.map((card) => (card.stepId === stepId ? { ...card, status: isError ? 'error' : 'done', output } : card)),
       );
     } else if (type === 'confirmation.required') {
       setPendingConfirmation({
@@ -274,6 +277,7 @@ export function useChatSession({
     setArtifacts([]);
     setCitations([]);
     setCitationsByRun({});
+    setFeedbackByRun({});
     setCitationRunId(null);
     setSummary(null);
     setAttachments([]);
@@ -367,6 +371,58 @@ export function useChatSession({
       }
     } finally {
       setSending(false);
+    }
+  }
+
+  async function regenerateLast() {
+    if (!token || !currentSessionId || busy || sending || contextBusy) return;
+    const sessionId = currentSessionId;
+    const viewToken = viewTokenRef.current;
+    setError('');
+    setSending(true);
+    try {
+      const run = await chatApi.regenerate(token, sessionId);
+      if (viewTokenRef.current !== viewToken) return;
+      const detail = await sessionsApi.detail(token, sessionId);
+      if (viewTokenRef.current !== viewToken) return;
+      clearLive();
+      await applyDetail(detail, token, viewToken);
+      if (viewTokenRef.current !== viewToken) return;
+      setArtifacts([]);
+      setPendingConfirmation(null);
+      const controller = new AbortController();
+      sseAbortRef.current = controller;
+      setBusy(true);
+      await streamRun(run.id, sessionId, token, viewToken, controller);
+    } catch (e) {
+      if (viewTokenRef.current === viewToken) {
+        setError(e instanceof Error ? e.message : '重新生成失败');
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function setFeedback(runId: number, rating: 'UP' | 'DOWN' | null) {
+    if (!token) return;
+    setError('');
+    try {
+      if (rating) {
+        await chatApi.setFeedback(token, runId, rating);
+      } else {
+        await chatApi.clearFeedback(token, runId);
+      }
+      setFeedbackByRun((prev) => {
+        const next = { ...prev };
+        if (rating) {
+          next[runId] = rating;
+        } else {
+          delete next[runId];
+        }
+        return next;
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '反馈提交失败');
     }
   }
 
@@ -506,6 +562,7 @@ export function useChatSession({
     artifacts,
     citations,
     citationsByRun,
+    feedbackByRun,
     citationRunId,
     citationDrawer,
     summary,
@@ -526,6 +583,8 @@ export function useChatSession({
     openSession,
     refreshSummary,
     submitMessage,
+    regenerateLast,
+    setFeedback,
     resetContext,
     compactContext,
     rewindToEvent,

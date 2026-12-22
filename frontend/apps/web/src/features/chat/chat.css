@@ -125,6 +125,10 @@
   opacity: 1;
 }
 
+.plugento-msg-actions [aria-pressed='true'] {
+  color: var(--pl-primary);
+}
+
 .plugento-thought {
   border: 1px dashed var(--pl-border);
   border-radius: 10px;

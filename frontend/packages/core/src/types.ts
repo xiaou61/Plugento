@@ -43,6 +43,8 @@ export type SessionDetail = {
   messages: Message[];
   events: SessionEvent[];
   activeRunId: number | null;
+  /** 当前用户对各 Run 的反馈（runId → UP/DOWN），由内核按会话回填 */
+  feedbackByRun?: Record<number, 'UP' | 'DOWN'>;
 };
 
 export type Skill = {

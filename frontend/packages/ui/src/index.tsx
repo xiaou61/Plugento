@@ -54,6 +54,8 @@ export {
   FileTextOutlined,
   HistoryOutlined,
   KeyOutlined,
+  LikeOutlined,
+  DislikeOutlined,
   LockOutlined,
   LogoutOutlined,
   PaperClipOutlined,

@@ -1,0 +1,37 @@
+package io.github.xiaou61.plugento.kernel.persistence;
+
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+@Mapper
+public interface RunFeedbackMapper {
+
+    String COLUMNS = "id, workspace_id, run_id, user_id, rating, created_at, updated_at";
+
+    @Insert("""
+            INSERT INTO run_feedback (workspace_id, run_id, user_id, rating, created_at, updated_at)
+            VALUES (#{workspaceId}, #{runId}, #{userId}, #{rating}, #{createdAt}, #{updatedAt})
+            ON DUPLICATE KEY UPDATE rating = #{rating}, updated_at = #{updatedAt}
+            """)
+    int upsert(RunFeedbackRow row);
+
+    @Select("SELECT " + COLUMNS + " FROM run_feedback WHERE run_id = #{runId} AND user_id = #{userId}")
+    Optional<RunFeedbackRow> findByRunAndUser(@Param("runId") long runId, @Param("userId") long userId);
+
+    @Delete("DELETE FROM run_feedback WHERE run_id = #{runId} AND user_id = #{userId}")
+    int deleteByRunAndUser(@Param("runId") long runId, @Param("userId") long userId);
+
+    /** 当前用户在某会话下各 Run 的反馈（用于打开会话时回显点赞/点踩状态）。 */
+    @Select("""
+            SELECT f.id, f.workspace_id, f.run_id, f.user_id, f.rating, f.created_at, f.updated_at
+            FROM run_feedback f JOIN runs r ON r.id = f.run_id
+            WHERE r.session_id = #{sessionId} AND f.user_id = #{userId}
+            ORDER BY f.run_id ASC
+            """)
+    List<RunFeedbackRow> listRatingsBySession(@Param("sessionId") long sessionId, @Param("userId") long userId);
+}

@@ -122,4 +122,14 @@ public class SessionController {
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(run.id()));
         return run;
     }
+
+    @AuditAction(action = "run.regenerate", description = "重新生成回答", targetType = "run")
+    @PostMapping("/{sessionId}/regenerate")
+    public RunView regenerate(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            HttpServletRequest http) {
+        RunView run = chatApi.regenerateLast(user.workspaceId(), user.userId(), sessionId);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(run.id()));
+        return run;
+    }
 }

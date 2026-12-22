@@ -85,4 +85,37 @@ describe('TimelineView', () => {
     fireEvent.click(screen.getByRole('button', { name: '从此分叉' }));
     expect(onFork).toHaveBeenCalledWith(6);
   });
+
+  it('仅最后一条助手消息可重新生成，反馈按钮支持切换与取消', () => {
+    const onRegenerate = vi.fn();
+    const onFeedback = vi.fn();
+    render(
+      <TimelineView
+        items={[
+          { kind: 'user', key: 'event-1', eventId: 1, content: '第一问' },
+          { kind: 'assistant', key: 'event-2', eventId: 2, runId: 10, content: '第一答' },
+          { kind: 'user', key: 'event-3', eventId: 3, content: '第二问' },
+          { kind: 'assistant', key: 'event-4', eventId: 4, runId: 11, content: '第二答' },
+        ]}
+        feedbackByRun={{ 11: 'UP' }}
+        onFeedback={onFeedback}
+        onRegenerate={onRegenerate}
+      />,
+    );
+    expect(screen.getAllByRole('button', { name: '重新生成' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '重新生成' }));
+    expect(onRegenerate).toHaveBeenCalledTimes(1);
+
+    const upButtons = screen.getAllByRole('button', { name: '有帮助' });
+    expect(upButtons).toHaveLength(2);
+    expect(upButtons[1].getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(upButtons[1]);
+    expect(onFeedback).toHaveBeenLastCalledWith(11, null);
+    fireEvent.click(upButtons[0]);
+    expect(onFeedback).toHaveBeenLastCalledWith(10, 'UP');
+
+    const downButtons = screen.getAllByRole('button', { name: '没帮助' });
+    fireEvent.click(downButtons[1]);
+    expect(onFeedback).toHaveBeenLastCalledWith(11, 'DOWN');
+  });
 });

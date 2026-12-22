@@ -13,7 +13,7 @@ spec/
 │   └── product/glossary.md                   术语表
 ├── architecture/
 │   ├── overview.md                   总体架构、11 个模块、14 个槽位、运行时链路、前端结构、部署拓扑
-│   ├── data-model.md                 26 张表、实体关系、状态机、保留与迁移规则
+│   ├── data-model.md                 41 张表、实体关系、状态机、保留与迁移规则
 │   └── diagrams/                     架构图与业务流程图（4 张 SVG）
 ├── api/
 │   └── api.md                        REST / SSE / OTLP 接口、统一分页、鉴权、错误格式、审计动作
@@ -30,7 +30,7 @@ spec/
 │   └── testing-and-delivery.md       测试矩阵、CI、构建、部署与发布
 └── adr/
     ├── README.md                     ADR 索引与模板
-    └── ADR-0001 … ADR-0022           架构决策记录
+    └── ADR-0001 … ADR-0030           架构决策记录
 ```
 
 ## 2. 文档导航
@@ -50,7 +50,7 @@ spec/
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0022 |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0030 |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 

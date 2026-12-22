@@ -1,6 +1,6 @@
 # 专题：Agent 输出的美观与流式渲染（Agent Output Rendering）
 
-> 状态：调研（2026-12-22）→ **P0 + P1 已落地**（2026-12-22，`@plugento/ui/markdown` 的 `MarkdownContent`，见 [ADR-0029](../../spec/adr/ADR-0029-agent-output-markdown-rendering.md)）· P2 待排期
+> 状态：调研（2026-12-22）→ **P0 + P1 + P2 已落地**（2026-12-22，`@plugento/ui/markdown` 的 `MarkdownContent` 与消息操作，见 [ADR-0029](../../spec/adr/ADR-0029-agent-output-markdown-rendering.md)）
 > 相关：`spec/frontend/ux.md`（§4 工作台）、`spec/api/api.md`（Run SSE 事件）、`frontend/apps/web/src/features/chat/MessageList.tsx`、`frontend/packages/ui`、`.agent/topics/knowledge-and-context.md`
 
 ## 0. 一页结论
@@ -436,4 +436,4 @@ idle ─────────────────────────
 - **行内引用 `[n]`**：`markdownCitationExtension.ts` 把 `[n]`（不干扰 `[n](链接)`/引用链接/代码）转成 `cite-ref` 标签；`MarkdownContent` 新增 `citationRanks` + `onCitationClick`，命中传入序号才渲染为蓝色角标 `.plugento-md-cite`，未命中/未传保持原文；`SessionTimeline` 把每条助手消息的引用序号与 `onOpenCitation(runId, rank)` 传入（流式期引用尚未回填时保持原文，完成后自动可点），底部引用标签保留。
 - **查看原文/查看渲染**：非流式助手消息悬停操作新增切换，原文以 `pre.plugento-msg-source` 显示原始 Markdown。
 - **长会话性能**：`MessageList` 的 `timelineItems` 用 `useMemo`（流式增量不重复 `buildTimeline`）；`TimelineView` 拆出 `memo` 化行组件（`UserRow`/`AssistantRow`/`ThoughtRow`/`PlanRow`/`ToolRow`/`NoticeRow`/`BoundaryRow`），回调经 ref 稳定、`common` 稳定，历史行流式时不重渲染；`.plugento-timeline-row` 加 `content-visibility: auto` + `contain-intrinsic-size: auto 56px`。
-- **未做（待拍板）**：重新生成 / 反馈（点赞点踩）——后端无再生与反馈接口及持久化，属产品/协议改动；页内查找由浏览器原生查找承担。思考/工具/引用等 part 持久化已由 ADR-0030 的 `session_events` 实现。
+- **重新生成与反馈（当日补齐）**：后端新增 `POST /api/v1/sessions/{sessionId}/regenerate`（空闲校验、复用最后一条 `USER_MESSAGE`、清理其后事件/消息、保留附件与 `skill_key`、审计 `run.regenerate`）与 `run_feedback` 表 + `GET/PUT/DELETE /api/v1/runs/{runId}/feedback`（UP/DOWN 幂等覆盖、可清除、审计 `run.feedback` / `run.feedback.clear`、`SessionDetail.feedbackByRun` 回显）；前端最后一条助手消息「重新生成」与「有帮助 / 没帮助」按钮；新增 `RegenerateAndFeedbackIntegrationTest` 与 `SessionTimeline` 用例。管理端统计面板暂不做；页内查找仍由浏览器原生查找承担。思考/工具/引用等 part 持久化已由 ADR-0030 的 `session_events` 实现。
