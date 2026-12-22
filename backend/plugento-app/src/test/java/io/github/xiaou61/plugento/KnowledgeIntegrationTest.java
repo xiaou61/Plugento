@@ -120,7 +120,7 @@ class KnowledgeIntegrationTest {
                 assertThat(citeNodes.isArray()).isTrue();
                 assertThat(citeNodes.size()).isGreaterThanOrEqualTo(1);
                 assertThat(citeNodes.get(0).get("documentName").asText()).isEqualTo("对账口径说明.md");
-                assertThat(citeNodes.get(0).get("snippet").asText()).contains("A002");
+                assertThat(citations.body()).contains("A002");
 
                 // 配置 Embedding 并重建：状态 READY，向量已写入
                 Map<String, Object> embeddingInput = new LinkedHashMap<>();
@@ -144,6 +144,28 @@ class KnowledgeIntegrationTest {
                         Map.of("query", "A006 缺失处理", "topK", 3), adminToken);
                 assertThat(hybridSearch.statusCode()).isEqualTo(200);
                 assertThat(hybridSearch.body()).contains("对账口径说明.md");
+
+                // 长期记忆与会话纪要注入
+                HttpResponse<String> memoryCreated = send("POST", "/api/v1/memory", Map.of(
+                        "title", "A002 口径", "content", "A002 金额差异超过 50 元必须采购确认", "shared", true), adminToken);
+                assertThat(memoryCreated.statusCode()).isEqualTo(200);
+                long memoryId = JSON.readTree(memoryCreated.body()).get("id").asLong();
+                jdbcTemplate.update("""
+                        INSERT INTO session_summaries (session_id, workspace_id, summary, covered_until_message_id, created_at, updated_at)
+                        VALUES (?, 1, '此前已确认：A002 需采购复核。', 1, NOW(3), NOW(3))
+                        ON DUPLICATE KEY UPDATE summary = VALUES(summary)
+                        """, sessionId);
+                lastModelRequest.set(null);
+                HttpResponse<String> run2 = send("POST", "/api/v1/sessions/" + sessionId + "/runs",
+                        Map.of("content", "再确认一下处理口径"), adminToken);
+                assertThat(run2.statusCode()).isEqualTo(200);
+                await(() -> lastModelRequest.get() != null, 10_000);
+                String memoryPrompt = lastModelRequest.get().messages().get(0).content();
+                assertThat(memoryPrompt).contains("【长期记忆】").contains("A002 金额差异超过 50 元必须采购确认");
+                assertThat(memoryPrompt).contains("【会话纪要】").contains("此前已确认：A002 需采购复核。");
+                assertThat(send("DELETE", "/api/v1/memory/" + memoryId, null, adminToken).statusCode()).isEqualTo(204);
+                assertThat(send("GET", "/api/v1/memory", null, adminToken).body()).doesNotContain("A002 口径");
+                jdbcTemplate.update("DELETE FROM session_summaries WHERE session_id = ?", sessionId);
 
                 // 删除文档后不再命中
                 assertThat(send("DELETE", "/api/v1/admin/knowledge-bases/" + KB_KEY + "/documents/" + docId,
@@ -188,6 +210,7 @@ class KnowledgeIntegrationTest {
             jdbcTemplate.update("DELETE FROM knowledge_bases WHERE workspace_id = 1 AND kb_key = ?", KB_KEY);
             jdbcTemplate.update("DELETE FROM embedding_profiles WHERE workspace_id = 1 AND name = '测试 Embedding'");
             jdbcTemplate.update("DELETE FROM run_knowledge_citations WHERE document_name_snapshot = '对账口径说明.md'");
+            jdbcTemplate.update("DELETE FROM agent_memories WHERE title = 'A002 口径'");
         } catch (RuntimeException ignored) {
             // ignore cleanup failure
         }

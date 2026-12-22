@@ -2,7 +2,7 @@
 
 > 状态：Active · 版本：`0.0.1-rc.1` · 更新：2026-12-21
 
-## 1. 数据表总览（38 张 MySQL + 6 张 Gateway SQLite）
+## 1. 数据表总览（40 张 MySQL + 6 张 Gateway SQLite）
 
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接。
 
@@ -68,7 +68,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `channel_inbound_messages` | id, channel_id, msg_id, created_at；唯一键 `(channel_id, msg_id)` | 入站消息去重（企业微信回调重试只处理一次） |
 | `channel_confirmations` | id, task_id(唯一), channel_id, workspace_id, user_id, external_user_id, session_id, run_id, step_id, tool_name, arguments_preview, status(PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED), expires_at, decided_at, created_at | 互动卡片/文本确认台账；状态 CAS 幂等，超时自动按拒绝处理 |
 
-### 1.7 知识库（`plugento-knowledge`，5 张；模块默认关闭）
+### 1.7 知识库与记忆（`plugento-knowledge`，7 张；模块默认关闭）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -77,6 +77,8 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `knowledge_chunks` | id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor(标题/页码/工作表), content_hash, embedding(LONGBLOB float32), embedding_model, created_at；FULLTEXT `ft_knowledge_chunks_text` WITH PARSER ngram | 分块；关键词（MySQL FTS ngram / LIKE 兜底）+ 向量（余弦）RRF 融合检索 |
 | `run_knowledge_citations` | id, workspace_id, run_id, session_id, kb_id, document_id, chunk_id, rank_no, score, document_name_snapshot, anchor_snapshot, snippet_snapshot, created_at | Run 知识引用快照（文档删除后仍可展示历史引用） |
 | `embedding_profiles` | id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, is_default, enabled, created_at, updated_at | 工作区 Embedding 配置（OpenAI 兼容 `/embeddings`，API Key 加密只写不回显） |
+| `session_summaries` | session_id(PK), workspace_id, summary, covered_until_message_id, created_at, updated_at | 滚动会话摘要：消息超过 10 条时异步把较早消息（保留最近 4 条）交给当前默认模型压缩，后续 Run 注入并只带摘要覆盖点之后消息 |
+| `agent_memories` | id, workspace_id, agent_profile_id NULL, user_id NULL, title, content, status(ACTIVE/DELETED), source_session_id, created_by, created_at, updated_at | 长期记忆：`user_id NULL`=工作区共享（仅 ADMIN 可建/删），非空=个人；每轮按当前用户 + Agent 注入 ACTIVE 记忆（最多 10 条） |
 
 ### 1.8 模型路由网关（`gateway/` 独立 SQLite，6 张）
 

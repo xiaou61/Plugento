@@ -104,6 +104,9 @@
 | DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}` | 删除文档与分块/原文件（历史引用快照保留）；审计 `knowledge.document.delete` |
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/reindex` | 重建文档索引；审计 `knowledge.document.reindex` |
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/search` | 召回测试 `{query,topK}` → `[{chunkId,documentId,documentName,anchor,snippet,score}]` |
+| GET | `/api/v1/memory` | 当前用户可见的长期记忆（工作区共享 + 个人） |
+| POST | `/api/v1/memory` | 新增长期记忆 `{title,content,shared?,agentProfileId?}`（`shared=true` 仅 ADMIN）；审计 `memory.create` |
+| DELETE | `/api/v1/memory/{id}` | 软删除记忆（本人个人记忆或 ADMIN；共享仅 ADMIN）；审计 `memory.delete` |
 | GET | `/api/v1/admin/knowledge-embedding` | Embedding 配置（只回显 hasApiKey） |
 | PUT | `/api/v1/admin/knowledge-embedding` | 保存 Embedding 配置 `{name,baseUrl,model,dimensions?,apiKey?,enabled?}`；审计 `knowledge.embedding.update` |
 | GET | `/api/v1/runs/{runId}/citations` | 登录用户查看自己 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,...}]` |
@@ -227,7 +230,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`。
+`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.confirm`、`run.cancel`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`、`memory.create`、`memory.delete`。
 
 ## 8. 错误与审计注意点
 
