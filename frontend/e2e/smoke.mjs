@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 零依赖 HTTP E2E smoke：登录 → 创建会话 → 删除会话。
-// 用法: E2E_BASE_URL=http://localhost:8080 E2E_USERNAME=admin E2E_PASSWORD=... node smoke.mjs
+// 用法: E2E_BASE_URL=http://localhost:8080 E2E_USERNAME=<username> E2E_PASSWORD=<password> node smoke.mjs
 import assert from 'node:assert/strict';
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:8080';
