@@ -461,6 +461,17 @@ type EmbeddingConfigView = {
 };
 type KnowledgeBaseForm = { key?: string; name: string; description?: string; enabled?: boolean };
 type EmbeddingConfigForm = { name?: string; baseUrl: string; model: string; dimensions?: number; apiKey?: string };
+type MemoryView = {
+  id: number;
+  title: string;
+  content: string;
+  shared: boolean;
+  agentProfileId: number | null;
+  userId: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+type MemoryForm = { title: string; content: string; shared?: boolean };
 type LogFilters = { keyword?: string; action?: string; success?: string };
 type PagedData<T> = { data: T[]; total: number; success: boolean };
 
@@ -1290,6 +1301,7 @@ export default function App() {
   const [knowledgeSearchHits, setKnowledgeSearchHits] = useState<KnowledgeSearchHit[]>([]);
   const [embeddingConfig, setEmbeddingConfig] = useState<EmbeddingConfigView | null>(null);
   const [embeddingModalOpen, setEmbeddingModalOpen] = useState(false);
+  const [memories, setMemories] = useState<MemoryView[]>([]);
   const [editingWecomChannel, setEditingWecomChannel] = useState<WeComChannelView | null>(null);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
@@ -1478,6 +1490,9 @@ export default function App() {
     apiRequest<EmbeddingConfigView | null>('/api/v1/admin/knowledge-embedding', token)
       .then((config) => setEmbeddingConfig(config && config.id ? config : null))
       .catch(() => setEmbeddingConfig(null));
+    apiRequest<MemoryView[]>('/api/v1/memory', token)
+      .then((items) => setMemories(Array.isArray(items) ? items : []))
+      .catch(() => setMemories([]));
   }, [tab, token, reloadKey, knowledgeEnabled, message]);
 
   useEffect(() => {
@@ -3611,6 +3626,80 @@ export default function App() {
                 )}
               </ListPanel>
             )}
+            <ListPanel
+              title="长期记忆"
+              hint="显式写入的共享 / 个人记忆：Run 时按当前用户与 Agent 自动注入（最多 10 条）；共享记忆仅管理员可新增和删除"
+              extra={
+                <ModalForm<MemoryForm>
+                  title="新增长期记忆"
+                  width={560}
+                  trigger={
+                    <Button type="primary" icon={<PlusOutlined />}>
+                      新增记忆
+                    </Button>
+                  }
+                  initialValues={{ shared: true }}
+                  onFinish={async (values) => {
+                    if (!token) return false;
+                    try {
+                      await apiRequest('/api/v1/memory', token, {
+                        method: 'POST',
+                        body: JSON.stringify({ ...values, shared: values.shared !== false }),
+                      });
+                      message.success('记忆已新增');
+                      reload();
+                      return true;
+                    } catch (e) {
+                      message.error(e instanceof Error ? e.message : '新增失败');
+                      return false;
+                    }
+                  }}
+                >
+                  <ProFormText name="title" label="标题" rules={[{ required: true, message: '请输入标题' }]} />
+                  <ProFormTextArea name="content" label="内容" rules={[{ required: true, message: '请输入内容' }]} />
+                  <ProFormSwitch name="shared" label="工作区共享（关闭后仅自己可见）" />
+                </ModalForm>
+              }
+            >
+              <Table<MemoryView>
+                rowKey="id"
+                dataSource={memories}
+                pagination={false}
+                columns={[
+                  { title: '标题', dataIndex: 'title', width: 180, ellipsis: true },
+                  { title: '内容', dataIndex: 'content', ellipsis: true },
+                  {
+                    title: '范围',
+                    dataIndex: 'shared',
+                    width: 90,
+                    render: (_, record) => <Tag color={record.shared ? 'blue' : 'default'}>{record.shared ? '共享' : '个人'}</Tag>,
+                  },
+                  {
+                    title: '操作',
+                    width: 90,
+                    render: (_, record) => (
+                      <Popconfirm
+                        title="确认删除这条记忆？"
+                        onConfirm={async () => {
+                          if (!token) return;
+                          try {
+                            await apiRequest(`/api/v1/memory/${record.id}`, token, { method: 'DELETE' });
+                            message.success('记忆已删除');
+                            reload();
+                          } catch (e) {
+                            message.error(e instanceof Error ? e.message : '删除失败');
+                          }
+                        }}
+                      >
+                        <Button size="small" danger type="link">
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    ),
+                  },
+                ]}
+              />
+            </ListPanel>
           </Flex>
         )}
 
