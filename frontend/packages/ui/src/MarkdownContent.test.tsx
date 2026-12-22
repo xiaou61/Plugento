@@ -145,4 +145,31 @@ describe('MarkdownContent', () => {
     expect(container.querySelector('.plugento-md-image-blocked')?.textContent).toContain('图片已隐藏：外链');
     expect(container.textContent).toContain('<script>alert(1)</script>');
   });
+
+  it('行内引用 [n] 仅对存在的引用序号渲染为可点击按钮', () => {
+    const onCitationClick = vi.fn();
+    const { container, rerender } = render(
+      <MarkdownContent
+        content={'结论见 [1]，另见 [2]；[3](https://example.com) 是链接；`[1]` 是行内代码。'}
+        citationRanks={[1]}
+        onCitationClick={onCitationClick}
+      />,
+    );
+    const buttons = container.querySelectorAll<HTMLButtonElement>('button.plugento-md-cite');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toBe('[1]');
+    expect(buttons[0].getAttribute('aria-label')).toBe('查看引用 [1]');
+    fireEvent.click(buttons[0]);
+    expect(onCitationClick).toHaveBeenCalledWith(1);
+
+    const link = container.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://example.com');
+    expect(link?.textContent).toBe('3');
+    expect(container.querySelector('code.plugento-md-inline-code')?.textContent).toBe('[1]');
+    expect(container.textContent).toContain('[2]');
+
+    rerender(<MarkdownContent content={'结论见 [1]'} />);
+    expect(container.querySelector('button.plugento-md-cite')).toBeNull();
+    expect(container.textContent).toContain('[1]');
+  });
 });

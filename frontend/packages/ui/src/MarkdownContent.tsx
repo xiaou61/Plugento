@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'antd';
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { refractor } from 'refractor/core';
@@ -34,6 +34,7 @@ import XMarkdown, {
   type XMarkdownProps,
 } from '@ant-design/x-markdown';
 import { CJK_EXTENSION } from './markdownCjkExtension';
+import { CITATION_EXTENSION } from './markdownCitationExtension';
 
 /**
  * @plugento/ui 的 Agent 输出 Markdown 渲染：基于 @ant-design/x-markdown，
@@ -351,20 +352,63 @@ const MARKDOWN_COMPONENTS: XMarkdownProps['components'] = {
   a: MarkdownLink,
   img: MarkdownImage,
   table: MarkdownTable,
+  'cite-ref': CiteRef,
 };
+
+type CitationContextValue = {
+  ranks: ReadonlySet<number>;
+  onCitationClick?: (rank: number) => void;
+};
+
+const CitationContext = createContext<CitationContextValue | null>(null);
+
+// 行内引用 [n]：只有传入 citationRanks 且命中、并提供了 onCitationClick 时才渲染为可点击按钮
+function CiteRef(props: ComponentProps) {
+  const ctx = useContext(CitationContext);
+  const rawRank = props['data-rank'];
+  const rank = Number(rawRank);
+  if (!ctx?.onCitationClick || !Number.isInteger(rank) || !ctx.ranks.has(rank)) {
+    return <>{typeof rawRank === 'string' || typeof rawRank === 'number' ? `[${rawRank}]` : null}</>;
+  }
+  return (
+    <button
+      type="button"
+      className="plugento-md-cite"
+      aria-label={`查看引用 [${rank}]`}
+      title={`查看引用 [${rank}]`}
+      onClick={() => ctx.onCitationClick?.(rank)}
+    >
+      [{rank}]
+    </button>
+  );
+}
 
 function mayHaveMath(text: string): boolean {
   return text.includes('$') || text.includes('\\(') || text.includes('\\[');
 }
+
+const BASE_CONFIG: MarkdownConfig = {
+  ...CJK_EXTENSION,
+  extensions: [...(CJK_EXTENSION.extensions ?? []), ...(CITATION_EXTENSION.extensions ?? [])],
+};
 
 export type MarkdownContentProps = {
   content: string;
   /** 流式进行中：增量解析并按已写完显示半截语法；结束后按最终原文渲染。 */
   streaming?: boolean;
   className?: string;
+  /** 可点击的行内引用序号（如知识引用 rankNo）；未命中或未传时 `[n]` 保持原文显示。 */
+  citationRanks?: readonly number[];
+  onCitationClick?: (rank: number) => void;
 };
 
-export function MarkdownContent({ content, streaming = false, className }: MarkdownContentProps) {
+export function MarkdownContent({
+  content,
+  streaming = false,
+  className,
+  citationRanks,
+  onCitationClick,
+}: MarkdownContentProps) {
   const [mathExtensions, setMathExtensions] = useState<MarkdownConfig['extensions']>();
   const wantsMath = mayHaveMath(content);
 
@@ -383,19 +427,26 @@ export function MarkdownContent({ content, streaming = false, className }: Markd
   }, [wantsMath, mathExtensions]);
 
   const config = useMemo<MarkdownConfig>(() => {
-    if (!mathExtensions || mathExtensions.length === 0) return CJK_EXTENSION;
-    return { ...CJK_EXTENSION, extensions: [...(CJK_EXTENSION.extensions ?? []), ...mathExtensions] };
+    if (!mathExtensions || mathExtensions.length === 0) return BASE_CONFIG;
+    return { ...BASE_CONFIG, extensions: [...(BASE_CONFIG.extensions ?? []), ...mathExtensions] };
   }, [mathExtensions]);
 
+  const citationValue = useMemo<CitationContextValue>(
+    () => ({ ranks: new Set(citationRanks ?? []), onCitationClick }),
+    [citationRanks, onCitationClick],
+  );
+
   return (
-    <XMarkdown
-      className={className ? `plugento-md ${className}` : 'plugento-md'}
-      content={content}
-      components={MARKDOWN_COMPONENTS}
-      config={config}
-      streaming={streaming ? STREAMING : false}
-      escapeRawHtml
-      disableDefaultStyles
-    />
+    <CitationContext.Provider value={citationValue}>
+      <XMarkdown
+        className={className ? `plugento-md ${className}` : 'plugento-md'}
+        content={content}
+        components={MARKDOWN_COMPONENTS}
+        config={config}
+        streaming={streaming ? STREAMING : false}
+        escapeRawHtml
+        disableDefaultStyles
+      />
+    </CitationContext.Provider>
   );
 }

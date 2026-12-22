@@ -430,3 +430,10 @@ idle ─────────────────────────
 - **代码块/表格**：流式期 `pre` 贴底跟随、上滚取消；表格限高 360px + 表头吸顶。
 - **消息级复制**：助手消息悬停操作新增「复制」（复制原始 Markdown）。
 - **导出与体积预算**：`MarkdownContent` 改从 `@plugento/ui/markdown` 子路径导出（`@plugento/ui` 入口重导出会让管理端打入 Mermaid/KaTeX 懒加载 chunk，管理端合计一度 1741 KB）；`check-bundle-budget.mjs` 改为「首屏（`index.html` 入口 + modulepreload）/ 单 chunk / 含懒加载合计」三项：工作台 439.2/480 KB 首屏、1369.0/1600 KB 合计；管理端 752.9/950 KB 合计（首屏 272.1 KB）。
+
+### P2 补充（同日）
+
+- **行内引用 `[n]`**：`markdownCitationExtension.ts` 把 `[n]`（不干扰 `[n](链接)`/引用链接/代码）转成 `cite-ref` 标签；`MarkdownContent` 新增 `citationRanks` + `onCitationClick`，命中传入序号才渲染为蓝色角标 `.plugento-md-cite`，未命中/未传保持原文；`SessionTimeline` 把每条助手消息的引用序号与 `onOpenCitation(runId, rank)` 传入（流式期引用尚未回填时保持原文，完成后自动可点），底部引用标签保留。
+- **查看原文/查看渲染**：非流式助手消息悬停操作新增切换，原文以 `pre.plugento-msg-source` 显示原始 Markdown。
+- **长会话性能**：`MessageList` 的 `timelineItems` 用 `useMemo`（流式增量不重复 `buildTimeline`）；`TimelineView` 拆出 `memo` 化行组件（`UserRow`/`AssistantRow`/`ThoughtRow`/`PlanRow`/`ToolRow`/`NoticeRow`/`BoundaryRow`），回调经 ref 稳定、`common` 稳定，历史行流式时不重渲染；`.plugento-timeline-row` 加 `content-visibility: auto` + `contain-intrinsic-size: auto 56px`。
+- **未做（待拍板）**：重新生成 / 反馈（点赞点踩）——后端无再生与反馈接口及持久化，属产品/协议改动；页内查找由浏览器原生查找承担。思考/工具/引用等 part 持久化已由 ADR-0030 的 `session_events` 实现。

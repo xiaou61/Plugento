@@ -91,6 +91,28 @@
   gap: 2px;
 }
 
+/* 长会话：视口外行跳过渲染与布局，浏览器用估算高度占位（渲染后记住实际高度） */
+.plugento-timeline-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+/* “查看原文”：助手消息的原始 Markdown */
+.plugento-msg-source {
+  margin: 0;
+  padding: 10px 14px;
+  max-width: 760px;
+  border: 1px solid var(--pl-border);
+  border-radius: 12px;
+  background: #fcfdff;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #334155;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .plugento-msg-actions {
   display: flex;
   justify-content: flex-end;

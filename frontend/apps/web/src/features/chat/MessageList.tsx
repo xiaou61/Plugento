@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, SessionEvent } from '@plugento/core';
 import {
   Alert,
@@ -110,10 +110,13 @@ export function MessageList({
     setAtBottom(true);
   }
 
-  const visibleEvents = events.filter(
-    (event) => !(liveRunId != null && event.runId === liveRunId && LIVE_OVERLAY_TYPES.has(event.type)),
-  );
-  const timelineItems = buildTimeline(visibleEvents.length > 0 ? visibleEvents : legacyEvents(messages));
+  // 历史时间线只随事件/消息变化重建；流式增量不重复解析历史事件（长会话下保持行引用稳定）
+  const timelineItems = useMemo(() => {
+    const visibleEvents = events.filter(
+      (event) => !(liveRunId != null && event.runId === liveRunId && LIVE_OVERLAY_TYPES.has(event.type)),
+    );
+    return buildTimeline(visibleEvents.length > 0 ? visibleEvents : legacyEvents(messages));
+  }, [events, messages, liveRunId]);
   const liveItems: TimelineItem[] = [];
   if (liveRunId != null) {
     if (thoughtText) {

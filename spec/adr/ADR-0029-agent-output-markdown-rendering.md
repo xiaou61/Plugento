@@ -17,9 +17,13 @@
 5. **公式**：仅当内容可能含数学（`$`、`\(`、`\[`）时动态 `import('@ant-design/x-markdown/plugins/Latex')`（KaTeX，`replaceAlignStart` 默认开启，货币 `$5` 按插件规则不误判）；未加载期间按原文显示。
 6. **表格与样式**：表格包横向/纵向滚动容器（限高 360px、表头吸顶）；白蓝排版、代码 token 配色、尾光标（主色）与占位样式集中在 `packages/ui/styles/base.css` 的 `.plugento-md`。
 7. **安全默认值**：`escapeRawHtml` 转义所有原始 HTML；链接仅放行 `http(s)`、`mailto` 与相对地址，外链 `target="_blank" rel="noopener noreferrer"`；图片默认只加载同源/相对/`blob:`，外链与 `data:` 显示「图片已隐藏」占位。
-8. **工作台接入**：助手消息与实时流式气泡用 `MarkdownContent`；非流式助手消息悬停操作增加「复制」（复制原始 Markdown）；消息区仅在用户贴底（距底 ≤48px）时跟随新内容，上滚后停止跟随并显示「回到底部」按钮。
+8. **工作台接入**：助手消息与实时流式气泡用 `MarkdownContent`；非流式助手消息悬停操作含「复制」（复制原始 Markdown）「查看原文/查看渲染」（在渲染视图与原始 Markdown 之间切换，`pre.plugento-msg-source`）「从此分叉」；消息区仅在用户贴底（距底 ≤48px）时跟随新内容，上滚后停止跟随并显示「回到底部」按钮。
 9. **体积预算**：`check-bundle-budget.mjs` 改为按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS，并校验全部 `.js` 的单 chunk 与合计（含懒加载）：管理端首屏/合计 ≤950 KB、单 chunk ≤420 KB；工作台首屏 ≤480 KB、单 chunk ≤480 KB、含懒加载合计 ≤1600 KB（KaTeX 与 Mermaid 懒加载 chunk 仅在出现公式/图表时下载）。
-10. **后续（P2，待排期）**：思考/工具/引用 part 化持久化、行内引用 `[n]`、消息操作条（`@ant-design/x` Actions：重新生成/反馈）、长会话虚拟化。
+10. **行内引用与长会话（P2）**：
+    - 行内引用：`markdownCitationExtension`（marked 行内扩展）把 `[n]` 转为自定义标签 `cite-ref`，`MarkdownContent` 新增 `citationRanks` + `onCitationClick`，仅当序号命中传入引用且提供回调时渲染为可点击角标（`.plugento-md-cite`），未命中/未传保持原文；不匹配 `[n](...)` 链接与引用链接，代码块/行内代码由 marked 先行消费不受影响；`SessionTimeline` 把每条助手消息的运行引用 `rankNo` 与 `onOpenCitation(runId, rank)` 传入，底部引用标签保留。
+    - 长会话：`MessageList` 的 `timelineItems` 按 `events/messages/liveRunId` 做 `useMemo`（流式增量不重复解析历史事件）；`TimelineView` 拆出 `memo` 化的行组件（`UserRow`/`AssistantRow`/…），回调经 ref 读取、`common` 对象稳定，历史行在流式更新时不重渲染；`.plugento-timeline-row` 使用 `content-visibility: auto` + `contain-intrinsic-size: auto 56px`，视口外行跳过渲染布局（浏览器接管滚动锚定）。
+    - 思考/工具/引用与消息 part 的持久化回放已由 ADR-0030 的 `session_events` 时间线覆盖，不另建表。
+11. **未做/待拍板**：①「重新生成」与「反馈（点赞/点踩）」——后端目前没有对应接口与持久化（无再生 Run、无反馈表/查询），涉及产品语义（仅末轮重跑？是否落库并纳入审计/管理端统计？），未擅自新增接口；②页内查找——当前依赖浏览器原生查找，未自研查找条。
 
 ## 后果（正面 / 代价 / 约束）
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import type { SessionEvent } from '@plugento/core';
 import {
   Alert,
@@ -66,6 +66,28 @@ export type TimelineItem =
     }
   | { kind: 'notice'; key: string; eventId?: number; noticeKind: string; message: string; live?: boolean }
   | { kind: 'boundary'; key: string; eventId?: number; reason: string; summary?: string };
+
+type UserItem = Extract<TimelineItem, { kind: 'user' }>;
+type AssistantItem = Extract<TimelineItem, { kind: 'assistant' }>;
+type ThoughtItem = Extract<TimelineItem, { kind: 'thought' }>;
+type PlanItem = Extract<TimelineItem, { kind: 'plan' }>;
+type ToolItem = Extract<TimelineItem, { kind: 'tool' }>;
+type NoticeItem = Extract<TimelineItem, { kind: 'notice' }>;
+type BoundaryItem = Extract<TimelineItem, { kind: 'boundary' }>;
+
+type RowHandlers = {
+  rewind: (eventId: number) => void;
+  fork: (eventId: number) => void;
+  openCitation: (runId: number, rank?: number) => void;
+};
+
+type RowCommon = {
+  actionsDisabled?: boolean;
+  canRewind: boolean;
+  canFork: boolean;
+  canCite: boolean;
+  handlers: RowHandlers;
+};
 
 function parsePayload(payload: string): Record<string, unknown> {
   try {
@@ -191,6 +213,183 @@ function planSymbol(status?: string): string {
   return '○';
 }
 
+const UserRow = memo(function UserRow({ item, common }: { item: UserItem; common: RowCommon }) {
+  return (
+    <div className="plugento-msg-item">
+      <Bubble placement="end" content={item.content} variant="filled" shape="corner" />
+      {item.eventId != null && common.canRewind && (
+        <div className="plugento-msg-actions">
+          <Popconfirm
+            title="确认回退到这条消息？其后的消息和工具记录会被删除"
+            onConfirm={() => common.handlers.rewind(item.eventId as number)}
+            disabled={common.actionsDisabled}
+          >
+            <Button size="small" type="link" disabled={common.actionsDisabled}>
+              回退到这里
+            </Button>
+          </Popconfirm>
+        </div>
+      )}
+    </div>
+  );
+});
+
+const AssistantRow = memo(function AssistantRow({
+  item,
+  common,
+  citations,
+}: {
+  item: AssistantItem;
+  common: RowCommon;
+  citations?: Citation[];
+}) {
+  const [showSource, setShowSource] = useState(false);
+  const runId = item.runId;
+  const streaming = item.key === 'live-assistant';
+  const citationRanks = useMemo(() => citations?.map((citation) => citation.rankNo), [citations]);
+  const openCitation = useMemo(() => {
+    if (!common.canCite || runId == null) return undefined;
+    return (rank: number) => common.handlers.openCitation(runId, rank);
+  }, [common, runId]);
+
+  return (
+    <div className="plugento-msg-item">
+      <Space size={6} align="start">
+        {showSource && !streaming ? (
+          <pre className="plugento-msg-source">{item.content}</pre>
+        ) : (
+          <Bubble
+            placement="start"
+            content={
+              <MarkdownContent
+                content={item.content}
+                streaming={streaming}
+                citationRanks={citationRanks}
+                onCitationClick={openCitation}
+              />
+            }
+            variant="outlined"
+            shape="corner"
+            streaming={streaming}
+          />
+        )}
+        {item.partial && <Tag color="warning">已中断</Tag>}
+      </Space>
+      {citations && citations.length > 0 && common.canCite && (
+        <Flex wrap gap={4} align="center" style={{ marginTop: 4, paddingLeft: 4 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            引用：
+          </Typography.Text>
+          {citations.map((citation) => (
+            <Button
+              key={citation.id}
+              size="small"
+              type="link"
+              style={{ padding: 0, height: 'auto', fontSize: 12 }}
+              onClick={() => common.handlers.openCitation(runId as number, citation.rankNo)}
+            >
+              [{citation.rankNo}] {citation.documentName}
+              {citation.anchor ? ` · ${citation.anchor}` : ''}
+            </Button>
+          ))}
+        </Flex>
+      )}
+      {!streaming && (
+        <div className="plugento-msg-actions">
+          <CopyMessageButton text={item.content} />
+          <Button size="small" type="link" aria-pressed={showSource} onClick={() => setShowSource((value) => !value)}>
+            {showSource ? '查看渲染' : '查看原文'}
+          </Button>
+          {item.eventId != null && common.canFork && (
+            <Button
+              size="small"
+              type="link"
+              disabled={common.actionsDisabled}
+              onClick={() => common.handlers.fork(item.eventId as number)}
+            >
+              从此分叉
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+const ThoughtRow = memo(function ThoughtRow({ item }: { item: ThoughtItem }) {
+  return (
+    <details className="plugento-thought" open={item.live}>
+      <summary>{item.live ? '正在思考…' : '思考过程'}</summary>
+      <div className="plugento-thought-body">{item.text}</div>
+    </details>
+  );
+});
+
+const PlanRow = memo(function PlanRow({ item }: { item: PlanItem }) {
+  return (
+    <Card size="small" className="plugento-plan-card" title="计划">
+      <Flex vertical gap={4}>
+        {item.entries.map((entry, index) => (
+          <Typography.Text key={`${item.key}-${index}`} style={{ fontSize: 13 }}>
+            {planSymbol(entry.status)} {entry.content}
+          </Typography.Text>
+        ))}
+      </Flex>
+    </Card>
+  );
+});
+
+const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }) {
+  return (
+    <Card
+      size="small"
+      className="plugento-tool-card"
+      title={
+        <Space size={6}>
+          <Tag color={item.status === 'error' ? 'red' : item.status === 'running' ? 'blue' : 'green'}>
+            {item.status === 'running' ? '执行中' : item.status === 'error' ? '失败' : '完成'}
+          </Tag>
+          <Typography.Text strong style={{ fontSize: 13 }}>
+            {item.toolName}
+          </Typography.Text>
+        </Space>
+      }
+    >
+      {item.argumentsJson && item.argumentsJson !== '{}' && (
+        <details>
+          <summary className="plugento-detail-summary">参数</summary>
+          <pre className="plugento-tool-args">{item.argumentsJson}</pre>
+        </details>
+      )}
+      {item.output && (
+        <details>
+          <summary className="plugento-detail-summary">结果</summary>
+          <pre className="plugento-tool-args">{item.output}</pre>
+        </details>
+      )}
+    </Card>
+  );
+});
+
+const NoticeRow = memo(function NoticeRow({ item }: { item: NoticeItem }) {
+  return <Alert type={noticeType(item.noticeKind)} showIcon message={item.message} />;
+});
+
+const BoundaryRow = memo(function BoundaryRow({ item }: { item: BoundaryItem }) {
+  return (
+    <div className="plugento-boundary">
+      <div className="plugento-boundary-line">
+        <Tag color="blue">{item.reason === 'compact' ? '上下文已压缩' : '上下文已清空'}</Tag>
+      </div>
+      {item.summary && (
+        <Card size="small" title="此前对话摘要">
+          <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{item.summary}</Typography.Paragraph>
+        </Card>
+      )}
+    </div>
+  );
+});
+
 export type TimelineViewProps = {
   items: TimelineItem[];
   onRewind?: (eventId: number) => void;
@@ -208,152 +407,61 @@ export function TimelineView({
   citationsByRun,
   onOpenCitation,
 }: TimelineViewProps) {
+  // 回调经 ref 读取最新值，行组件的 props 才能保持稳定（长会话流式时历史行不重渲染）
+  const liveHandlers = useRef({ onRewind, onFork, onOpenCitation });
+  liveHandlers.current = { onRewind, onFork, onOpenCitation };
+  const handlers = useMemo<RowHandlers>(
+    () => ({
+      rewind: (eventId) => liveHandlers.current.onRewind?.(eventId),
+      fork: (eventId) => liveHandlers.current.onFork?.(eventId),
+      openCitation: (runId, rank) => liveHandlers.current.onOpenCitation?.(runId, rank),
+    }),
+    [],
+  );
+  const canRewind = Boolean(onRewind);
+  const canFork = Boolean(onFork);
+  const canCite = Boolean(onOpenCitation);
+  const common = useMemo<RowCommon>(
+    () => ({ actionsDisabled, canRewind, canFork, canCite, handlers }),
+    [actionsDisabled, canRewind, canFork, canCite, handlers],
+  );
+
   return (
     <Flex vertical gap={12}>
       {items.map((item) => {
+        let row: React.ReactNode;
         switch (item.kind) {
           case 'user':
-            return (
-              <div key={item.key} className="plugento-msg-item">
-                <Bubble placement="end" content={item.content} variant="filled" shape="corner" />
-                {item.eventId != null && onRewind && (
-                  <div className="plugento-msg-actions">
-                    <Popconfirm
-                      title="确认回退到这条消息？其后的消息和工具记录会被删除"
-                      onConfirm={() => onRewind(item.eventId as number)}
-                      disabled={actionsDisabled}
-                    >
-                      <Button size="small" type="link" disabled={actionsDisabled}>
-                        回退到这里
-                      </Button>
-                    </Popconfirm>
-                  </div>
-                )}
-              </div>
-            );
+            row = <UserRow item={item} common={common} />;
+            break;
           case 'assistant': {
-            const runId = item.runId;
-            const runCitations = runId != null && citationsByRun ? citationsByRun[runId] : undefined;
-            const streaming = item.key === 'live-assistant';
-            return (
-              <div key={item.key} className="plugento-msg-item">
-                <Space size={6} align="start">
-                  <Bubble
-                    placement="start"
-                    content={<MarkdownContent content={item.content} streaming={streaming} />}
-                    variant="outlined"
-                    shape="corner"
-                    streaming={streaming}
-                  />
-                  {item.partial && <Tag color="warning">已中断</Tag>}
-                </Space>
-                {runCitations && runCitations.length > 0 && onOpenCitation && (
-                  <Flex wrap gap={4} align="center" style={{ marginTop: 4, paddingLeft: 4 }}>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      引用：
-                    </Typography.Text>
-                    {runCitations.map((citation) => (
-                      <Button
-                        key={citation.id}
-                        size="small"
-                        type="link"
-                        style={{ padding: 0, height: 'auto', fontSize: 12 }}
-                        onClick={() => onOpenCitation(runId as number, citation.rankNo)}
-                      >
-                        [{citation.rankNo}] {citation.documentName}
-                        {citation.anchor ? ` · ${citation.anchor}` : ''}
-                      </Button>
-                    ))}
-                  </Flex>
-                )}
-                {!streaming && (
-                  <div className="plugento-msg-actions">
-                    <CopyMessageButton text={item.content} />
-                    {item.eventId != null && onFork && (
-                      <Button
-                        size="small"
-                        type="link"
-                        disabled={actionsDisabled}
-                        onClick={() => onFork(item.eventId as number)}
-                      >
-                        从此分叉
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
+            const citations = item.runId != null && citationsByRun ? citationsByRun[item.runId] : undefined;
+            row = <AssistantRow item={item} common={common} citations={citations} />;
+            break;
           }
           case 'thought':
-            return (
-              <details key={item.key} className="plugento-thought" open={item.live}>
-                <summary>{item.live ? '正在思考…' : '思考过程'}</summary>
-                <div className="plugento-thought-body">{item.text}</div>
-              </details>
-            );
+            row = <ThoughtRow item={item} />;
+            break;
           case 'plan':
-            return (
-              <Card key={item.key} size="small" className="plugento-plan-card" title="计划">
-                <Flex vertical gap={4}>
-                  {item.entries.map((entry, index) => (
-                    <Typography.Text key={`${item.key}-${index}`} style={{ fontSize: 13 }}>
-                      {planSymbol(entry.status)} {entry.content}
-                    </Typography.Text>
-                  ))}
-                </Flex>
-              </Card>
-            );
+            row = <PlanRow item={item} />;
+            break;
           case 'tool':
-            return (
-              <Card
-                key={item.key}
-                size="small"
-                className="plugento-tool-card"
-                title={
-                  <Space size={6}>
-                    <Tag color={item.status === 'error' ? 'red' : item.status === 'running' ? 'blue' : 'green'}>
-                      {item.status === 'running' ? '执行中' : item.status === 'error' ? '失败' : '完成'}
-                    </Tag>
-                    <Typography.Text strong style={{ fontSize: 13 }}>
-                      {item.toolName}
-                    </Typography.Text>
-                  </Space>
-                }
-              >
-                {item.argumentsJson && item.argumentsJson !== '{}' && (
-                  <details>
-                    <summary className="plugento-detail-summary">参数</summary>
-                    <pre className="plugento-tool-args">{item.argumentsJson}</pre>
-                  </details>
-                )}
-                {item.output && (
-                  <details>
-                    <summary className="plugento-detail-summary">结果</summary>
-                    <pre className="plugento-tool-args">{item.output}</pre>
-                  </details>
-                )}
-              </Card>
-            );
+            row = <ToolRow item={item} />;
+            break;
           case 'notice':
-            return <Alert key={item.key} type={noticeType(item.noticeKind)} showIcon message={item.message} />;
+            row = <NoticeRow item={item} />;
+            break;
           case 'boundary':
-            return (
-              <div key={item.key} className="plugento-boundary">
-                <div className="plugento-boundary-line">
-                  <Tag color="blue">{item.reason === 'compact' ? '上下文已压缩' : '上下文已清空'}</Tag>
-                </div>
-                {item.summary && (
-                  <Card size="small" title="此前对话摘要">
-                    <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-                      {item.summary}
-                    </Typography.Paragraph>
-                  </Card>
-                )}
-              </div>
-            );
+            row = <BoundaryRow item={item} />;
+            break;
           default:
-            return null;
+            row = null;
         }
+        return (
+          <div key={item.key} className="plugento-timeline-row">
+            {row}
+          </div>
+        );
       })}
     </Flex>
   );
