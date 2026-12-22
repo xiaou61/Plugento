@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.web;
 import io.github.xiaou61.plugento.account.api.UnauthenticatedException;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.common.RateLimitExceededException;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,12 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> unauthenticated(UnauthenticatedException e) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(Map.of("error", e.getMessage() == null ? "未登录" : e.getMessage()));
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<Map<String, String>> tooManyRequests(RateLimitExceededException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("error", e.getMessage() == null ? "请求过于频繁" : e.getMessage()));
     }
 
     @ExceptionHandler(NotFoundException.class)

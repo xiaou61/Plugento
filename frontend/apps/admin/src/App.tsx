@@ -319,7 +319,7 @@ type RunTraceView = {
   auditLogs: AuditLogView[];
 };
 
-type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'external' | 'members' | 'runs' | 'scheduled' | 'usage' | 'logs';
+type Tab = 'extensions' | 'slots' | 'models' | 'gateway' | 'mcp-gateway' | 'agents' | 'skills' | 'external' | 'members' | 'runs' | 'scheduled' | 'webhooks' | 'usage' | 'logs';
 type LoginValues = { username: string; password: string };
 type LlmForm = {
   name: string;
@@ -357,6 +357,20 @@ type ScheduledTaskView = {
   updatedAt: string;
 };
 type ScheduledTaskForm = { name: string; sessionId: number; cronExpression: string; prompt: string; enabled?: boolean };
+type WebhookTriggerView = {
+  id: number;
+  name: string;
+  tokenPrefix: string;
+  sessionId: number;
+  prompt: string;
+  enabled: boolean;
+  createdBy: number;
+  lastTriggeredAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+type WebhookTriggerForm = { name: string; sessionId: number; prompt: string; enabled?: boolean };
 type LogFilters = { keyword?: string; action?: string; success?: string };
 type PagedData<T> = { data: T[]; total: number; success: boolean };
 
@@ -372,6 +386,7 @@ const TAB_TITLES: Record<Tab, string> = {
   members: '成员管理',
   runs: '运行记录',
   scheduled: '定时任务',
+  webhooks: 'Webhook 触发器',
   usage: '用量统计',
   logs: '操作日志',
 };
@@ -388,6 +403,7 @@ const TAB_SUBTITLES: Record<Tab, string> = {
   members: '管理当前工作区的成员与角色',
   runs: '查看 Agent 运行记录与步骤时间线',
   scheduled: '按 cron 表达式定时向会话发起 Run',
+  webhooks: '用 URL token 触发会话 Run 的事件入口',
   usage: '统计模型调用次数、Token 用量与平均耗时',
   logs: '统一审计登录与所有写操作',
 };
@@ -416,6 +432,7 @@ const MENU_ITEMS: MenuProps['items'] = [
     children: [
       { key: 'runs', label: '运行记录', icon: <HistoryOutlined /> },
       { key: 'scheduled', label: '定时任务', icon: <ClockCircleOutlined /> },
+      { key: 'webhooks', label: 'Webhook 触发器', icon: <ApiOutlined /> },
       { key: 'usage', label: '用量统计', icon: <BarChartOutlined /> },
       { key: 'logs', label: '操作日志', icon: <FileTextOutlined /> },
     ],
@@ -1157,6 +1174,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('agents');
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [newWebhookToken, setNewWebhookToken] = useState<string | null>(null);
   const [slots, setSlots] = useState<SlotView[]>([]);
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
   const [gatewayPluginOpen, setGatewayPluginOpen] = useState(false);
@@ -1448,6 +1466,31 @@ export default function App() {
     try {
       await apiRequest(`/api/v1/admin/scheduled-tasks/${id}`, token, { method: 'DELETE' });
       message.success('定时任务已删除');
+      reload();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '删除失败');
+    }
+  }
+
+  async function toggleWebhookTrigger(trigger: WebhookTriggerView, enabled: boolean) {
+    if (!token) return;
+    try {
+      await apiRequest(`/api/v1/admin/webhook-triggers/${trigger.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled }),
+      });
+      message.success(enabled ? 'Webhook 已启用' : 'Webhook 已停用');
+      reload();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '操作失败');
+    }
+  }
+
+  async function deleteWebhookTrigger(id: number) {
+    if (!token) return;
+    try {
+      await apiRequest(`/api/v1/admin/webhook-triggers/${id}`, token, { method: 'DELETE' });
+      message.success('Webhook 已删除');
       reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : '删除失败');
@@ -2196,6 +2239,60 @@ export default function App() {
             <Button size="small" danger type="link">
               删除
             </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const webhookColumns: ProColumns<WebhookTriggerView>[] = [
+    { title: 'ID', dataIndex: 'id', width: 70 },
+    { title: '名称', dataIndex: 'name', width: 160, ellipsis: true },
+    { title: 'Token 前缀', dataIndex: 'tokenPrefix', width: 140, render: (_, record) => <Typography.Text code>{record.tokenPrefix}…</Typography.Text> },
+    { title: '会话', dataIndex: 'sessionId', width: 80 },
+    {
+      title: '状态',
+      dataIndex: 'enabled',
+      width: 90,
+      render: (_, record) => (
+        <Switch checked={record.enabled} onChange={(checked) => void toggleWebhookTrigger(record, checked)} />
+      ),
+    },
+    { title: '最近触发', dataIndex: 'lastTriggeredAt', width: 190, render: (_, record) => formatTime(record.lastTriggeredAt) },
+    { title: '最近错误', dataIndex: 'lastError', ellipsis: true, render: (_, record) => record.lastError || '—' },
+    {
+      title: '操作',
+      valueType: 'option',
+      width: 150,
+      render: (_, record) => (
+        <Space size={4}>
+          <ModalForm<WebhookTriggerForm>
+            title={`编辑 Webhook 触发器：${record.name}`}
+            width={560}
+            initialValues={{ name: record.name, sessionId: record.sessionId, prompt: record.prompt, enabled: record.enabled }}
+            trigger={<Button size="small" type="link">编辑</Button>}
+            onFinish={async (values) => {
+              try {
+                await apiRequest(`/api/v1/admin/webhook-triggers/${record.id}`, token, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ ...values, sessionId: Number(values.sessionId) }),
+                });
+                message.success('Webhook 已更新');
+                reload();
+                return true;
+              } catch (e) {
+                message.error(e instanceof Error ? e.message : '更新失败');
+                return false;
+              }
+            }}
+          >
+            <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
+            <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
+            <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            <ProFormSwitch name="enabled" label="启用" />
+          </ModalForm>
+          <Popconfirm title="确认删除这个 Webhook 触发器？" onConfirm={() => void deleteWebhookTrigger(record.id)}>
+            <Button size="small" danger type="link">删除</Button>
           </Popconfirm>
         </Space>
       ),
@@ -3221,6 +3318,69 @@ export default function App() {
               scroll={{ x: 1050 }}
             />
           </ListPanel>
+        )}
+
+        {tab === 'webhooks' && (
+          <ListPanel
+            title="Webhook 触发器"
+            hint="外部 POST /api/v1/triggers/webhook/{token} 触发绑定会话的 Run；token 仅创建时显示一次"
+            extra={
+              <ModalForm<WebhookTriggerForm>
+                title="新建 Webhook 触发器"
+                width={560}
+                trigger={
+                  <Button type="primary" icon={<PlusOutlined />}>
+                    新建 Webhook 触发器
+                  </Button>
+                }
+                onFinish={async (values) => {
+                  try {
+                    const result = await apiRequest<{ trigger: WebhookTriggerView; token: string }>(
+                      '/api/v1/admin/webhook-triggers',
+                      token,
+                      { method: 'POST', body: JSON.stringify({ ...values, sessionId: Number(values.sessionId) }) },
+                    );
+                    setNewWebhookToken(result.token);
+                    reload();
+                    return true;
+                  } catch (e) {
+                    message.error(e instanceof Error ? e.message : '创建失败');
+                    return false;
+                  }
+                }}
+              >
+                <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
+                <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
+                <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+                <ProFormSwitch name="enabled" label="启用" initialValue />
+              </ModalForm>
+            }
+          >
+            <PagedTable<WebhookTriggerView>
+              rowKey="id"
+              columns={webhookColumns}
+              search={false}
+              options={false}
+              params={reloadParams}
+              request={(params) => fetchPage<WebhookTriggerView>('/api/v1/admin/webhook-triggers', params)}
+              scroll={{ x: 1100 }}
+            />
+          </ListPanel>
+        )}
+
+        {newWebhookToken && (
+          <Modal
+            open
+            title="Webhook 已创建：请立即复制 token（仅显示一次）"
+            footer={<Button type="primary" onClick={() => setNewWebhookToken(null)}>我已保存 token</Button>}
+            onCancel={() => setNewWebhookToken(null)}
+            width={560}
+          >
+            <Typography.Paragraph copyable code style={{ wordBreak: 'break-all' }}>
+              {newWebhookToken}
+            </Typography.Paragraph>
+            <Typography.Text type="secondary">关闭后将无法再次查看，需删除重建才能获得新 token。</Typography.Text>
+          </Modal>
         )}
 
         {tab === 'usage' && (

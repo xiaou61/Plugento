@@ -40,7 +40,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 会话生命周期 | 滑动空闲超时 `PLUGENTO_AUTH_SESSION_IDLE_TTL`（默认 `12h`）+ 绝对上限 `PLUGENTO_AUTH_SESSION_MAX_TTL`（默认 `7d`）；每次请求校验未吊销/未过期并实时加载成员角色；活跃时每 60s 节流更新 `last_seen_at`；登出/删除成员即时吊销（`revoked_at`） |
 | CSRF 防护 | Cookie `SameSite=Lax` + 非 GET/HEAD 的 `/api/v1/**` 校验 `Sec-Fetch-Site`（仅允许 `same-origin`/`none`）与 `Origin`/`Referer` 同源（或命中 `plugento.web.allowed-origins` 开发源），跨站返回 403；HTTPS 反代需设置 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端 `server.forward-headers-strategy=framework` 才能正确识别同源并避免 Spring CORS 误判 |
 | 角色 | `ADMIN` / `MEMBER`；`AuthFilter` 对管理员路径（`/api/v1/extensions/**`、`/slots/**`、`/llm-profiles/**`、`/agent-profiles/**`、`/members/**`、`/admin/**`）校验 `ADMIN`，否则 403 |
-| 公开端点 | `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`；`GET /api/v1/agent-icons/{fileName}`；非 `/api/v1/` 路径（如 OTLP `/v1/traces` 由自身 key 校验）不经 `AuthFilter` |
+| 公开端点 | `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`；`GET /api/v1/agent-icons/{fileName}`；`POST /api/v1/triggers/webhook/{token}`（URL bearer token，仅存 SHA-256 哈希；无效/停用 404，超限 429，成功记 `webhook-trigger.fire` 审计且不记录 token 原文）；非 `/api/v1/` 路径（如 OTLP `/v1/traces` 由自身 key 校验）不经 `AuthFilter` |
 | 会话归属 | 会话/Run/文件接口校验当前用户为所有者；跨工作区不可见 |
 | CORS | `plugento.web.allowed-origins`（默认仅 `http://localhost:5173`、`http://localhost:5174` 开发端口）；生产同源经 nginx，不放开 `*` |
 | 管理端点 | 仅暴露 `health,info`，`health` 不显示细节 |
@@ -90,6 +90,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_ARTIFACTS_DIR` | `data/artifacts` | 插件产出目录 |
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
 | `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
+| `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流（次/分钟，0 关闭；单实例内存计数） |
 | `PLUGENTO_EXTENSIONS_INSTALL_DIR` | `data/extensions` | zip 安装目录（含 `.versions`） |
 | `PLUGENTO_ACP_COMMAND` | 空 | 设置后登记 `harness-acp` 可选实现 |
 | `PLUGENTO_LLM_BASE_URL` | 空 | 默认模型 Profile 引导值（OpenAI 兼容） |
