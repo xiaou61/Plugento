@@ -24,8 +24,9 @@
     - 长会话：`MessageList` 的 `timelineItems` 按 `events/messages/liveRunId` 做 `useMemo`（流式增量不重复解析历史事件）；`TimelineView` 拆出 `memo` 化的行组件（`UserRow`/`AssistantRow`/…），回调经 ref 读取、`common` 对象稳定，历史行在流式更新时不重渲染；`.plugento-timeline-row` 使用 `content-visibility: auto` + `contain-intrinsic-size: auto 56px`，视口外行跳过渲染布局（浏览器接管滚动锚定）。
     - 思考/工具/引用与消息 part 的持久化回放已由 ADR-0030 的 `session_events` 时间线覆盖，不另建表。
 11. **重新生成与反馈（P2 补齐）**：
-    - 重新生成：`POST /api/v1/sessions/{sessionId}/regenerate` 只重跑会话最后一条用户提问——要求会话空闲（否则 400）、存在非空 `USER_MESSAGE`（否则 400）；复用 rewind 语义清理该提问之后的助手/思考/工具/通知事件与消息并重置外部底座绑定，保留用户消息与 `USER_MESSAGE` 事件（不新增），复用原 Run 的 `skill_key` 与上传附件（`files.run_id` 转到新 Run），发起新 Run 并返回 `RunView`；审计 `run.regenerate`（targetId=runId）；工作台仅在最后一条助手消息悬停操作显示「重新生成」（运行中禁用）。
-    - 反馈：新增 `run_feedback`（迁移 `V20261222210000__run_feedback.sql`，唯一键 `(run_id, user_id)`，rating `UP/DOWN`）与 `GET/PUT/DELETE /api/v1/runs/{runId}/feedback`（PUT 幂等覆盖、DELETE 清除，取值非法 400，非本人 Run 404）；写接口审计 `run.feedback` / `run.feedback.clear`；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；工作台助手消息悬停操作提供「有帮助 / 没帮助」（再次点击取消）。管理端统计面板暂不做（审计中心可查反馈动作）。
+    - 重新生成：`POST /api/v1/sessions/{sessionId}/regenerate` 只重跑会话最后一条用户提问——要求会话空闲（否则 400）、存在非空 `USER_MESSAGE`（否则 400）；复用 rewind 语义清理该提问之后的助手/思考/工具/通知事件与消息（被删事件所属 Run 的反馈一并清理）并重置外部底座绑定，保留用户消息与 `USER_MESSAGE` 事件（不新增），复用原 Run 的 `skill_key` 与上传附件（`files.run_id` 转到新 Run），发起新 Run 并返回 `RunView`；审计 `run.regenerate`（targetId=runId）。工作台上「重新生成」只挂在「最后一条用户消息之后的那条助手消息」上；若最新一轮没有助手回复（失败且无部分回答），挂在最后一条用户消息上，避免误挂到上一轮助手消息。
+    - 反馈：新增 `run_feedback`（迁移 `V20261222210000__run_feedback.sql`，唯一键 `(run_id, user_id)`，rating `UP/DOWN`）与 `GET/PUT/DELETE /api/v1/runs/{runId}/feedback`（PUT 幂等覆盖、DELETE 清除，取值非法 400，非本人 Run 404）；写接口审计 `run.feedback` / `run.feedback.clear`；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；工作台助手消息悬停操作提供「有帮助 / 没帮助」（再次点击取消）。rewind / regenerate 会删除被移除事件所属 Run 的反馈，删除会话时清理该会话 Run 的反馈。
+    - 管理端反馈统计：`GET /api/v1/admin/runs/feedback-summary`（当前工作区 UP/DOWN 计数与好评率）与 `RunAdminView.feedback`；管理端「运行记录」页顶部展示「有帮助 / 没帮助 / 好评率」统计卡，运行列表新增「反馈」列，运行详情基本信息展示反馈。
     - 页内查找仍由浏览器原生查找承担，未自研查找条。
 
 ## 后果（正面 / 代价 / 约束）

@@ -17,4 +17,6 @@ public class RunRow {
     public Integer completionTokens;
     public Instant startedAt;
     public Instant finishedAt;
+    /** 管理端查询附带：该 Run 的反馈（UP/DOWN，无反馈为 null） */
+    public String feedback;
 }

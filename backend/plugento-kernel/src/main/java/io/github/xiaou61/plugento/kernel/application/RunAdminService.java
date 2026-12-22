@@ -5,6 +5,7 @@ import io.github.xiaou61.plugento.kernel.api.admin.RunAdminApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.persistence.RunFeedbackMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunStepMapper;
@@ -19,13 +20,16 @@ public class RunAdminService implements RunAdminApi {
     private final RunStepMapper runStepMapper;
     private final TraceQueryService traceQueryService;
     private final AuditLogApi auditLogApi;
+    private final RunFeedbackMapper runFeedbackMapper;
 
     public RunAdminService(RunMapper runMapper, RunStepMapper runStepMapper,
-            TraceQueryService traceQueryService, AuditLogApi auditLogApi) {
+            TraceQueryService traceQueryService, AuditLogApi auditLogApi,
+            RunFeedbackMapper runFeedbackMapper) {
         this.runMapper = runMapper;
         this.runStepMapper = runStepMapper;
         this.traceQueryService = traceQueryService;
         this.auditLogApi = auditLogApi;
+        this.runFeedbackMapper = runFeedbackMapper;
     }
 
     @Override
@@ -36,6 +40,15 @@ public class RunAdminService implements RunAdminApi {
                 .map(this::toView)
                 .toList();
         return PageResult.of(items, total, query);
+    }
+
+    @Override
+    public RunFeedbackSummaryView feedbackSummary(long workspaceId) {
+        long up = runFeedbackMapper.countByWorkspaceAndRating(workspaceId, "UP");
+        long down = runFeedbackMapper.countByWorkspaceAndRating(workspaceId, "DOWN");
+        long total = up + down;
+        int upRate = total == 0 ? 0 : (int) Math.round(up * 100.0 / total);
+        return new RunFeedbackSummaryView(up, down, total, upRate);
     }
 
     @Override
@@ -80,6 +93,7 @@ public class RunAdminService implements RunAdminApi {
 
     private RunAdminView toView(RunRow row) {
         return new RunAdminView(row.id, row.sessionId, row.status, row.promptTokens,
-                row.completionTokens, row.errorCode, row.errorMessage, row.startedAt, row.finishedAt);
+                row.completionTokens, row.errorCode, row.errorMessage, row.startedAt, row.finishedAt,
+                row.feedback);
     }
 }

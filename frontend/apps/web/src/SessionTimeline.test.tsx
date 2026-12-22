@@ -118,4 +118,26 @@ describe('TimelineView', () => {
     fireEvent.click(downButtons[1]);
     expect(onFeedback).toHaveBeenLastCalledWith(11, 'DOWN');
   });
+
+  it('最新一轮没有助手回复时，重新生成挂在最后一条用户消息而不是上一轮助手消息', () => {
+    const onRegenerate = vi.fn();
+    const { container } = render(
+      <TimelineView
+        items={[
+          { kind: 'user', key: 'event-1', eventId: 1, content: '第一问' },
+          { kind: 'assistant', key: 'event-2', eventId: 2, runId: 10, content: '第一答' },
+          { kind: 'user', key: 'event-3', eventId: 3, content: '第二问' },
+          { kind: 'notice', key: 'event-4', eventId: 4, noticeKind: 'error', message: '运行失败' },
+        ]}
+        onRegenerate={onRegenerate}
+      />,
+    );
+    expect(screen.getAllByRole('button', { name: '重新生成' })).toHaveLength(1);
+    const items = container.querySelectorAll('.plugento-msg-item');
+    expect(items[1].querySelector('button')?.textContent).not.toContain('重新生成');
+    const userRegenerate = items[2].querySelector<HTMLButtonElement>('button');
+    expect(userRegenerate?.textContent).toContain('重新生成');
+    fireEvent.click(userRegenerate as HTMLButtonElement);
+    expect(onRegenerate).toHaveBeenCalledTimes(1);
+  });
 });

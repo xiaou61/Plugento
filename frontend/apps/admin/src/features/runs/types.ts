@@ -9,6 +9,15 @@ export type RunAdminView = {
   errorMessage: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /** 该 Run 的用户反馈（UP/DOWN，未反馈为 null） */
+  feedback: 'UP' | 'DOWN' | null;
+};
+
+export type RunFeedbackSummaryView = {
+  up: number;
+  down: number;
+  total: number;
+  upRate: number;
 };
 
 export type RunStepView = {

@@ -273,6 +273,7 @@ public class ChatService implements ChatApi {
         }
         deleteRuntimeSession(workspaceId, session);
         sessionEventMapper.deleteBySession(sessionId);
+        runFeedbackMapper.deleteBySession(sessionId);
         messageMapper.deleteBySession(sessionId);
         if (sessionMapper.deleteOwned(sessionId, workspaceId, userId) == 0) {
             throw new NotFoundException("会话不存在");
@@ -333,8 +334,13 @@ public class ChatService implements ChatApi {
         List<SessionEventRow> all = sessionEventMapper.listBySession(sessionId);
         long boundaryMessageId = 0L;
         Long clearMessageId = null;
+        List<Long> removedRunIds = new ArrayList<>();
         for (SessionEventRow event : all) {
             if (event.id == null || event.id > throughEventId) {
+                // 被回退/重新生成删除的事件所属 Run 一并清理反馈，避免管理端统计残留
+                if (event.runId != null && !removedRunIds.contains(event.runId)) {
+                    removedRunIds.add(event.runId);
+                }
                 continue;
             }
             Map<String, Object> payload = readPayload(event.payloadJson);
@@ -347,6 +353,9 @@ public class ChatService implements ChatApi {
             }
         }
         sessionEventMapper.deleteAfter(sessionId, throughEventId);
+        if (!removedRunIds.isEmpty()) {
+            runFeedbackMapper.deleteByRunIds(removedRunIds);
+        }
         messageMapper.deleteAfter(sessionId, boundaryMessageId);
         sessionMapper.updateContextClear(sessionId, clearMessageId);
         resetRuntimeBinding(workspaceId, session);
@@ -529,6 +538,9 @@ public class ChatService implements ChatApi {
             String skillKey = previousRun == null ? null : previousRun.skillKey;
             // 清理最后一条用户消息之后的助手/思考/工具/通知事件与消息，并重置外部运行底座绑定
             rewindSession(workspaceId, userId, sessionId, lastUser.id);
+            if (previousRunId != null) {
+                runFeedbackMapper.deleteByRunIds(List.of(previousRunId));
+            }
             SessionRow freshSession = requireOwnedSession(workspaceId, userId, sessionId);
             AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, freshSession);
             String agentKind = agentProfile == null ? "NATIVE"

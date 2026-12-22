@@ -35,7 +35,8 @@ public interface RunMapper {
     @Select("""
             SELECT r.id, r.session_id, r.agent_profile_id, r.agent_kind, r.external_runtime_id, r.harness_extension_id, r.status, r.skill_key,
                    r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,
-                   r.started_at, r.finished_at
+                   r.started_at, r.finished_at,
+                   (SELECT f.rating FROM run_feedback f WHERE f.run_id = r.id ORDER BY f.updated_at DESC LIMIT 1) AS feedback
             FROM runs r JOIN sessions s ON s.id = r.session_id
             WHERE r.id = #{id} AND s.workspace_id = #{workspaceId}
             """)
@@ -91,7 +92,8 @@ public interface RunMapper {
             <script>
             SELECT r.id, r.session_id, r.agent_profile_id, r.agent_kind, r.external_runtime_id, r.harness_extension_id, r.status, r.skill_key,
                    r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,
-                   r.started_at, r.finished_at
+                   r.started_at, r.finished_at,
+                   (SELECT f.rating FROM run_feedback f WHERE f.run_id = r.id ORDER BY f.updated_at DESC LIMIT 1) AS feedback
             FROM runs r JOIN sessions s ON s.id = r.session_id
             WHERE s.workspace_id = #{workspaceId}
             <if test="status != null and status != ''">AND r.status = #{status}</if>

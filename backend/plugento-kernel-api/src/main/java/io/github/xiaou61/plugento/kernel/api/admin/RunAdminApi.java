@@ -10,7 +10,10 @@ public interface RunAdminApi {
 
     record RunAdminView(long id, long sessionId, String status, Integer promptTokens,
             Integer completionTokens, String errorCode, String errorMessage,
-            Instant startedAt, Instant finishedAt) {}
+            Instant startedAt, Instant finishedAt, String feedback) {}
+
+    /** 管理端反馈统计：有帮助 / 没帮助数量与好评率（百分比，0–100 四舍五入）。 */
+    record RunFeedbackSummaryView(long up, long down, long total, int upRate) {}
 
     record RunStepView(long id, int seq, String type, String toolName, String requestJson,
             String responseJson, String status, String errorMessage, Instant startedAt, Instant finishedAt) {}
@@ -22,6 +25,8 @@ public interface RunAdminApi {
             List<TraceEventView> events, List<AuditLogView> auditLogs) {}
 
     PageResult<RunAdminView> list(long workspaceId, String status, Long sessionId, PageQuery query);
+
+    RunFeedbackSummaryView feedbackSummary(long workspaceId);
 
     List<RunStepView> steps(long workspaceId, long runId);
 

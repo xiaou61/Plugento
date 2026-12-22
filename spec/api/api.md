@@ -100,7 +100,8 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/admin/runs?page=&size=&status=&sessionId=` | 运行记录分页 |
+| GET | `/api/v1/admin/runs?page=&size=&status=&sessionId=` | 运行记录分页；`RunAdminView` 含 `feedback`（该 Run 的用户反馈 UP/DOWN，未反馈为 null） |
+| GET | `/api/v1/admin/runs/feedback-summary` | 管理端反馈统计 `{up, down, total, upRate}`：当前工作区 `run_feedback` 按 rating 计数（join runs/sessions 限定工作区），`upRate` 为好评率百分比（0–100 四舍五入，无反馈为 0） |
 | GET | `/api/v1/admin/runs/{runId}/steps` | 步骤时间线（优先 Trace spans，兼容旧 `run_steps`） |
 | GET | `/api/v1/admin/runs/{runId}/trace` | `RunTraceView{traceId,run,steps,events,auditLogs}` |
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |

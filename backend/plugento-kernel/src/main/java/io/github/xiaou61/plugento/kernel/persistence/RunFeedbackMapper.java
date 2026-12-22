@@ -34,4 +34,26 @@ public interface RunFeedbackMapper {
             ORDER BY f.run_id ASC
             """)
     List<RunFeedbackRow> listRatingsBySession(@Param("sessionId") long sessionId, @Param("userId") long userId);
+
+    @Delete("""
+            <script>
+            DELETE FROM run_feedback WHERE run_id IN
+            <foreach collection="runIds" item="runId" open="(" separator="," close=")">#{runId}</foreach>
+            </script>
+            """)
+    int deleteByRunIds(@Param("runIds") List<Long> runIds);
+
+    @Delete("""
+            DELETE f FROM run_feedback f JOIN runs r ON r.id = f.run_id
+            WHERE r.session_id = #{sessionId}
+            """)
+    int deleteBySession(@Param("sessionId") long sessionId);
+
+    @Select("""
+            SELECT COUNT(*) FROM run_feedback f
+            JOIN runs r ON r.id = f.run_id
+            JOIN sessions s ON s.id = r.session_id
+            WHERE s.workspace_id = #{workspaceId} AND f.rating = #{rating}
+            """)
+    long countByWorkspaceAndRating(@Param("workspaceId") long workspaceId, @Param("rating") String rating);
 }

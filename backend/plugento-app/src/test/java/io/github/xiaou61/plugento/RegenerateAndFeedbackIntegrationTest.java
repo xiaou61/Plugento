@@ -82,9 +82,16 @@ class RegenerateAndFeedbackIntegrationTest {
         long agentId = createAgent(access, "重新生成测试 Agent");
         long sessionId = createSession(access, agentId);
         try {
+            long baseUp = JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body()).path("up").asLong();
             long firstRunId = startAndAwait(access, sessionId, "第一问");
             JsonNode before = JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body());
             assertThat(eventTypes(before)).containsExactly("USER_MESSAGE", "ASSISTANT_MESSAGE");
+            assertThat(putJson("/api/v1/runs/" + firstRunId + "/feedback", Map.of("rating", "UP"), access).statusCode())
+                    .isEqualTo(200);
+            JsonNode rated = JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body());
+            assertThat(rated.path("feedbackByRun").path(String.valueOf(firstRunId)).asText()).isEqualTo("UP");
+            assertThat(JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body()).path("up").asLong())
+                    .isEqualTo(baseUp + 1);
 
             HttpResponse<String> regenerated = postJson("/api/v1/sessions/" + sessionId + "/regenerate", Map.of(),
                     access);
@@ -102,6 +109,10 @@ class RegenerateAndFeedbackIntegrationTest {
             assertThat(messageContents).containsExactly("第一问", "回答：第一问");
             assertThat(after.path("events").get(0).path("runId").asLong()).isEqualTo(firstRunId);
             assertThat(after.path("events").get(1).path("runId").asLong()).isEqualTo(newRunId);
+            // 重新生成清理旧回答后，旧 Run 的反馈一并清除，管理端统计不残留
+            assertThat(after.path("feedbackByRun").size()).isZero();
+            assertThat(JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body()).path("up").asLong())
+                    .isEqualTo(baseUp);
             assertThat(lastUserContent(captured.get(captured.size() - 1))).isEqualTo("第一问");
         } finally {
             delete("/api/v1/sessions/" + sessionId, access);
@@ -115,6 +126,10 @@ class RegenerateAndFeedbackIntegrationTest {
         long agentId = createAgent(access, "反馈测试 Agent");
         long sessionId = createSession(access, agentId);
         try {
+            JsonNode baseSummary = JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body());
+            long baseUp = baseSummary.path("up").asLong();
+            long baseDown = baseSummary.path("down").asLong();
+
             HttpResponse<String> empty = postJson("/api/v1/sessions/" + sessionId + "/regenerate", Map.of(), access);
             assertThat(empty.statusCode()).isEqualTo(400);
             assertThat(JSON.readTree(empty.body()).path("error").asText()).contains("没有可重新生成的提问");
@@ -132,11 +147,25 @@ class RegenerateAndFeedbackIntegrationTest {
             assertThat(JSON.readTree(get("/api/v1/runs/" + runId + "/feedback", access).body())
                     .path("rating").asText()).isEqualTo("UP");
 
+            // 管理端反馈统计与运行列表回显
+            JsonNode summaryUp = JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body());
+            assertThat(summaryUp.path("up").asLong()).isEqualTo(baseUp + 1);
+            assertThat(summaryUp.path("down").asLong()).isEqualTo(baseDown);
+            assertThat(summaryUp.path("total").asLong()).isEqualTo(baseUp + baseDown + 1);
+            JsonNode adminRuns = JSON.readTree(get("/api/v1/admin/runs?page=1&size=10&sessionId=" + sessionId, access)
+                    .body());
+            JsonNode adminRun = adminRuns.path("items").get(0);
+            assertThat(adminRun.path("id").asLong()).isEqualTo(runId);
+            assertThat(adminRun.path("feedback").asText()).isEqualTo("UP");
+
             HttpResponse<String> down = putJson("/api/v1/runs/" + runId + "/feedback", Map.of("rating", "DOWN"),
                     access);
             assertThat(JSON.readTree(down.body()).path("rating").asText()).isEqualTo("DOWN");
             assertThat(JSON.readTree(get("/api/v1/runs/" + runId + "/feedback", access).body())
                     .path("rating").asText()).isEqualTo("DOWN");
+            JsonNode summaryDown = JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body());
+            assertThat(summaryDown.path("up").asLong()).isEqualTo(baseUp);
+            assertThat(summaryDown.path("down").asLong()).isEqualTo(baseDown + 1);
 
             HttpResponse<String> cleared = delete("/api/v1/runs/" + runId + "/feedback", access);
             assertThat(cleared.statusCode()).isEqualTo(204);
@@ -147,6 +176,14 @@ class RegenerateAndFeedbackIntegrationTest {
 
             assertThat(putJson("/api/v1/runs/99999999/feedback", Map.of("rating", "UP"), access).statusCode())
                     .isEqualTo(404);
+
+            // 删除会话时一并清理该会话 Run 的反馈
+            assertThat(putJson("/api/v1/runs/" + runId + "/feedback", Map.of("rating", "UP"), access).statusCode())
+                    .isEqualTo(200);
+            assertThat(delete("/api/v1/sessions/" + sessionId, access).statusCode()).isEqualTo(204);
+            JsonNode summaryAfterDelete = JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body());
+            assertThat(summaryAfterDelete.path("up").asLong()).isEqualTo(baseUp);
+            assertThat(summaryAfterDelete.path("down").asLong()).isEqualTo(baseDown);
         } finally {
             delete("/api/v1/sessions/" + sessionId, access);
         }

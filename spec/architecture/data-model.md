@@ -40,7 +40,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `session_events` | id, session_id, run_id, seq(单 Run 内递增，会话级事件为 0), type(USER_MESSAGE/ASSISTANT_MESSAGE/THOUGHT/PLAN/TOOL_CALL/TOOL_RESULT/NOTICE/CONTEXT_BOUNDARY/QUEUED_MESSAGE), payload_json, created_at；索引 `(session_id, id)`、`(run_id)` | 会话事件流（journal）：记录用户/助手消息（含 `messageId` 映射）、思考块、计划、工具调用/结果（含截断输出）、恢复/降级/取消/中断通知、上下文边界与排队消息；前端按 id 顺序恢复完整时间线，外部底座降级 prompt 按预算从此重建；删除会话时清理 |
 | `runs` | id, session_id, agent_profile_id, agent_kind, external_runtime_id(旧字段), status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at | Run 状态机与汇总（业务库强一致）；`agent_kind` 为运行底座 kind，非 NATIVE 时由外部 Agent 模块执行 |
 | `run_steps` | id, run_id, seq, type, tool_name, request_json, response_json, status, error_message, started_at, finished_at | 旧步骤表（兼容历史数据；新 Run 步骤写入 Trace 库，管理端无 Trace 数据时回退读取） |
-| `run_feedback` | id, workspace_id, run_id, user_id, rating(UP/DOWN), created_at, updated_at；唯一键 `(run_id, user_id)`、索引 `(workspace_id, run_id)` | 运行反馈（点赞/点踩）：按用户与 Run 唯一，幂等覆盖、可删除；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；迁移 `V20261222210000__run_feedback.sql` |
+| `run_feedback` | id, workspace_id, run_id, user_id, rating(UP/DOWN), created_at, updated_at；唯一键 `(run_id, user_id)`、索引 `(workspace_id, run_id)` | 运行反馈（点赞/点踩）：按用户与 Run 唯一，幂等覆盖、可删除；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；rewind / regenerate 删除被移除事件所属 Run 的反馈，删除会话时清理该会话 Run 的反馈；迁移 `V20261222210000__run_feedback.sql` |
 | `event_outbox` | id, event_type, payload_json, status, created_at, processed_at | 事件 outbox 预留表 |
 
 ### 1.3 审计（`plugento-kernel`，1 张）

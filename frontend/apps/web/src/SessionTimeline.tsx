@@ -220,21 +220,43 @@ function planSymbol(status?: string): string {
   return '○';
 }
 
-const UserRow = memo(function UserRow({ item, common }: { item: UserItem; common: RowCommon }) {
+const UserRow = memo(function UserRow({
+  item,
+  common,
+  isUnansweredLastUser,
+}: {
+  item: UserItem;
+  common: RowCommon;
+  isUnansweredLastUser?: boolean;
+}) {
+  const showRewind = item.eventId != null && common.canRewind;
+  const showRegenerate = Boolean(isUnansweredLastUser) && common.canRegenerate;
   return (
     <div className="plugento-msg-item">
       <Bubble placement="end" content={item.content} variant="filled" shape="corner" />
-      {item.eventId != null && common.canRewind && (
+      {(showRewind || showRegenerate) && (
         <div className="plugento-msg-actions">
-          <Popconfirm
-            title="确认回退到这条消息？其后的消息和工具记录会被删除"
-            onConfirm={() => common.handlers.rewind(item.eventId as number)}
-            disabled={common.actionsDisabled}
-          >
-            <Button size="small" type="link" disabled={common.actionsDisabled}>
-              回退到这里
+          {showRegenerate && (
+            <Button
+              size="small"
+              type="link"
+              disabled={common.actionsDisabled}
+              onClick={() => common.handlers.regenerate()}
+            >
+              重新生成
             </Button>
-          </Popconfirm>
+          )}
+          {showRewind && (
+            <Popconfirm
+              title="确认回退到这条消息？其后的消息和工具记录会被删除"
+              onConfirm={() => common.handlers.rewind(item.eventId as number)}
+              disabled={common.actionsDisabled}
+            >
+              <Button size="small" type="link" disabled={common.actionsDisabled}>
+                回退到这里
+              </Button>
+            </Popconfirm>
+          )}
         </div>
       )}
     </div>
@@ -488,13 +510,27 @@ export function TimelineView({
     }),
     [actionsDisabled, canRewind, canFork, canCite, canFeedback, canRegenerate, handlers],
   );
+  // 重新生成只针对最后一条用户提问：仅当最后一条助手消息位于最后一条用户消息之后才挂在助手消息上；
+  // 最新一轮没有助手回复（如失败且无部分回答）时，挂在最后一条用户消息上，避免误挂到上一轮助手消息
   let lastAssistantKey: string | null = null;
+  let lastAssistantIndex = -1;
+  let lastUserKey: string | null = null;
+  let lastUserIndex = -1;
   for (let index = items.length - 1; index >= 0; index -= 1) {
-    if (items[index].kind === 'assistant') {
-      lastAssistantKey = items[index].key;
+    const entry = items[index];
+    if (lastAssistantIndex < 0 && entry.kind === 'assistant') {
+      lastAssistantIndex = index;
+      lastAssistantKey = entry.key;
+    }
+    if (lastUserIndex < 0 && entry.kind === 'user') {
+      lastUserIndex = index;
+      lastUserKey = entry.key;
+    }
+    if (lastAssistantIndex >= 0 && lastUserIndex >= 0) {
       break;
     }
   }
+  const unansweredLastUser = lastUserIndex > lastAssistantIndex;
 
   return (
     <Flex vertical gap={12}>
@@ -502,7 +538,13 @@ export function TimelineView({
         let row: React.ReactNode;
         switch (item.kind) {
           case 'user':
-            row = <UserRow item={item} common={common} />;
+            row = (
+              <UserRow
+                item={item}
+                common={common}
+                isUnansweredLastUser={unansweredLastUser && item.key === lastUserKey}
+              />
+            );
             break;
           case 'assistant': {
             const citations = item.runId != null && citationsByRun ? citationsByRun[item.runId] : undefined;
@@ -513,7 +555,7 @@ export function TimelineView({
                 common={common}
                 citations={citations}
                 feedback={feedback}
-                isLastAssistant={item.key === lastAssistantKey}
+                isLastAssistant={!unansweredLastUser && item.key === lastAssistantKey}
               />
             );
             break;

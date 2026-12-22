@@ -4,13 +4,16 @@ import {
   App as AntApp,
   Button,
   Descriptions,
+  DislikeOutlined,
   Drawer,
   Empty,
   Flex,
+  LikeOutlined,
   List,
   PagedTable,
   Space,
   Spin,
+  StarOutlined,
   Tabs,
   Tag,
   Timeline,
@@ -23,7 +26,7 @@ import { useAdminRefreshToken } from '../../shared/hooks';
 import type { AuditLogView } from '../../shared/types';
 import { AuditLogDetailDrawer, ListPanel } from '../../shared/ui';
 import { runsApi } from './api';
-import type { RunAdminView, RunStepView, RunTraceView } from './types';
+import type { RunAdminView, RunFeedbackSummaryView, RunStepView, RunTraceView } from './types';
 import './runs.css';
 
 function diffMs(start?: string | null, end?: string | null): number {
@@ -57,6 +60,22 @@ export default function RunsPage() {
   const [runDetailId, setRunDetailId] = useState<number | null>(null);
   const [runTrace, setRunTrace] = useState<RunTraceView | null>(null);
   const [auditDetail, setAuditDetail] = useState<AuditLogView | null>(null);
+  const [feedbackSummary, setFeedbackSummary] = useState<RunFeedbackSummaryView | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    runsApi
+      .feedbackSummary()
+      .then((summary) => {
+        if (alive) setFeedbackSummary(summary);
+      })
+      .catch(() => {
+        if (alive) setFeedbackSummary(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [refreshToken]);
 
   const loadRunTrace = useCallback(
     async (runId: number) => {
@@ -94,6 +113,19 @@ export default function RunsPage() {
           {record.status}
         </Tag>
       ),
+    },
+    {
+      title: '反馈',
+      dataIndex: 'feedback',
+      width: 96,
+      render: (_, record) =>
+        record.feedback === 'UP' ? (
+          <Tag color="green">有帮助</Tag>
+        ) : record.feedback === 'DOWN' ? (
+          <Tag color="red">没帮助</Tag>
+        ) : (
+          '—'
+        ),
     },
     {
       title: 'Prompt tokens',
@@ -140,17 +172,55 @@ export default function RunsPage() {
 
   return (
     <>
-      <ListPanel title="运行列表" hint="点击「详情」查看步骤瀑布、事件与关联审计日志">
-        <PagedTable<RunAdminView>
-          rowKey="id"
-          columns={runColumns}
-          search={false}
-          options={false}
-          params={{ refreshToken }}
-          request={(params) => fetchPaged<RunAdminView>('/api/v1/admin/runs', params, [], (msg) => message.error(msg))}
-          scroll={{ x: 980 }}
-        />
-      </ListPanel>
+      <Flex vertical gap={16}>
+        <div className="plugento-feedback-stats">
+          <div className="plugento-feedback-stat">
+            <span className="plugento-feedback-stat-icon is-up">
+              <LikeOutlined />
+            </span>
+            <div className="plugento-feedback-stat-body">
+              <span className="plugento-feedback-stat-label">有帮助</span>
+              <span className="plugento-feedback-stat-value">{formatNumber(feedbackSummary?.up ?? 0)}</span>
+            </div>
+          </div>
+          <div className="plugento-feedback-stat">
+            <span className="plugento-feedback-stat-icon is-down">
+              <DislikeOutlined />
+            </span>
+            <div className="plugento-feedback-stat-body">
+              <span className="plugento-feedback-stat-label">没帮助</span>
+              <span className="plugento-feedback-stat-value">{formatNumber(feedbackSummary?.down ?? 0)}</span>
+            </div>
+          </div>
+          <div className="plugento-feedback-stat">
+            <span className="plugento-feedback-stat-icon is-rate">
+              <StarOutlined />
+            </span>
+            <div className="plugento-feedback-stat-body">
+              <span className="plugento-feedback-stat-label">
+                好评率（共 {formatNumber(feedbackSummary?.total ?? 0)} 条反馈）
+              </span>
+              <span className="plugento-feedback-stat-value">
+                {feedbackSummary?.upRate ?? 0}
+                <span className="plugento-feedback-stat-unit">%</span>
+              </span>
+            </div>
+          </div>
+        </div>
+        <ListPanel title="运行列表" hint="点击「详情」查看步骤瀑布、事件与关联审计日志">
+          <PagedTable<RunAdminView>
+            rowKey="id"
+            columns={runColumns}
+            search={false}
+            options={false}
+            params={{ refreshToken }}
+            request={(params) =>
+              fetchPaged<RunAdminView>('/api/v1/admin/runs', params, [], (msg) => message.error(msg))
+            }
+            scroll={{ x: 1080 }}
+          />
+        </ListPanel>
+      </Flex>
 
       <Drawer
         open={runDetailOpen}
@@ -175,6 +245,15 @@ export default function RunsPage() {
                 </Tag>
               </Descriptions.Item>
               <Descriptions.Item label="会话">#{runTrace.run.sessionId}</Descriptions.Item>
+              <Descriptions.Item label="反馈">
+                {runTrace.run.feedback === 'UP' ? (
+                  <Tag color="green">有帮助</Tag>
+                ) : runTrace.run.feedback === 'DOWN' ? (
+                  <Tag color="red">没帮助</Tag>
+                ) : (
+                  '—'
+                )}
+              </Descriptions.Item>
               <Descriptions.Item label="Prompt tokens">{runTrace.run.promptTokens ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Completion tokens">{runTrace.run.completionTokens ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="开始时间">{formatTime(runTrace.run.startedAt)}</Descriptions.Item>

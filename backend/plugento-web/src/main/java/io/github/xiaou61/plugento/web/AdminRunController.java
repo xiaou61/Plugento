@@ -31,6 +31,12 @@ public class AdminRunController {
         return runAdminApi.list(user.workspaceId(), status, sessionId, new PageQuery(page, size));
     }
 
+    @GetMapping("/feedback-summary")
+    public RunAdminApi.RunFeedbackSummaryView feedbackSummary(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        return runAdminApi.feedbackSummary(user.workspaceId());
+    }
+
     @GetMapping("/{runId}/steps")
     public java.util.List<RunAdminApi.RunStepView> steps(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
