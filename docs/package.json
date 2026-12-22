@@ -1,0 +1,11 @@
+{
+  "name": "plugento-docs",
+  "private": true,
+  "scripts": {
+    "dev:architecture": "pnpm --filter @plugento/docs-architecture dev",
+    "dev:manual": "pnpm --filter @plugento/docs-manual dev",
+    "build": "pnpm -r build",
+    "build:architecture": "pnpm --filter @plugento/docs-architecture build",
+    "build:manual": "pnpm --filter @plugento/docs-manual build"
+  }
+}

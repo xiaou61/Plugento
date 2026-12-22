@@ -25,6 +25,7 @@
 | [ADR-0019](ADR-0019-plugin-page-tool-plugins-only.md) | 插件管理页只展示工具插件并卡片化 | Accepted | 2026-12-21 |
 | [ADR-0020](ADR-0020-mcp-gateway-plugin-contract.md) | MCP 网关接入下的插件契约（插件 = 能力接入包） | Accepted | 2026-12-21 |
 | [ADR-0021](ADR-0021-mcp-gateway-redis-shared-state.md) | MCP 网关多实例共享状态采用可选 Redis 模式 | Accepted | 2026-12-21 |
+| [ADR-0022](ADR-0022-dual-vitepress-docs-sites.md) | 双 VitePress 文档站（技术架构直出 spec + 业务使用手册） | Accepted | 2026-12-22 |
 
 ## 模板
 

@@ -85,6 +85,25 @@ jobs:
         working-directory: mcp-gateway
         run: go test ./...
 
+  docs:
+    name: Docs sites build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: docs/pnpm-lock.yaml
+      - name: Build docs sites
+        working-directory: docs
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
   frontend:
     name: Frontend and SDK checks
     runs-on: ubuntu-latest

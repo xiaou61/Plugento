@@ -1,0 +1,5 @@
+packages:
+  - architecture
+  - manual
+allowBuilds:
+  esbuild: true

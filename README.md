@@ -11,7 +11,7 @@
 [![Go](https://img.shields.io/badge/Go-1.26.2-00add8)](gateway/go.mod)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[演示副本](demo/rc1-walkthrough/README.md) · [设计规范（spec）](spec/README.md) · [插件开发指南](docs/plugin-development.md) · [发布记录](https://github.com/xiaou61/Plugento/releases)
+[技术架构文档](https://xiaou61.github.io/Plugento/) · [业务使用手册](https://xiaou61.github.io/Plugento/manual/) · [演示副本](demo/rc1-walkthrough/README.md) · [设计规范（spec）](spec/README.md) · [插件开发指南](docs/plugin-development.md) · [发布记录](https://github.com/xiaou61/Plugento/releases)
 
 </div>
 
@@ -257,7 +257,7 @@ mcp-gateway/               独立 Go MCP 网关（含 plugento-mock-mcp 联调�
 plugins/                   工具插件：excel（对账）、text-tools（示例）、_template（模板）
 sdk/                       Python / TypeScript / Java 插件 SDK、渠道 SDK、UI SDK、Harness 适配
 docker/agent-runtime/      外部运行底座统一镜像（Claude Code / Codex / Pi ACP 包装）
-docs/                      插件开发指南
+docs/                      VitePress 文档站（architecture 直出 spec、manual 业务使用手册）与插件开发指南
 spec/                      设计与规范真源（product / architecture / api / frontend / agents / extensions / operations / adr）
 demo/rc1-walkthrough/      rc.1 演示副本（剧本、截图、PDF、旁白、实测记录）
 scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest/
@@ -265,7 +265,8 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 文档与设计规范
 
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0021）。
+- **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0022）。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。

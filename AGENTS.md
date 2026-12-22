@@ -22,6 +22,7 @@
    | 架构图/数据流/追踪流程 | `spec/architecture/diagrams/*.svg` |
    | REST/SSE/OTLP 接口、DTO、分页、鉴权、错误码、审计动作 | [spec/api/api.md](spec/api/api.md) |
    | 前端页面/导航/组件库/主题 token/交互 | [spec/frontend/ux.md](spec/frontend/ux.md) |
+   | 业务使用手册页面 | [docs/manual/](docs/manual/)（技术架构站直出 `spec/`，无需单独更新） |
    | Agent/技能/模板/市场/会话绑定 | [spec/agents/agents-and-skills.md](spec/agents/agents-and-skills.md) |
    | 插件 manifest/生命周期/配置/槽位/SDK | [spec/extensions/extensions-and-slots.md](spec/extensions/extensions-and-slots.md) |
    | 审计/脱敏/运行追踪/采样/OTLP/Trace UI | [spec/operations/audit-and-tracing.md](spec/operations/audit-and-tracing.md) |
@@ -70,6 +71,9 @@ cd frontend && pnpm -r build
 
 # TS 插件 SDK 测试
 cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs
+
+# 文档站（两个 VitePress 站点：技术架构直出 spec + 业务使用手册）
+cd docs && pnpm install && pnpm build
 ```
 
 - 测试数据库约定：**不动本机 MySQL 服务**，用服务器上的测试实例（库名以 `_test`/`_e2e` 结尾）；远程测试库共享，**同一时刻只跑一轮**；本机地址会自动派生独占库并清理。详见 [spec/operations/testing-and-delivery.md](spec/operations/testing-and-delivery.md)。
@@ -91,3 +95,4 @@ cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs
 - 架构总览：[spec/architecture/overview.md](spec/architecture/overview.md)
 - ADR 索引：[spec/adr/README.md](spec/adr/README.md)
 - 插件开发指南：[docs/plugin-development.md](docs/plugin-development.md)
+- 文档站：[docs/architecture/](docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](docs/manual/)（业务使用手册）；线上地址 https://xiaou61.github.io/Plugento/ 与 https://xiaou61.github.io/Plugento/manual/
