@@ -1,4 +1,4 @@
-import { api, type AgentTemplate, type PageResult } from '@plugento/core';
+import { api, type AgentTemplate, type AgentUserQuota, type PageResult } from '@plugento/core';
 import type { ExtensionView, ExternalAgentView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
 import type { AgentForm, AgentProfileView } from './types';
 
@@ -36,5 +36,19 @@ export const agentsApi = {
   },
   installTemplate(key: string): Promise<unknown> {
     return api.post(`/api/v1/agent-profiles/templates/${key}/install`);
+  },
+  listUserQuotas(agentId: number): Promise<AgentUserQuota[]> {
+    return api.get<AgentUserQuota[]>(`/api/v1/agent-profiles/${agentId}/user-quotas`);
+  },
+  saveUserQuota(agentId: number, userId: number, input: Omit<AgentUserQuota, 'userId'>): Promise<AgentUserQuota> {
+    return api.put<AgentUserQuota>(`/api/v1/agent-profiles/${agentId}/user-quotas/${userId}`, input);
+  },
+  deleteUserQuota(agentId: number, userId: number): Promise<void> {
+    return api.delete<void>(`/api/v1/agent-profiles/${agentId}/user-quotas/${userId}`);
+  },
+  members(): Promise<Array<{ id: number; username: string; displayName: string }>> {
+    return api
+      .get<PageResult<{ id: number; username: string; displayName: string }>>('/api/v1/members?page=1&size=100')
+      .then((page) => page.items);
   },
 };

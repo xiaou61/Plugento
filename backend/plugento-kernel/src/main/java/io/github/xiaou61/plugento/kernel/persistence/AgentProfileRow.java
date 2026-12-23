@@ -1,6 +1,5 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 
 public class AgentProfileRow {
@@ -16,7 +15,6 @@ public class AgentProfileRow {
     public String skillKeysJson;
     public String pluginKeysJson;
     public String knowledgeBaseKeysJson;
-    public BigDecimal tokenQuotaM;
     public Boolean isDefault;
     public Boolean enabled;
     public Instant createdAt;

@@ -35,7 +35,8 @@
 | [ADR-0029](ADR-0029-agent-output-markdown-rendering.md) | Agent 输出 Markdown 渲染（@ant-design/x-markdown） | Accepted | 2026-12-22 |
 | [ADR-0030](ADR-0030-session-journal-and-context-lifecycle.md) | 会话事件流（journal）、单会话串行排队与上下文生命周期 | Accepted | 2026-12-22 |
 | [ADR-0031](ADR-0031-plugin-runtime-isolation-and-workspace-slots.md) | 插件运行隔离可配置与槽位绑定按工作区生效 | Accepted | 2026-12-23 |
-| [ADR-0032](ADR-0032-agent-monthly-token-quota.md) | 每 Agent 月 Token 限额（单位 M） | Accepted | 2026-12-23 |
+| [ADR-0032](ADR-0032-agent-monthly-token-quota.md) | 每 Agent 月 Token 限额（单位 M） | Superseded by ADR-0033 | 2026-12-23 |
+| [ADR-0033](ADR-0033-multi-window-shared-user-token-quotas.md) | 每 Agent 多窗口共享/用户 Token 配额与单用户覆盖 | Accepted | 2026-12-23 |
 
 ## 模板
 

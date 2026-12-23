@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -70,6 +71,33 @@ public class AgentProfileController {
     public ResponseEntity<Void> delete(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id) {
         agentProfileApi.delete(user.workspaceId(), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/user-quotas")
+    public List<AgentProfileApi.UserQuotaView> listUserQuotas(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        return agentProfileApi.listUserQuotas(user.workspaceId(), id);
+    }
+
+    @AuditAction(action = "agent.quota.user.update", description = "修改用户 Agent Token 额度", targetType = "agent")
+    @PutMapping("/{id}/user-quotas/{userId}")
+    public AgentProfileApi.UserQuotaView saveUserQuota(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @PathVariable long userId,
+            @RequestBody(required = false) AgentProfileApi.UserQuotaInput input) {
+        return agentProfileApi.saveUserQuota(user.workspaceId(), id, userId, input);
+    }
+
+    @AuditAction(action = "agent.quota.user.delete", description = "清除用户 Agent Token 额度", targetType = "agent")
+    @DeleteMapping("/{id}/user-quotas/{userId}")
+    public ResponseEntity<Void> deleteUserQuota(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @PathVariable long userId) {
+        agentProfileApi.deleteUserQuota(user.workspaceId(), id, userId);
         return ResponseEntity.noContent().build();
     }
 }

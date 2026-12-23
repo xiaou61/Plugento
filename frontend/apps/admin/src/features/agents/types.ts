@@ -1,4 +1,4 @@
-import type { Agent } from '@plugento/core';
+import type { Agent, AgentQuota } from '@plugento/core';
 
 export type AgentProfileView = Agent;
 
@@ -11,7 +11,7 @@ export type AgentForm = {
   skillKeys?: string[];
   pluginKeys?: string[];
   knowledgeBaseKeys?: string[];
-  tokenQuotaM?: number | null;
+  quota?: AgentQuota | null;
   isDefault?: boolean;
   enabled?: boolean;
   runtimeKind?: string;

@@ -38,6 +38,8 @@ import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
+import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaRow;
 import io.github.xiaou61.plugento.kernel.persistence.FileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.FileRow;
 import io.github.xiaou61.plugento.kernel.persistence.LlmProfileMapper;
@@ -60,10 +62,12 @@ import io.github.xiaou61.plugento.kernel.tool.ConfirmationGate;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
 import io.github.xiaou61.plugento.kernel.trace.TraceIds;
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -123,6 +127,7 @@ public class ChatService implements ChatApi {
     private final SkillMapper skillMapper;
     private final AgentProfileMapper agentProfileMapper;
     private final LlmProfileMapper llmProfileMapper;
+    private final AgentTokenQuotaMapper agentTokenQuotaMapper;
     private final UsageRecordMapper usageRecordMapper;
     private final ConfirmationGate confirmationGate;
     private final ContextBuilder contextBuilder;
@@ -147,6 +152,7 @@ public class ChatService implements ChatApi {
             SkillMapper skillMapper,
             AgentProfileMapper agentProfileMapper,
             LlmProfileMapper llmProfileMapper,
+            AgentTokenQuotaMapper agentTokenQuotaMapper,
             UsageRecordMapper usageRecordMapper,
             ConfirmationGate confirmationGate,
             ContextBuilder contextBuilder,
@@ -168,6 +174,7 @@ public class ChatService implements ChatApi {
         this.skillMapper = skillMapper;
         this.agentProfileMapper = agentProfileMapper;
         this.llmProfileMapper = llmProfileMapper;
+        this.agentTokenQuotaMapper = agentTokenQuotaMapper;
         this.usageRecordMapper = usageRecordMapper;
         this.confirmationGate = confirmationGate;
         this.contextBuilder = contextBuilder;
@@ -491,7 +498,7 @@ public class ChatService implements ChatApi {
                 throw new IllegalArgumentException("运行底座未启用或不存在：" + agentKind);
             }
         }
-        ensureAgentQuota(workspaceId, agentProfile);
+        ensureAgentQuota(workspaceId, session.userId, agentProfile);
         Instant now = Instant.now();
         RunRow run = new RunRow();
         run.sessionId = sessionId;
@@ -529,7 +536,7 @@ public class ChatService implements ChatApi {
                 throw new IllegalArgumentException("会话正在运行或排队中，请先等待完成或取消");
             }
             AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, session);
-            ensureAgentQuota(workspaceId, agentProfile);
+            ensureAgentQuota(workspaceId, session.userId, agentProfile);
             SessionEventRow lastUser = null;
             for (SessionEventRow event : sessionEventMapper.listBySession(sessionId)) {
                 if ("USER_MESSAGE".equals(event.type)) {
@@ -824,7 +831,7 @@ public class ChatService implements ChatApi {
             }
             AgentProfileRow agentProfile = resolveAgentProfile(session.workspaceId, session);
             try {
-                ensureAgentQuota(session.workspaceId, agentProfile);
+                ensureAgentQuota(session.workspaceId, session.userId, agentProfile);
             } catch (QuotaExceededException e) {
                 finishQueuedQuotaExceeded(session, next, e.getMessage());
                 return;
@@ -833,23 +840,87 @@ public class ChatService implements ChatApi {
         }
     }
 
-    /** Agent 月 Token 限额（M）已用尽时拒绝启动新 Run；已运行中的 Run 允许自然结束。 */
-    private void ensureAgentQuota(long workspaceId, AgentProfileRow agentProfile) {
-        if (agentProfile == null || agentProfile.id == null || agentProfile.tokenQuotaM == null
-                || agentProfile.tokenQuotaM.signum() <= 0) {
+    /**
+     * 检查 Agent 的多窗口配额：共享额度按 Agent 全站累计，用户额度按当前用户累计；
+     * 用户覆盖（scope=USER, user_id>0）替换该用户对应窗口的默认用户额度。任一窗口用尽即拒绝新 Run。
+     */
+    private void ensureAgentQuota(long workspaceId, Long userId, AgentProfileRow agentProfile) {
+        if (agentProfile == null || agentProfile.id == null) {
             return;
         }
+        List<AgentTokenQuotaRow> rows = agentTokenQuotaMapper.listByAgent(workspaceId, agentProfile.id);
+        if (rows.isEmpty()) {
+            return;
+        }
+        long uid = userId == null ? 0L : userId;
+        Map<String, BigDecimal> shared = new HashMap<>();
+        Map<String, BigDecimal> userDefault = new HashMap<>();
+        Map<String, BigDecimal> userOverride = new HashMap<>();
+        for (AgentTokenQuotaRow row : rows) {
+            if (row.limitM == null || row.limitM.signum() <= 0 || row.windowType == null) {
+                continue;
+            }
+            long rowUser = row.userId == null ? 0L : row.userId;
+            if ("SHARED".equals(row.scope) && rowUser == 0L) {
+                shared.put(row.windowType, row.limitM);
+            } else if ("USER".equals(row.scope)) {
+                if (rowUser == 0L) {
+                    userDefault.put(row.windowType, row.limitM);
+                } else if (rowUser == uid) {
+                    userOverride.put(row.windowType, row.limitM);
+                }
+            }
+        }
+        Instant now = Instant.now();
+        String[] windows = {"FIVE_HOUR", "WEEKLY", "MONTHLY"};
+        for (String window : windows) {
+            QuotaRange range = quotaWindowRange(window, now);
+            BigDecimal sharedLimit = shared.get(window);
+            if (sharedLimit != null) {
+                long used = usageRecordMapper.sumTokensByAgentAndRange(
+                        workspaceId, agentProfile.id, range.from(), range.to());
+                checkQuota(agentProfile.name, "共享", window, used, sharedLimit);
+            }
+            BigDecimal userLimit = userOverride.getOrDefault(window, userDefault.get(window));
+            if (userLimit != null && uid > 0L) {
+                long used = usageRecordMapper.sumTokensByAgentAndUserAndRange(
+                        workspaceId, agentProfile.id, uid, range.from(), range.to());
+                checkQuota(agentProfile.name, "用户", window, used, userLimit);
+            }
+        }
+    }
+
+    private record QuotaRange(Instant from, Instant to) {}
+
+    private static QuotaRange quotaWindowRange(String window, Instant now) {
         ZoneId zone = ZoneId.systemDefault();
-        LocalDate firstDay = LocalDate.now(zone).withDayOfMonth(1);
-        Instant from = firstDay.atStartOfDay(zone).toInstant();
-        Instant to = firstDay.plusMonths(1).atStartOfDay(zone).toInstant();
-        long usedTokens = usageRecordMapper.sumTokensByAgentAndRange(
-                workspaceId, agentProfile.id, from, to);
-        BigDecimal quotaTokens = agentProfile.tokenQuotaM.movePointRight(6);
+        return switch (window) {
+            case "FIVE_HOUR" -> new QuotaRange(now.minus(Duration.ofHours(5)), now.plusMillis(1));
+            case "WEEKLY" -> {
+                LocalDate monday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                yield new QuotaRange(monday.atStartOfDay(zone).toInstant(),
+                        monday.plusWeeks(1).atStartOfDay(zone).toInstant());
+            }
+            default -> {
+                LocalDate firstDay = LocalDate.now(zone).withDayOfMonth(1);
+                yield new QuotaRange(firstDay.atStartOfDay(zone).toInstant(),
+                        firstDay.plusMonths(1).atStartOfDay(zone).toInstant());
+            }
+        };
+    }
+
+    private static void checkQuota(String agentName, String scopeLabel, String window, long usedTokens,
+            BigDecimal limitM) {
+        BigDecimal quotaTokens = limitM.movePointRight(6);
         if (BigDecimal.valueOf(usedTokens).compareTo(quotaTokens) >= 0) {
-            throw new QuotaExceededException("Agent「" + agentProfile.name + "」本月 Token 限额已用尽（已用 "
-                    + millionText(usedTokens) + " M / 限额 " + agentProfile.tokenQuotaM.stripTrailingZeros().toPlainString()
-                    + " M），请下月再试或联系管理员调整限额");
+            String windowLabel = switch (window) {
+                case "FIVE_HOUR" -> "5 小时";
+                case "WEEKLY" -> "本周";
+                default -> "本月";
+            };
+            throw new QuotaExceededException("Agent「" + agentName + "」" + windowLabel + scopeLabel
+                    + " Token 限额已用尽（已用 " + millionText(usedTokens) + " M / 限额 "
+                    + limitM.stripTrailingZeros().toPlainString() + " M），请稍后再试或联系管理员调整额度");
         }
     }
 
@@ -860,7 +931,7 @@ public class ChatService implements ChatApi {
     private void finishQueuedQuotaExceeded(SessionRow session, RunRow run, String message) {
         Instant now = Instant.now();
         long sessionId = session.id;
-        String truncated = Texts.truncate(message == null || message.isBlank() ? "Agent 本月 Token 限额已用尽" : message, 2000);
+        String truncated = Texts.truncate(message == null || message.isBlank() ? "Agent Token 限额已用尽" : message, 2000);
         sessionEventMapper.findFirstByRunAndType(run.id, "QUEUED_MESSAGE")
                 .ifPresent(event -> sessionEventMapper.deleteById(event.id));
         appendEvent(sessionId, run.id, 0, "NOTICE", Map.of("kind", "error", "message", truncated), now);

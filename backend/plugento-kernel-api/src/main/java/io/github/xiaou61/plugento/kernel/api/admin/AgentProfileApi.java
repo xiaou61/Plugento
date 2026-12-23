@@ -7,23 +7,32 @@ import java.util.List;
 
 public interface AgentProfileApi {
 
+    /** 每 Agent 的配额视图（单位 M，null=未配置/不限）；分共享与用户默认两套，均支持 5 小时/周/月窗口。 */
+    record AgentQuotaView(BigDecimal sharedFiveHourM, BigDecimal sharedWeeklyM, BigDecimal sharedMonthlyM,
+            BigDecimal userFiveHourM, BigDecimal userWeeklyM, BigDecimal userMonthlyM) {}
+
+    /** 配额更新输入；传 null 表示保持原值，传对象则整体替换 6 个字段（字段 null/0 表示清除该窗口限额）。 */
+    record AgentQuotaInput(BigDecimal sharedFiveHourM, BigDecimal sharedWeeklyM, BigDecimal sharedMonthlyM,
+            BigDecimal userFiveHourM, BigDecimal userWeeklyM, BigDecimal userMonthlyM) {}
+
     record AgentProfileView(long id, String name, String description, String systemPrompt,
             Long modelProfileId, boolean isDefault, boolean enabled, String icon, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
-            List<String> knowledgeBaseKeys, BigDecimal tokenQuotaM) {
+            List<String> knowledgeBaseKeys, AgentQuotaView quota) {
         public AgentProfileView {
             skillKeys = skillKeys == null ? List.of() : List.copyOf(skillKeys);
             runtimeKind = runtimeKind == null || runtimeKind.isBlank() ? "NATIVE" : runtimeKind;
             // pluginKeys / knowledgeBaseKeys 保持可空：null 表示不限制（全部已启用），[] 表示不授予任何
             pluginKeys = pluginKeys == null ? null : List.copyOf(pluginKeys);
             knowledgeBaseKeys = knowledgeBaseKeys == null ? null : List.copyOf(knowledgeBaseKeys);
+            quota = quota == null ? new AgentQuotaView(null, null, null, null, null, null) : quota;
         }
     }
 
     record AgentProfileInput(String name, String description, String systemPrompt,
             Long modelProfileId, Boolean isDefault, Boolean enabled, String icon, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
-            List<String> knowledgeBaseKeys, BigDecimal tokenQuotaM) {}
+            List<String> knowledgeBaseKeys, AgentQuotaInput quota) {}
 
     record AgentTemplate(String key, String name, String icon, String category, String description,
             String systemPrompt, List<String> skillKeys) {
@@ -31,6 +40,11 @@ public interface AgentProfileApi {
             skillKeys = skillKeys == null ? List.of() : List.copyOf(skillKeys);
         }
     }
+
+    /** 单用户配额覆盖（scope=USER, user_id>0），覆盖默认用户额度；未设置的窗口回退到用户默认额度。 */
+    record UserQuotaView(long userId, BigDecimal fiveHourM, BigDecimal weeklyM, BigDecimal monthlyM) {}
+
+    record UserQuotaInput(BigDecimal fiveHourM, BigDecimal weeklyM, BigDecimal monthlyM) {}
 
     PageResult<AgentProfileView> list(long workspaceId, PageQuery query);
 
@@ -47,4 +61,10 @@ public interface AgentProfileApi {
     AgentProfileView update(long workspaceId, long id, AgentProfileInput input);
 
     void delete(long workspaceId, long id);
+
+    List<UserQuotaView> listUserQuotas(long workspaceId, long agentId);
+
+    UserQuotaView saveUserQuota(long workspaceId, long agentId, long userId, UserQuotaInput input);
+
+    void deleteUserQuota(long workspaceId, long agentId, long userId);
 }

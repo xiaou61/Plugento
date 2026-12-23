@@ -1,6 +1,6 @@
 # ADR-0032 · 每 Agent 月 Token 限额（单位 M）
 
-- 状态：Accepted
+- 状态：Superseded by ADR-0033
 - 日期：2026-12-23
 - 相关：[数据模型](../architecture/data-model.md)、[API 规格](../api/api.md)、[前端交互](../frontend/ux.md)、[产品概览](../product/overview.md)
 

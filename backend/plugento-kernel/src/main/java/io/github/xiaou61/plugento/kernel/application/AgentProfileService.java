@@ -8,15 +8,18 @@ import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
+import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaRow;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.regex.Pattern;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -29,6 +32,9 @@ public class AgentProfileService implements AgentProfileApi {
     private static final String NATIVE_RUNTIME = "NATIVE";
     private static final Pattern RUNTIME_KIND_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]*$");
     private static final BigDecimal MAX_TOKEN_QUOTA_M = new BigDecimal("999999999.999");
+    private static final String SCOPE_SHARED = "SHARED";
+    private static final String SCOPE_USER = "USER";
+    private static final String[] WINDOWS = {"FIVE_HOUR", "WEEKLY", "MONTHLY"};
 
     private static final List<AgentTemplate> TEMPLATES = List.of(
             new AgentTemplate("office-assistant", "通用办公助手", "🤖", "通用",
@@ -54,28 +60,36 @@ public class AgentProfileService implements AgentProfileApi {
                     List.of()));
 
     private final AgentProfileMapper mapper;
+    private final AgentTokenQuotaMapper quotaMapper;
 
-    public AgentProfileService(AgentProfileMapper mapper) {
+    public AgentProfileService(AgentProfileMapper mapper, AgentTokenQuotaMapper quotaMapper) {
         this.mapper = mapper;
+        this.quotaMapper = quotaMapper;
     }
 
     @Override
     public PageResult<AgentProfileView> list(long workspaceId, PageQuery query) {
         long total = mapper.countByWorkspace(workspaceId);
+        Map<Long, List<AgentTokenQuotaRow>> quotas = quotaMapper.listByWorkspace(workspaceId).stream()
+                .collect(Collectors.groupingBy(row -> row.agentProfileId));
         List<AgentProfileView> items = mapper.listPageByWorkspace(workspaceId, query.size(), query.offset())
-                .stream().map(this::toView).toList();
+                .stream().map(row -> toView(row, quotas.getOrDefault(row.id, List.of()))).toList();
         return PageResult.of(items, total, query);
     }
 
     @Override
     public List<AgentProfileView> listEnabled(long workspaceId) {
-        return mapper.listEnabledByWorkspace(workspaceId).stream().map(this::toView).toList();
+        Map<Long, List<AgentTokenQuotaRow>> quotas = quotaMapper.listByWorkspace(workspaceId).stream()
+                .collect(Collectors.groupingBy(row -> row.agentProfileId));
+        return mapper.listEnabledByWorkspace(workspaceId).stream()
+                .map(row -> toView(row, quotas.getOrDefault(row.id, List.of()))).toList();
     }
 
     @Override
     public AgentProfileView get(long workspaceId, long id) {
-        return mapper.findById(id, workspaceId).map(this::toView)
+        AgentProfileRow row = mapper.findById(id, workspaceId)
                 .orElseThrow(() -> new NotFoundException("Agent 不存在"));
+        return toView(row, quotaMapper.listByAgent(workspaceId, id));
     }
 
     @Override
@@ -108,8 +122,8 @@ public class AgentProfileService implements AgentProfileApi {
         row.createdAt = now;
         row.updatedAt = now;
         mapper.insert(row);
-        AuditChanges.record(null, snapshot(row));
-        return toView(row);
+        AuditChanges.record(null, snapshot(row, List.of()));
+        return toView(row, List.of());
     }
 
     @Override
@@ -140,14 +154,15 @@ public class AgentProfileService implements AgentProfileApi {
         row.skillKeysJson = serializeSkillKeys(input.skillKeys());
         row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
         row.knowledgeBaseKeysJson = serializePluginKeys(input.knowledgeBaseKeys());
-        row.tokenQuotaM = normalizeTokenQuotaM(input.tokenQuotaM());
         row.isDefault = isDefault;
         row.enabled = input.enabled() == null || input.enabled();
         row.createdAt = now;
         row.updatedAt = now;
         mapper.insert(row);
-        AuditChanges.record(null, snapshot(row));
-        return toView(row);
+        replaceAgentQuota(workspaceId, row.id, input.quota());
+        List<AgentTokenQuotaRow> quotas = quotaMapper.listByAgent(workspaceId, row.id);
+        AuditChanges.record(null, snapshot(row, quotas));
+        return toView(row, quotas);
     }
 
     @Override
@@ -155,7 +170,8 @@ public class AgentProfileService implements AgentProfileApi {
     public AgentProfileView update(long workspaceId, long id, AgentProfileInput input) {
         AgentProfileRow row = mapper.findById(id, workspaceId)
                 .orElseThrow(() -> new NotFoundException("Agent 不存在"));
-        Map<String, Object> before = snapshot(row);
+        List<AgentTokenQuotaRow> beforeQuotas = quotaMapper.listByAgent(workspaceId, id);
+        Map<String, Object> before = snapshot(row, beforeQuotas);
         if (input != null) {
             if (input.name() != null && !input.name().isBlank()) {
                 row.name = input.name().trim();
@@ -187,9 +203,6 @@ public class AgentProfileService implements AgentProfileApi {
             if (input.knowledgeBaseKeys() != null) {
                 row.knowledgeBaseKeysJson = serializePluginKeys(input.knowledgeBaseKeys());
             }
-            if (input.tokenQuotaM() != null) {
-                row.tokenQuotaM = normalizeTokenQuotaM(input.tokenQuotaM());
-            }
             if (input.enabled() != null) {
                 row.enabled = input.enabled();
             }
@@ -202,19 +215,82 @@ public class AgentProfileService implements AgentProfileApi {
         }
         row.updatedAt = Instant.now();
         mapper.update(row);
-        AuditChanges.record(before, snapshot(row));
-        return toView(row);
+        if (input != null && input.quota() != null) {
+            replaceAgentQuota(workspaceId, id, input.quota());
+        }
+        List<AgentTokenQuotaRow> quotas = quotaMapper.listByAgent(workspaceId, id);
+        AuditChanges.record(before, snapshot(row, quotas));
+        return toView(row, quotas);
     }
 
     @Override
     public void delete(long workspaceId, long id) {
         AgentProfileRow row = mapper.findById(id, workspaceId)
                 .orElseThrow(() -> new NotFoundException("Agent 不存在"));
-        Map<String, Object> before = snapshot(row);
+        List<AgentTokenQuotaRow> quotas = quotaMapper.listByAgent(workspaceId, id);
+        Map<String, Object> before = snapshot(row, quotas);
+        quotaMapper.deleteByAgent(workspaceId, id);
         if (mapper.delete(id, workspaceId) == 0) {
             throw new NotFoundException("Agent 不存在");
         }
         AuditChanges.record(before, null);
+    }
+
+    @Override
+    @Transactional
+    public List<UserQuotaView> listUserQuotas(long workspaceId, long agentId) {
+        requireAgent(workspaceId, agentId);
+        Map<Long, BigDecimal[]> grouped = new LinkedHashMap<>();
+        for (AgentTokenQuotaRow row : quotaMapper.listUserOverrides(workspaceId, agentId)) {
+            BigDecimal[] values = grouped.computeIfAbsent(row.userId, key -> new BigDecimal[3]);
+            int index = windowIndex(row.windowType);
+            if (index >= 0) {
+                values[index] = row.limitM;
+            }
+        }
+        List<UserQuotaView> out = new ArrayList<>();
+        for (Map.Entry<Long, BigDecimal[]> entry : grouped.entrySet()) {
+            BigDecimal[] values = entry.getValue();
+            out.add(new UserQuotaView(entry.getKey(), values[0], values[1], values[2]));
+        }
+        return out;
+    }
+
+    @Override
+    @Transactional
+    public UserQuotaView saveUserQuota(long workspaceId, long agentId, long userId, UserQuotaInput input) {
+        requireAgent(workspaceId, agentId);
+        if (userId <= 0) {
+            throw new IllegalArgumentException("用户 ID 不合法");
+        }
+        if (input == null) {
+            throw new IllegalArgumentException("额度配置不能为空");
+        }
+        Map<String, Object> before = userQuotaSnapshot(workspaceId, agentId, userId);
+        quotaMapper.deleteByScopeUser(workspaceId, agentId, SCOPE_USER, userId);
+        Instant now = Instant.now();
+        BigDecimal fiveHourM = normalizeLimitM(input.fiveHourM());
+        BigDecimal weeklyM = normalizeLimitM(input.weeklyM());
+        BigDecimal monthlyM = normalizeLimitM(input.monthlyM());
+        putQuota(workspaceId, agentId, SCOPE_USER, userId, "FIVE_HOUR", fiveHourM, now);
+        putQuota(workspaceId, agentId, SCOPE_USER, userId, "WEEKLY", weeklyM, now);
+        putQuota(workspaceId, agentId, SCOPE_USER, userId, "MONTHLY", monthlyM, now);
+        Map<String, Object> after = userQuotaSnapshot(workspaceId, agentId, userId);
+        if (!before.equals(after)) {
+            AuditChanges.record("userQuota", before, after);
+        }
+        return new UserQuotaView(userId, fiveHourM, weeklyM, monthlyM);
+    }
+
+    @Override
+    @Transactional
+    public void deleteUserQuota(long workspaceId, long agentId, long userId) {
+        requireAgent(workspaceId, agentId);
+        Map<String, Object> before = userQuotaSnapshot(workspaceId, agentId, userId);
+        quotaMapper.deleteByScopeUser(workspaceId, agentId, SCOPE_USER, userId);
+        if (!before.isEmpty()) {
+            AuditChanges.record("userQuota", before, Map.of());
+        }
     }
 
     /** 解析 agent_profiles.skill_keys_json（字符串数组）；历史数据或异常 JSON 视作空组合。 */
@@ -330,30 +406,102 @@ public class AgentProfileService implements AgentProfileApi {
         return category == null || category.isBlank() ? DEFAULT_CATEGORY : category.trim();
     }
 
-    /**
-     * 月 Token 限额（单位 M）：null 在创建时表示不限、在 PATCH 时表示保持原值；0 表示清除限额（不限）。
-     * 存储为 DECIMAL(12,3)，因此最多允许 3 位小数且不能超过上限。
-     */
-    private static BigDecimal normalizeTokenQuotaM(BigDecimal value) {
+    private void requireAgent(long workspaceId, long agentId) {
+        mapper.findById(agentId, workspaceId).orElseThrow(() -> new NotFoundException("Agent 不存在"));
+    }
+
+    /** 额度值（单位 M）：null/0 表示清除该窗口限额，负数/超过 3 位小数/超过上限报错。 */
+    private static BigDecimal normalizeLimitM(BigDecimal value) {
         if (value == null) {
             return null;
         }
         if (value.signum() < 0) {
-            throw new IllegalArgumentException("每月 Token 限额不能为负数");
+            throw new IllegalArgumentException("Token 限额不能为负数");
         }
         if (value.signum() == 0) {
             return null;
         }
         if (value.stripTrailingZeros().scale() > 3) {
-            throw new IllegalArgumentException("每月 Token 限额最多保留 3 位小数（单位 M）");
+            throw new IllegalArgumentException("Token 限额最多保留 3 位小数（单位 M）");
         }
         if (value.compareTo(MAX_TOKEN_QUOTA_M) > 0) {
-            throw new IllegalArgumentException("每月 Token 限额过大（最大 999999999.999 M）");
+            throw new IllegalArgumentException("Token 限额过大（最大 999999999.999 M）");
         }
         return value;
     }
 
-    private static Map<String, Object> snapshot(AgentProfileRow row) {
+    private void replaceAgentQuota(long workspaceId, long agentId, AgentQuotaInput input) {
+        if (input == null) {
+            return;
+        }
+        quotaMapper.deleteByScopeUser(workspaceId, agentId, SCOPE_SHARED, 0);
+        quotaMapper.deleteByScopeUser(workspaceId, agentId, SCOPE_USER, 0);
+        Instant now = Instant.now();
+        putQuota(workspaceId, agentId, SCOPE_SHARED, 0, "FIVE_HOUR", normalizeLimitM(input.sharedFiveHourM()), now);
+        putQuota(workspaceId, agentId, SCOPE_SHARED, 0, "WEEKLY", normalizeLimitM(input.sharedWeeklyM()), now);
+        putQuota(workspaceId, agentId, SCOPE_SHARED, 0, "MONTHLY", normalizeLimitM(input.sharedMonthlyM()), now);
+        putQuota(workspaceId, agentId, SCOPE_USER, 0, "FIVE_HOUR", normalizeLimitM(input.userFiveHourM()), now);
+        putQuota(workspaceId, agentId, SCOPE_USER, 0, "WEEKLY", normalizeLimitM(input.userWeeklyM()), now);
+        putQuota(workspaceId, agentId, SCOPE_USER, 0, "MONTHLY", normalizeLimitM(input.userMonthlyM()), now);
+    }
+
+    private void putQuota(long workspaceId, long agentId, String scope, long userId, String windowType,
+            BigDecimal limitM, Instant now) {
+        if (limitM == null) {
+            return;
+        }
+        AgentTokenQuotaRow row = new AgentTokenQuotaRow();
+        row.workspaceId = workspaceId;
+        row.agentProfileId = agentId;
+        row.scope = scope;
+        row.userId = userId;
+        row.windowType = windowType;
+        row.limitM = limitM;
+        row.createdAt = now;
+        row.updatedAt = now;
+        quotaMapper.upsert(row);
+    }
+
+    private AgentQuotaView toQuotaView(List<AgentTokenQuotaRow> rows) {
+        BigDecimal[] shared = new BigDecimal[3];
+        BigDecimal[] user = new BigDecimal[3];
+        for (AgentTokenQuotaRow row : rows) {
+            if (row.userId == null || row.userId != 0) {
+                continue;
+            }
+            int index = windowIndex(row.windowType);
+            if (index < 0) {
+                continue;
+            }
+            if (SCOPE_SHARED.equals(row.scope)) {
+                shared[index] = row.limitM;
+            } else if (SCOPE_USER.equals(row.scope)) {
+                user[index] = row.limitM;
+            }
+        }
+        return new AgentQuotaView(shared[0], shared[1], shared[2], user[0], user[1], user[2]);
+    }
+
+    private Map<String, Object> userQuotaSnapshot(long workspaceId, long agentId, long userId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (AgentTokenQuotaRow row : quotaMapper.listUserOverrides(workspaceId, agentId)) {
+            if (row.userId != null && row.userId == userId) {
+                out.put(row.windowType, row.limitM);
+            }
+        }
+        return out;
+    }
+
+    private static int windowIndex(String windowType) {
+        for (int i = 0; i < WINDOWS.length; i++) {
+            if (WINDOWS[i].equals(windowType)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static Map<String, Object> snapshot(AgentProfileRow row, List<AgentTokenQuotaRow> quotas) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", row.name);
         map.put("icon", row.icon);
@@ -365,13 +513,24 @@ public class AgentProfileService implements AgentProfileApi {
         map.put("skillKeys", parseSkillKeys(row.skillKeysJson));
         map.put("pluginKeys", parsePluginKeys(row.pluginKeysJson));
         map.put("knowledgeBaseKeys", parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson));
-        map.put("tokenQuotaM", row.tokenQuotaM);
+        map.put("quota", quotaMap(quotas));
         map.put("isDefault", Boolean.TRUE.equals(row.isDefault));
         map.put("enabled", Boolean.TRUE.equals(row.enabled));
         return map;
     }
 
-    private AgentProfileView toView(AgentProfileRow row) {
+    private static Map<String, Object> quotaMap(List<AgentTokenQuotaRow> rows) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (AgentTokenQuotaRow row : rows) {
+            if (row.userId == null || row.userId != 0) {
+                continue;
+            }
+            map.put(row.scope + "." + row.windowType, row.limitM);
+        }
+        return map;
+    }
+
+    private AgentProfileView toView(AgentProfileRow row, List<AgentTokenQuotaRow> quotas) {
         return new AgentProfileView(row.id, row.name, row.description, row.systemPrompt,
                 row.modelProfileId, Boolean.TRUE.equals(row.isDefault), Boolean.TRUE.equals(row.enabled),
                 row.icon == null || row.icon.isBlank() ? DEFAULT_ICON : row.icon,
@@ -380,6 +539,6 @@ public class AgentProfileService implements AgentProfileApi {
                 row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind,
                 parsePluginKeys(row.pluginKeysJson),
                 parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson),
-                row.tokenQuotaM);
+                toQuotaView(quotas));
     }
 }

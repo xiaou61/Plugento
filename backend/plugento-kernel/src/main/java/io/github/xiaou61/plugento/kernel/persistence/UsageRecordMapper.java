@@ -39,6 +39,23 @@ public interface UsageRecordMapper {
             @Param("from") Instant from,
             @Param("to") Instant to);
 
+    /** 指定 Agent + 指定用户在时间区间内的总 Token 用量（prompt + completion）。 */
+    @Select("""
+            SELECT COALESCE(SUM(u.prompt_tokens + u.completion_tokens), 0)
+            FROM usage_records u
+            JOIN runs r ON r.id = u.run_id
+            JOIN sessions s ON s.id = r.session_id
+            WHERE s.workspace_id = #{workspaceId}
+              AND r.agent_profile_id = #{agentProfileId}
+              AND s.user_id = #{userId}
+              AND u.created_at >= #{from} AND u.created_at < #{to}
+            """)
+    long sumTokensByAgentAndUserAndRange(@Param("workspaceId") long workspaceId,
+            @Param("agentProfileId") long agentProfileId,
+            @Param("userId") long userId,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
+
     @Select("SELECT COUNT(*) FROM usage_records WHERE workspace_id = #{workspaceId}")
     long countByWorkspace(@Param("workspaceId") long workspaceId);
 

@@ -24,10 +24,21 @@ import './agents.css';
 
 const AGENT_WIZARD_STEPS = ['基本信息', '能力配置', '确认发布'];
 const AGENT_WIZARD_FIELDS: (keyof AgentForm)[][] = [
-  ['icon', 'name', 'runtimeKind', 'category', 'tokenQuotaM', 'description'],
+  ['icon', 'name', 'runtimeKind', 'category', 'description'],
   ['skillKeys', 'knowledgeBaseKeys', 'systemPrompt'],
   ['isDefault', 'enabled'],
 ];
+
+function quotaValue(value?: number | null) {
+  return value != null && Number(value) > 0 ? `${Number(value)} M` : '不限';
+}
+
+function quotaLine(quota: AgentForm['quota'], scope: 'shared' | 'user') {
+  const q = quota ?? {};
+  return scope === 'shared'
+    ? `5 小时 ${quotaValue(q.sharedFiveHourM)} · 周 ${quotaValue(q.sharedWeeklyM)} · 月 ${quotaValue(q.sharedMonthlyM)}`
+    : `5 小时 ${quotaValue(q.userFiveHourM)} · 周 ${quotaValue(q.userWeeklyM)} · 月 ${quotaValue(q.userMonthlyM)}`;
+}
 
 export function AgentWizardDrawer({
   open,
@@ -73,7 +84,7 @@ export function AgentWizardDrawer({
             isDefault: editingAgent.isDefault,
             enabled: editingAgent.enabled,
             runtimeKind: editingAgent.runtimeKind ?? 'NATIVE',
-            tokenQuotaM: editingAgent.tokenQuotaM ?? undefined,
+            quota: editingAgent.quota ? { ...editingAgent.quota } : {},
           }
         : {
             name: '',
@@ -86,7 +97,7 @@ export function AgentWizardDrawer({
             enabled: true,
             isDefault: false,
             runtimeKind: 'NATIVE',
-            tokenQuotaM: undefined,
+            quota: {},
           },
     [editingAgent, toolPlugins, knowledgeBases],
   );
@@ -135,11 +146,19 @@ export function AgentWizardDrawer({
       await form.validateFields(fields);
       setSaving(true);
       const values = form.getFieldsValue(true) as AgentForm;
+      const quota = values.quota ?? {};
       await onSave({
         ...values,
         systemPrompt: values.systemPrompt ?? '',
-        // 0 表示清除限额（不限）；表单留空也按不限提交
-        tokenQuotaM: values.tokenQuotaM == null ? 0 : Number(values.tokenQuotaM),
+        // 0 表示清除该窗口限额（不限）；表单留空也按不限提交
+        quota: {
+          sharedFiveHourM: quota.sharedFiveHourM ?? 0,
+          sharedWeeklyM: quota.sharedWeeklyM ?? 0,
+          sharedMonthlyM: quota.sharedMonthlyM ?? 0,
+          userFiveHourM: quota.userFiveHourM ?? 0,
+          userWeeklyM: quota.userWeeklyM ?? 0,
+          userMonthlyM: quota.userMonthlyM ?? 0,
+        },
       });
       message.success(editingAgent ? 'Agent 已更新' : 'Agent 已创建');
       onClose();
@@ -150,13 +169,13 @@ export function AgentWizardDrawer({
     }
   }
 
-  const summary = step === 2 ? (form.getFieldsValue() as AgentForm) : null;
+  const summary = step === 2 ? (form.getFieldsValue(true) as AgentForm) : null;
   const isNative = runtimeKind === 'NATIVE';
   const stepHint = [
     '设置图标、名称与运行底座，确定 Agent 的身份。',
     isNative
-      ? '选择需要组合的技能与可用插件，并编写 Agent 的系统提示词。'
-      : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词。',
+      ? '选择需要组合的技能与可用插件，编写系统提示词，并按需配置共享/用户 Token 限额。'
+      : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词；可按需配置 Token 限额。',
     editingAgent ? '确认需要修改的内容后保存。' : '确认以上信息后创建 Agent。',
   ][step];
 
@@ -238,13 +257,7 @@ export function AgentWizardDrawer({
           <Form.Item name="description" label="简介">
             <Input.TextArea rows={3} placeholder="一句话说明这个 Agent 的用途（可选）" />
           </Form.Item>
-          <Form.Item
-            name="tokenQuotaM"
-            label="每月 Token 限额（M）"
-            extra="单位 M（百万 tokens），按自然月统计 prompt + completion 总用量；留空或 0 表示不限，用尽后拒绝新的 Run（运行中的回答允许完成）"
-          >
-            <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="例如 5（表示每月 500 万 tokens）" />
-          </Form.Item>
+
         </div>
 
         <div hidden={step !== 1}>
@@ -311,6 +324,40 @@ export function AgentWizardDrawer({
               message="外部运行底座：该 Agent 将在 Docker 云端沙箱中运行对应底座，不使用技能组合与系统提示词。"
             />
           )}
+          <div className="plugento-agent-quota-section">
+            <Typography.Text strong>Token 限额（单位 M = 百万 tokens，最多 3 位小数）</Typography.Text>
+            <Typography.Paragraph type="secondary" className="plugento-agent-quota-hint">
+              留空或 0 表示不限。共享额度按该 Agent 所有用户合计；每用户默认额度按单个用户合计；任一窗口用尽即拒绝新的 Run（运行中的回答允许完成）。5 小时为滚动窗口，周为自然周（周一起算），月为自然月。
+            </Typography.Paragraph>
+            <div className="plugento-agent-quota-block">
+              <Typography.Text strong>全站共享额度（所有用户共用）</Typography.Text>
+              <Flex gap={12} wrap>
+                <Form.Item name={['quota', 'sharedFiveHourM']} label="5 小时（M）">
+                  <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
+                </Form.Item>
+                <Form.Item name={['quota', 'sharedWeeklyM']} label="周（M）">
+                  <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
+                </Form.Item>
+                <Form.Item name={['quota', 'sharedMonthlyM']} label="月（M）">
+                  <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
+                </Form.Item>
+              </Flex>
+            </div>
+            <div className="plugento-agent-quota-block">
+              <Typography.Text strong>每用户默认额度（每个用户各自计算）</Typography.Text>
+              <Flex gap={12} wrap>
+                <Form.Item name={['quota', 'userFiveHourM']} label="5 小时（M）">
+                  <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
+                </Form.Item>
+                <Form.Item name={['quota', 'userWeeklyM']} label="周（M）">
+                  <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
+                </Form.Item>
+                <Form.Item name={['quota', 'userMonthlyM']} label="月（M）">
+                  <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
+                </Form.Item>
+              </Flex>
+            </div>
+          </div>
         </div>
 
         <div hidden={step !== 2}>
@@ -337,12 +384,9 @@ export function AgentWizardDrawer({
                 <Typography.Paragraph style={{ margin: '12px 0 0' }}>{summary.description}</Typography.Paragraph>
               )}
               <div className="plugento-agent-wizard-summary-row">
-                <span className="plugento-agent-wizard-summary-label">每月 Token 限额</span>
-                {summary.tokenQuotaM != null && Number(summary.tokenQuotaM) > 0 ? (
-                  <Tag color="gold">{Number(summary.tokenQuotaM)} M / 月</Tag>
-                ) : (
-                  <span className="plugento-muted">不限</span>
-                )}
+                <span className="plugento-agent-wizard-summary-label">Token 限额（M）</span>
+                <div className="plugento-agent-quota-summary">共享：{quotaLine(summary.quota, 'shared')}</div>
+                <div className="plugento-agent-quota-summary">用户默认：{quotaLine(summary.quota, 'user')}</div>
               </div>
               {isNative && (
                 <>

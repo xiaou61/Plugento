@@ -53,6 +53,22 @@ export type Skill = {
   description: string;
 };
 
+export type AgentQuota = {
+  sharedFiveHourM?: number | null;
+  sharedWeeklyM?: number | null;
+  sharedMonthlyM?: number | null;
+  userFiveHourM?: number | null;
+  userWeeklyM?: number | null;
+  userMonthlyM?: number | null;
+};
+
+export type AgentUserQuota = {
+  userId: number;
+  fiveHourM?: number | null;
+  weeklyM?: number | null;
+  monthlyM?: number | null;
+};
+
 export type Agent = {
   id: number;
   kind?: 'NATIVE' | 'EXTERNAL';
@@ -69,8 +85,8 @@ export type Agent = {
   skillKeys: string[];
   pluginKeys?: string[] | null;
   knowledgeBaseKeys?: string[] | null;
-  /** 每月 Token 限额（单位 M，百万 tokens）；null/0 表示不限 */
-  tokenQuotaM?: number | null;
+  /** 多窗口 Token 限额（单位 M，百万 tokens）；null/0 表示不限 */
+  quota?: AgentQuota | null;
   protocol?: string | null;
   permissionMode?: string | null;
   sandboxMode?: string | null;

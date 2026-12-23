@@ -16,16 +16,49 @@ import {
   StarOutlined,
   Tag,
   PlusOutlined,
+  TeamOutlined,
 } from '@plugento/ui';
 import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
 import { SectionHead } from '../../shared/ui';
+import { AgentUserQuotaModal } from './AgentUserQuotaModal';
 import { AgentWizardDrawer } from './AgentWizardDrawer';
 import { agentsApi } from './api';
 import type { AgentForm, AgentProfileView } from './types';
 
 const NO_PLUGINS: ExtensionView[] = [];
+
+function quotaValueLabel(value?: number | null) {
+  return value != null && Number(value) > 0 ? `${Number(value)} M` : null;
+}
+
+function quotaTags(quota: AgentProfileView['quota'], scope: 'shared' | 'user') {
+  const q = quota ?? {};
+  const items: Array<[string, number | null | undefined]> =
+    scope === 'shared'
+      ? [
+          ['5 小时', q.sharedFiveHourM],
+          ['周', q.sharedWeeklyM],
+          ['月', q.sharedMonthlyM],
+        ]
+      : [
+          ['5 小时', q.userFiveHourM],
+          ['周', q.userWeeklyM],
+          ['月', q.userMonthlyM],
+        ];
+  const configured = items.filter(([, value]) => quotaValueLabel(value) != null);
+  if (configured.length === 0) return <span className="plugento-muted">不限</span>;
+  return (
+    <Space wrap size={4}>
+      {configured.map(([label, value]) => (
+        <Tag key={String(label)} color="gold">
+          {label} {quotaValueLabel(value)}
+        </Tag>
+      ))}
+    </Space>
+  );
+}
 
 export default function AgentsPage() {
   const { message } = AntApp.useApp();
@@ -42,6 +75,7 @@ export default function AgentsPage() {
   const [externalRuntimes, setExternalRuntimes] = useState<ExternalAgentView[]>([]);
   const [agentWizardOpen, setAgentWizardOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfileView | null>(null);
+  const [quotaAgent, setQuotaAgent] = useState<AgentProfileView | null>(null);
 
   const reload = () => {
     setReloadKey((key) => key + 1);
@@ -216,12 +250,12 @@ export default function AgentsPage() {
                   <div className="plugento-market-body">
                     <div className="plugento-market-desc">{agent.description || '暂无简介'}</div>
                     <div className="plugento-market-meta">
-                      <span className="plugento-market-label">Token 限额</span>
-                      {agent.tokenQuotaM != null && Number(agent.tokenQuotaM) > 0 ? (
-                        <Tag color="gold">{Number(agent.tokenQuotaM)} M / 月</Tag>
-                      ) : (
-                        <span className="plugento-muted">不限</span>
-                      )}
+                      <span className="plugento-market-label">共享额度</span>
+                      {quotaTags(agent.quota, 'shared')}
+                    </div>
+                    <div className="plugento-market-meta">
+                      <span className="plugento-market-label">用户默认额度</span>
+                      {quotaTags(agent.quota, 'user')}
                     </div>
                     <div className="plugento-market-meta">
                       <span className="plugento-market-label">技能组合</span>
@@ -294,6 +328,9 @@ export default function AgentsPage() {
                           }}
                         >
                           编辑
+                        </Button>
+                        <Button size="small" icon={<TeamOutlined />} onClick={() => setQuotaAgent(agent)}>
+                          用户额度
                         </Button>
                         {!agent.isDefault && (
                           <Button size="small" icon={<StarOutlined />} onClick={() => void setDefaultAgent(agent)}>
@@ -368,6 +405,12 @@ export default function AgentsPage() {
           })}
         </Row>
       </section>
+
+      <AgentUserQuotaModal
+        open={quotaAgent != null}
+        agent={quotaAgent}
+        onClose={() => setQuotaAgent(null)}
+      />
 
       <AgentWizardDrawer
         key={editingAgent?.id ?? 'new-agent'}

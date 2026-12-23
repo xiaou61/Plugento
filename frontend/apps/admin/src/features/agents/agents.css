@@ -43,3 +43,34 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Agent 多窗口 Token 限额 */
+.plugento-agent-quota-section {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--pl-border-soft);
+}
+
+.plugento-agent-quota-hint {
+  margin: 6px 0 12px;
+  font-size: 12px;
+}
+
+.plugento-agent-quota-block {
+  margin-top: 12px;
+}
+
+.plugento-agent-quota-block .ant-form-item {
+  flex: 1 1 140px;
+  margin-bottom: 12px;
+}
+
+.plugento-agent-quota-summary {
+  color: var(--pl-ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.plugento-user-quota-table {
+  margin-top: 16px;
+}
