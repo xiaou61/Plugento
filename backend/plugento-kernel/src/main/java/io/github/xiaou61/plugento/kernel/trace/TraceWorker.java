@@ -44,6 +44,7 @@ public class TraceWorker implements ApplicationRunner {
     private void loop() {
         long nextReclaimAt = System.currentTimeMillis();
         List<TraceTransport.QueuedMessage> pending = List.of();
+        int writeAttempts = 0;
         while (running) {
             try {
                 if (pending.isEmpty() && System.currentTimeMillis() >= nextReclaimAt) {
@@ -70,12 +71,28 @@ public class TraceWorker implements ApplicationRunner {
                 transport.ack(pending);
                 writtenMessages.addAndGet(pending.size());
                 pending = List.of();
+                writeAttempts = 0;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
             } catch (RuntimeException e) {
                 failedBatches.incrementAndGet();
-                log.warn("Trace 批量写入失败，1s 后重试：{}", e.getMessage());
+                writeAttempts++;
+                if (!pending.isEmpty() && writeAttempts >= properties.getMaxWriteRetries()) {
+                    // 毒丸批次不能无限重试占住队列：达到上限后确认丢弃，后续批次继续消费
+                    log.error("Trace 批量写入连续失败 {} 次，丢弃本批 {} 条消息：{}",
+                            writeAttempts, pending.size(), e.getMessage());
+                    try {
+                        transport.ack(pending);
+                    } catch (RuntimeException ackError) {
+                        log.debug("Trace 毒丸批次 ack 失败：{}", ackError.getMessage());
+                    }
+                    pending = List.of();
+                    writeAttempts = 0;
+                } else {
+                    log.warn("Trace 批量写入失败，1s 后重试（第 {}/{} 次）：{}",
+                            writeAttempts, properties.getMaxWriteRetries(), e.getMessage());
+                }
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException interrupted) {

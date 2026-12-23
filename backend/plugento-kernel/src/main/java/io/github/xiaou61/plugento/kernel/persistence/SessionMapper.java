@@ -45,22 +45,22 @@ public interface SessionMapper {
             @Param("limit") int limit, @Param("offset") long offset);
 
     @Select("""
-            SELECT COUNT(DISTINCT s.id) FROM sessions s
-            LEFT JOIN messages m ON m.session_id = s.id
-            LEFT JOIN session_events e ON e.session_id = s.id
+            SELECT COUNT(*) FROM sessions s
             WHERE s.workspace_id = #{workspaceId} AND s.user_id = #{userId}
-              AND (LOCATE(#{q}, s.title) > 0 OR LOCATE(#{q}, m.content) > 0 OR LOCATE(#{q}, e.payload_json) > 0)
+              AND (LOCATE(#{q}, s.title) > 0
+                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND LOCATE(#{q}, m.content) > 0)
+                   OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id AND LOCATE(#{q}, e.payload_json) > 0))
             """)
     long countSearch(@Param("workspaceId") long workspaceId, @Param("userId") long userId, @Param("q") String q);
 
     @Select("""
-            SELECT DISTINCT s.id, s.workspace_id, s.user_id, s.agent_profile_id, s.agent_kind, s.external_runtime_id,
+            SELECT s.id, s.workspace_id, s.user_id, s.agent_profile_id, s.agent_kind, s.external_runtime_id,
                    s.title, s.context_clear_message_id, s.created_at, s.updated_at
             FROM sessions s
-            LEFT JOIN messages m ON m.session_id = s.id
-            LEFT JOIN session_events e ON e.session_id = s.id
             WHERE s.workspace_id = #{workspaceId} AND s.user_id = #{userId}
-              AND (LOCATE(#{q}, s.title) > 0 OR LOCATE(#{q}, m.content) > 0 OR LOCATE(#{q}, e.payload_json) > 0)
+              AND (LOCATE(#{q}, s.title) > 0
+                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND LOCATE(#{q}, m.content) > 0)
+                   OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id AND LOCATE(#{q}, e.payload_json) > 0))
             ORDER BY s.updated_at DESC, s.id DESC LIMIT #{limit} OFFSET #{offset}
             """)
     List<SessionRow> searchPage(@Param("workspaceId") long workspaceId, @Param("userId") long userId,

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
 | `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
-| `plugento-kernel` | `TraceWorkerReclaimTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库 |
+| `plugento-kernel` | `TraceWorkerReclaimTest`（1）、`TraceWorkerPoisonBatchTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库；毒丸批次达到最大重试次数后 ack 丢弃并继续消费 |
 | `plugento-kernel` | `ContextBudgetTest`（3）、`WebhookRateLimiterTest`（2） | 上下文 80% 预算裁剪历史/截断最新消息/TokenEstimates；Webhook 固定窗口限流 |
 | `plugento-builtin-harness` | `AcpHarnessEngineTest`、`DefaultHarnessEngineTrimTest`（2） | ACP 外部 Harness 适配；每步模型调用前消息裁剪与工具调用对保留 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |

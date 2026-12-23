@@ -38,10 +38,13 @@ public class AggregateToolProvider implements ToolProvider {
 
     @Override
     public ToolResult invoke(String toolName, String argumentsJson, ToolInvocationContext context) {
-        return toolRegistry.resolve(toolName)
-                .map(resolved -> context == null
-                        ? resolved.registration().provider().invoke(toolName, argumentsJson)
-                        : resolved.registration().provider().invoke(toolName, argumentsJson, context))
+        var resolved = context == null
+                ? toolRegistry.resolve(toolName)
+                : toolRegistry.resolve(toolName, context.workspaceId());
+        return resolved
+                .map(found -> context == null
+                        ? found.registration().provider().invoke(toolName, argumentsJson)
+                        : found.registration().provider().invoke(toolName, argumentsJson, context))
                 .orElseGet(() -> new ToolResult(null, "未知工具：" + toolName, true, List.of()));
     }
 }

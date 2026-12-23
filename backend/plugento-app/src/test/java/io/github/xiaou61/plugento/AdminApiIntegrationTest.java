@@ -96,14 +96,17 @@ class AdminApiIntegrationTest {
                     Map.of("enabled", false), adminToken);
             assertThat(disabled.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(disabled.body()).get("enabled").asBoolean()).isFalse();
-            List<ToolDescriptor> toolsWhileDisabled = toolRegistry.listDescriptors();
+            List<ToolDescriptor> toolsWhileDisabled = toolRegistry.listDescriptors(1L, null);
             assertThat(toolsWhileDisabled.stream().map(ToolDescriptor::name)).doesNotContain("excel__diff_tables");
+            // 启停按工作区隔离：工作区 1 停用 excel 不影响工作区 2
+            assertThat(toolRegistry.listDescriptors(2L, null).stream().map(ToolDescriptor::name))
+                    .contains("excel__diff_tables");
         } finally {
             HttpResponse<String> enabled = send("PATCH", "/api/v1/extensions/excel",
                     Map.of("enabled", true), adminToken);
             assertThat(enabled.statusCode()).isEqualTo(200);
         }
-        assertThat(toolRegistry.listDescriptors().stream().map(ToolDescriptor::name))
+        assertThat(toolRegistry.listDescriptors(1L, null).stream().map(ToolDescriptor::name))
                 .contains("excel__diff_tables");
 
         // 1.1 上传 zip 安装插件、升级与回滚

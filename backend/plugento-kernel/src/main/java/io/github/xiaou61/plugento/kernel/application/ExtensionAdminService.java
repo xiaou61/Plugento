@@ -6,7 +6,6 @@ import io.github.xiaou61.plugento.kernel.api.admin.ExtensionView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
-import io.github.xiaou61.plugento.kernel.api.extension.ExtensionKind;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionManifest;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpHost;
@@ -93,9 +92,6 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         after.put("extensionId", extensionId);
         after.put("enabled", enabled);
         AuditChanges.record("enabled", before, after);
-        if (manifest.kind() == ExtensionKind.TOOL_PLUGIN) {
-            toolRegistry.setEnabled(extensionId, enabled);
-        }
         return toView(manifest, row);
     }
 

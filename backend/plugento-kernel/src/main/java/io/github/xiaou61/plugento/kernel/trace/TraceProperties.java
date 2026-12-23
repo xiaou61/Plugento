@@ -22,6 +22,7 @@ public class TraceProperties {
     private long flushIntervalMs = 200;
     private long pollTimeoutMs = 200;
     private long pendingReclaimIntervalMs = 30000;
+    private int maxWriteRetries = 3;
     private int rawRetentionDays = 7;
     private int spanRetentionDays = 30;
     private int runRetentionDays = 90;
@@ -142,6 +143,14 @@ public class TraceProperties {
 
     public void setPendingReclaimIntervalMs(long pendingReclaimIntervalMs) {
         this.pendingReclaimIntervalMs = pendingReclaimIntervalMs;
+    }
+
+    public int getMaxWriteRetries() {
+        return maxWriteRetries;
+    }
+
+    public void setMaxWriteRetries(int maxWriteRetries) {
+        this.maxWriteRetries = Math.max(1, maxWriteRetries);
     }
 
     public int getRawRetentionDays() {

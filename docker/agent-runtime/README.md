@@ -11,7 +11,7 @@ docker build -t plugento-agent-runtime:latest \
   docker/agent-runtime
 ```
 
-国内环境可把 `NODE_IMAGE` 换成可用镜像源（如 `docker.m.daocloud.io/library/node:22-bookworm-slim`）、`NPM_REGISTRY` 换成 `https://registry.npmmirror.com`；如构建环境访问 Debian 源较慢，可按需替换 apt 源。
+国内环境可把 `NODE_IMAGE` 换成可用镜像源（如 `docker.m.daocloud.io/library/node:22-bookworm-slim`）、`NPM_REGISTRY` 换成 `https://registry.npmmirror.com`；如构建环境访问 Debian 源较慢，可按需替换 apt 源。镜像内 5 个 npm 依赖默认锁定到 Dockerfile 中的 `*_VERSION` ARG，需要升级时显式覆盖对应构建参数。
 
 ## 运行底座约定（在管理端「运行底座」页配置）
 

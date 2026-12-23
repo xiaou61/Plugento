@@ -4,11 +4,12 @@ import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.tool.ModuleToolProvider;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
+import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationMapper;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +26,11 @@ public class ToolRegistry {
     public record Resolved(Registration registration, ToolDescriptor descriptor) {}
 
     private final List<Registration> registrations = new CopyOnWriteArrayList<>();
-    private final Set<String> disabled = ConcurrentHashMap.newKeySet();
+    private final ExtensionInstallationMapper installationMapper;
+
+    public ToolRegistry(ExtensionInstallationMapper installationMapper) {
+        this.installationMapper = installationMapper;
+    }
 
     public void register(String extensionId, TrustLevel trustLevel, ToolProvider provider) {
         registrations.removeIf(reg -> {
@@ -36,7 +41,6 @@ public class ToolRegistry {
             return false;
         });
         registrations.add(new Registration(extensionId, trustLevel, provider));
-        disabled.remove(extensionId);
     }
 
     public void unregister(String extensionId) {
@@ -47,7 +51,6 @@ public class ToolRegistry {
             }
             return false;
         });
-        disabled.remove(extensionId);
     }
 
     /** 扩展配置保存后重置对应提供者，让懒启动的插件进程按新环境变量重连。 */
@@ -67,25 +70,10 @@ public class ToolRegistry {
         }
     }
 
-    public void setEnabled(String extensionId, boolean enabled) {
-        if (enabled) {
-            disabled.remove(extensionId);
-        } else {
-            disabled.add(extensionId);
-        }
-    }
-
-    public boolean isEnabled(String extensionId) {
-        return !disabled.contains(extensionId);
-    }
-
-    /** 全部已启用工具（不按工作区功能开关/Agent 授权过滤，供管理端与测试展示）。 */
+    /** 全部已注册工具（不按工作区启用状态/功能开关/Agent 授权过滤，供管理端与测试展示）。 */
     public List<ToolDescriptor> listDescriptors() {
         List<ToolDescriptor> out = new ArrayList<>();
         for (Registration registration : registrations) {
-            if (disabled.contains(registration.extensionId())) {
-                continue;
-            }
             out.addAll(descriptorsOf(registration, null));
         }
         return out;
@@ -94,8 +82,10 @@ public class ToolRegistry {
     /** 指定工作区与 Agent 可用插件范围下，模型可见的工具集合（模块工具按运行时开关与自身授权规则过滤）。 */
     public List<ToolDescriptor> listDescriptors(long workspaceId, List<String> allowedPlugins) {
         List<ToolDescriptor> out = new ArrayList<>();
+        Map<String, Boolean> enabled = enabledByWorkspace(workspaceId);
         for (Registration registration : registrations) {
-            if (disabled.contains(registration.extensionId()) || !isAvailable(registration, workspaceId)) {
+            if (!isEnabled(registration.extensionId(), enabled)
+                    || !isAvailable(registration, workspaceId)) {
                 continue;
             }
             if (requiresPluginGrant(registration) && allowedPlugins != null
@@ -132,6 +122,25 @@ public class ToolRegistry {
         return true;
     }
 
+    /** 启用状态按工作区安装记录生效；尚未写入安装记录的工作区沿用默认启用。 */
+    private Map<String, Boolean> enabledByWorkspace(long workspaceId) {
+        Map<String, Boolean> out = new HashMap<>();
+        for (var row : installationMapper.listByWorkspace(workspaceId)) {
+            out.put(row.extensionId, row.enabled == null || row.enabled);
+        }
+        return out;
+    }
+
+    private boolean isEnabled(String extensionId, long workspaceId) {
+        return installationMapper.find(workspaceId, extensionId)
+                .map(row -> row.enabled == null || row.enabled)
+                .orElse(true);
+    }
+
+    private static boolean isEnabled(String extensionId, Map<String, Boolean> enabledByWorkspace) {
+        return enabledByWorkspace.getOrDefault(extensionId, true);
+    }
+
     private static boolean isAvailable(Registration registration, long workspaceId) {
         if (registration.provider() instanceof ModuleToolProvider moduleProvider) {
             try {
@@ -156,14 +165,14 @@ public class ToolRegistry {
             return Optional.empty();
         }
         for (Registration registration : registrations) {
-            if (disabled.contains(registration.extensionId())) {
-                continue;
-            }
             if (workspaceId != null && !isAvailable(registration, workspaceId)) {
                 continue;
             }
             boolean moduleTool = registration.provider() instanceof ModuleToolProvider;
             if (!moduleTool && !toolName.startsWith(registration.extensionId() + "__")) {
+                continue;
+            }
+            if (workspaceId != null && !isEnabled(registration.extensionId(), workspaceId)) {
                 continue;
             }
             try {

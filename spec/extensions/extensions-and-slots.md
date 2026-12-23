@@ -67,7 +67,7 @@
 1. **发现/加载**：启动扫描 `plugins/`（`PLUGENTO_EXTENSIONS_DIR`）与安装目录（`PLUGENTO_EXTENSIONS_INSTALL_DIR`，默认 `data/extensions`），登记 manifest、技能与工具提供者；注册 `extension_installations`。
 2. **zip 安装**：`POST /api/v1/extensions/install`（multipart zip，≤20MB，防 zip-slip/路径逃逸、校验必须含单一插件清单与 id 匹配）；解压到安装目录；当前版本归档到 `.versions/<pluginId>/<safeVersion>-<millis>`；更新/插入 `extension_installations` 与 `extension_install_versions`（`clearActive` 后插入 active）；注册工具与技能。审计 `extension.install`。
 3. **配置**：`GET/PUT /api/v1/extensions/{id}/config`。secret 字段用 `SecretBox`（AES-256-GCM，`enc:v1:` 前缀）存入 `extension_configs.value_enc`（`GLOBAL` 模式存 `extension_global_configs`），接口只回显非 secret 值和 `configuredSecrets`；secret 留空表示保持原值。审计 `extension.config.update` 且脱敏。运行隔离切换接口 `PUT /api/v1/extensions/{id}/runtime-isolation`，审计 `extension.runtime-isolation`。
-4. **启停**：`PATCH /api/v1/extensions/{id} {enabled}` → `extension_installations.enabled` + `ToolRegistry.setEnabled`；停用工具不参与模型可见列表。审计 `extension.update`。
+4. **启停（按工作区隔离）**：`PATCH /api/v1/extensions/{id} {enabled}` 只更新当前工作区的 `extension_installations.enabled`；`ToolRegistry` 按 `workspaceId` 读取安装记录判断启用状态（尚未写入记录的工作区默认启用），停用工具只从该工作区的模型可见列表与调用解析中移除，不影响其他工作区，服务重启后仍保持。审计 `extension.update`。
 5. **版本历史与回滚**：`GET /extensions/{id}/versions`；`POST /versions/{version}/rollback` 校验归档在 `.versions` 内且 manifest id 一致，覆盖运行目录并切 active。审计 `extension.rollback`。
 6. **日志/健康**：`GET /extensions/{id}/logs?tail=200`、`GET /extensions/{id}/health` 供管理端抽屉展示运行状态、连接状态、lastError、stderr 日志。
 7. **卸载**：`DELETE /api/v1/extensions/{id}` 仅允许卸载非内置、非目录扫描加载的管理端安装插件；其他 workspace 仍有该扩展的安装记录时返回 400，否则删除本 workspace 的安装记录/配置/版本归档、注销工具并清理安装目录（同 id 目录插件重新加载）。审计 `extension.uninstall`。
