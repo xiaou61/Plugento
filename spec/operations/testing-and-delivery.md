@@ -52,6 +52,7 @@
 - `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏/合计 ≤950 KB、单 chunk ≤420 KB；工作台：首屏 ≤480 KB、单 chunk ≤480 KB、含懒加载合计 ≤1600 KB），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
+- `cd tools/mock-oidc && go test ./...`：Mock OIDC 身份提供方测试（discovery、authorize + PKCE S256、token 换码、RS256 id_token/JWKS 验签与 userinfo）；联调/演示时可用它代替真实 OIDC IdP，但不替代真实 IdP 兼容性验证。
 - `cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs`：TS 插件 SDK 单测。
 - `python -m py_compile sdk/plugin-sdk-python/plugento_sdk.py sdk/channel-sdk/channel_sdk.py plugins/excel/server.py plugins/text-tools/server.py`：Python 插件/SDK 语法检查。
 - `javac -d <out> sdk/plugin-sdk-java/src/main/java/io/github/xiaou61/plugento/pluginsdk/*.java`：Java 插件 SDK 编译检查。
