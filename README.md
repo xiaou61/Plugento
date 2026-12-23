@@ -53,6 +53,7 @@
 ### 工作台与多 Agent
 
 - **多 Agent 与技能市场**：工作区可维护多个 Agent（三步向导、图标上传、模板市场），每个 Agent 可组合多个技能、限定可用插件（`plugin_keys`）并绑定知识库（`knowledgeBaseKeys`）；示例内置 5 个 Agent 模板与 5 个技能模板。
+- **Agent Token 配额（rc.2）**：支持按 5 小时（滚动）/周（自然周）/月（自然月）配置 Token 上限（单位 M）；可设全站共享额度与每用户默认额度，并支持在「用户额度」弹窗为单个用户单独提额或调整；任一窗口用尽拒绝新 Run，已运行中的回答允许完成。
 - **流式会话与过程可见**：SSE 流式返回文本，工具调用以步骤卡片实时展示（入参/结果/耗时），写操作前弹出确认卡，产物在右侧下载；助手消息展示可点击的知识引用标签，点击打开「引用来源」抽屉；会话纪要卡片可手动刷新，顶栏「记忆」抽屉管理工作区共享/个人长期记忆。
 - **文件与产物**：上传 Excel/CSV 等附件，插件产出文件经 `ArtifactCollector` 登记并可下载。
 - **上下文预算**：按 Agent 模型的 `context_window` 80% 统一裁剪历史，对知识块（≤25% 窗口）、记忆（≤10% 窗口）与每步工具结果分别限预算，长会话与多轮工具调用不撑爆上下文窗口。
@@ -291,7 +292,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0027）。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0033）。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
@@ -305,9 +306,10 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.2`**（开发中，发布前需完成真实环境验证）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.2`**（rc.2 封版候选，已完成真实环境主链路验证）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
-- rc.2 新增：企业身份联合（OIDC / 企业微信）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定、Webhook 单触发器限流覆盖、插件子进程环境变量白名单、双 VitePress 文档站。
+- rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
+- 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费等。
 
 ## 贡献与许可

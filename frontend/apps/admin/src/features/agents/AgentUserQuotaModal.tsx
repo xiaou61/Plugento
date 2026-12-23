@@ -53,10 +53,7 @@ export function AgentUserQuotaModal({
   const [saving, setSaving] = useState(false);
 
   const load = async (agentId: number) => {
-    const [quotaList, memberList] = await Promise.all([
-      agentsApi.listUserQuotas(agentId),
-      agentsApi.members(),
-    ]);
+    const [quotaList, memberList] = await Promise.all([agentsApi.listUserQuotas(agentId), agentsApi.members()]);
     setOverrides(quotaList);
     setMembers(memberList);
   };

@@ -406,11 +406,7 @@ export default function AgentsPage() {
         </Row>
       </section>
 
-      <AgentUserQuotaModal
-        open={quotaAgent != null}
-        agent={quotaAgent}
-        onClose={() => setQuotaAgent(null)}
-      />
+      <AgentUserQuotaModal open={quotaAgent != null} agent={quotaAgent} onClose={() => setQuotaAgent(null)} />
 
       <AgentWizardDrawer
         key={editingAgent?.id ?? 'new-agent'}

@@ -257,7 +257,6 @@ export function AgentWizardDrawer({
           <Form.Item name="description" label="简介">
             <Input.TextArea rows={3} placeholder="一句话说明这个 Agent 的用途（可选）" />
           </Form.Item>
-
         </div>
 
         <div hidden={step !== 1}>
@@ -327,7 +326,8 @@ export function AgentWizardDrawer({
           <div className="plugento-agent-quota-section">
             <Typography.Text strong>Token 限额（单位 M = 百万 tokens，最多 3 位小数）</Typography.Text>
             <Typography.Paragraph type="secondary" className="plugento-agent-quota-hint">
-              留空或 0 表示不限。共享额度按该 Agent 所有用户合计；每用户默认额度按单个用户合计；任一窗口用尽即拒绝新的 Run（运行中的回答允许完成）。5 小时为滚动窗口，周为自然周（周一起算），月为自然月。
+              留空或 0 表示不限。共享额度按该 Agent 所有用户合计；每用户默认额度按单个用户合计；任一窗口用尽即拒绝新的
+              Run（运行中的回答允许完成）。5 小时为滚动窗口，周为自然周（周一起算），月为自然月。
             </Typography.Paragraph>
             <div className="plugento-agent-quota-block">
               <Typography.Text strong>全站共享额度（所有用户共用）</Typography.Text>

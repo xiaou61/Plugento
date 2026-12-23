@@ -80,13 +80,7 @@ export function ChatHeader({
             >
               压缩上下文
             </Button>
-            <Button
-              size="small"
-              type="text"
-              loading={contextBusy}
-              disabled={contextDisabled}
-              onClick={onForkSession}
-            >
+            <Button size="small" type="text" loading={contextBusy} disabled={contextDisabled} onClick={onForkSession}>
               分叉会话
             </Button>
           </>
