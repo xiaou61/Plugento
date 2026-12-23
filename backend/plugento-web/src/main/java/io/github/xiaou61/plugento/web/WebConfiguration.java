@@ -20,6 +20,20 @@ public class WebConfiguration implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        // 服务端到服务端的公开回调可能携带调用方自己的 Origin，不能被管理端 CORS 白名单拦截；
+        // 更具体的路径要先于 /api/** 注册。
+        registry.addMapping("/api/v1/triggers/webhook/**")
+                .allowedOriginPatterns("*")
+                .allowedMethods("POST", "OPTIONS")
+                .allowedHeaders("Content-Type", "Accept");
+        registry.addMapping("/api/v1/channels/wecom/**")
+                .allowedOriginPatterns("*")
+                .allowedMethods("GET", "POST", "OPTIONS")
+                .allowedHeaders("Content-Type", "Accept");
+        registry.addMapping("/api/v1/internal/mcp-gateway/artifacts")
+                .allowedOriginPatterns("*")
+                .allowedMethods("POST", "OPTIONS")
+                .allowedHeaders("Content-Type", "Accept", "Authorization");
         registry.addMapping("/api/**")
                 .allowedOrigins(properties.allowedOrigins().toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")

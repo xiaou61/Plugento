@@ -50,7 +50,7 @@ public class AuthFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        if (!isSafeMethod(request.getMethod()) && !isSameOrigin(request)) {
+        if (!isSafeMethod(request.getMethod()) && !isServerCallback(path) && !isSameOrigin(request)) {
             writeError(response, HttpServletResponse.SC_FORBIDDEN, "跨站请求被拒绝");
             return;
         }
@@ -152,6 +152,13 @@ public class AuthFilter extends OncePerRequestFilter {
 
     private static String trim(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    /** 服务端到服务端的公开回调（Webhook、企业微信、MCP 网关产物回调）不受浏览器同源策略约束。 */
+    private static boolean isServerCallback(String path) {
+        return path.startsWith("/api/v1/triggers/webhook/")
+                || path.startsWith("/api/v1/channels/wecom/")
+                || "/api/v1/internal/mcp-gateway/artifacts".equals(path);
     }
 
     private static boolean isPublic(String method, String path) {

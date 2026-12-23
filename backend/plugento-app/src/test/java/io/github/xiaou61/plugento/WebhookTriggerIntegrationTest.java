@@ -66,6 +66,16 @@ class WebhookTriggerIntegrationTest {
             assertThat(fired.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(fired.body()).get("runId").asLong()).isPositive();
 
+            // 外部系统调用 Webhook 会携带自己的 Origin，公开回调入口不应被同源校验拦截
+            HttpRequest externalOrigin = HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + port + "/api/v1/triggers/webhook/" + webhookToken))
+                    .timeout(Duration.ofSeconds(20))
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "https://hooks.example.com")
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("event", "order.paid"))))
+                    .build();
+            assertThat(http.send(externalOrigin, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
             // 平台设置生效：把限流调为 1 次/分钟后，同一窗口内再次触发返回 429
             try {
                 assertThat(send("PUT", "/api/v1/admin/settings",
