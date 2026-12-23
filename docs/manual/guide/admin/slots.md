@@ -9,7 +9,7 @@
 | 分组 | 槽位 | 作用范围 |
 | --- | --- | --- |
 | **Agent 运行能力** | HARNESS、CONTEXT、POLICY、TRIGGER | 自建（NATIVE）Agent 的运行链路 |
-| **平台基础设施** | MODEL_PROVIDER、TOOL_PROVIDER、MCP_HOST、CHANNEL、EXECUTOR、FILE_STORAGE、IDENTITY、EXTENSION_SOURCE、UI、TELEMETRY | 全平台共用 |
+| **平台基础设施** | MODEL_PROVIDER、TOOL_PROVIDER、MCP_HOST、CHANNEL、EXECUTOR、FILE_STORAGE、IDENTITY、EXTENSION_SOURCE、UI、TELEMETRY | 平台基础设施能力实现（按工作区绑定，未绑定回落平台默认实现） |
 
 每张卡片显示该槽位的说明、当前实现，以及「可切换 / 仅内置实现」标签：
 
@@ -18,6 +18,7 @@
 
 ## 切换的影响
 
-- 切换**立即对全平台生效**，服务重启后恢复默认实现；Agent 级的运行底座、技能与提示词在「Agent 市场」按 Agent 配置。
-- 常见用法：把 `POLICY`（确认策略）切到严格模式，让所有工具调用都必须人工确认（适合敏感操作阶段），用完再切回默认策略。
+- 切换**仅对当前管理员所在工作区生效**，并持久化保存（刷新页面或服务重启后仍保持）；其他未单独绑定的工作区继续使用平台默认实现；Agent 级的运行底座、技能与提示词在「Agent 市场」按 Agent 配置。
+- 页面展示的「当前实现」就是当前工作区的绑定结果。
+- 常见用法：把 `POLICY`（确认策略）切到严格模式，让当前工作区所有工具调用都必须人工确认（适合敏感操作阶段），用完再切回默认策略。
 - 每次切换都会写入操作日志（审计动作 `slot.bind`）。
