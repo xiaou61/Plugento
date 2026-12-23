@@ -48,6 +48,9 @@ frontend/apps/desktop/renderer/
 # ---- 运行期数据 ----
 *.log
 logs/
+# 管理端「操作日志」页面源码目录也叫 logs，不能被运行期日志规则忽略
+!frontend/apps/admin/src/features/logs/
+!frontend/apps/admin/src/features/logs/**
 *.pid
 *.hprof
 # Redis 本地快照（跑本机 e2e 时 redis 落盘的 dump.rdb，不是本项目内容）
