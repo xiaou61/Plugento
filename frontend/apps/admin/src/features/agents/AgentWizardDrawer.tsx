@@ -8,6 +8,7 @@ import {
   Flex,
   Form,
   Input,
+  InputNumber,
   Select,
   Space,
   Steps,
@@ -23,7 +24,7 @@ import './agents.css';
 
 const AGENT_WIZARD_STEPS = ['基本信息', '能力配置', '确认发布'];
 const AGENT_WIZARD_FIELDS: (keyof AgentForm)[][] = [
-  ['icon', 'name', 'runtimeKind', 'category', 'description'],
+  ['icon', 'name', 'runtimeKind', 'category', 'tokenQuotaM', 'description'],
   ['skillKeys', 'knowledgeBaseKeys', 'systemPrompt'],
   ['isDefault', 'enabled'],
 ];
@@ -72,6 +73,7 @@ export function AgentWizardDrawer({
             isDefault: editingAgent.isDefault,
             enabled: editingAgent.enabled,
             runtimeKind: editingAgent.runtimeKind ?? 'NATIVE',
+            tokenQuotaM: editingAgent.tokenQuotaM ?? undefined,
           }
         : {
             name: '',
@@ -84,6 +86,7 @@ export function AgentWizardDrawer({
             enabled: true,
             isDefault: false,
             runtimeKind: 'NATIVE',
+            tokenQuotaM: undefined,
           },
     [editingAgent, toolPlugins, knowledgeBases],
   );
@@ -132,7 +135,12 @@ export function AgentWizardDrawer({
       await form.validateFields(fields);
       setSaving(true);
       const values = form.getFieldsValue(true) as AgentForm;
-      await onSave({ ...values, systemPrompt: values.systemPrompt ?? '' });
+      await onSave({
+        ...values,
+        systemPrompt: values.systemPrompt ?? '',
+        // 0 表示清除限额（不限）；表单留空也按不限提交
+        tokenQuotaM: values.tokenQuotaM == null ? 0 : Number(values.tokenQuotaM),
+      });
       message.success(editingAgent ? 'Agent 已更新' : 'Agent 已创建');
       onClose();
     } catch (e) {
@@ -230,6 +238,13 @@ export function AgentWizardDrawer({
           <Form.Item name="description" label="简介">
             <Input.TextArea rows={3} placeholder="一句话说明这个 Agent 的用途（可选）" />
           </Form.Item>
+          <Form.Item
+            name="tokenQuotaM"
+            label="每月 Token 限额（M）"
+            extra="单位 M（百万 tokens），按自然月统计 prompt + completion 总用量；留空或 0 表示不限，用尽后拒绝新的 Run（运行中的回答允许完成）"
+          >
+            <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="例如 5（表示每月 500 万 tokens）" />
+          </Form.Item>
         </div>
 
         <div hidden={step !== 1}>
@@ -321,6 +336,14 @@ export function AgentWizardDrawer({
               {summary.description && (
                 <Typography.Paragraph style={{ margin: '12px 0 0' }}>{summary.description}</Typography.Paragraph>
               )}
+              <div className="plugento-agent-wizard-summary-row">
+                <span className="plugento-agent-wizard-summary-label">每月 Token 限额</span>
+                {summary.tokenQuotaM != null && Number(summary.tokenQuotaM) > 0 ? (
+                  <Tag color="gold">{Number(summary.tokenQuotaM)} M / 月</Tag>
+                ) : (
+                  <span className="plugento-muted">不限</span>
+                )}
+              </div>
               {isNative && (
                 <>
                   <div className="plugento-agent-wizard-summary-row">

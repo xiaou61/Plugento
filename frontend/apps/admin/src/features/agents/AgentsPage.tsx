@@ -216,6 +216,14 @@ export default function AgentsPage() {
                   <div className="plugento-market-body">
                     <div className="plugento-market-desc">{agent.description || '暂无简介'}</div>
                     <div className="plugento-market-meta">
+                      <span className="plugento-market-label">Token 限额</span>
+                      {agent.tokenQuotaM != null && Number(agent.tokenQuotaM) > 0 ? (
+                        <Tag color="gold">{Number(agent.tokenQuotaM)} M / 月</Tag>
+                      ) : (
+                        <span className="plugento-muted">不限</span>
+                      )}
+                    </div>
+                    <div className="plugento-market-meta">
                       <span className="plugento-market-label">技能组合</span>
                       {agent.skillKeys.length > 0 ? (
                         <Space wrap size={4}>

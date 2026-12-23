@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.api.admin;
 
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import java.math.BigDecimal;
 import java.util.List;
 
 public interface AgentProfileApi {
@@ -9,7 +10,7 @@ public interface AgentProfileApi {
     record AgentProfileView(long id, String name, String description, String systemPrompt,
             Long modelProfileId, boolean isDefault, boolean enabled, String icon, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
-            List<String> knowledgeBaseKeys) {
+            List<String> knowledgeBaseKeys, BigDecimal tokenQuotaM) {
         public AgentProfileView {
             skillKeys = skillKeys == null ? List.of() : List.copyOf(skillKeys);
             runtimeKind = runtimeKind == null || runtimeKind.isBlank() ? "NATIVE" : runtimeKind;
@@ -22,7 +23,7 @@ public interface AgentProfileApi {
     record AgentProfileInput(String name, String description, String systemPrompt,
             Long modelProfileId, Boolean isDefault, Boolean enabled, String icon, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
-            List<String> knowledgeBaseKeys) {}
+            List<String> knowledgeBaseKeys, BigDecimal tokenQuotaM) {}
 
     record AgentTemplate(String key, String name, String icon, String category, String description,
             String systemPrompt, List<String> skillKeys) {

@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.common.util.Texts;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.chat.QuotaExceededException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunFeedbackView;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
@@ -53,12 +54,16 @@ import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.persistence.SessionRow;
 import io.github.xiaou61.plugento.kernel.persistence.SkillMapper;
 import io.github.xiaou61.plugento.kernel.persistence.SkillRow;
+import io.github.xiaou61.plugento.kernel.persistence.UsageRecordMapper;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.tool.ConfirmationGate;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
 import io.github.xiaou61.plugento.kernel.trace.TraceIds;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -118,6 +123,7 @@ public class ChatService implements ChatApi {
     private final SkillMapper skillMapper;
     private final AgentProfileMapper agentProfileMapper;
     private final LlmProfileMapper llmProfileMapper;
+    private final UsageRecordMapper usageRecordMapper;
     private final ConfirmationGate confirmationGate;
     private final ContextBuilder contextBuilder;
     private final RunEventHub runEventHub;
@@ -141,6 +147,7 @@ public class ChatService implements ChatApi {
             SkillMapper skillMapper,
             AgentProfileMapper agentProfileMapper,
             LlmProfileMapper llmProfileMapper,
+            UsageRecordMapper usageRecordMapper,
             ConfirmationGate confirmationGate,
             ContextBuilder contextBuilder,
             RunEventHub runEventHub,
@@ -161,6 +168,7 @@ public class ChatService implements ChatApi {
         this.skillMapper = skillMapper;
         this.agentProfileMapper = agentProfileMapper;
         this.llmProfileMapper = llmProfileMapper;
+        this.usageRecordMapper = usageRecordMapper;
         this.confirmationGate = confirmationGate;
         this.contextBuilder = contextBuilder;
         this.runEventHub = runEventHub;
@@ -483,6 +491,7 @@ public class ChatService implements ChatApi {
                 throw new IllegalArgumentException("运行底座未启用或不存在：" + agentKind);
             }
         }
+        ensureAgentQuota(workspaceId, agentProfile);
         Instant now = Instant.now();
         RunRow run = new RunRow();
         run.sessionId = sessionId;
@@ -514,11 +523,13 @@ public class ChatService implements ChatApi {
 
     @Override
     public RunView regenerateLast(long workspaceId, long userId, long sessionId) {
-        requireOwnedSession(workspaceId, userId, sessionId);
+        SessionRow session = requireOwnedSession(workspaceId, userId, sessionId);
         synchronized (sessionLock(sessionId)) {
             if (runMapper.findOpenBySession(sessionId).isPresent()) {
                 throw new IllegalArgumentException("会话正在运行或排队中，请先等待完成或取消");
             }
+            AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, session);
+            ensureAgentQuota(workspaceId, agentProfile);
             SessionEventRow lastUser = null;
             for (SessionEventRow event : sessionEventMapper.listBySession(sessionId)) {
                 if ("USER_MESSAGE".equals(event.type)) {
@@ -543,7 +554,6 @@ public class ChatService implements ChatApi {
                 runFeedbackMapper.deleteByRunIds(sessionId, List.of(previousRunId));
             }
             SessionRow freshSession = requireOwnedSession(workspaceId, userId, sessionId);
-            AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, freshSession);
             String agentKind = agentProfile == null ? "NATIVE"
                     : AgentProfileService.normalizeRuntimeKind(agentProfile.runtimeKind);
             boolean nativeRun = "NATIVE".equals(agentKind);
@@ -813,8 +823,52 @@ public class ChatService implements ChatApi {
                 return;
             }
             AgentProfileRow agentProfile = resolveAgentProfile(session.workspaceId, session);
+            try {
+                ensureAgentQuota(session.workspaceId, agentProfile);
+            } catch (QuotaExceededException e) {
+                finishQueuedQuotaExceeded(session, next, e.getMessage());
+                return;
+            }
             executeRun(session.workspaceId, session, next, agentProfile);
         }
+    }
+
+    /** Agent 月 Token 限额（M）已用尽时拒绝启动新 Run；已运行中的 Run 允许自然结束。 */
+    private void ensureAgentQuota(long workspaceId, AgentProfileRow agentProfile) {
+        if (agentProfile == null || agentProfile.id == null || agentProfile.tokenQuotaM == null
+                || agentProfile.tokenQuotaM.signum() <= 0) {
+            return;
+        }
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate firstDay = LocalDate.now(zone).withDayOfMonth(1);
+        Instant from = firstDay.atStartOfDay(zone).toInstant();
+        Instant to = firstDay.plusMonths(1).atStartOfDay(zone).toInstant();
+        long usedTokens = usageRecordMapper.sumTokensByAgentAndRange(
+                workspaceId, agentProfile.id, from, to);
+        BigDecimal quotaTokens = agentProfile.tokenQuotaM.movePointRight(6);
+        if (BigDecimal.valueOf(usedTokens).compareTo(quotaTokens) >= 0) {
+            throw new QuotaExceededException("Agent「" + agentProfile.name + "」本月 Token 限额已用尽（已用 "
+                    + millionText(usedTokens) + " M / 限额 " + agentProfile.tokenQuotaM.stripTrailingZeros().toPlainString()
+                    + " M），请下月再试或联系管理员调整限额");
+        }
+    }
+
+    private static String millionText(long tokens) {
+        return BigDecimal.valueOf(tokens).movePointLeft(6).stripTrailingZeros().toPlainString();
+    }
+
+    private void finishQueuedQuotaExceeded(SessionRow session, RunRow run, String message) {
+        Instant now = Instant.now();
+        long sessionId = session.id;
+        String truncated = Texts.truncate(message == null || message.isBlank() ? "Agent 本月 Token 限额已用尽" : message, 2000);
+        sessionEventMapper.findFirstByRunAndType(run.id, "QUEUED_MESSAGE")
+                .ifPresent(event -> sessionEventMapper.deleteById(event.id));
+        appendEvent(sessionId, run.id, 0, "NOTICE", Map.of("kind", "error", "message", truncated), now);
+        runMapper.updateFinished(run.id, "FAILED", "QUOTA_EXCEEDED", truncated, null, null, now);
+        runEventHub.publish(run.id, "error", Map.of("message", truncated));
+        runEventHub.publish(run.id, "run.finished", Map.of("runId", run.id, "status", "FAILED"));
+        recordTelemetry(session.workspaceId, "run.failed", Map.of("runId", run.id, "errorCode", "QUOTA_EXCEEDED"));
+        dispatchNextQueued(sessionId);
     }
 
     @EventListener(ApplicationReadyEvent.class)

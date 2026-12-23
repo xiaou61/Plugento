@@ -22,6 +22,7 @@
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
 | `AdminApiIntegrationTest` | 1 | 管理端全链路：登录、扩展/配置/槽位/模型/Agent/技能/成员/用量/审计分页、权限校验 |
+| `AgentTokenQuotaIntegrationTest` | 1 | Agent 月 Token 限额（M）：当月用量达到限额后拒绝新 Run（429），旧月份用量不计入，调整/清除限额后恢复，负数校验 |
 | `ChatFlowIntegrationTest` | 2 | Cookie 会话登录 → 会话 → Run → 工具确认 → SSE/完成 → 消息与步骤（含 Trace 异步落库等待）、退出吊销与跨站 CSRF 拒绝；失败运行保留已流出的部分回答 |
 | `AgentPluginScopeIntegrationTest` | 2 | Agent 级插件工具范围：`pluginKeys` 过滤模型可见工具，越权调用被拒绝 |
 | `CommunityPluginTrustTest` | 1 | `community` 插件所有工具强制确认 |

@@ -86,7 +86,7 @@
 | GET | `/api/v1/agent-profiles?page=&size=` | 工作区 Agent 分页 |
 | GET | `/api/v1/agent-profiles/templates` | 5 个 Agent 模板（`AgentTemplate`） |
 | POST | `/api/v1/agent-profiles/templates/{templateKey}/install` | 安装模板（重名报错）；审计 `agent.create` |
-| POST/PATCH/DELETE | `/api/v1/agent-profiles`（`/{id}`） | Agent CRUD（icon/category/runtimeKind/skillKeys/pluginKeys/knowledgeBaseKeys/isDefault/enabled）；`runtimeKind` 默认 `NATIVE`，可填运行底座 key（需为已启用底座）；非 `NATIVE` 时 `systemPrompt` 可为空；`pluginKeys` 为可用插件 id 数组（`null` 兼容旧行为=全部已启用插件，`[]`=不授予插件工具，PATCH 不传=保持原值）；`knowledgeBaseKeys` 为可用知识库 key 数组（`null`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库；PATCH 不传=保持原值），知识检索按 Agent 绑定的知识库过滤；审计 `agent.create/update/delete` |
+| POST/PATCH/DELETE | `/api/v1/agent-profiles`（`/{id}`） | Agent CRUD（icon/category/runtimeKind/skillKeys/pluginKeys/knowledgeBaseKeys/tokenQuotaM/isDefault/enabled）；`runtimeKind` 默认 `NATIVE`，可填运行底座 key（需为已启用底座）；非 `NATIVE` 时 `systemPrompt` 可为空；`pluginKeys` 为可用插件 id 数组（`null` 兼容旧行为=全部已启用插件，`[]`=不授予插件工具，PATCH 不传=保持原值）；`knowledgeBaseKeys` 为可用知识库 key 数组（`null`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库；PATCH 不传=保持原值），知识检索按 Agent 绑定的知识库过滤；`tokenQuotaM` 为每月 Token 限额（单位 M=百万 tokens，最多 3 位小数，0 或创建时留空=不限，PATCH 不传=保持原值、0=清除限额；负数或超精度 400）。当月该 Agent 的模型调用 `prompt_tokens + completion_tokens` 累计达到限额后，新建 Run / 重新生成 / 排队 Run 启动返回 429 `{"error":"Agent「…」本月 Token 限额已用尽…"}`；已在运行的 Run 允许完成；审计 `agent.create/update/delete` |
 | POST | `/api/v1/agent-profiles/icon` | multipart 图标（PNG/JPG/WebP/GIF ≤1MB，magic 校验）→ `{url:"/api/v1/agent-icons/<uuid>.<ext>"}`；审计 `agent.icon.upload` |
 | GET | `/api/v1/agent-icons/{fileName}` | 公开缓存读取图标（`Cache-Control` 1 年 + `nosniff`） |
 | GET | `/api/v1/admin/skills?page=&size=` | 合并插件+自定义技能分页 |

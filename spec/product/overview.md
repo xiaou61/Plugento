@@ -26,7 +26,7 @@
 1. **认证与工作区**：本地账号（BCrypt）、服务端不透明会话 + HttpOnly Cookie（滑动空闲超时/绝对有效期、登出即时吊销、CSRF 同源校验）、成员 ADMIN/MEMBER 管理。
 2. **14 个槽位全契约 + 默认实现**，并提供 POLICY（严格确认）与 EXECUTOR（平台线程池）可切换替代实现；槽位绑定落 `capability_bindings`。
 3. **插件与扩展生命周期**：manifest 校验、config schema、zip 安装（20MB 上限）、`.versions` 归档、版本历史与回滚、启停与卸载（多工作区安全策略）、从 MCP 网关一键生成接入包、secret 加密（AES-256-GCM）且不回显、配置以 `PLUGENTO_CONFIG_<key>` 注入插件进程、stderr 环形日志（200 行）与健康查询。
-4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、三步向导创建/编辑 Agent、Agent 技能组合与可用插件范围（`plugin_keys`）、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD。
+4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、三步向导创建/编辑 Agent、Agent 技能组合与可用插件范围（`plugin_keys`）、每 Agent 月 Token 限额（单位 M，按自然月统计 prompt+completion，超额拒绝新 Run，ADR-0032）、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD。
 5. **POC 与工具链**：Excel 对账插件（读表/比对/写差异表）、text-tools 示例插件、MCP stdio 与 Streamable HTTP 客户端、ToolGateway/PolicyProvider/ConfirmationGate、ArtifactCollector、文件上传与下载。
 6. **管理端**：分组导航（智能体/能力接入/运行治理/组织管理），含 Agent/技能市场、模型配置、槽位绑定、插件管理、路由网关、MCP 网关、运行底座、运行记录、定时任务、用量统计、操作日志与成员管理；统一分页 `PagedTable`、操作日志中心与详情抽屉、运行详情（Trace 瀑布/事件/审计 Tabs）。
 7. **审计**：登录/登录失败/logout + 所有 `@AuditAction` 写操作；脱敏请求参数与 before/after 差异；关键事件 `workspace_id=0` 全局可见。

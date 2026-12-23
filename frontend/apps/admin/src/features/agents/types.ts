@@ -11,6 +11,7 @@ export type AgentForm = {
   skillKeys?: string[];
   pluginKeys?: string[];
   knowledgeBaseKeys?: string[];
+  tokenQuotaM?: number | null;
   isDefault?: boolean;
   enabled?: boolean;
   runtimeKind?: string;

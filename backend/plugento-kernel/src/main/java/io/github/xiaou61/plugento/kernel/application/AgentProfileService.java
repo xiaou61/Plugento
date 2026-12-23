@@ -8,6 +8,7 @@ import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,6 +28,7 @@ public class AgentProfileService implements AgentProfileApi {
     private static final String DEFAULT_CATEGORY = "通用";
     private static final String NATIVE_RUNTIME = "NATIVE";
     private static final Pattern RUNTIME_KIND_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]*$");
+    private static final BigDecimal MAX_TOKEN_QUOTA_M = new BigDecimal("999999999.999");
 
     private static final List<AgentTemplate> TEMPLATES = List.of(
             new AgentTemplate("office-assistant", "通用办公助手", "🤖", "通用",
@@ -138,6 +140,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.skillKeysJson = serializeSkillKeys(input.skillKeys());
         row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
         row.knowledgeBaseKeysJson = serializePluginKeys(input.knowledgeBaseKeys());
+        row.tokenQuotaM = normalizeTokenQuotaM(input.tokenQuotaM());
         row.isDefault = isDefault;
         row.enabled = input.enabled() == null || input.enabled();
         row.createdAt = now;
@@ -183,6 +186,9 @@ public class AgentProfileService implements AgentProfileApi {
             }
             if (input.knowledgeBaseKeys() != null) {
                 row.knowledgeBaseKeysJson = serializePluginKeys(input.knowledgeBaseKeys());
+            }
+            if (input.tokenQuotaM() != null) {
+                row.tokenQuotaM = normalizeTokenQuotaM(input.tokenQuotaM());
             }
             if (input.enabled() != null) {
                 row.enabled = input.enabled();
@@ -324,6 +330,29 @@ public class AgentProfileService implements AgentProfileApi {
         return category == null || category.isBlank() ? DEFAULT_CATEGORY : category.trim();
     }
 
+    /**
+     * 月 Token 限额（单位 M）：null 在创建时表示不限、在 PATCH 时表示保持原值；0 表示清除限额（不限）。
+     * 存储为 DECIMAL(12,3)，因此最多允许 3 位小数且不能超过上限。
+     */
+    private static BigDecimal normalizeTokenQuotaM(BigDecimal value) {
+        if (value == null) {
+            return null;
+        }
+        if (value.signum() < 0) {
+            throw new IllegalArgumentException("每月 Token 限额不能为负数");
+        }
+        if (value.signum() == 0) {
+            return null;
+        }
+        if (value.stripTrailingZeros().scale() > 3) {
+            throw new IllegalArgumentException("每月 Token 限额最多保留 3 位小数（单位 M）");
+        }
+        if (value.compareTo(MAX_TOKEN_QUOTA_M) > 0) {
+            throw new IllegalArgumentException("每月 Token 限额过大（最大 999999999.999 M）");
+        }
+        return value;
+    }
+
     private static Map<String, Object> snapshot(AgentProfileRow row) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", row.name);
@@ -336,6 +365,7 @@ public class AgentProfileService implements AgentProfileApi {
         map.put("skillKeys", parseSkillKeys(row.skillKeysJson));
         map.put("pluginKeys", parsePluginKeys(row.pluginKeysJson));
         map.put("knowledgeBaseKeys", parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson));
+        map.put("tokenQuotaM", row.tokenQuotaM);
         map.put("isDefault", Boolean.TRUE.equals(row.isDefault));
         map.put("enabled", Boolean.TRUE.equals(row.enabled));
         return map;
@@ -349,6 +379,7 @@ public class AgentProfileService implements AgentProfileApi {
                 parseSkillKeys(row.skillKeysJson),
                 row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind,
                 parsePluginKeys(row.pluginKeysJson),
-                parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson));
+                parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson),
+                row.tokenQuotaM);
     }
 }

@@ -24,6 +24,21 @@ public interface UsageRecordMapper {
             @Param("latencyMs") long latencyMs,
             @Param("createdAt") Instant createdAt);
 
+    /** 指定 Agent 在时间区间内的总 Token 用量（prompt + completion），用于月限额校验。 */
+    @Select("""
+            SELECT COALESCE(SUM(u.prompt_tokens + u.completion_tokens), 0)
+            FROM usage_records u
+            JOIN runs r ON r.id = u.run_id
+            JOIN sessions s ON s.id = r.session_id
+            WHERE s.workspace_id = #{workspaceId}
+              AND r.agent_profile_id = #{agentProfileId}
+              AND u.created_at >= #{from} AND u.created_at < #{to}
+            """)
+    long sumTokensByAgentAndRange(@Param("workspaceId") long workspaceId,
+            @Param("agentProfileId") long agentProfileId,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
+
     @Select("SELECT COUNT(*) FROM usage_records WHERE workspace_id = #{workspaceId}")
     long countByWorkspace(@Param("workspaceId") long workspaceId);
 

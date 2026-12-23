@@ -69,6 +69,8 @@ export type Agent = {
   skillKeys: string[];
   pluginKeys?: string[] | null;
   knowledgeBaseKeys?: string[] | null;
+  /** 每月 Token 限额（单位 M，百万 tokens）；null/0 表示不限 */
+  tokenQuotaM?: number | null;
   protocol?: string | null;
   permissionMode?: string | null;
   sandboxMode?: string | null;
