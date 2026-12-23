@@ -34,6 +34,17 @@ const adrs: [string, string, string][] = [
   ['ADR-0020', 'MCP 网关接入下的插件契约', 'ADR-0020-mcp-gateway-plugin-contract'],
   ['ADR-0021', 'MCP 网关多实例共享状态采用可选 Redis 模式', 'ADR-0021-mcp-gateway-redis-shared-state'],
   ['ADR-0022', '双 VitePress 文档站', 'ADR-0022-dual-vitepress-docs-sites'],
+  ['ADR-0023', '平台运行设置（管理台可配开关与参数）', 'ADR-0023-platform-runtime-settings'],
+  ['ADR-0024', '企业身份联合与企业微信双向渠道', 'ADR-0024-enterprise-sso-and-wecom-channel'],
+  ['ADR-0025', '知识库、引用溯源与长期记忆', 'ADR-0025-knowledge-base-and-memory'],
+  ['ADR-0026', '统一上下文预算与模块内置工具', 'ADR-0026-context-budget-and-module-tools'],
+  ['ADR-0027', '前端模块化架构（路由壳 + feature 切片 + app-kit）', 'ADR-0027-frontend-modular-architecture'],
+  ['ADR-0028', '外部 Agent ACP 会话恢复与多轮记忆', 'ADR-0028-external-agent-acp-session-resume'],
+  ['ADR-0029', 'Agent 输出 Markdown 渲染采用 @ant-design/x-markdown', 'ADR-0029-agent-output-markdown-rendering'],
+  ['ADR-0030', '会话事件流（journal）、单会话串行排队与上下文生命周期', 'ADR-0030-session-journal-and-context-lifecycle'],
+  ['ADR-0031', '插件运行隔离可配置与槽位绑定按工作区生效', 'ADR-0031-plugin-runtime-isolation-and-workspace-slots'],
+  ['ADR-0032', '每 Agent 月 Token 限额（单位 M）', 'ADR-0032-agent-monthly-token-quota'],
+  ['ADR-0033', '每 Agent 多窗口共享/用户 Token 配额与单用户覆盖', 'ADR-0033-multi-window-shared-user-token-quotas'],
 ]
 
 export default defineConfig({

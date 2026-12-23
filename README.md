@@ -36,6 +36,29 @@
 
 > 面向需要把 Agent 落到真实业务里的团队：IT/实施在管理端配置模型、插件、Agent、运行底座与治理规则；业务人员在白蓝简约的工作台里上传文件、对话、确认写操作并下载产物。
 
+## 界面预览
+
+<p align="center">
+  <img src="demo/rc1-walkthrough/images/14-workbench-home.png" alt="工作台：按 Agent 分组会话、对话主区与产物区" width="860">
+</p>
+<p align="center">
+  <img src="demo/rc1-walkthrough/images/16-confirm-card.png" alt="写操作确认卡：人工同意或拒绝后才执行" width="860">
+</p>
+<p align="center">
+  <img src="demo/rc1-walkthrough/images/12-agents-list.png" alt="管理端 Agent 市场：Agent 卡片、三步向导与 Token 配额配置" width="860">
+</p>
+
+## 文档站（双 VitePress）
+
+仓库内维护两个独立的 VitePress 文档站，均随 `master` 自动构建并发布到 GitHub Pages：
+
+| 站点 | 地址 | 内容 |
+| --- | --- | --- |
+| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0033（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
+| **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
+
+本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建两个站点）。
+
 ## 演示副本
 
 用一个完整业务场景 —— **「月末供应商对账」** —— 串起成员、技能、模型、槽位、插件生命周期、MCP 网关、模型路由网关、Agent 三层向导、工作台工具确认、外部 Claude Code 底座、定时任务、运行追踪与操作日志审计：
@@ -54,7 +77,9 @@
 
 - **多 Agent 与技能市场**：工作区可维护多个 Agent（三步向导、图标上传、模板市场），每个 Agent 可组合多个技能、限定可用插件（`plugin_keys`）并绑定知识库（`knowledgeBaseKeys`）；示例内置 5 个 Agent 模板与 5 个技能模板。
 - **Agent Token 配额（rc.2）**：支持按 5 小时（滚动）/周（自然周）/月（自然月）配置 Token 上限（单位 M）；可设全站共享额度与每用户默认额度，并支持在「用户额度」弹窗为单个用户单独提额或调整；任一窗口用尽拒绝新 Run，已运行中的回答允许完成。
-- **流式会话与过程可见**：SSE 流式返回文本，工具调用以步骤卡片实时展示（入参/结果/耗时），写操作前弹出确认卡，产物在右侧下载；助手消息展示可点击的知识引用标签，点击打开「引用来源」抽屉；会话纪要卡片可手动刷新，顶栏「记忆」抽屉管理工作区共享/个人长期记忆。
+- **流式会话与过程可见**：SSE 流式返回文本，工具调用以步骤卡片实时展示（入参/结果/耗时），写操作前弹出确认卡，产物在右侧下载；助手消息用 Markdown 渲染（表格横滚、代码高亮/复制、KaTeX 公式、Mermaid 图示、原文/渲染切换）；知识引用 `[n]` 可点击打开「引用来源」抽屉；会话纪要卡片可手动刷新，顶栏「记忆」抽屉管理工作区共享/个人长期记忆。
+- **会话时间线与运行控制**：思考/计划/工具/通知从 `session_events` 完整恢复；同会话排队与取消、上下文清空/压缩/分叉、回退、重新生成、有帮助/没帮助反馈；顶栏「办公模式/编码模式」切换（办公模式展示业务化工具摘要，编码模式展示原始参数 JSON），支持三栏拖拽调宽与拖拽文件上传。
+- **知识引用与引用来源**：回答中的引用角标可点击打开「引用来源」抽屉，侧栏同时保留「知识引用」列表；引用只来自实际命中的知识分块并保存片段快照。
 - **文件与产物**：上传 Excel/CSV 等附件，插件产出文件经 `ArtifactCollector` 登记并可下载。
 - **上下文预算**：按 Agent 模型的 `context_window` 80% 统一裁剪历史，对知识块（≤25% 窗口）、记忆（≤10% 窗口）与每步工具结果分别限预算，长会话与多轮工具调用不撑爆上下文窗口。
 
@@ -79,7 +104,8 @@
 ### 插件与 14 个可替换槽位
 
 - **全部 14 个槽位有契约与默认实现**：HARNESS / MCP_HOST / TOOL_PROVIDER / MODEL_PROVIDER / FILE_STORAGE / CONTEXT / CHANNEL / TRIGGER / EXECUTOR / POLICY / IDENTITY / EXTENSION_SOURCE / TELEMETRY / UI；管理端「槽位绑定」按作用域分组展示，多实现槽位可点击切换。
-- **扩展生命周期**：manifest 校验、zip 安装（≤20MB、防路径逃逸）、`.versions` 归档与版本回滚、启停、卸载（工作区安全）、`config` schema 与 secret 加密不回显、`PLUGENTO_CONFIG_<key>` 注入插件进程、stderr 环形日志与健康查询。
+- **扩展生命周期**：manifest 校验、zip 安装（≤20MB、防路径逃逸）、`.versions` 归档与版本回滚、启停（按工作区隔离生效）、卸载（工作区安全）、`config` schema 与 secret 加密不回显、`PLUGENTO_CONFIG_<key>` 注入插件进程、子进程环境变量白名单（`PLUGENTO_PLUGIN_ENV_PASSTHROUGH` 可显式透传）、stderr 环形日志与健康查询。
+- **运行隔离与槽位**：插件支持「按工作区隔离（默认）/ 全局共享」可配置运行模式，槽位绑定按工作区生效并持久化；`community` 信任等级工具全部需确认。
 - **多语言 SDK**：Java 宿主扩展 SDK、Python / TypeScript / Java MCP stdio 插件 SDK、渠道 SDK、`@plugento/plugin-ui` iframe UI SDK 与 ACP Harness 适配。
 
 ### MCP 网关（独立 Go 服务，可选）
@@ -249,6 +275,11 @@ cd gateway && go test ./... && cd ../mcp-gateway && go test ./...
 # SDK 检查
 cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs
 python -m py_compile sdk/plugin-sdk-python/plugento_sdk.py sdk/channel-sdk/channel_sdk.py plugins/excel/server.py plugins/text-tools/server.py
+python sdk/plugin-sdk-python/test_plugin_init.py
+
+# 前端 E2E（Playwright / 零依赖 smoke）
+cd frontend/e2e && pnpm install --frozen-lockfile
+E2E_BASE_URL=http://localhost:8080 E2E_USERNAME='<user>' E2E_PASSWORD='<password>' node smoke.mjs
 
 # 压测脚本（k6，仅隔离环境）
 k6 run scripts/loadtest/k6-chat-flow.js -e BASE_URL=http://localhost:8080 -e LOADTEST_USERNAME='<user>' -e LOADTEST_PASSWORD='<password>'
@@ -306,7 +337,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.2`**（rc.2 封版候选，已完成真实环境主链路验证）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.2`**（已发布，Release 见 [`v0.0.1-rc.2`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.2)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调。
