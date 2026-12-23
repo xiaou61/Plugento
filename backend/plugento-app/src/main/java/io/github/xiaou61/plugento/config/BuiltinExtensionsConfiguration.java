@@ -70,8 +70,8 @@ public class BuiltinExtensionsConfiguration {
     }
 
     @Bean
-    StdioMcpHost stdioMcpHost() {
-        return new StdioMcpHost();
+    StdioMcpHost stdioMcpHost(@Value("${plugento.plugins.env-passthrough:}") String envPassthrough) {
+        return new StdioMcpHost(envPassthrough);
     }
 
     @Bean

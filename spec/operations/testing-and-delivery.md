@@ -9,6 +9,7 @@
 | 模块 | 测试 | 覆盖 |
 | --- | --- | --- |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
+| `plugento-builtin-mcp` | `StdioMcpHostEnvironmentTest`（1） | 插件子进程环境变量白名单：不继承宿主密钥、显式 env 注入 |
 | `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1）、`TraceWorkerPoisonBatchTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库；毒丸批次达到最大重试次数后 ack 丢弃并继续消费 |
 | `plugento-kernel` | `ContextBudgetTest`（3）、`WebhookRateLimiterTest`（2） | 上下文 80% 预算裁剪历史/截断最新消息/TokenEstimates；Webhook 固定窗口限流 |
@@ -56,6 +57,7 @@
 - `cd tools/mock-oidc && go test ./...`：Mock OIDC 身份提供方测试（discovery、authorize + PKCE S256、token 换码、RS256 id_token/JWKS 验签与 userinfo）；联调/演示时可用它代替真实 OIDC IdP，但不替代真实 IdP 兼容性验证。
 - `cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs`：TS 插件 SDK 单测。
 - `python -m py_compile sdk/plugin-sdk-python/plugento_sdk.py sdk/channel-sdk/channel_sdk.py plugins/excel/server.py plugins/text-tools/server.py`：Python 插件/SDK 语法检查。
+- `cd sdk/plugin-sdk-python && python -m unittest test_plugin_init.py`：插件脚手架生成/校验测试。
 - `javac -d <out> sdk/plugin-sdk-java/src/main/java/io/github/xiaou61/plugento/pluginsdk/*.java`：Java 插件 SDK 编译检查。
 
 ### 1.4 手工/浏览器自测（部署后）
@@ -157,7 +159,7 @@ cd backend && mvn -B -DskipTests package
 ## 7. 当前测试与交付缺口
 
 - 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话 → Run 的 smoke，`run_start_duration`/`chat_flow_fail_rate` 阈值）+ `scripts/loadtest/slo-baseline.md`（v0 草稿，正式 SLO 仍待拍板，见 `.agent/topics/agent-run-tracing.md` §6）。
-- 前端缺少自动化单测/E2E 脚本入库（当前以构建检查 + 部署后浏览器自测为主）。
+- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→创建会话→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke，`playwright.config.ts` + README）；仍以构建检查 + 部署后浏览器自测为主。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 

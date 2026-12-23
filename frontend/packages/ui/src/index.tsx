@@ -24,6 +24,7 @@ export {
   Pagination,
   Popconfirm,
   Row,
+  Segmented,
   Select,
   Space,
   Spin,

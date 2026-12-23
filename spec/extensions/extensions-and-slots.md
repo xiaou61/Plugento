@@ -55,7 +55,7 @@
 ## 4. 插件运行时
 
 - `McpToolProvider` 通过 `McpHost`（`StdioMcpHost`，官方 MCP Java SDK）懒启动子进程，缓存工具清单与进程连接；启动失败记录 `lastError` 与 stderr。
-- 进程环境变量：继承宿主环境 + `PLUGENTO_ARTIFACT_DIR`（产出目录）+ 清单 `config` 的每个字段 `PLUGENTO_CONFIG_<key>`（已保存值优先，否则默认值；secret 字段以明文仅注入子进程环境，不落日志）。
+- 进程环境变量：白名单继承（PATH/PATHEXT/SYSTEMROOT/SYSTEMDRIVE/WINDIR/COMSPEC/TEMP/TMP/TMPDIR/HOME/USERPROFILE/LANG/LC_ALL/LC_CTYPE/PYTHONIOENCODING）+ `PLUGENTO_ARTIFACT_DIR`（产出目录）+ 清单 `config` 的每个字段 `PLUGENTO_CONFIG_<key>`（已保存值优先，否则默认值；secret 字段以明文仅注入子进程环境，不落日志）；需额外透传的宿主变量名写在 `PLUGENTO_PLUGIN_ENV_PASSTHROUGH`（逗号分隔）。
 - 保存配置后 `ToolRegistry.resetProvider(pluginId)` 关闭旧连接，下一次工具调用重建进程，使新配置/新版本生效。
 - **运行隔离（ADR-0031）**：每个插件有 `runtimeIsolation`：`WORKSPACE`（默认，按工作区隔离：每个工作区独立会话、读取本工作区 `extension_configs`）或 `GLOBAL`（全局共享：单会话，只读取 `extension_global_configs` 一份全局配置，各工作区原有配置保留但不生效）。无工作区上下文的工具元数据探测只用 manifest 默认值；`McpToolProvider` 按工作区维护会话池。管理端「插件设置」可切换，存储于 `extension_runtime_settings`。
 - stderr 按插件 id 写入环形缓冲（`StdioMcpHost` 最多保留 500 行；`GET /extensions/{id}/logs?tail=` 默认 200，取值夹在 1~500；health 取最近 50 行），stdout 专用于 MCP 协议。
@@ -83,7 +83,7 @@
 
 | SDK/目录 | 语言 | 用途 |
 | --- | --- | --- |
-| `sdk/plugin-sdk-python/plugento_sdk.py` | Python | MCP stdio 工具插件最小服务端（initialize/ping/tools/list/tools/call），`@plugin.tool(..., read_only=)` |
+| `sdk/plugin-sdk-python/plugento_sdk.py` | Python | MCP stdio 工具插件最小服务端（initialize/ping/tools/list/tools/call），`@plugin.tool(..., read_only=)`；`plugento_init.py` 脚手架生成 plugin.json/server.py/skills |
 | `sdk/plugin-sdk-ts/` | TypeScript/JS | TS 插件 SDK（`index.js` + `index.d.ts` + `test/plugin.test.mjs`） |
 | `sdk/plugin-sdk-java/` | Java | `io.github.xiaou61.plugento.pluginsdk.*` 最小插件 SDK，CI 用 `javac` 编译检查 |
 | `plugento-extension-sdk-java`（Maven 模块） | Java | 宿主内扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit（`ScriptedModelProvider`、`TempDirFileStorage`） |
@@ -97,5 +97,5 @@
 
 - zip 与 manifest 解压/读取均做路径规范化，禁止 `..`、绝对路径、符号链接逃逸；插件技能 `file` 同样校验。
 - 插件配置的 secret 只加密存储、不回显、不写日志/审计（审计中脱敏为 `******`）；不得把真实密钥写入仓库的 `plugin.json` 或文档。
-- 子进程当前继承宿主进程环境变量，再追加 `PLUGENTO_ARTIFACT_DIR` 与插件自身声明的 `PLUGENTO_CONFIG_*`。因此部署时后端进程环境必须只包含必要变量、以最小权限运行；后续若改为白名单构造子进程环境，需评估插件兼容性并记录 ADR。
+- 子进程环境变量按白名单构造（`StdioMcpHost.applySafeEnvironment`，2026-12-21）：默认只继承上列运行时变量 + `PLUGENTO_ARTIFACT_DIR` + `PLUGENTO_CONFIG_*`，宿主其他变量不泄漏；`PLUGENTO_PLUGIN_ENV_PASSTHROUGH` 可显式追加透传名单。
 - 第三方扩展默认 `community` 信任等级：所有工具需用户确认。

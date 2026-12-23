@@ -62,7 +62,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 - **扩展包**：zip ≤20MB；解压前校验条目路径（拒绝绝对路径、`..`、符号链接/越界）；manifest `id` 与目录/安装目标匹配；技能 `file` 不得逃出插件目录；版本归档与回滚同样校验。
 - **Artifacts**：插件只能写 `PLUGENTO_ARTIFACT_DIR`；核心校验声明的文件位于该目录内才登记并下发。
 - **OTLP**：生产必须设置 `PLUGENTO_TRACE_OTLP_API_KEY`；缺失时接口不鉴权（仅适合本地）；建议在网关层再加限流/仅内网。
-- **插件进程**：`McpToolProvider` 子进程当前继承宿主环境变量并追加 `PLUGENTO_ARTIFACT_DIR`、`PLUGENTO_CONFIG_*`；因此后端进程环境必须最小化（只放必要变量）、以低权限账号运行，并避免在插件代码中读取无关宿主变量。
+- **插件进程**：`StdioMcpHost.applySafeEnvironment` 只继承白名单变量（PATH/PATHEXT/SYSTEMROOT/SYSTEMDRIVE/WINDIR/COMSPEC/TEMP/TMP/TMPDIR/HOME/USERPROFILE/LANG/LC_ALL/LC_CTYPE/PYTHONIOENCODING）并追加 `PLUGENTO_ARTIFACT_DIR`、`PLUGENTO_CONFIG_*`；其余宿主变量不继承（`plugento.plugins.env-passthrough` / `PLUGENTO_PLUGIN_ENV_PASSTHROUGH` 逗号名单可显式透传，项会 trim 去重）。
 - **外部运行底座**：底座配置仅管理员可读写；`secretEnv` 加密保存且不回显；外部底座统一在 Docker 云端沙箱中执行（`--rm -i`、挂载工作区到 `/workspace`、挂载每会话状态目录 `ws-<workspaceId>/agent-state/s-<sessionId>` 到容器 `/root` 以保留底座会话文件（宿主目录权限 0700，底座可能把 provider 密钥写入其中）、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、不继承宿主环境，仅以 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`），取消/超时杀进程树并 `docker rm -f` 容器；工作区按 `ws-<workspaceId>/s-<sessionId>` 隔离并只复制上传附件；ACP 会话恢复依赖该状态目录内底座的会话文件（`session/load`），缺失时自动回退新建会话。LOCAL 模式仅保留给内部/测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供。ACP `session/request_permission` 按 `permissionMode` 自动答复（READ_ONLY 仅读类、WORKSPACE_WRITE 允许读/改/删/移动、FULL_AUTO 全允许），沙箱负责兜底。
 - **企业身份联合（SSO）**：OIDC 使用 Authorization Code + PKCE（S256）与一次性 `state`（10 分钟过期，库内只存 SHA-256）；若令牌响应包含 `id_token`，按其 `jwks_uri`（或配置 `jwksUri`）校验 RS256 签名、`iss`、`aud`、`exp`/`nbf` 并与 userinfo subject 比对（未返回 `id_token` 时保持 token+userinfo 流程）；企业微信使用网页授权 code 换取 userid；`clientSecret`/`corpSecret` 用 `SecretBox` 加密只写不回显；支持邮箱域名白名单；首次登录自动开通仅授予 `MEMBER`，本地 `admin` 密码登录始终保留为兜底入口。
 - **企业微信渠道**：回调 URL 校验签名与 AES 解密（EncodingAESKey/Token 与 provider secret 均 `SecretBox` 加密不回显）；`MsgId` 唯一去重；确认卡按钮仅发起人可操作、状态 CAS 幂等、超时自动拒绝；未知/停用渠道 404；访问 token 内存缓存并失效重试。
@@ -196,6 +196,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 环境变量 | 说明 |
 | --- | --- |
 | `PLUGENTO_TEST_DB_URL` / `_USER` / `_PASSWORD` 🔒 | 测试库连接，仅 `scripts/test-db.sh` 从 `backend/config/test-db.local.env` 读取或由 CI 注入 |
+| `E2E_BASE_URL` | 前端 E2E 目标地址（默认 `http://localhost:8080`，`frontend/e2e` 使用） |
+| `E2E_USERNAME` / `E2E_PASSWORD` 🔒 | 前端 E2E 登录凭据，必须由环境提供（不写默认值） |
 
 ### 5.7 本地敏感配置示例文件
 

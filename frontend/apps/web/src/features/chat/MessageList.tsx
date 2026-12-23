@@ -15,6 +15,7 @@ import {
 } from '@plugento/ui';
 import { TimelineView, buildTimeline, type TimelineItem } from '../../SessionTimeline';
 import type { Citation, PendingConfirmation, PlanEntry, SessionSummaryView, ToolCard } from '../../shared/types';
+import { summarizeToolCall, toolDisplayTitle, type WorkMode } from '../../shared/workMode';
 import { SessionSummaryCard } from '../summary/SessionSummaryCard';
 import './chat.css';
 
@@ -50,6 +51,7 @@ export function MessageList({
   summaryRefreshing,
   onRefreshSummary,
   currentAgentIsExternal,
+  workMode = 'office',
   actionsDisabled,
   onRewind,
   onFork,
@@ -75,6 +77,7 @@ export function MessageList({
   summaryRefreshing: boolean;
   onRefreshSummary: () => void;
   currentAgentIsExternal: boolean;
+  workMode?: WorkMode;
   actionsDisabled?: boolean;
   onRewind?: (eventId: number) => void;
   onFork?: (eventId: number) => void;
@@ -188,6 +191,7 @@ export function MessageList({
               feedbackByRun={feedbackByRun}
               onFeedback={onFeedback}
               onRegenerate={onRegenerate}
+              workMode={workMode}
             />
             {pendingConfirmation && (
               <Card
@@ -196,13 +200,23 @@ export function MessageList({
                 title={
                   <Space>
                     <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
-                    需要确认：{pendingConfirmation.toolName}
+                    需要确认：
+                    {workMode === 'office'
+                      ? toolDisplayTitle(pendingConfirmation.toolName)
+                      : pendingConfirmation.toolName}
                   </Space>
                 }
               >
                 <Flex vertical gap={8}>
                   <Typography.Text type="secondary">该工具会修改或生成文件，确认后才执行：</Typography.Text>
-                  <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                  {workMode === 'office' ? (
+                    <Typography.Text type="secondary" className="plugento-tool-summary">
+                      数据改动：
+                      {summarizeToolCall(pendingConfirmation.toolName, pendingConfirmation.argumentsJson)}
+                    </Typography.Text>
+                  ) : (
+                    <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                  )}
                   <Space>
                     <Button type="primary" icon={<CheckOutlined />} onClick={() => onConfirm(true)}>
                       同意执行

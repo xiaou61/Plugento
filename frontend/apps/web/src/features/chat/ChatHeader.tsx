@@ -1,5 +1,6 @@
 import type { Agent } from '@plugento/core';
-import { AgentIcon, Badge, Button, Popconfirm, Space, Typography } from '@plugento/ui';
+import { AgentIcon, Badge, Button, Popconfirm, Segmented, Space, Typography } from '@plugento/ui';
+import type { WorkMode } from '../../shared/workMode';
 
 export function ChatHeader({
   sessionTitle,
@@ -11,6 +12,8 @@ export function ChatHeader({
   summaryRefreshing,
   busy,
   contextBusy,
+  workMode,
+  onWorkModeChange,
   onOpenMemory,
   onRefreshSummary,
   onResetContext,
@@ -26,6 +29,8 @@ export function ChatHeader({
   summaryRefreshing: boolean;
   busy: boolean;
   contextBusy: boolean;
+  workMode: WorkMode;
+  onWorkModeChange: (mode: WorkMode) => void;
   onOpenMemory: () => void;
   onRefreshSummary: () => void;
   onResetContext: () => void;
@@ -97,6 +102,15 @@ export function ChatHeader({
             )}
           </>
         )}
+        <Segmented
+          size="small"
+          value={workMode}
+          onChange={(value) => onWorkModeChange(value as WorkMode)}
+          options={[
+            { label: '办公模式', value: 'office' },
+            { label: '编码模式', value: 'code' },
+          ]}
+        />
         <Badge status={busy ? 'processing' : 'success'} text={busy ? '运行中' : '就绪'} />
       </Space>
     </>

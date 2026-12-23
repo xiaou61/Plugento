@@ -105,6 +105,7 @@ vi.mock('@plugento/ui', async () => {
     Avatar: make('Avatar'),
     Badge: make('Badge'),
     Bubble: make('Bubble'),
+    Segmented: make('Segmented'),
     Button: make('Button'),
     Card: make('Card'),
     CheckOutlined: make('CheckOutlined'),
@@ -361,7 +362,7 @@ describe('App 会话事件时间线', () => {
     expect(await screen.findByText('帮我看看仓库')).toBeTruthy();
     expect(screen.getByText('先读一下配置')).toBeTruthy();
     expect(screen.getByText(/检查配置/)).toBeTruthy();
-    expect(screen.getByText(/ReadFile/)).toBeTruthy();
+    expect(screen.getAllByText(/ReadFile/).length).toBeGreaterThan(0);
     expect(screen.getByText('读取完成')).toBeTruthy();
     expect(screen.getByText('看完了')).toBeTruthy();
     expect(screen.getByText('已恢复上次会话上下文')).toBeTruthy();

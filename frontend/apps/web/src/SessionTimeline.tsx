@@ -17,6 +17,7 @@ import {
   Typography,
 } from '@plugento/ui';
 import { MarkdownContent } from '@plugento/ui/markdown';
+import { summarizeToolCall, toolDisplayTitle, type WorkMode } from './shared/workMode';
 import type { Citation, PlanEntry } from './shared/types';
 
 function CopyMessageButton({ text }: { text: string }) {
@@ -407,7 +408,7 @@ const PlanRow = memo(function PlanRow({ item }: { item: PlanItem }) {
   );
 });
 
-const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }) {
+const ToolRow = memo(function ToolRow({ item, workMode }: { item: ToolItem; workMode: WorkMode }) {
   return (
     <Card
       size="small"
@@ -418,16 +419,23 @@ const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }) {
             {item.status === 'running' ? '执行中' : item.status === 'error' ? '失败' : '完成'}
           </Tag>
           <Typography.Text strong style={{ fontSize: 13 }}>
-            {item.toolName}
+            {workMode === 'office' ? toolDisplayTitle(item.toolName) : item.toolName}
           </Typography.Text>
         </Space>
       }
     >
-      {item.argumentsJson && item.argumentsJson !== '{}' && (
-        <details>
-          <summary className="plugento-detail-summary">参数</summary>
-          <pre className="plugento-tool-args">{item.argumentsJson}</pre>
-        </details>
+      {workMode === 'office' ? (
+        <Typography.Text type="secondary" className="plugento-tool-summary">
+          数据改动：{summarizeToolCall(item.toolName, item.argumentsJson)}
+        </Typography.Text>
+      ) : (
+        item.argumentsJson &&
+        item.argumentsJson !== '{}' && (
+          <details>
+            <summary className="plugento-detail-summary">参数</summary>
+            <pre className="plugento-tool-args">{item.argumentsJson}</pre>
+          </details>
+        )
       )}
       {item.output && (
         <details>
@@ -468,6 +476,7 @@ export type TimelineViewProps = {
   feedbackByRun?: Record<number, 'UP' | 'DOWN'>;
   onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
   onRegenerate?: () => void;
+  workMode?: WorkMode;
 };
 
 export function TimelineView({
@@ -480,6 +489,7 @@ export function TimelineView({
   feedbackByRun,
   onFeedback,
   onRegenerate,
+  workMode = 'office',
 }: TimelineViewProps) {
   // 回调经 ref 读取最新值，行组件的 props 才能保持稳定（长会话流式时历史行不重渲染）
   const liveHandlers = useRef({ onRewind, onFork, onOpenCitation, onFeedback, onRegenerate });
@@ -568,7 +578,7 @@ export function TimelineView({
             row = <PlanRow item={item} />;
             break;
           case 'tool':
-            row = <ToolRow item={item} />;
+            row = <ToolRow item={item} workMode={workMode} />;
             break;
           case 'notice':
             row = <NoticeRow item={item} />;

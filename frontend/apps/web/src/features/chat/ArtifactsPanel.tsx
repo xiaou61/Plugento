@@ -3,12 +3,14 @@ import { formatSize } from '../../shared/format';
 import type { Artifact, Citation } from '../../shared/types';
 
 export function ArtifactsPanel({
+  width,
   artifacts,
   onDownload,
   citations,
   citationRunId,
   onOpenCitation,
 }: {
+  width: number;
   artifacts: Artifact[];
   onDownload: (fileId: number, name: string) => void;
   citations: Citation[];
@@ -17,7 +19,7 @@ export function ArtifactsPanel({
 }) {
   const { token: antdToken } = theme.useToken();
   return (
-    <aside className="plugento-artifacts">
+    <aside className="plugento-artifacts" style={{ width }}>
       <Flex
         align="center"
         justify="space-between"
