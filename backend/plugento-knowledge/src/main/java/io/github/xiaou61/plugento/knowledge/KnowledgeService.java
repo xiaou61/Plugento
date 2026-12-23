@@ -429,7 +429,7 @@ public class KnowledgeService implements KnowledgeApi {
         if (embedding != null) {
             try {
                 String apiKey = decryptApiKey(embedding);
-                float[] queryVector = EmbeddingClient.embed(embedding.baseUrl, embedding.model, apiKey, cleanedQuery);
+                float[] queryVector = EmbeddingClient.embed(embedding.baseUrl, embedding.model, apiKey, cleanedQuery, embedding.dimensions);
                 List<KnowledgeChunkRow> candidates = chunkMapper.listWithEmbeddings(workspaceId, kbIds,
                         MAX_VECTOR_CANDIDATES);
                 List<VectorHit> scored = new ArrayList<>();
@@ -593,9 +593,11 @@ public class KnowledgeService implements KnowledgeApi {
         String apiKey = input != null && input.apiKey() != null && !input.apiKey().isBlank()
                 ? input.apiKey().trim()
                 : saved == null ? "" : decryptApiKey(saved);
+        Integer dimensions = input != null && input.dimensions() != null
+                ? input.dimensions() : saved == null ? null : saved.dimensions;
         long started = System.currentTimeMillis();
         try {
-            float[] vector = EmbeddingClient.embed(baseUrl, model, apiKey, "ping");
+            float[] vector = EmbeddingClient.embed(baseUrl, model, apiKey, "ping", dimensions);
             long elapsed = System.currentTimeMillis() - started;
             return new EmbeddingTestResult(true, "连接成功，返回向量维度 " + vector.length, elapsed);
         } catch (RuntimeException e) {

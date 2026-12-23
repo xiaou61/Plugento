@@ -26,13 +26,17 @@ public final class EmbeddingClient {
     private EmbeddingClient() {}
 
     public static float[] embed(String baseUrl, String model, String apiKey, String text) {
+        return embed(baseUrl, model, apiKey, text, null);
+    }
+
+    public static float[] embed(String baseUrl, String model, String apiKey, String text, Integer dimensions) {
         try {
             String base = baseUrl.replaceAll("/+$", "");
             // 火山方舟的多模态 embedding 模型只支持 /embeddings/multimodal，请求/响应结构也与 OpenAI 不同
             boolean arkMultimodal = model != null && model.startsWith("doubao-embedding-vision")
                     || base.contains("volces.com/api/v3");
             if (arkMultimodal) {
-                return embedArkMultimodal(base, model, apiKey, text);
+                return embedArkMultimodal(base, model, apiKey, text, dimensions);
             }
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("model", model);
@@ -50,10 +54,14 @@ public final class EmbeddingClient {
         }
     }
 
-    private static float[] embedArkMultimodal(String base, String model, String apiKey, String text) throws Exception {
+    private static float[] embedArkMultimodal(String base, String model, String apiKey, String text,
+            Integer dimensions) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("input", java.util.List.of(Map.of("type", "text", "text", text)));
+        if (dimensions != null && dimensions > 0) {
+            body.put("dimensions", dimensions);
+        }
         JsonNode root = postJson(base + "/embeddings/multimodal", apiKey, body);
         JsonNode data = root.path("data");
         JsonNode vector = data.isArray() && !data.isEmpty() ? data.get(0).path("embedding") : data.path("embedding");

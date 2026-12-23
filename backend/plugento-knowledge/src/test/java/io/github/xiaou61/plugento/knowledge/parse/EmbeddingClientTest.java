@@ -56,10 +56,11 @@ class EmbeddingClientTest {
         try {
             float[] vector = EmbeddingClient.embed(
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v3",
-                    "doubao-embedding-vision-251215", "test-key", "你好");
+                    "doubao-embedding-vision-251215", "test-key", "你好", 1024);
             assertThat(vector).containsExactly(0.1f, 0.2f, 0.3f);
             assertThat(path.get()).isEqualTo("/api/v3/embeddings/multimodal");
-            assertThat(body.get()).contains("\"type\":\"text\"").contains("\"text\":\"你好\"");
+            assertThat(body.get()).contains("\"type\":\"text\"").contains("\"text\":\"你好\"")
+                    .contains("\"dimensions\":1024");
         } finally {
             server.stop(0);
         }
