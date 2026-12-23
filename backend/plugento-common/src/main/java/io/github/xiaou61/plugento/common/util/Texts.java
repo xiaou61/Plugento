@@ -5,9 +5,16 @@ public final class Texts {
     private Texts() {}
 
     public static String truncate(String value, int max) {
-        if (value == null) {
+        if (value == null || max <= 0) {
             return "";
         }
-        return value.length() <= max ? value : value.substring(0, max);
+        if (value.length() <= max) {
+            return value;
+        }
+        int end = max;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
     }
 }

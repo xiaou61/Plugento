@@ -1,26 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Badge,
-  Button,
-  Drawer,
-  Flex,
-  Tag,
-  Typography,
-} from '@plugento/ui';
-import type {
-  BreakdownBlock,
-  Overview,
-  Provider,
-  RequestLog,
-} from './api';
-import {
-  formatCompact,
-  formatDuration,
-  formatNumber,
-  formatClock,
-  truncateText,
-  useGatewayClient,
-} from './api';
+import { Badge, Button, Drawer, Flex, Tag, Typography } from '@plugento/ui';
+import type { BreakdownBlock, Overview, Provider, RequestLog } from './api';
+import { formatCompact, formatDuration, formatNumber, formatClock, truncateText, useGatewayClient } from './api';
 import { RequestDetailContent } from './RequestDetail';
 
 type FlowStage = 'started' | 'routed' | 'streaming' | 'done' | 'failed';
@@ -274,6 +255,9 @@ export default function FlowPage() {
           }
         }
         setLive(false);
+        if (!controller.signal.aborted) {
+          retryTimer = window.setTimeout(() => void connect(), 2500);
+        }
       } catch {
         setLive(false);
         if (!controller.signal.aborted) {
@@ -293,9 +277,7 @@ export default function FlowPage() {
   const runningFlows = flows.filter((f) => f.stage === 'started' || f.stage === 'routed' || f.stage === 'streaming');
   const providerSlotIndex = (providerId?: number) => slots.findIndex((p) => p.id === providerId);
   const activeClientSlots = new Set(animating.map((f) => clientSlot(f.clientName)));
-  const activeProviderIds = new Set(
-    animating.filter((f) => f.providerId != null).map((f) => Number(f.providerId)),
-  );
+  const activeProviderIds = new Set(animating.filter((f) => f.providerId != null).map((f) => Number(f.providerId)));
   const latestFlow = flows.length > 0 ? flows[flows.length - 1] : null;
   const stats = overview?.stats;
 
@@ -311,11 +293,27 @@ export default function FlowPage() {
   };
 
   const statCards = [
-    { label: '总请求', value: formatNumber(stats?.total), sub: `${formatNumber(stats?.completed)} 成功 / ${formatNumber(stats?.failed)} 失败` },
+    {
+      label: '总请求',
+      value: formatNumber(stats?.total),
+      sub: `${formatNumber(stats?.completed)} 成功 / ${formatNumber(stats?.failed)} 失败`,
+    },
     { label: '改道', value: formatNumber(stats?.reroutes), sub: '首字节前自动切换上游' },
-    { label: '活跃请求', value: formatNumber(overview?.active), sub: `Provider ${overview?.providers ?? 0} · 模型 ${overview?.models ?? 0}` },
-    { label: 'Prompt Tokens', value: formatCompact(stats?.promptTokens), sub: `缓存命中 ${formatCompact(stats?.cachedTokens)}` },
-    { label: 'Completion Tokens', value: formatCompact(stats?.completionTokens), sub: `平均耗时 ${formatDuration(stats?.avgDurationMs)}` },
+    {
+      label: '活跃请求',
+      value: formatNumber(overview?.active),
+      sub: `Provider ${overview?.providers ?? 0} · 模型 ${overview?.models ?? 0}`,
+    },
+    {
+      label: 'Prompt Tokens',
+      value: formatCompact(stats?.promptTokens),
+      sub: `缓存命中 ${formatCompact(stats?.cachedTokens)}`,
+    },
+    {
+      label: 'Completion Tokens',
+      value: formatCompact(stats?.completionTokens),
+      sub: `平均耗时 ${formatDuration(stats?.avgDurationMs)}`,
+    },
   ];
 
   return (
@@ -356,7 +354,15 @@ export default function FlowPage() {
         <div className="gw-flow-canvas">
           <svg viewBox="0 0 1000 400" className="gw-flow-svg" role="img" aria-label="实时路由流转图">
             <defs>
-              <marker id="gw-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <marker
+                id="gw-arrow"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="#cbd5e1" />
               </marker>
             </defs>
@@ -381,13 +387,27 @@ export default function FlowPage() {
               const pPath = pIndex >= 0 ? providerPath(pIndex, slots.length) : null;
               return (
                 <g key={`flow-${flow.id}`}>
-                  <path d={cPath} fill="none" stroke={color} strokeWidth={2.4} strokeDasharray="7 7" className="gw-edge-active" />
+                  <path
+                    d={cPath}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={2.4}
+                    strokeDasharray="7 7"
+                    className="gw-edge-active"
+                  />
                   <circle r={4.5} fill={color}>
                     <animateMotion dur="1.05s" repeatCount="indefinite" path={cPath} />
                   </circle>
                   {pPath && (
                     <>
-                      <path d={pPath} fill="none" stroke={color} strokeWidth={2.4} strokeDasharray="7 7" className="gw-edge-active" />
+                      <path
+                        d={pPath}
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={2.4}
+                        strokeDasharray="7 7"
+                        className="gw-edge-active"
+                      />
                       <circle r={4.5} fill={color}>
                         <animateMotion dur="1.15s" repeatCount="indefinite" path={pPath} />
                       </circle>
@@ -454,7 +474,16 @@ export default function FlowPage() {
 
             {slots.length === 0 && (
               <g>
-                <rect x={760} y={164} width={220} height={64} rx={12} fill="#f8fafc" stroke="#cbd5e1" strokeDasharray="4 4" />
+                <rect
+                  x={760}
+                  y={164}
+                  width={220}
+                  height={64}
+                  rx={12}
+                  fill="#f8fafc"
+                  stroke="#cbd5e1"
+                  strokeDasharray="4 4"
+                />
                 <text x={870} y={190} textAnchor="middle" className="gw-svg-sub">
                   还没有配置 Provider
                 </text>
@@ -522,11 +551,7 @@ export default function FlowPage() {
 
         <div className="gw-flow-feed">
           {runningFlows.map((flow) => (
-            <div
-              key={flow.id}
-              className="gw-flow-row is-running"
-              onClick={() => setSelectedFlow(flow)}
-            >
+            <div key={flow.id} className="gw-flow-row is-running" onClick={() => setSelectedFlow(flow)}>
               <div className="gw-flow-row-head">
                 <Flex align="center" gap={8}>
                   <span className="gw-status-dot is-running" />
@@ -547,16 +572,13 @@ export default function FlowPage() {
             </div>
           ))}
           {(overview?.recentRequests ?? []).map((log) => (
-            <div
-              key={log.id}
-              className="gw-flow-row"
-              onClick={() => void openRequest(log.id)}
-            >
+            <div key={log.id} className="gw-flow-row" onClick={() => void openRequest(log.id)}>
               <div className="gw-flow-row-head">
                 <Flex align="center" gap={8} style={{ minWidth: 0 }}>
                   <span className={`gw-status-dot ${log.status === 'COMPLETED' ? 'is-ok' : 'is-error'}`} />
                   <span className="gw-flow-row-title">
-                    {log.clientName || '客户端'} 请求 {log.requestedModel || '—'}：由 {log.providerName || '—'} 提供，上游模型 {log.upstreamModel || '—'}
+                    {log.clientName || '客户端'} 请求 {log.requestedModel || '—'}：由 {log.providerName || '—'}{' '}
+                    提供，上游模型 {log.upstreamModel || '—'}
                   </span>
                   {log.reroutes > 0 && <Tag color="orange">改道 {log.reroutes}</Tag>}
                   {!log.stream && <Tag>非流式</Tag>}
@@ -572,7 +594,8 @@ export default function FlowPage() {
           ))}
           {runningFlows.length === 0 && (overview?.recentRequests ?? []).length === 0 && (
             <div className="gw-empty-feed">
-              还没有请求。把 Plugento 模型配置或运行底座指向 <code>http://&lt;网关地址&gt;/v1</code> 后即可在这里看到实时流转。
+              还没有请求。把 Plugento 模型配置或运行底座指向 <code>http://&lt;网关地址&gt;/v1</code>{' '}
+              后即可在这里看到实时流转。
             </div>
           )}
         </div>
@@ -610,20 +633,53 @@ export default function FlowPage() {
               </div>
             </div>
             <div className="gw-live-detail-list">
-              <div><span>客户端</span><strong>{selectedFlow.clientName}</strong></div>
-              <div><span>Provider</span><strong>{selectedFlow.providerName || '—'}</strong></div>
-              <div><span>上游模型</span><strong>{selectedFlow.upstreamModel || '—'}</strong></div>
-              <div><span>Key</span><strong>{selectedFlow.keyName || '—'}</strong></div>
-              <div><span>改道次数</span><strong>{selectedFlow.reroutes ?? 0}</strong></div>
-              <div><span>首字 / 总耗时</span><strong>{formatDuration(selectedFlow.ttftMs)} / {formatDuration(selectedFlow.durationMs)}</strong></div>
-              <div><span>Token</span><strong>{formatNumber(selectedFlow.promptTokens)} + {formatNumber(selectedFlow.completionTokens)}（缓存 {formatNumber(selectedFlow.cachedTokens)}）</strong></div>
-              {selectedFlow.error && <div><span>错误</span><strong style={{ color: '#dc2626' }}>{selectedFlow.error}</strong></div>}
+              <div>
+                <span>客户端</span>
+                <strong>{selectedFlow.clientName}</strong>
+              </div>
+              <div>
+                <span>Provider</span>
+                <strong>{selectedFlow.providerName || '—'}</strong>
+              </div>
+              <div>
+                <span>上游模型</span>
+                <strong>{selectedFlow.upstreamModel || '—'}</strong>
+              </div>
+              <div>
+                <span>Key</span>
+                <strong>{selectedFlow.keyName || '—'}</strong>
+              </div>
+              <div>
+                <span>改道次数</span>
+                <strong>{selectedFlow.reroutes ?? 0}</strong>
+              </div>
+              <div>
+                <span>首字 / 总耗时</span>
+                <strong>
+                  {formatDuration(selectedFlow.ttftMs)} / {formatDuration(selectedFlow.durationMs)}
+                </strong>
+              </div>
+              <div>
+                <span>Token</span>
+                <strong>
+                  {formatNumber(selectedFlow.promptTokens)} + {formatNumber(selectedFlow.completionTokens)}（缓存{' '}
+                  {formatNumber(selectedFlow.cachedTokens)}）
+                </strong>
+              </div>
+              {selectedFlow.error && (
+                <div>
+                  <span>错误</span>
+                  <strong style={{ color: '#dc2626' }}>{selectedFlow.error}</strong>
+                </div>
+              )}
             </div>
             {selectedFlow.blocks && selectedFlow.blocks.length > 0 && selectedFlow.contextWindow ? (
               <div className="gw-context-card">
                 <div className="gw-context-head">
                   <div>
-                    <Typography.Text strong style={{ fontSize: 14 }}>上下文窗口</Typography.Text>
+                    <Typography.Text strong style={{ fontSize: 14 }}>
+                      上下文窗口
+                    </Typography.Text>
                     <div className="gw-context-sub">
                       <span className="gw-status-dot is-ok" />
                       {selectedFlow.estimatedPromptTokens ? '估算用量' : '已计量'}
@@ -632,15 +688,25 @@ export default function FlowPage() {
                 </div>
                 <div className="gw-context-numbers">
                   <div>
-                    <div className="gw-context-big">{formatCompact(selectedFlow.promptTokens || selectedFlow.estimatedPromptTokens)}</div>
+                    <div className="gw-context-big">
+                      {formatCompact(selectedFlow.promptTokens || selectedFlow.estimatedPromptTokens)}
+                    </div>
                     <div className="gw-context-caption">
-                      / {selectedFlow.contextWindow >= 1_000_000 ? `${(selectedFlow.contextWindow / 1_000_000).toFixed(1)}M` : formatCompact(selectedFlow.contextWindow)} token
+                      /{' '}
+                      {selectedFlow.contextWindow >= 1_000_000
+                        ? `${(selectedFlow.contextWindow / 1_000_000).toFixed(1)}M`
+                        : formatCompact(selectedFlow.contextWindow)}{' '}
+                      token
                     </div>
                   </div>
                 </div>
                 <div className="gw-context-blocks">
                   {selectedFlow.blocks.map((block) => (
-                    <div key={block.key} className={`gw-context-block gw-kind-${block.kind}`} title={`${block.label}：${formatNumber(block.tokens)} tokens`}>
+                    <div
+                      key={block.key}
+                      className={`gw-context-block gw-kind-${block.kind}`}
+                      title={`${block.label}：${formatNumber(block.tokens)} tokens`}
+                    >
                       <div className="gw-context-block-title">{block.label}</div>
                       <div className="gw-context-block-tokens">{formatCompact(block.tokens)}</div>
                     </div>

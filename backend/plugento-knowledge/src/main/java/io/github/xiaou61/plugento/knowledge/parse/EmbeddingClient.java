@@ -27,37 +27,63 @@ public final class EmbeddingClient {
 
     public static float[] embed(String baseUrl, String model, String apiKey, String text) {
         try {
-            String url = baseUrl.replaceAll("/+$", "") + "/embeddings";
+            String base = baseUrl.replaceAll("/+$", "");
+            // 火山方舟的多模态 embedding 模型只支持 /embeddings/multimodal，请求/响应结构也与 OpenAI 不同
+            boolean arkMultimodal = model != null && model.startsWith("doubao-embedding-vision")
+                    || base.contains("volces.com/api/v3");
+            if (arkMultimodal) {
+                return embedArkMultimodal(base, model, apiKey, text);
+            }
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("model", model);
             body.put("input", text);
-            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(TIMEOUT)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
-            if (apiKey != null && !apiKey.isBlank()) {
-                builder.header("Authorization", "Bearer " + apiKey);
-            }
-            HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Embedding 服务响应异常：HTTP " + response.statusCode());
-            }
-            JsonNode root = Json.mapper().readTree(response.body());
+            JsonNode root = postJson(base + "/embeddings", apiKey, body);
             JsonNode data = root.path("data");
             if (!data.isArray() || data.isEmpty()) {
                 throw new IllegalStateException("Embedding 服务未返回向量");
             }
-            JsonNode vector = data.get(0).path("embedding");
-            float[] out = new float[vector.size()];
-            for (int i = 0; i < out.length; i++) {
-                out[i] = (float) vector.get(i).asDouble();
-            }
-            return out;
+            return toVector(data.get(0).path("embedding"));
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException("Embedding 服务不可用：" + e.getClass().getSimpleName(), e);
         }
+    }
+
+    private static float[] embedArkMultimodal(String base, String model, String apiKey, String text) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("input", java.util.List.of(Map.of("type", "text", "text", text)));
+        JsonNode root = postJson(base + "/embeddings/multimodal", apiKey, body);
+        JsonNode data = root.path("data");
+        JsonNode vector = data.isArray() && !data.isEmpty() ? data.get(0).path("embedding") : data.path("embedding");
+        return toVector(vector);
+    }
+
+    private static JsonNode postJson(String url, String apiKey, Map<String, Object> body) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                .timeout(TIMEOUT)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
+        if (apiKey != null && !apiKey.isBlank()) {
+            builder.header("Authorization", "Bearer " + apiKey);
+        }
+        HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IllegalStateException("Embedding 服务响应异常：HTTP " + response.statusCode());
+        }
+        return Json.mapper().readTree(response.body());
+    }
+
+    private static float[] toVector(JsonNode vector) {
+        if (vector == null || !vector.isArray() || vector.isEmpty()) {
+            throw new IllegalStateException("Embedding 服务未返回向量");
+        }
+        float[] out = new float[vector.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (float) vector.get(i).asDouble();
+        }
+        return out;
     }
 
     public static byte[] toBytes(float[] vector) {

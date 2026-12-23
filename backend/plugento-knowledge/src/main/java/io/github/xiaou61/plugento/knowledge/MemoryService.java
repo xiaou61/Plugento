@@ -160,7 +160,18 @@ public class MemoryService implements MemoryApi {
         }
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<Long, Object> summaryLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private boolean summarize(long workspaceId, long userId, long sessionId, ChatApi chatApi, int threshold,
+            int keepRecent, boolean force) {
+        Object lock = summaryLocks.computeIfAbsent(sessionId, id -> new Object());
+        synchronized (lock) {
+            return summarizeLocked(workspaceId, userId, sessionId, chatApi, threshold, keepRecent, force);
+        }
+    }
+
+    private boolean summarizeLocked(long workspaceId, long userId, long sessionId, ChatApi chatApi, int threshold,
             int keepRecent, boolean force) {
         SessionDetail detail = chatApi.getSession(workspaceId, userId, sessionId);
         List<MessageView> messages = detail.messages();

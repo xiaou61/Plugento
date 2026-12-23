@@ -31,28 +31,36 @@ export default function App() {
 
   useEffect(() => {
     void auth.restore(async () => {
-      const [, , agentList] = await Promise.all([
-        workspace.loadSessions('session'),
-        workspace.loadSkills('session'),
-        workspace.loadAgents('session'),
-      ]);
-      workspace.setSelectedAgentId(
-        (current) => current ?? agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null,
-      );
+      try {
+        const [, , agentList] = await Promise.all([
+          workspace.loadSessions('session'),
+          workspace.loadSkills('session'),
+          workspace.loadAgents('session'),
+        ]);
+        workspace.setSelectedAgentId(
+          (current) => current ?? agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null,
+        );
+      } catch {
+        // 初始化列表加载失败时保持空态，用户可刷新重试
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.restore]);
 
   async function handleLogin(values: LoginValues) {
     await auth.login(values, async (activeToken) => {
-      const [page, , agentList] = await Promise.all([
-        workspace.loadSessions(activeToken),
-        workspace.loadSkills(activeToken),
-        workspace.loadAgents(activeToken),
-      ]);
-      workspace.setSelectedAgentId(agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null);
-      if (page.items.length > 0) {
-        await chat.openSession(page.items[0].id, activeToken);
+      try {
+        const [page, , agentList] = await Promise.all([
+          workspace.loadSessions(activeToken),
+          workspace.loadSkills(activeToken),
+          workspace.loadAgents(activeToken),
+        ]);
+        workspace.setSelectedAgentId(agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null);
+        if (page.items.length > 0) {
+          await chat.openSession(page.items[0].id, activeToken);
+        }
+      } catch {
+        // 登录后首次加载失败不阻断进入工作台
       }
     });
   }

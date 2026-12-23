@@ -80,11 +80,13 @@ func HashKey(key string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func RandomToken(prefix string, bytesLen int) string {
+func RandomToken(prefix string, bytesLen int) (string, error) {
 	if bytesLen <= 0 {
 		bytesLen = 24
 	}
 	buf := make([]byte, bytesLen)
-	_, _ = io.ReadFull(rand.Reader, buf)
-	return prefix + base64.RawURLEncoding.EncodeToString(buf)
+	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
+		return "", err
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(buf), nil
 }

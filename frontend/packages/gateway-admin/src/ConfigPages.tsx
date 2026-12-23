@@ -52,15 +52,16 @@ export function ProvidersPage() {
 
   function openProviderModal(provider?: Provider) {
     setEditingProvider(provider ?? null);
+    providerForm.resetFields();
     if (provider) {
       providerForm.setFieldsValue({
         name: provider.name,
+        kind: provider.kind,
         baseUrl: provider.baseUrl,
         timeoutSeconds: provider.timeoutSeconds,
         enabled: provider.enabled,
       });
     } else {
-      providerForm.resetFields();
       providerForm.setFieldsValue({ timeoutSeconds: 120, enabled: true });
     }
     setProviderModalOpen(true);
@@ -195,7 +196,8 @@ export function ProvidersPage() {
 
       {providers.length === 0 && !loading && (
         <div className="gw-panel gw-empty-feed">
-          还没有 Provider。点击右上角「新增 Provider」，填写 Base URL（如 <code>https://网关域名/v1</code>）并添加至少一个 Key。
+          还没有 Provider。点击右上角「新增 Provider」，填写 Base URL（如 <code>https://网关域名/v1</code>
+          ）并添加至少一个 Key。
         </div>
       )}
 
@@ -222,7 +224,10 @@ export function ProvidersPage() {
               <Button size="small" onClick={() => openProviderModal(provider)}>
                 编辑
               </Button>
-              <Popconfirm title="删除 Provider 会同时删除其 Key 和相关路由，确认？" onConfirm={() => void deleteProvider(provider.id)}>
+              <Popconfirm
+                title="删除 Provider 会同时删除其 Key 和相关路由，确认？"
+                onConfirm={() => void deleteProvider(provider.id)}
+              >
                 <Button size="small" danger>
                   删除
                 </Button>
@@ -271,7 +276,11 @@ export function ProvidersPage() {
               ]}
             />
           </Form.Item>
-          <Form.Item name="timeoutSeconds" label="超时时间（秒）" rules={[{ required: true, message: '请输入超时时间' }]}>
+          <Form.Item
+            name="timeoutSeconds"
+            label="超时时间（秒）"
+            rules={[{ required: true, message: '请输入超时时间' }]}
+          >
             <InputNumber min={1} max={3600} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked">
@@ -503,10 +512,20 @@ export function ModelsPage() {
       >
         <Form form={form} layout="vertical">
           <Flex gap={12}>
-            <Form.Item name="alias" label="模型别名（客户端请求的 model）" rules={[{ required: true, message: '请输入别名' }]} style={{ flex: 1 }}>
+            <Form.Item
+              name="alias"
+              label="模型别名（客户端请求的 model）"
+              rules={[{ required: true, message: '请输入别名' }]}
+              style={{ flex: 1 }}
+            >
               <Input placeholder="例如：deepseek-v4.1-flash" />
             </Form.Item>
-            <Form.Item name="contextWindow" label="上下文窗口" rules={[{ required: true, message: '请输入上下文窗口' }]} style={{ width: 170 }}>
+            <Form.Item
+              name="contextWindow"
+              label="上下文窗口"
+              rules={[{ required: true, message: '请输入上下文窗口' }]}
+              style={{ width: 170 }}
+            >
               <InputNumber min={1024} max={10000000} precision={0} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item name="enabled" label="启用" valuePropName="checked">
@@ -529,10 +548,7 @@ export function ModelsPage() {
                       rules={[{ required: true, message: '选择 Provider' }]}
                       style={{ flex: '1.1 1 0' }}
                     >
-                      <Select
-                        placeholder="Provider"
-                        options={providers.map((p) => ({ value: p.id, label: p.name }))}
-                      />
+                      <Select placeholder="Provider" options={providers.map((p) => ({ value: p.id, label: p.name }))} />
                     </Form.Item>
                     <Form.Item
                       name={[field.name, 'upstreamModel']}
@@ -559,7 +575,9 @@ export function ModelsPage() {
                   type="dashed"
                   block
                   disabled={providers.length === 0}
-                  onClick={() => add({ providerId: providers[0]?.id, upstreamModel: '', priority: 100, weight: 1, enabled: true })}
+                  onClick={() =>
+                    add({ providerId: providers[0]?.id, upstreamModel: '', priority: 100, weight: 1, enabled: true })
+                  }
                 >
                   + 添加路由
                 </Button>
@@ -687,7 +705,10 @@ export function ClientKeysPage() {
           <Button type="link" size="small" onClick={() => openModal(record)}>
             编辑
           </Button>
-          <Popconfirm title="确认删除这个客户端 Key？删除后使用它的调用会失败。" onConfirm={() => void deleteKey(record.id)}>
+          <Popconfirm
+            title="确认删除这个客户端 Key？删除后使用它的调用会失败。"
+            onConfirm={() => void deleteKey(record.id)}
+          >
             <Button type="link" size="small" danger>
               删除
             </Button>

@@ -275,8 +275,12 @@ def _call_tool(name, arguments):
 
 
 def _handle(request):
+    if not isinstance(request, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     method = request.get("method")
-    params = request.get("params") or {}
+    params = request.get("params")
+    if not isinstance(params, dict):
+        params = {}
     request_id = request.get("id")
     if method == "initialize":
         protocol = params.get("protocolVersion") or "2024-11-05"
@@ -330,6 +334,9 @@ def main():
             request = json.loads(line)
         except Exception:
             sys.stderr.write("[excel-plugin] invalid json: %s\n" % line[:200])
+            continue
+        if not isinstance(request, dict):
+            sys.stderr.write("[excel-plugin] invalid request: %s\n" % line[:200])
             continue
         response = _handle(request)
         if response is not None:

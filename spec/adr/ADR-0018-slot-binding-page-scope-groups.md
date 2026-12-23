@@ -1,6 +1,6 @@
 # ADR-0018 · 槽位绑定页按作用域分组并移除拖拽
 
-- 状态：Accepted（修订 ADR-0002 第 6 条中槽位页的 4 组卡片与拖拽交互）
+- 状态：Accepted（修订 ADR-0002 第 6 条中槽位页的 4 组卡片与拖拽交互；槽位绑定范围与持久化部分由 ADR-0031 取代）
 - 日期：2026-12-21
 - 相关：[frontend/ux.md](../frontend/ux.md)、[architecture/overview.md](../architecture/overview.md)、[extensions/extensions-and-slots.md](../extensions/extensions-and-slots.md)、[ADR-0002](ADR-0002-multi-agent-and-marketplace.md)
 

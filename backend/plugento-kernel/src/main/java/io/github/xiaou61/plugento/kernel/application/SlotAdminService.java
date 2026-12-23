@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 槽位绑定管理：列出当前绑定与可选实现，切换后写 capability_bindings。 */
 @Service
@@ -67,7 +69,7 @@ public class SlotAdminService implements SlotAdminApi {
     }
 
     @Override
-    public List<SlotView> list() {
+    public List<SlotView> list(long workspaceId) {
         List<SlotView> out = new ArrayList<>();
         for (SlotType type : SlotType.values()) {
             List<String> available = slotRegistry.available(type);
@@ -78,7 +80,7 @@ public class SlotAdminService implements SlotAdminApi {
                     .map(id -> new SlotView.SlotOption(id,
                             extensionManager.find(id).map(m -> m.name()).orElse(id)))
                     .toList();
-            String current = slotRegistry.activeExtension(type).orElse(null);
+            String current = slotRegistry.activeExtension(type, workspaceId).orElse(null);
             SlotMeta meta = SLOT_META.getOrDefault(type, new SlotMeta(type.name(), ""));
             out.add(new SlotView(type.name(), meta.label(), meta.description(), current, options));
         }
@@ -97,16 +99,7 @@ public class SlotAdminService implements SlotAdminApi {
         if (slotRegistry.available(type).stream().noneMatch(id -> id.equals(extensionId))) {
             throw new NotFoundException("槽位没有可用的扩展实现：" + extensionId);
         }
-        String previousExtensionId = slotRegistry.activeExtension(type).orElse(null);
-        slotRegistry.bind(type, extensionId);
-        Map<String, Object> before = new LinkedHashMap<>();
-        before.put("slot", type.name());
-        before.put("extensionId", previousExtensionId);
-        Map<String, Object> after = new LinkedHashMap<>();
-        after.put("slot", type.name());
-        after.put("extensionId", extensionId);
-        AuditChanges.record("binding", before, after);
-
+        String previousExtensionId = slotRegistry.activeExtension(type, workspaceId).orElse(null);
         bindingMapper.deleteBySlot(workspaceId, type.name());
         CapabilityBindingRow row = new CapabilityBindingRow();
         row.workspaceId = workspaceId;
@@ -116,5 +109,24 @@ public class SlotAdminService implements SlotAdminApi {
         row.enabled = true;
         row.createdAt = Instant.now();
         bindingMapper.insert(row);
+        // 仅在事务提交后切换内存绑定，避免数据库回滚后运行时与持久化不一致
+        Runnable apply = () -> slotRegistry.bindWorkspace(type, workspaceId, extensionId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    apply.run();
+                }
+            });
+        } else {
+            apply.run();
+        }
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("slot", type.name());
+        before.put("extensionId", previousExtensionId);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("slot", type.name());
+        after.put("extensionId", extensionId);
+        AuditChanges.record("binding", before, after);
     }
 }

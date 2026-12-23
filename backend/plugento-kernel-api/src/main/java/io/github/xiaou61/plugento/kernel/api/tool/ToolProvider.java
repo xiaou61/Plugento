@@ -9,6 +9,11 @@ public interface ToolProvider {
 
     List<ToolDescriptor> listTools();
 
+    /** 带工作区上下文的工具清单查询；需要按工作区隔离会话的提供者覆盖此方法。 */
+    default List<ToolDescriptor> listTools(Long workspaceId) {
+        return listTools();
+    }
+
     ToolResult invoke(String toolName, String argumentsJson);
 
     /** 带 Run 上下文的调用入口；默认退回无上下文版本，网关型提供者覆盖以透传 runId 等。 */

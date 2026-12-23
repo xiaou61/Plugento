@@ -149,7 +149,7 @@ public class TraceProperties {
     }
 
     public void setRawRetentionDays(int rawRetentionDays) {
-        this.rawRetentionDays = rawRetentionDays;
+        this.rawRetentionDays = Math.max(1, rawRetentionDays);
     }
 
     public int getSpanRetentionDays() {
@@ -157,7 +157,7 @@ public class TraceProperties {
     }
 
     public void setSpanRetentionDays(int spanRetentionDays) {
-        this.spanRetentionDays = spanRetentionDays;
+        this.spanRetentionDays = Math.max(1, spanRetentionDays);
     }
 
     public int getRunRetentionDays() {
@@ -165,7 +165,7 @@ public class TraceProperties {
     }
 
     public void setRunRetentionDays(int runRetentionDays) {
-        this.runRetentionDays = runRetentionDays;
+        this.runRetentionDays = Math.max(1, runRetentionDays);
     }
 
     public int getCleanupIntervalMinutes() {

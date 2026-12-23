@@ -53,7 +53,29 @@ public class ModuleRegistry implements ModuleCatalog {
                 }
             }
         }
+        java.util.Set<String> visiting = new java.util.HashSet<>();
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        for (ModuleDescriptor descriptor : descriptors.values()) {
+            detectCycle(descriptor.id(), visiting, visited);
+        }
         return buildView(descriptors.values());
+    }
+
+    private void detectCycle(String id, java.util.Set<String> visiting, java.util.Set<String> visited) {
+        if (visited.contains(id)) {
+            return;
+        }
+        if (!visiting.add(id)) {
+            throw new IllegalStateException("模块依赖存在环：" + id);
+        }
+        ModuleDescriptor descriptor = descriptors.get(id);
+        if (descriptor != null) {
+            for (String required : descriptor.requires()) {
+                detectCycle(required, visiting, visited);
+            }
+        }
+        visiting.remove(id);
+        visited.add(id);
     }
 
     @Override

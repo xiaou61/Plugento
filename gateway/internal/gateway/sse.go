@@ -12,7 +12,14 @@ type tokenUsage struct {
 	Prompt     int
 	Completion int
 	Cached     int
-	Text       strings.Builder
+	Text       *strings.Builder
+}
+
+func (u *tokenUsage) text() *strings.Builder {
+	if u.Text == nil {
+		u.Text = &strings.Builder{}
+	}
+	return u.Text
 }
 
 func asInt(v any) int {
@@ -81,19 +88,19 @@ func (u *tokenUsage) applyFromObject(obj map[string]any) bool {
 		if c0 := asMap(choices[0]); c0 != nil {
 			if delta := asMap(c0["delta"]); delta != nil {
 				if s, ok := delta["content"].(string); ok {
-					u.Text.WriteString(s)
+					u.text().WriteString(s)
 				}
 			}
 			if msg := asMap(c0["message"]); msg != nil {
 				if s, ok := msg["content"].(string); ok {
-					u.Text.WriteString(s)
+					u.text().WriteString(s)
 				}
 			}
 		}
 	}
 	if typ, _ := obj["type"].(string); typ == "response.output_text.delta" {
 		if delta, ok := obj["delta"].(string); ok {
-			u.Text.WriteString(delta)
+			u.text().WriteString(delta)
 		}
 	}
 	return changed
@@ -105,7 +112,7 @@ func (u *tokenUsage) finalize(breakdownEstimated int) (prompt, completion, cache
 	if prompt <= 0 {
 		prompt = breakdownEstimated
 	}
-	if completion <= 0 && u.Text.Len() > 0 {
+	if completion <= 0 && u.Text != nil && u.Text.Len() > 0 {
 		completion = contextinfo.EstimateTokens(u.Text.String())
 	}
 	return prompt, completion, u.Cached

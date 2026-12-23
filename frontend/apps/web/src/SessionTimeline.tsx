@@ -107,7 +107,7 @@ function parsePayload(payload: string): Record<string, unknown> {
 
 export function buildTimeline(events: SessionEvent[]): TimelineItem[] {
   const items: TimelineItem[] = [];
-  const toolIndex = new Map<number, number>();
+  const toolIndex = new Map<string, number>();
   for (const event of events) {
     const payload = parsePayload(event.payload);
     switch (event.type) {
@@ -145,10 +145,11 @@ export function buildTimeline(events: SessionEvent[]): TimelineItem[] {
       case 'TOOL_CALL': {
         const stepId = Number(payload.stepId ?? event.id);
         const index = items.length;
-        toolIndex.set(stepId, index);
+        const toolKey = `${event.runId ?? 'none'}:${stepId}`;
+        toolIndex.set(toolKey, index);
         items.push({
           kind: 'tool',
-          key: `tool-${stepId}`,
+          key: `tool-${toolKey}`,
           eventId: event.id,
           stepId,
           toolName: String(payload.toolName ?? '工具'),
@@ -159,7 +160,7 @@ export function buildTimeline(events: SessionEvent[]): TimelineItem[] {
       }
       case 'TOOL_RESULT': {
         const stepId = Number(payload.stepId ?? -1);
-        const index = toolIndex.get(stepId);
+        const index = toolIndex.get(`${event.runId ?? 'none'}:${stepId}`);
         if (index != null) {
           const current = items[index];
           if (current && current.kind === 'tool') {

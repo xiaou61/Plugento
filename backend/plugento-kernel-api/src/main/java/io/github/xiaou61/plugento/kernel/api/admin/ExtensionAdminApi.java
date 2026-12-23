@@ -39,6 +39,8 @@ public interface ExtensionAdminApi {
 
     ExtensionView setEnabled(long workspaceId, String extensionId, boolean enabled);
 
+    ExtensionView setRuntimeIsolation(long workspaceId, String extensionId, String runtimeIsolation);
+
     ExtensionConfigView getConfig(long workspaceId, String extensionId);
 
     void saveConfig(long workspaceId, String extensionId, Map<String, String> values);

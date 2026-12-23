@@ -18,8 +18,16 @@ public interface SessionSummaryMapper {
                                            created_at, updated_at)
             VALUES (#{sessionId}, #{workspaceId}, #{summary}, #{coveredUntilMessageId},
                     #{createdAt}, #{updatedAt})
-            ON DUPLICATE KEY UPDATE summary = VALUES(summary),
-                covered_until_message_id = VALUES(covered_until_message_id), updated_at = VALUES(updated_at)
+            ON DUPLICATE KEY UPDATE
+                summary = IF(covered_until_message_id IS NULL
+                        OR VALUES(covered_until_message_id) >= covered_until_message_id,
+                        VALUES(summary), summary),
+                updated_at = IF(covered_until_message_id IS NULL
+                        OR VALUES(covered_until_message_id) >= covered_until_message_id,
+                        VALUES(updated_at), updated_at),
+                covered_until_message_id = IF(covered_until_message_id IS NULL
+                        OR VALUES(covered_until_message_id) >= covered_until_message_id,
+                        VALUES(covered_until_message_id), covered_until_message_id)
             """)
     int upsert(SessionSummaryRow row);
 }

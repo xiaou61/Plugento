@@ -12,7 +12,7 @@ plugin.tool(
   '向某人问好',
   { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
   ({ name }) => `你好，${name ?? '世界'}`,
-  { readOnly: true },
+  { readOnly: true }, // 只读工具需显式声明；默认按可写处理
 );
 
 await plugin.serve();

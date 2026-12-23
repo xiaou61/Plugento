@@ -135,7 +135,10 @@ public class DefaultHarnessEngine implements HarnessEngine {
         sink.emit(new HarnessEvent.RunFailed("超过最大步数 " + MAX_STEPS));
     }
 
-    /** 每步模型调用前裁剪：保留 system 消息与最新消息，超预算时从最旧的非 system 消息开始丢弃。 */
+    /**
+     * 每步模型调用前裁剪：保留 system 消息与最新消息/最新工具调用组，超预算时从最旧的非 system 消息开始丢弃。
+     * 并行工具调用产生的连续 tool 消息必须与前面的 assistant(toolCalls) 成组保留，否则会形成非法消息序列。
+     */
     static List<ChatMessage> fitMessages(List<ChatMessage> messages, int contextWindow) {
         if (contextWindow <= 0 || messages == null || messages.isEmpty()) {
             return messages == null ? List.of() : messages;
@@ -162,34 +165,31 @@ public class DefaultHarnessEngine implements HarnessEngine {
         }
         int remaining = Math.max(64, budget - fixed);
         int lastIndex = messages.size() - 1;
-        ChatMessage newest = messages.get(lastIndex);
-        ChatMessage pairedAssistant = null;
-        if ("tool".equals(newest.role()) && lastIndex - 1 >= systemCount) {
-            ChatMessage candidate = messages.get(lastIndex - 1);
-            if ("assistant".equals(candidate.role()) && candidate.toolCalls() != null
-                    && !candidate.toolCalls().isEmpty()) {
-                String content = TokenEstimates.truncateToTokens(candidate.content(), 120);
-                pairedAssistant = new ChatMessage("assistant", content, candidate.toolCalls(), null);
+        int blockStart = lastIndex;
+        if ("tool".equals(messages.get(lastIndex).role())) {
+            int firstTool = lastIndex;
+            while (firstTool > systemCount && "tool".equals(messages.get(firstTool - 1).role())) {
+                firstTool--;
+            }
+            if (firstTool > systemCount) {
+                ChatMessage candidate = messages.get(firstTool - 1);
+                if ("assistant".equals(candidate.role()) && candidate.toolCalls() != null
+                        && !candidate.toolCalls().isEmpty()) {
+                    blockStart = firstTool - 1;
+                }
             }
         }
-        int pairTokens = pairedAssistant == null ? 0 : messageTokens(pairedAssistant);
-        int remainingForNewest = Math.max(32, remaining - pairTokens);
-        int newestTokens = messageTokens(newest);
-        if (newestTokens > remainingForNewest) {
-            String content = TokenEstimates.truncateToTokens(newest.content(), Math.max(16, remainingForNewest));
-            newest = new ChatMessage(newest.role(), content, newest.toolCalls(), newest.toolCallId());
-            newestTokens = messageTokens(newest);
+        List<ChatMessage> block = new ArrayList<>();
+        for (int i = blockStart; i <= lastIndex; i++) {
+            block.add(messages.get(i));
         }
-        Deque<ChatMessage> tail = new ArrayDeque<>();
-        tail.addFirst(newest);
-        int used = newestTokens;
-        int olderStart = lastIndex - 1;
-        if (pairedAssistant != null) {
-            tail.addFirst(pairedAssistant);
-            used += pairTokens;
-            olderStart = lastIndex - 2;
+        block = truncateBlock(block, remaining);
+        int used = 0;
+        for (ChatMessage message : block) {
+            used += messageTokens(message);
         }
-        for (int i = olderStart; i >= systemCount; i--) {
+        Deque<ChatMessage> tail = new ArrayDeque<>(block);
+        for (int i = blockStart - 1; i >= systemCount; i--) {
             ChatMessage message = messages.get(i);
             int tokens = messageTokens(message);
             if (used + tokens > remaining) {
@@ -203,6 +203,31 @@ public class DefaultHarnessEngine implements HarnessEngine {
         }
         List<ChatMessage> out = new ArrayList<>(head);
         out.addAll(tail);
+        return out;
+    }
+
+    /** 把最新消息/工具调用组压进预算：保留全部消息与 toolCalls 配对，按条均分内容 token 预算。 */
+    private static List<ChatMessage> truncateBlock(List<ChatMessage> block, int budget) {
+        int tokens = 0;
+        int overhead = 0;
+        for (ChatMessage message : block) {
+            int total = messageTokens(message);
+            tokens += total;
+            overhead += total - TokenEstimates.estimate(message.content());
+        }
+        if (tokens <= budget) {
+            return block;
+        }
+        int contentBudget = Math.max(block.size() * 16, budget - overhead);
+        int share = Math.max(16, contentBudget / block.size());
+        List<ChatMessage> out = new ArrayList<>(block.size());
+        for (ChatMessage message : block) {
+            String content = message.content() == null ? "" : message.content();
+            if (TokenEstimates.estimate(content) > share) {
+                content = TokenEstimates.truncateToTokens(content, share);
+            }
+            out.add(new ChatMessage(message.role(), content, message.toolCalls(), message.toolCallId()));
+        }
         return out;
     }
 

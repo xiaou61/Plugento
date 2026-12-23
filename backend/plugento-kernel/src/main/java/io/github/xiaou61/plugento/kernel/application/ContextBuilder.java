@@ -41,7 +41,7 @@ public class ContextBuilder implements ContextProvider {
     public List<ChatMessage> toChatMessages(List<MessageRow> rows) {
         List<ChatMessage> out = new ArrayList<>(rows.size());
         for (MessageRow row : rows) {
-            String role = switch (row.role == null ? "" : row.role.toUpperCase()) {
+            String role = switch (row.role == null ? "" : row.role.toUpperCase(java.util.Locale.ROOT)) {
                 case "USER" -> "user";
                 case "ASSISTANT" -> "assistant";
                 case "SYSTEM" -> "system";

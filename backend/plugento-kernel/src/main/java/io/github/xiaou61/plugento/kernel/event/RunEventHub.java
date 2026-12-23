@@ -102,7 +102,11 @@ public class RunEventHub {
         }
     }
 
+    private static final int MAX_FINISHED_RUNS = 200;
+    private static final long FINISHED_TTL_MILLIS = 10 * 60_000L;
+
     private final Map<Long, Buffer> runs = new HashMap<>();
+    private final java.util.LinkedHashMap<Long, Long> finishedAt = new java.util.LinkedHashMap<>();
 
     public void publish(long runId, String type, Map<String, Object> data) {
         RunStreamEvent event;
@@ -115,6 +119,8 @@ public class RunEventHub {
             if ("run.finished".equals(type)) {
                 buffer.finished = true;
                 buffer.subscribers.clear();
+                finishedAt.put(runId, System.currentTimeMillis());
+                pruneFinished();
             }
         }
         for (Subscriber subscriber : snapshot) {
@@ -122,10 +128,25 @@ public class RunEventHub {
         }
     }
 
+    /** 清理过期/超量的已完成 Run 缓冲；仅在 run.finished 与订阅时触发，不进入 token 级热路径。 */
+    private void pruneFinished() {
+        long now = System.currentTimeMillis();
+        java.util.Iterator<Map.Entry<Long, Long>> it = finishedAt.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Long, Long> entry = it.next();
+            if (now - entry.getValue() <= FINISHED_TTL_MILLIS && finishedAt.size() <= MAX_FINISHED_RUNS) {
+                break;
+            }
+            it.remove();
+            runs.remove(entry.getKey());
+        }
+    }
+
     public RunSubscription subscribe(long runId, long afterSeq, Consumer<RunStreamEvent> listener) {
         Subscriber subscriber = new Subscriber(listener, afterSeq);
         List<RunStreamEvent> replay;
         synchronized (this) {
+            pruneFinished();
             Buffer buffer = runs.computeIfAbsent(runId, id -> new Buffer());
             replay = buffer.history.stream().filter(e -> e.seq() > afterSeq).toList();
             if (!buffer.finished) {

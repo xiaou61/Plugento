@@ -51,6 +51,7 @@ plugins/<id>/
 
 - 只读工具：`"annotations": {"readOnlyHint": true, "destructiveHint": false}`
 - 会写文件 / 改系统：`"annotations": {"readOnlyHint": false, "destructiveHint": true}` —— 一定会弹确认卡。
+- TS / Python SDK 的 `tool()` 默认 `readOnly=false`，只读工具需显式声明。
 
 ### 产出文件约定
 

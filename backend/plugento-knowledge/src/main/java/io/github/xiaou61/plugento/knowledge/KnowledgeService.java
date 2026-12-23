@@ -133,10 +133,20 @@ public class KnowledgeService implements KnowledgeApi {
     @Transactional
     public void deleteBase(long workspaceId, String kbKey) {
         KnowledgeBaseRow row = requireBase(workspaceId, kbKey);
-        List<KnowledgeDocumentRow> docs = documentMapper.listPage(workspaceId, row.id, 1000, 0);
         Map<String, Object> before = snapshot(row);
-        for (KnowledgeDocumentRow doc : docs) {
-            deleteStoredFile(doc.storedPath);
+        int offset = 0;
+        for (;;) {
+            List<KnowledgeDocumentRow> docs = documentMapper.listPage(workspaceId, row.id, 1000, offset);
+            if (docs.isEmpty()) {
+                break;
+            }
+            for (KnowledgeDocumentRow doc : docs) {
+                deleteStoredFile(doc.storedPath);
+            }
+            if (docs.size() < 1000) {
+                break;
+            }
+            offset += docs.size();
         }
         chunkMapper.deleteByKb(row.id, workspaceId);
         documentMapper.deleteByKb(row.id, workspaceId);
@@ -477,10 +487,14 @@ public class KnowledgeService implements KnowledgeApi {
 
     private record VectorHit(KnowledgeChunkRow row, double score) {}
 
+    /** 下一个可用引用序号（1 起）；同一 Run 的上下文增强与知识检索工具引用顺序追加，不互相覆盖。 */
+    public int nextCitationRank(long workspaceId, long runId) {
+        return citationMapper.maxRank(workspaceId, runId) + 1;
+    }
+
     public void recordCitations(long workspaceId, long sessionId, long runId, List<Hit> hits) {
         Instant now = Instant.now();
-        citationMapper.deleteByRun(runId);
-        int rank = 0;
+        int rank = nextCitationRank(workspaceId, runId) - 1;
         for (Hit hit : hits) {
             rank++;
             KnowledgeCitationRow row = new KnowledgeCitationRow();
@@ -510,7 +524,7 @@ public class KnowledgeService implements KnowledgeApi {
     // ---------- Embedding 配置 ----------
 
     public EmbeddingView getEmbedding(long workspaceId) {
-        EmbeddingProfileRow row = embeddingMapper.findDefault(workspaceId).orElse(null);
+        EmbeddingProfileRow row = embeddingMapper.findAny(workspaceId).orElse(null);
         if (row == null) {
             return null;
         }
@@ -527,7 +541,7 @@ public class KnowledgeService implements KnowledgeApi {
         String model = requireText(input.model(), "model", 160);
         String name = input.name() == null || input.name().isBlank() ? "默认 Embedding" : input.name().trim();
         Instant now = Instant.now();
-        EmbeddingProfileRow existing = embeddingMapper.findDefault(workspaceId).orElse(null);
+        EmbeddingProfileRow existing = embeddingMapper.findAny(workspaceId).orElse(null);
         Map<String, Object> before = existing == null ? null : embeddingSnapshot(existing);
         EmbeddingProfileRow row = existing == null ? new EmbeddingProfileRow() : existing;
         row.workspaceId = workspaceId;
@@ -566,7 +580,7 @@ public class KnowledgeService implements KnowledgeApi {
     }
 
     public EmbeddingTestResult testEmbedding(long workspaceId, EmbeddingInput input) {
-        EmbeddingProfileRow saved = embeddingMapper.findDefault(workspaceId).orElse(null);
+        EmbeddingProfileRow saved = embeddingMapper.findAny(workspaceId).orElse(null);
         String baseUrl = input != null && input.baseUrl() != null && !input.baseUrl().isBlank()
                 ? requireHttpUrl(input.baseUrl(), "baseUrl")
                 : saved == null ? "" : saved.baseUrl;

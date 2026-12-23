@@ -3,13 +3,16 @@
 set -eu
 : "${OPENAI_BASE_URL:?OPENAI_BASE_URL is required}"
 : "${OPENAI_MODEL:?OPENAI_MODEL is required}"
+toml_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+MODEL="$(toml_escape "$OPENAI_MODEL")"
+BASE_URL="$(toml_escape "$OPENAI_BASE_URL")"
 mkdir -p /root/.codex
 cat > /root/.codex/config.toml <<TOML
-model = "${OPENAI_MODEL}"
+model = "${MODEL}"
 model_provider = "custom"
 [model_providers.custom]
 name = "custom"
-base_url = "${OPENAI_BASE_URL}"
+base_url = "${BASE_URL}"
 env_key = "OPENAI_API_KEY"
 wire_api = "responses"
 TOML

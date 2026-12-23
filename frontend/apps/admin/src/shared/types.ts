@@ -53,6 +53,7 @@ export type ExtensionView = {
   builtin: boolean;
   serverRef?: string | null;
   removable?: boolean;
+  runtimeIsolation?: string;
 };
 
 /** 技能管理视图（skills 与 agents 技能选择共用）。 */

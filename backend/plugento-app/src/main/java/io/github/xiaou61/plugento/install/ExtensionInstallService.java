@@ -18,6 +18,7 @@ import io.github.xiaou61.plugento.kernel.api.mcp.McpToolDefinition;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.tool.GatewayMcpToolProvider;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigMapper;
+import io.github.xiaou61.plugento.kernel.persistence.ExtensionRuntimeSettingMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallVersionMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallVersionRow;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationMapper;
@@ -56,6 +57,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
     private final ExtensionInstallationMapper installationMapper;
     private final ExtensionInstallVersionMapper versionMapper;
     private final ExtensionConfigMapper configMapper;
+    private final ExtensionRuntimeSettingMapper runtimeSettingMapper;
     private final ToolRegistry toolRegistry;
     private final StdioMcpHost mcpHost;
     private final ExtensionConfigProvider extensionConfigProvider;
@@ -66,6 +68,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             ExtensionInstallationMapper installationMapper,
             ExtensionInstallVersionMapper versionMapper,
             ExtensionConfigMapper configMapper,
+            ExtensionRuntimeSettingMapper runtimeSettingMapper,
             ToolRegistry toolRegistry,
             StdioMcpHost mcpHost,
             ExtensionConfigProvider extensionConfigProvider,
@@ -75,6 +78,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         this.installationMapper = installationMapper;
         this.versionMapper = versionMapper;
         this.configMapper = configMapper;
+        this.runtimeSettingMapper = runtimeSettingMapper;
         this.toolRegistry = toolRegistry;
         this.mcpHost = mcpHost;
         this.extensionConfigProvider = extensionConfigProvider;
@@ -107,7 +111,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
                             .orElseThrow(() -> new IllegalArgumentException("zip 根目录缺少 plugin.json"));
                 }
             }
-            ExtensionManager.LoadedPlugin candidate = extensionManager.loadPluginDirectory(pluginRoot);
+            ExtensionManager.LoadedPlugin candidate = extensionManager.inspectPluginDirectory(pluginRoot);
             validateGatewayPlugin(candidate, workspaceId);
             String extensionId = candidate.manifest().id();
             String version = candidate.manifest().version();
@@ -164,7 +168,8 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             AuditChanges.record("version", before, after);
             return new ExtensionView(extensionId, plugin.manifest().name(), version,
                     plugin.manifest().kind(), plugin.manifest().description(), plugin.trustLevel(),
-                    true, "READY", false, plugin.mcp() == null ? null : plugin.mcp().serverRef(), true);
+                    true, "READY", false, plugin.mcp() == null ? null : plugin.mcp().serverRef(), true,
+                    runtimeIsolationOf(extensionId));
         } catch (IOException e) {
             throw new IllegalStateException("安装插件失败：" + e.getMessage(), e);
         } finally {
@@ -202,7 +207,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         if (!packageDir.startsWith(versionsRoot) || !Files.isRegularFile(packageDir.resolve("plugin.json"))) {
             throw new IllegalArgumentException("扩展版本包已不存在：" + version);
         }
-        ExtensionManager.LoadedPlugin candidate = extensionManager.loadPluginDirectory(packageDir);
+        ExtensionManager.LoadedPlugin candidate = extensionManager.inspectPluginDirectory(packageDir);
         if (!extensionId.equals(candidate.manifest().id())) {
             throw new IllegalArgumentException("扩展版本包与目标扩展不一致");
         }
@@ -234,7 +239,8 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         return new ExtensionView(extensionId, plugin.manifest().name(), plugin.manifest().version(),
                 plugin.manifest().kind(), plugin.manifest().description(), plugin.trustLevel(),
                 row.enabled == null || row.enabled, "READY", false,
-                plugin.mcp() == null ? null : plugin.mcp().serverRef(), true);
+                plugin.mcp() == null ? null : plugin.mcp().serverRef(), true,
+                runtimeIsolationOf(extensionId));
     }
 
     @Override
@@ -264,6 +270,8 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             versionMapper.deleteByInstallation(row.id);
             installationMapper.deleteById(row.id);
         }
+        configMapper.deleteByExtensionGlobal(extensionId);
+        runtimeSettingMapper.delete(extensionId);
         toolRegistry.unregister(extensionId);
         ExtensionManager.LoadedPlugin restoredDirectoryPlugin = extensionManager.unregisterPlugin(extensionId);
         Path installRoot = Path.of(extensionManager.installDir()).toAbsolutePath().normalize();
@@ -396,6 +404,11 @@ public class ExtensionInstallService implements ExtensionInstallApi {
                 new McpToolProvider(mcpHost,
                         new McpServerSpec(plugin.manifest().id(), command, args, cwd, env, runtime.timeoutSeconds()),
                         plugin.manifest().id(), extensionConfigProvider));
+    }
+
+    private String runtimeIsolationOf(String extensionId) {
+        String stored = runtimeSettingMapper.findMode(extensionId);
+        return stored == null || stored.isBlank() ? "WORKSPACE" : stored;
     }
 
     private static String safeVersion(String version) {

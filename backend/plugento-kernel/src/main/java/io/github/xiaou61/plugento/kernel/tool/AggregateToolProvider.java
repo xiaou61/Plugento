@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.tool;
 
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
+import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -25,9 +26,22 @@ public class AggregateToolProvider implements ToolProvider {
     }
 
     @Override
+    public List<ToolDescriptor> listTools(Long workspaceId) {
+        return workspaceId == null ? toolRegistry.listDescriptors()
+                : toolRegistry.listDescriptors(workspaceId, null);
+    }
+
+    @Override
     public ToolResult invoke(String toolName, String argumentsJson) {
+        return invoke(toolName, argumentsJson, null);
+    }
+
+    @Override
+    public ToolResult invoke(String toolName, String argumentsJson, ToolInvocationContext context) {
         return toolRegistry.resolve(toolName)
-                .map(resolved -> resolved.registration().provider().invoke(toolName, argumentsJson))
+                .map(resolved -> context == null
+                        ? resolved.registration().provider().invoke(toolName, argumentsJson)
+                        : resolved.registration().provider().invoke(toolName, argumentsJson, context))
                 .orElseGet(() -> new ToolResult(null, "未知工具：" + toolName, true, List.of()));
     }
 }

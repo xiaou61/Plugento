@@ -153,7 +153,7 @@ class WeComChannelIntegrationTest {
                             + "WHERE task_id = ?", Long.class, taskId);
             assertThat(timeoutSeconds).isBetween(115L, 125L);
 
-            assertThat(postCardEvent(crypto, "zhangsan", taskId, "button_0", "1700000003").statusCode())
+            assertThat(postCardEvent(crypto, "zhangsan", taskId, "approve", "1700000003").statusCode())
                     .isEqualTo(200);
 
             await(() -> sentMessages.stream().anyMatch(m -> textOf(m).contains("已同意执行")), 10_000);
@@ -181,7 +181,7 @@ class WeComChannelIntegrationTest {
                             && !taskId.equals(m.path("template_card").path("task_id").asText()))
                     .findFirst().orElse(null), 15_000);
             String taskId2 = card2.path("template_card").path("task_id").asText();
-            assertThat(postCardEvent(crypto, "lisi", taskId2, "button_0", "1700000011").statusCode())
+            assertThat(postCardEvent(crypto, "lisi", taskId2, "approve", "1700000011").statusCode())
                     .isEqualTo(200);
             await(() -> sentMessages.stream().anyMatch(m -> textOf(m).contains("无权操作")), 10_000);
 

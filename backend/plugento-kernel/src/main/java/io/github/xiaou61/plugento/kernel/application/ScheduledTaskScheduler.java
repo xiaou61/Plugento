@@ -128,6 +128,9 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
         if (error == null && "FAILED".equals(run.status())) {
             error = "Run FAILED";
         }
+        if (error != null) {
+            error = io.github.xiaou61.plugento.common.util.Texts.truncate(error, 1000);
+        }
         taskMapper.setResult(task.id, finishedAt, error, now);
     }
 

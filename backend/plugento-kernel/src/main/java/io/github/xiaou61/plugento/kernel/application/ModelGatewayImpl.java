@@ -54,7 +54,8 @@ public class ModelGatewayImpl implements ModelGateway {
     @Override
     public void stream(ModelRequest request, Consumer<ModelChunk> onChunk) {
         ResolvedProfile profile = resolve(request);
-        ModelProvider provider = slotRegistry.get(SlotType.MODEL_PROVIDER, ModelProvider.class);
+        ModelProvider provider = slotRegistry.get(SlotType.MODEL_PROVIDER, ModelProvider.class,
+                Numbers.parseLongOrNull(request.workspaceId()));
         AtomicInteger promptTokens = new AtomicInteger();
         AtomicInteger completionTokens = new AtomicInteger();
         long started = System.currentTimeMillis();
@@ -85,7 +86,11 @@ public class ModelGatewayImpl implements ModelGateway {
             if (id == null) {
                 throw new IllegalStateException("模型 Profile 不存在：" + request.modelProfileId());
             }
-            profile = profileMapper.findById(id)
+            Long workspaceId = Numbers.parseLongOrNull(request.workspaceId());
+            if (workspaceId == null) {
+                throw new IllegalStateException("缺少工作区上下文，无法解析模型 Profile");
+            }
+            profile = profileMapper.findByIdAndWorkspace(id, workspaceId)
                     .orElseThrow(() -> new IllegalStateException("模型 Profile 不存在：" + id));
         } else {
             Long workspaceId = Numbers.parseLongOrNull(request.workspaceId());

@@ -152,7 +152,7 @@ public class GatewayAdminProxyController {
     }
 
     private byte[] readBody(HttpServletRequest request) throws IOException {
-        byte[] raw = request.getInputStream().readAllBytes();
+        byte[] raw = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
         return raw.length > MAX_BODY_BYTES ? null : raw;
     }
 

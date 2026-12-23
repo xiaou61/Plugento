@@ -5,6 +5,7 @@ import io.github.xiaou61.plugento.kernel.api.extension.ExtensionConfigProvider;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionManifest;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigRow;
+import io.github.xiaou61.plugento.kernel.persistence.ExtensionRuntimeSettingMapper;
 import io.github.xiaou61.plugento.kernel.security.SecretBox;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,16 +18,43 @@ public class ExtensionConfigResolver implements ExtensionConfigProvider {
 
     public static final String ENV_PREFIX = "PLUGENTO_CONFIG_";
 
+    public static final String ISOLATION_GLOBAL = "GLOBAL";
+    public static final String ISOLATION_WORKSPACE = "WORKSPACE";
+
     private final ExtensionManager extensionManager;
     private final ExtensionConfigMapper configMapper;
+    private final ExtensionRuntimeSettingMapper runtimeSettingMapper;
     private final SecretBox secretBox;
 
     public ExtensionConfigResolver(ExtensionManager extensionManager,
             ExtensionConfigMapper configMapper,
+            ExtensionRuntimeSettingMapper runtimeSettingMapper,
             SecretBox secretBox) {
         this.extensionManager = extensionManager;
         this.configMapper = configMapper;
+        this.runtimeSettingMapper = runtimeSettingMapper;
         this.secretBox = secretBox;
+    }
+
+    @Override
+    public boolean workspaceIsolated(String extensionId) {
+        return !ISOLATION_GLOBAL.equalsIgnoreCase(mode(extensionId));
+    }
+
+    public static String normalizeMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return ISOLATION_WORKSPACE;
+        }
+        String value = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if (ISOLATION_GLOBAL.equals(value) || ISOLATION_WORKSPACE.equals(value)) {
+            return value;
+        }
+        throw new IllegalArgumentException("运行隔离模式仅支持 WORKSPACE 或 GLOBAL：" + raw);
+    }
+
+    private String mode(String extensionId) {
+        String stored = extensionId == null ? null : runtimeSettingMapper.findMode(extensionId);
+        return stored == null || stored.isBlank() ? ISOLATION_WORKSPACE : stored.trim().toUpperCase(java.util.Locale.ROOT);
     }
 
     @Override
@@ -34,6 +62,30 @@ public class ExtensionConfigResolver implements ExtensionConfigProvider {
         if (extensionId == null || extensionId.isBlank()) {
             return Map.of();
         }
+        List<ExtensionConfigRow> rows = ISOLATION_GLOBAL.equalsIgnoreCase(mode(extensionId))
+                ? configMapper.listByExtensionGlobal(extensionId)
+                : configMapper.listByExtensionId(extensionId);
+        return buildEnv(extensionId, rows);
+    }
+
+    @Override
+    public Map<String, String> configEnv(String extensionId, Long workspaceId) {
+        if (extensionId == null || extensionId.isBlank()) {
+            return Map.of();
+        }
+        List<ExtensionConfigRow> rows;
+        if (ISOLATION_GLOBAL.equalsIgnoreCase(mode(extensionId))) {
+            rows = configMapper.listByExtensionGlobal(extensionId);
+        } else if (workspaceId != null) {
+            rows = configMapper.listByWorkspaceAndExtension(workspaceId, extensionId);
+        } else {
+            // 无工作区上下文的工具元数据探测：只用清单默认值，不能带入任意工作区的密钥
+            rows = List.of();
+        }
+        return buildEnv(extensionId, rows);
+    }
+
+    private Map<String, String> buildEnv(String extensionId, List<ExtensionConfigRow> rows) {
         List<ExtensionConfigField> fields = ExtensionConfigSchema.parse(
                 extensionManager.find(extensionId)
                         .map(ExtensionManifest::configSchemaJson)
@@ -42,7 +94,7 @@ public class ExtensionConfigResolver implements ExtensionConfigProvider {
             return Map.of();
         }
         Map<String, ExtensionConfigRow> saved = new LinkedHashMap<>();
-        for (ExtensionConfigRow row : configMapper.listByExtensionId(extensionId)) {
+        for (ExtensionConfigRow row : rows) {
             saved.putIfAbsent(row.configKey, row);
         }
         Map<String, String> env = new LinkedHashMap<>();

@@ -19,6 +19,8 @@ class ChannelMessage:
     @classmethod
     def from_webhook(cls, raw_body: bytes | str, *, channel: str = "webhook") -> "ChannelMessage":
         data = json.loads(raw_body.decode("utf-8") if isinstance(raw_body, (bytes, bytearray)) else raw_body)
+        if not isinstance(data, dict):
+            raise ValueError("webhook body must be a JSON object")
         return cls(
             channel=channel,
             sender=str(data.get("sender") or data.get("from") or ""),
@@ -45,5 +47,9 @@ def verify_signature(secret: str, timestamp: int | str, body: bytes | str, signa
         return False
     if abs(int(time.time()) - ts) > tolerance_seconds:
         return False
-    expected = sign(secret, str(ts), body)
-    return hmac.compare_digest(expected, str(signature or ""))
+    expected = sign(secret, str(ts), body).encode("ascii")
+    try:
+        provided = str(signature or "").encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(expected, provided)

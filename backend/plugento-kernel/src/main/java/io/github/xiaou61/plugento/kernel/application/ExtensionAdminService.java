@@ -11,12 +11,14 @@ import io.github.xiaou61.plugento.kernel.api.extension.ExtensionManifest;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpHost;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
+import io.github.xiaou61.plugento.kernel.extension.ExtensionConfigResolver;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionConfigSchema;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigRow;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationRow;
+import io.github.xiaou61.plugento.kernel.persistence.ExtensionRuntimeSettingMapper;
 import io.github.xiaou61.plugento.kernel.security.SecretBox;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
@@ -37,6 +39,7 @@ public class ExtensionAdminService implements ExtensionAdminApi {
     private final ExtensionManager extensionManager;
     private final ExtensionInstallationMapper installationMapper;
     private final ExtensionConfigMapper configMapper;
+    private final ExtensionRuntimeSettingMapper runtimeSettingMapper;
     private final ToolRegistry toolRegistry;
     private final SecretBox secretBox;
     private final SlotRegistry slotRegistry;
@@ -44,12 +47,14 @@ public class ExtensionAdminService implements ExtensionAdminApi {
     public ExtensionAdminService(ExtensionManager extensionManager,
             ExtensionInstallationMapper installationMapper,
             ExtensionConfigMapper configMapper,
+            ExtensionRuntimeSettingMapper runtimeSettingMapper,
             ToolRegistry toolRegistry,
             SecretBox secretBox,
             SlotRegistry slotRegistry) {
         this.extensionManager = extensionManager;
         this.installationMapper = installationMapper;
         this.configMapper = configMapper;
+        this.runtimeSettingMapper = runtimeSettingMapper;
         this.toolRegistry = toolRegistry;
         this.secretBox = secretBox;
         this.slotRegistry = slotRegistry;
@@ -94,6 +99,30 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         return toView(manifest, row);
     }
 
+    @Override
+    @Transactional
+    public ExtensionView setRuntimeIsolation(long workspaceId, String extensionId, String runtimeIsolation) {
+        ExtensionManifest manifest = extensionManager.find(extensionId)
+                .orElseThrow(() -> new NotFoundException("扩展不存在：" + extensionId));
+        String mode = ExtensionConfigResolver.normalizeMode(runtimeIsolation);
+        Map<String, ExtensionInstallationRow> rows = sync(workspaceId);
+        ExtensionInstallationRow row = rows.get(extensionId);
+        if (row == null) {
+            throw new NotFoundException("扩展尚未安装：" + extensionId);
+        }
+        String beforeMode = runtimeIsolationOf(extensionId);
+        runtimeSettingMapper.upsert(extensionId, mode, Instant.now());
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("extensionId", extensionId);
+        before.put("runtimeIsolation", beforeMode);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("extensionId", extensionId);
+        after.put("runtimeIsolation", mode);
+        AuditChanges.record("runtimeIsolation", before, after);
+        toolRegistry.resetProvider(extensionId);
+        return toView(manifest, row);
+    }
+
 
     @Override
     @Transactional
@@ -105,7 +134,10 @@ public class ExtensionAdminService implements ExtensionAdminApi {
                 .orElseThrow(() -> new NotFoundException("扩展尚未安装：" + extensionId));
         List<ExtensionConfigField> fields = ExtensionConfigSchema.parse(manifest.configSchemaJson());
         Map<String, ExtensionConfigRow> saved = new LinkedHashMap<>();
-        for (ExtensionConfigRow row : configMapper.listByInstallation(installation.id)) {
+        List<ExtensionConfigRow> storedRows = isGlobal(extensionId)
+                ? configMapper.listByExtensionGlobal(extensionId)
+                : configMapper.listByInstallation(installation.id);
+        for (ExtensionConfigRow row : storedRows) {
             saved.put(row.configKey, row);
         }
         Map<String, String> values = new LinkedHashMap<>();
@@ -134,8 +166,12 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         ExtensionInstallationRow installation = installationMapper.find(workspaceId, extensionId)
                 .orElseThrow(() -> new NotFoundException("扩展尚未安装：" + extensionId));
         Map<String, String> incoming = values == null ? Map.of() : values;
+        boolean global = isGlobal(extensionId);
         Map<String, ExtensionConfigRow> saved = new LinkedHashMap<>();
-        for (ExtensionConfigRow existing : configMapper.listByInstallation(installation.id)) {
+        List<ExtensionConfigRow> existingRows = global
+                ? configMapper.listByExtensionGlobal(extensionId)
+                : configMapper.listByInstallation(installation.id);
+        for (ExtensionConfigRow existing : existingRows) {
             saved.put(existing.configKey, existing);
         }
         Map<String, String> beforeConfig = new LinkedHashMap<>();
@@ -174,7 +210,11 @@ public class ExtensionAdminService implements ExtensionAdminApi {
             row.valueEnc = secretBox.encrypt(value);
             row.isSecret = field.secret();
             row.updatedAt = Instant.now();
-            configMapper.upsert(row);
+            if (global) {
+                configMapper.upsertGlobal(extensionId, row.configKey, row.valueEnc, row.isSecret, row.updatedAt);
+            } else {
+                configMapper.upsert(row);
+            }
         }
         if (!beforeConfig.equals(afterConfig)) {
             Map<String, Object> before = new LinkedHashMap<>();
@@ -197,7 +237,7 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         List<String> lines = List.of();
         boolean connected = false;
         try {
-            McpHost mcpHost = slotRegistry.get(SlotType.MCP_HOST, McpHost.class);
+            McpHost mcpHost = slotRegistry.get(SlotType.MCP_HOST, McpHost.class, workspaceId);
             lines = mcpHost.logs(extensionId, limit);
             connected = mcpHost.isConnected(extensionId);
         } catch (RuntimeException ignored) {
@@ -239,6 +279,17 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         return rows;
     }
 
+    private boolean isGlobal(String extensionId) {
+        return ExtensionConfigResolver.ISOLATION_GLOBAL.equals(runtimeIsolationOf(extensionId));
+    }
+
+    private String runtimeIsolationOf(String extensionId) {
+        String stored = runtimeSettingMapper.findMode(extensionId);
+        return stored == null || stored.isBlank()
+                ? ExtensionConfigResolver.ISOLATION_WORKSPACE
+                : ExtensionConfigResolver.normalizeMode(stored);
+    }
+
     private ExtensionView toView(ExtensionManifest manifest, ExtensionInstallationRow row) {
         ExtensionManager.LoadedPlugin loaded = extensionManager.loadedPlugin(manifest.id()).orElse(null);
         TrustLevel trust = loaded == null ? TrustLevel.BUILTIN : loaded.trustLevel();
@@ -255,6 +306,7 @@ public class ExtensionAdminService implements ExtensionAdminApi {
                 extensionManager.isBuiltin(manifest.id()),
                 serverRef,
                 loaded != null && !extensionManager.isBuiltin(manifest.id())
-                        && extensionManager.isInstalled(manifest.id()));
+                        && extensionManager.isInstalled(manifest.id()),
+                runtimeIsolationOf(manifest.id()));
     }
 }

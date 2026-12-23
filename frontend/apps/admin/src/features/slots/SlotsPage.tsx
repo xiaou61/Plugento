@@ -45,7 +45,7 @@ export default function SlotsPage() {
       <Alert
         type="info"
         showIcon
-        message="槽位决定平台使用哪套能力实现：只有登记了多个实现的槽位可在此切换，切换立即对全平台生效（重启服务后恢复默认实现）；Agent 的运行底座、技能与提示词在「Agent 市场」按 Agent 配置。"
+        message="槽位决定平台使用哪套能力实现：只有登记了多个实现的槽位可在此切换，切换仅对当前工作区生效并持久化保存（未单独绑定的工作区沿用平台默认实现）；Agent 的运行底座、技能与提示词在「Agent 市场」按 Agent 配置。"
       />
       {SLOT_GROUPS.map((group) => (
         <section key={group.title}>

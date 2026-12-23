@@ -18,7 +18,7 @@ type LoginValues = { username: string; password: string };
 
 /** 管理端登录页：复用 LoginShell + app-kit 认证状态；仅 ADMIN 可进入管理端。 */
 export function AdminLoginPage() {
-  const { login, loggingIn, error: authError, logout } = useAuth();
+  const { login, loggingIn, logout } = useAuth();
   const [localError, setLocalError] = useState('');
 
   async function handleLogin(values: LoginValues) {
@@ -34,7 +34,7 @@ export function AdminLoginPage() {
     }
   }
 
-  const error = localError || authError;
+  const error = localError;
 
   return (
     <LoginShell

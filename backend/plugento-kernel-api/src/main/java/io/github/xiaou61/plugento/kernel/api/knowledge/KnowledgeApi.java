@@ -24,7 +24,17 @@ public interface KnowledgeApi {
             boolean hasApiKey, boolean enabled) {}
 
     record EmbeddingInput(String name, String baseUrl, String model, Integer dimensions, String apiKey,
-            Boolean enabled) {}
+            Boolean enabled) {
+        private static final String MASK = "******";
+
+        @Override
+        public String toString() {
+            return "EmbeddingInput[name=" + name + ", baseUrl=" + baseUrl + ", model=" + model
+                    + ", dimensions=" + dimensions
+                    + ", apiKey=" + (apiKey == null || apiKey.isBlank() ? "" : MASK)
+                    + ", enabled=" + enabled + "]";
+        }
+    }
 
     record ChunkView(long id, int ordinal, String anchor, String text, int tokenCount, boolean hasEmbedding) {}
 

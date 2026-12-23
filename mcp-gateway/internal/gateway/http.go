@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
 )
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -33,7 +32,7 @@ func decodeBody(r *http.Request, out any) error {
 func newID() string {
 	buf := make([]byte, 16)
 	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
-		return strconv.FormatInt(int64(len(buf)), 10)
+		panic("crypto/rand 不可用: " + err.Error())
 	}
 	return hex.EncodeToString(buf)
 }

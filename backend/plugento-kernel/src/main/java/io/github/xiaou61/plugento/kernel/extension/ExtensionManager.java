@@ -108,14 +108,19 @@ public class ExtensionManager {
         return loaded;
     }
 
-    /** 读取一个插件目录的 plugin.json 并登记（重复 id 以最后一次为准）。 */
-    public LoadedPlugin loadPluginDirectory(Path dir) {
+    /** 读取并校验一个插件目录的 plugin.json，但不修改全局内存登记（用于安装/回滚前校验候选包）。 */
+    public LoadedPlugin inspectPluginDirectory(Path dir) {
         Path absolute = dir.toAbsolutePath().normalize();
         Path manifestFile = absolute.resolve("plugin.json");
         if (!Files.isRegularFile(manifestFile)) {
             throw new IllegalArgumentException("目录缺少 plugin.json：" + absolute);
         }
-        LoadedPlugin plugin = parsePlugin(absolute, manifestFile);
+        return parsePlugin(absolute, manifestFile);
+    }
+
+    /** 读取一个插件目录的 plugin.json 并登记（重复 id 以最后一次为准）。 */
+    public LoadedPlugin loadPluginDirectory(Path dir) {
+        LoadedPlugin plugin = inspectPluginDirectory(dir);
         plugins.put(plugin.manifest().id(), plugin);
         manifests.put(plugin.manifest().id(), plugin.manifest());
         return plugin;

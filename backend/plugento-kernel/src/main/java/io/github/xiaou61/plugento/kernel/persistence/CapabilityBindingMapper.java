@@ -24,4 +24,11 @@ public interface CapabilityBindingMapper {
             FROM capability_bindings WHERE workspace_id = #{workspaceId} ORDER BY slot ASC, priority ASC
             """)
     List<CapabilityBindingRow> listByWorkspace(@Param("workspaceId") long workspaceId);
+
+    @Select("""
+            SELECT id, workspace_id, slot, extension_id, priority, enabled, created_at
+            FROM capability_bindings WHERE enabled = 1
+            ORDER BY workspace_id ASC, slot ASC, priority ASC, id ASC
+            """)
+    List<CapabilityBindingRow> listAllEnabled();
 }

@@ -195,6 +195,32 @@ class AdminApiIntegrationTest {
         assertThat(extensionConfigProvider.configEnv("text-tools"))
                 .containsEntry("PLUGENTO_CONFIG_maxTextLength", "500")
                 .containsEntry("PLUGENTO_CONFIG_apiToken", "cfg-secret-token");
+        assertThat(extensionConfigProvider.configEnv("text-tools", 1L))
+                .containsEntry("PLUGENTO_CONFIG_maxTextLength", "500");
+        // 运行隔离：默认按工作区隔离；切全局共享后只读写一份全局配置，再切回后恢复工作区配置
+        assertThat(exts.body()).contains("runtimeIsolation");
+        HttpResponse<String> isoGlobal = send("PUT", "/api/v1/extensions/text-tools/runtime-isolation",
+                Map.of("runtimeIsolation", "GLOBAL"), adminToken);
+        assertThat(isoGlobal.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(isoGlobal.body()).path("runtimeIsolation").asText()).isEqualTo("GLOBAL");
+        HttpResponse<String> globalConfig = send("PUT", "/api/v1/extensions/text-tools/config",
+                Map.of("values", Map.of("maxTextLength", "777")), adminToken);
+        assertThat(globalConfig.statusCode()).isEqualTo(200);
+        assertThat(extensionConfigProvider.configEnv("text-tools", 1L))
+                .containsEntry("PLUGENTO_CONFIG_maxTextLength", "777");
+        assertThat(extensionConfigProvider.configEnv("text-tools", 2L))
+                .containsEntry("PLUGENTO_CONFIG_maxTextLength", "777");
+        HttpResponse<String> isoWorkspace = send("PUT", "/api/v1/extensions/text-tools/runtime-isolation",
+                Map.of("runtimeIsolation", "WORKSPACE"), adminToken);
+        assertThat(isoWorkspace.statusCode()).isEqualTo(200);
+        assertThat(extensionConfigProvider.configEnv("text-tools", 1L))
+                .containsEntry("PLUGENTO_CONFIG_maxTextLength", "500")
+                .containsEntry("PLUGENTO_CONFIG_apiToken", "cfg-secret-token");
+        assertThat(extensionConfigProvider.configEnv("text-tools", 2L)
+                .get("PLUGENTO_CONFIG_maxTextLength")).isNotEqualTo("500");
+        // 隔离模式参数非法返回 400
+        assertThat(send("PUT", "/api/v1/extensions/text-tools/runtime-isolation",
+                Map.of("runtimeIsolation", "GLOBAL_ALL"), adminToken).statusCode()).isEqualTo(400);
         HttpResponse<String> logsResp = send("GET", "/api/v1/extensions/excel/logs?tail=10", null, adminToken);
         assertThat(logsResp.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(logsResp.body()).get("extensionId").asText()).isEqualTo("excel");

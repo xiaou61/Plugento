@@ -14,6 +14,7 @@ public record ExtensionView(
         String runtimeState,
         boolean builtin,
         String serverRef,
-        boolean removable) {}
+        boolean removable,
+        String runtimeIsolation) {}
 
 

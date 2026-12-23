@@ -19,6 +19,11 @@ public interface EmbeddingProfileMapper {
             + "AND enabled = 1 ORDER BY is_default DESC, id ASC LIMIT 1")
     Optional<EmbeddingProfileRow> findDefault(@Param("workspaceId") long workspaceId);
 
+    /** 不按 enabled 过滤：用于配置回显/保存判断应更新哪一行，避免禁用后重复插入。 */
+    @Select("SELECT " + COLS + " FROM embedding_profiles WHERE workspace_id = #{workspaceId} "
+            + "ORDER BY is_default DESC, id ASC LIMIT 1")
+    Optional<EmbeddingProfileRow> findAny(@Param("workspaceId") long workspaceId);
+
     @Select("SELECT " + COLS + " FROM embedding_profiles WHERE workspace_id = #{workspaceId} ORDER BY id ASC")
     List<EmbeddingProfileRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 

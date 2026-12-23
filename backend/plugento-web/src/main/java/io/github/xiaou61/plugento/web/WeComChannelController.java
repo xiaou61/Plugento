@@ -4,10 +4,15 @@ import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.kernel.api.channel.WeComChannelApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -23,6 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 public class WeComChannelController {
+
+    private static final int MAX_CALLBACK_BYTES = 1024 * 1024;
 
     private final ObjectProvider<WeComChannelApi> channelApi;
     private final PlatformSettingsApi settingsApi;
@@ -46,8 +53,18 @@ public class WeComChannelController {
             @RequestParam(name = "msg_signature", required = false) String msgSignature,
             @RequestParam(required = false) String timestamp,
             @RequestParam(required = false) String nonce,
-            @RequestBody(required = false) String body) {
-        return api().handleMessageCallback(channelKey, msgSignature, timestamp, nonce, body == null ? "" : body);
+            HttpServletRequest request) {
+        byte[] raw;
+        try {
+            raw = request.getInputStream().readNBytes(MAX_CALLBACK_BYTES + 1);
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "读取回调报文失败");
+        }
+        if (raw.length > MAX_CALLBACK_BYTES) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "回调报文过大");
+        }
+        return api().handleMessageCallback(channelKey, msgSignature, timestamp, nonce,
+                new String(raw, StandardCharsets.UTF_8));
     }
 
     @GetMapping("/admin/wecom-channels")

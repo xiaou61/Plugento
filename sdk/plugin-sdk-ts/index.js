@@ -15,7 +15,7 @@ export class Plugin {
    * 注册一个工具。handler(arguments) 返回 string 或 { content, structuredContent, isError }。
    */
   tool(name, description, inputSchema, handler, options = {}) {
-    const { readOnly = true, destructive = false } = options;
+    const { readOnly = false, destructive = false } = options;
     this.tools.set(name, {
       definition: {
         name,

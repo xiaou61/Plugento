@@ -108,9 +108,10 @@ export function AgentWizardDrawer({
     if (!open) return;
     setStep(0);
     setSaving(false);
-    setRuntimeKind(initialValues.runtimeKind ?? 'NATIVE');
+    setRuntimeKind(editingAgent?.runtimeKind ?? 'NATIVE');
     form.resetFields();
-  }, [open, form, initialValues]);
+    // 只在打开抽屉或切换编辑对象时重置，列表刷新不应清空用户正在填写的内容
+  }, [open, editingAgent, form]);
 
   async function goNext() {
     const fields = step === 1 && runtimeKind !== 'NATIVE' ? [] : AGENT_WIZARD_FIELDS[step];

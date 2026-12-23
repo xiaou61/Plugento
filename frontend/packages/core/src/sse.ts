@@ -2,7 +2,8 @@ export type SseHandler = (event: string, data: Record<string, unknown>) => void;
 
 /**
  * 订阅 Plugento 的 SSE 事件流（fetch 流，同源自动携带 HttpOnly Cookie 会话）。
- * 每个事件的 data 是 JSON 对象；解析失败的片段会忽略。
+ * 每个事件的 data 是 JSON 对象；解析失败的片段会忽略。多行 data 按 SSE 规范用换行拼接，
+ * 流结束时冲刷解码器与残留缓冲区（无结尾空行的事件也会派发）。
  */
 export async function streamSse(
   path: string,
@@ -20,28 +21,46 @@ export async function streamSse(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
-    let boundary = buffer.indexOf('\n\n');
-    while (boundary >= 0) {
-      const raw = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      let event = 'message';
-      let data = '';
-      for (const line of raw.split('\n')) {
-        if (line.startsWith('event:')) event = line.slice(6).trim();
-        else if (line.startsWith('data:')) data += line.slice(5).trim();
-      }
-      if (data) {
-        try {
-          onEvent(event, JSON.parse(data) as Record<string, unknown>);
-        } catch {
-          // 忽略无法解析的片段
-        }
-      }
-      boundary = buffer.indexOf('\n\n');
+
+  function emitBlock(raw: string) {
+    let event = 'message';
+    const dataLines: string[] = [];
+    for (const line of raw.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
     }
+    if (dataLines.length === 0) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+    } catch {
+      return; // 忽略无法解析的片段
+    }
+    onEvent(event, parsed);
+  }
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
+        break;
+      }
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary >= 0) {
+        emitBlock(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+      }
+    }
+    if (buffer.trim()) emitBlock(buffer);
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // 流已关闭或取消失败可忽略
+    }
+    reader.releaseLock();
   }
 }

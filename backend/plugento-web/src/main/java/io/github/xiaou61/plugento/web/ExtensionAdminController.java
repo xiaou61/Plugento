@@ -33,6 +33,8 @@ public class ExtensionAdminController {
 
     public record SaveConfigRequest(Map<String, String> values) {}
 
+    public record RuntimeIsolationRequest(String runtimeIsolation) {}
+
     private final ExtensionAdminApi extensionAdminApi;
     private final ExtensionInstallApi extensionInstallApi;
 
@@ -58,6 +60,18 @@ public class ExtensionAdminController {
             throw new IllegalArgumentException("缺少 enabled 字段");
         }
         return extensionAdminApi.setEnabled(user.workspaceId(), extensionId, request.enabled());
+    }
+
+    @AuditAction(action = "extension.runtime-isolation", description = "修改插件运行隔离模式", targetType = "extension")
+    @PutMapping("/{extensionId}/runtime-isolation")
+    public ExtensionView setRuntimeIsolation(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String extensionId,
+            @RequestBody RuntimeIsolationRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return extensionAdminApi.setRuntimeIsolation(user.workspaceId(), extensionId, request.runtimeIsolation());
     }
 
     @AuditAction(action = "extension.install", description = "安装扩展插件", targetType = "extension")

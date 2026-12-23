@@ -184,25 +184,30 @@ func (s *RedisStore) UpdateServer(server domain.Server) (domain.Server, error) {
 	if err != nil {
 		return domain.Server{}, ErrNotFound
 	}
-	existing, err := s.GetServerByID(id)
+	// 只覆盖管理端可编辑的配置字段，保留并发探测写入的 tools/lastError 等字段
+	err = s.updateStoredServer(id, func(stored *storedServer) {
+		stored.Ref = server.Ref
+		stored.Name = server.Name
+		stored.Transport = server.Transport
+		stored.URL = server.URL
+		stored.Headers = server.Headers
+		stored.Command = server.Command
+		stored.Cwd = server.Cwd
+		stored.Env = server.Env
+		stored.TimeoutSeconds = server.TimeoutSeconds
+		stored.Enabled = server.Enabled
+		stored.SecretHeadersEnc = server.SecretHeadersEnc
+		stored.SecretEnvEnc = server.SecretEnvEnc
+		stored.UpdatedAt = time.Now().UTC()
+	})
 	if err != nil {
-		return domain.Server{}, err
-	}
-	server.ID = id
-	server.CreatedAt = existing.CreatedAt
-	server.UpdatedAt = time.Now().UTC()
-	raw, err := json.Marshal(wrapServer(server))
-	if err != nil {
-		return domain.Server{}, err
-	}
-	if err := s.rdb.Set(ctx, s.serverKey(id), raw, 0).Err(); err != nil {
 		return domain.Server{}, err
 	}
 	return s.GetServerByID(id)
 }
 
-// updateServer 用 WATCH 乐观锁对单个 Server 做读改写，避免多实例并发探测/写错误互相覆盖。
-func (s *RedisStore) updateServer(id int64, mutate func(*domain.Server)) error {
+// updateStoredServer 用 WATCH 乐观锁对单个 Server 做读改写，避免多实例并发探测/写错误互相覆盖。
+func (s *RedisStore) updateStoredServer(id int64, mutate func(*storedServer)) error {
 	key := s.serverKey(id)
 	for attempt := 0; attempt < 3; attempt++ {
 		ctx, cancel := s.ctx()
@@ -218,7 +223,7 @@ func (s *RedisStore) updateServer(id int64, mutate func(*domain.Server)) error {
 			if err := json.Unmarshal(raw, &stored); err != nil {
 				return err
 			}
-			mutate(&stored.Server)
+			mutate(&stored)
 			updated, err := json.Marshal(stored)
 			if err != nil {
 				return err
@@ -235,6 +240,12 @@ func (s *RedisStore) updateServer(id int64, mutate func(*domain.Server)) error {
 		}
 	}
 	return redis.TxFailedErr
+}
+
+func (s *RedisStore) updateServer(id int64, mutate func(*domain.Server)) error {
+	return s.updateStoredServer(id, func(stored *storedServer) {
+		mutate(&stored.Server)
+	})
 }
 
 func (s *RedisStore) SetServerTools(id int64, tools []domain.Tool, lastError string, checkedAt *time.Time) error {

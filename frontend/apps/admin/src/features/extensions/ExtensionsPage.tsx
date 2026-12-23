@@ -57,6 +57,7 @@ export default function ExtensionsPage() {
   const [configExt, setConfigExt] = useState<ExtensionView | null>(null);
   const [configData, setConfigData] = useState<ExtensionConfigView | null>(null);
   const [configValues, setConfigValues] = useState<Record<string, string>>({});
+  const [configIsolation, setConfigIsolation] = useState('WORKSPACE');
   const [configOpen, setConfigOpen] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
   const [logsExt, setLogsExt] = useState<ExtensionView | null>(null);
@@ -119,8 +120,6 @@ export default function ExtensionsPage() {
   }
 
   async function openGatewayPluginModal() {
-    gatewayPluginForm.resetFields();
-    gatewayPluginForm.setFieldsValue({ trustLevel: 'community', tools: [] });
     setGatewayPluginServerRef('');
     setGatewayPluginServers(null);
     setGatewayPluginOpen(true);
@@ -158,6 +157,7 @@ export default function ExtensionsPage() {
       setConfigExt(ext);
       setConfigData(data);
       setConfigValues({ ...data.values });
+      setConfigIsolation(ext.runtimeIsolation ?? 'WORKSPACE');
       setConfigOpen(true);
     } catch (e) {
       message.error(errorText(e, '加载插件配置失败'));
@@ -168,12 +168,18 @@ export default function ExtensionsPage() {
     if (!configExt) return;
     setConfigSaving(true);
     try {
-      setConfigData(await extensionsApi.saveConfig(configExt.id, configValues));
-      message.success('插件配置已保存');
+      const isolationChanged = configIsolation !== (configExt.runtimeIsolation ?? 'WORKSPACE');
+      if (isolationChanged) {
+        await extensionsApi.setRuntimeIsolation(configExt.id, configIsolation);
+      }
+      if (configData && configData.fields.length > 0) {
+        setConfigData(await extensionsApi.saveConfig(configExt.id, configValues));
+      }
+      message.success('插件设置已保存');
       setConfigOpen(false);
       reload();
     } catch (e) {
-      message.error(errorText(e, '保存插件配置失败'));
+      message.error(errorText(e, '保存插件设置失败'));
     } finally {
       setConfigSaving(false);
     }
@@ -290,6 +296,12 @@ export default function ExtensionsPage() {
                         {ext.serverRef ? <Tag color="purple">网关接入 · {ext.serverRef}</Tag> : <Tag>本地进程</Tag>}
                       </div>
                       <div className="plugento-market-meta">
+                        <span className="plugento-market-label">运行隔离</span>
+                        <Tag color={ext.runtimeIsolation === 'GLOBAL' ? 'orange' : 'blue'}>
+                          {ext.runtimeIsolation === 'GLOBAL' ? '全局共享' : '按工作区隔离'}
+                        </Tag>
+                      </div>
+                      <div className="plugento-market-meta">
                         <span className="plugento-market-label">可信等级</span>
                         <Tooltip title={trust.hint || undefined}>
                           <Tag color={trust.color}>{trust.label}</Tag>
@@ -334,8 +346,8 @@ export default function ExtensionsPage() {
 
       <Modal
         open={configOpen}
-        title={`插件配置：${configExt?.name ?? configExt?.id ?? ''}`}
-        okText="保存配置"
+        title={`插件设置：${configExt?.name ?? configExt?.id ?? ''}`}
+        okText="保存设置"
         cancelText="取消"
         confirmLoading={configSaving}
         onOk={() => void saveExtensionConfig()}
@@ -343,8 +355,27 @@ export default function ExtensionsPage() {
         destroyOnHidden
         width={560}
       >
+        <Form layout="vertical" style={{ marginTop: 12 }}>
+          <Form.Item
+            label="运行隔离"
+            extra={
+              configIsolation === 'GLOBAL'
+                ? '全局共享：所有工作区共用同一个插件进程，只使用一份全局配置（各工作区单独保存的配置不生效）'
+                : '按工作区隔离：每个工作区使用自己的配置与独立插件进程，互不串用'
+            }
+          >
+            <Select
+              value={configIsolation}
+              options={[
+                { value: 'WORKSPACE', label: '按工作区隔离（推荐）' },
+                { value: 'GLOBAL', label: '全局共享' },
+              ]}
+              onChange={(value) => setConfigIsolation(String(value))}
+            />
+          </Form.Item>
+        </Form>
         {configData && configData.fields.length > 0 ? (
-          <Form layout="vertical" style={{ marginTop: 12 }}>
+          <Form layout="vertical">
             {configData.fields.map((field) => (
               <Form.Item
                 key={field.key}
@@ -469,6 +500,7 @@ export default function ExtensionsPage() {
         <Form<GatewayPluginForm>
           form={gatewayPluginForm}
           layout="vertical"
+          initialValues={{ trustLevel: 'community', tools: [] }}
           onValuesChange={(changed) => {
             if ('serverRef' in changed) {
               const ref = changed.serverRef ?? '';

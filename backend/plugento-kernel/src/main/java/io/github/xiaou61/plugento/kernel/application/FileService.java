@@ -57,7 +57,7 @@ public class FileService implements FileApi {
             throw new IllegalArgumentException("不支持的文件类型：" + ext);
         }
         String storageKey = "upload/" + UUID.randomUUID().toString().replace("-", "") + "." + ext;
-        FileStorage storage = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class);
+        FileStorage storage = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class, workspaceId);
         storage.put(storageKey, content);
 
         FileRow row = new FileRow();
@@ -86,7 +86,7 @@ public class FileService implements FileApi {
                 }
                 content = Files.readAllBytes(resolved);
             } else {
-                content = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class).get(row.storageKey);
+                content = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class, workspaceId).get(row.storageKey);
             }
             return new StoredFile(new FileView(row.id, row.name, row.mimeType, row.size), content);
         } catch (IOException e) {

@@ -282,15 +282,21 @@ export function useChatSession({
     setSummary(null);
     setAttachments([]);
     setError('');
-    const detail = await sessionsApi.detail(activeToken, sessionId);
-    if (viewTokenRef.current !== viewToken) return;
-    await applyDetail(detail, activeToken, viewToken);
-    if (viewTokenRef.current !== viewToken) return;
-    if (detail.activeRunId != null) {
-      const controller = new AbortController();
-      sseAbortRef.current = controller;
-      setBusy(true);
-      void streamRun(detail.activeRunId, sessionId, activeToken, viewToken, controller);
+    try {
+      const detail = await sessionsApi.detail(activeToken, sessionId);
+      if (viewTokenRef.current !== viewToken) return;
+      await applyDetail(detail, activeToken, viewToken);
+      if (viewTokenRef.current !== viewToken) return;
+      if (detail.activeRunId != null) {
+        const controller = new AbortController();
+        sseAbortRef.current = controller;
+        setBusy(true);
+        void streamRun(detail.activeRunId, sessionId, activeToken, viewToken, controller);
+      }
+    } catch (e) {
+      if (viewTokenRef.current === viewToken) {
+        setError(e instanceof Error ? e.message : '加载会话失败');
+      }
     }
   }
 

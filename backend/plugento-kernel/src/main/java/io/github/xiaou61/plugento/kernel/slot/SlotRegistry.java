@@ -19,6 +19,7 @@ public class SlotRegistry {
 
     private final Map<SlotType, Map<String, Registration>> providers = new ConcurrentHashMap<>();
     private final Map<SlotType, String> active = new ConcurrentHashMap<>();
+    private final Map<SlotType, Map<Long, String>> workspaceActive = new ConcurrentHashMap<>();
 
     /** 登记实现并设为当前绑定（测试里覆盖默认实现也走这里）。 */
     public <T> void register(SlotType slot, String extensionId, Class<T> contract, T provider) {
@@ -28,6 +29,8 @@ public class SlotRegistry {
         providers.computeIfAbsent(slot, key -> new ConcurrentHashMap<>())
                 .put(extensionId, new Registration(extensionId, provider));
         active.put(slot, extensionId);
+        // 新的全局默认实现覆盖旧的工作区级临时绑定（启动加载完成后再由 SlotBindingLoader 恢复持久化绑定）
+        workspaceActive.remove(slot);
     }
 
     /** 只登记实现，不改变当前绑定。 */
@@ -41,7 +44,12 @@ public class SlotRegistry {
     }
 
     public <T> T get(SlotType slot, Class<T> contract) {
-        String extensionId = active.get(slot);
+        return get(slot, contract, (Long) null);
+    }
+
+    /** 按工作区取当前绑定实现：工作区未单独绑定时回落到全局默认实现。 */
+    public <T> T get(SlotType slot, Class<T> contract, Long workspaceId) {
+        String extensionId = activeFor(slot, workspaceId);
         if (extensionId == null) {
             throw new IllegalStateException("槽位未绑定实现：" + slot);
         }
@@ -50,6 +58,19 @@ public class SlotRegistry {
             throw new IllegalStateException("槽位绑定的实现不存在：" + slot + " -> " + extensionId);
         }
         return contract.cast(registration.provider());
+    }
+
+    private String activeFor(SlotType slot, Long workspaceId) {
+        if (workspaceId != null) {
+            Map<Long, String> bindings = workspaceActive.get(slot);
+            if (bindings != null) {
+                String bound = bindings.get(workspaceId);
+                if (bound != null) {
+                    return bound;
+                }
+            }
+        }
+        return active.get(slot);
     }
 
     public boolean isBound(SlotType slot) {
@@ -66,15 +87,27 @@ public class SlotRegistry {
         return Optional.ofNullable(active.get(slot));
     }
 
+    public Optional<String> activeExtension(SlotType slot, long workspaceId) {
+        return Optional.ofNullable(activeFor(slot, workspaceId));
+    }
+
     public List<String> available(SlotType slot) {
         return providers.getOrDefault(slot, Map.of()).keySet().stream().sorted().toList();
     }
 
-    /** 切换槽位绑定到已登记的某个实现。 */
+    /** 切换全局默认槽位绑定到已登记的某个实现。 */
     public void bind(SlotType slot, String extensionId) {
         if (!providers.getOrDefault(slot, Map.of()).containsKey(extensionId)) {
             throw new IllegalArgumentException("槽位 " + slot + " 没有已登记的扩展：" + extensionId);
         }
         active.put(slot, extensionId);
+    }
+
+    /** 仅切换指定工作区的槽位绑定，不影响其他工作区与全局默认。 */
+    public void bindWorkspace(SlotType slot, long workspaceId, String extensionId) {
+        if (!providers.getOrDefault(slot, Map.of()).containsKey(extensionId)) {
+            throw new IllegalArgumentException("槽位 " + slot + " 没有已登记的扩展：" + extensionId);
+        }
+        workspaceActive.computeIfAbsent(slot, key -> new ConcurrentHashMap<>()).put(workspaceId, extensionId);
     }
 }

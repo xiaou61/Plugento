@@ -535,8 +535,8 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             if (!"ACTIVE".equals(user.status)) {
                 throw new UnauthenticatedException("账号不可用");
             }
-            MembershipRow membership = membershipMapper.findFirstByUser(user.id)
-                    .orElseThrow(() -> new UnauthenticatedException("账号未加入任何工作区"));
+            MembershipRow membership = membershipMapper.findByUserAndWorkspace(user.id, workspaceId)
+                    .orElseThrow(() -> new UnauthenticatedException("账号未加入当前工作区"));
             identityMapper.updateLogin(identity.id,
                     email != null ? email : identity.email,
                     displayName != null ? displayName : identity.displayName, now);
@@ -828,10 +828,17 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             return "/";
         }
         String value = returnTo.trim();
-        if (!value.startsWith("/") || value.startsWith("//") || value.contains("\r") || value.contains("\n")) {
+        if (!value.startsWith("/") || value.startsWith("//") || value.indexOf('\\') >= 0
+                || value.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
             return "/";
         }
-        return truncate(value, 255);
+        String truncated = truncate(value, 255);
+        try {
+            java.net.URI.create(truncated);
+        } catch (IllegalArgumentException e) {
+            return "/";
+        }
+        return truncated;
     }
 
     private static String appendQuery(String base, Map<String, String> params) {

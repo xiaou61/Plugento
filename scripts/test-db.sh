@@ -14,6 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SELF="$ROOT/scripts/test-db.sh"
 ENV_FILE="$ROOT/backend/config/test-db.local.env"
 
 load_env() {
@@ -34,7 +35,7 @@ load_env() {
 
 # 清理模式：DROP DATABASE <name>。用同一条 MySQL JDBC 驱动，不依赖本机有没有 mysql 客户端。
 if [[ "${1:-}" == "--drop" ]]; then
-  [[ -n "${2:-}" ]] || { echo "用法：$0 --drop <库名>" >&2; exit 2; }
+  [[ "${2:-}" =~ ^[A-Za-z0-9_]+$ ]] || { echo "用法：$0 --drop <库名>（仅允许字母、数字、下划线）" >&2; exit 2; }
   load_env
   driver="$(ls "$HOME/.m2/repository/com/mysql/mysql-connector-j"/*/mysql-connector-j-*.jar 2>/dev/null | tail -1 || true)"
   [[ -n "$driver" ]] || { echo "找不到 mysql-connector-j jar（先在 backend 跑一次 mvn 下载依赖）" >&2; exit 2; }
@@ -100,9 +101,9 @@ status=0
 
 if [[ -n "$RUN_DB" ]]; then
   if [[ $status -eq 0 && $KEEP -eq 0 ]]; then
-    "$0" --drop "$RUN_DB" || true
+    "$SELF" --drop "$RUN_DB" || true
   else
-    echo "[test-db] 库保留，排查用：$0 --drop $RUN_DB"
+    echo "[test-db] 库保留，排查用：$SELF --drop $RUN_DB"
   fi
 fi
 exit $status

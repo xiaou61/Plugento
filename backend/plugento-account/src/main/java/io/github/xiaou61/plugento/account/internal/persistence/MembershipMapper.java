@@ -18,6 +18,13 @@ public interface MembershipMapper {
             """)
     Optional<MembershipRow> findFirstByUser(@Param("userId") long userId);
 
+    @Select("""
+            SELECT id, workspace_id, user_id, role
+            FROM memberships WHERE user_id = #{userId} AND workspace_id = #{workspaceId} LIMIT 1
+            """)
+    Optional<MembershipRow> findByUserAndWorkspace(@Param("userId") long userId,
+            @Param("workspaceId") long workspaceId);
+
     @Select("SELECT COUNT(*) FROM memberships WHERE workspace_id = #{workspaceId}")
     long countMembers(@Param("workspaceId") long workspaceId);
 

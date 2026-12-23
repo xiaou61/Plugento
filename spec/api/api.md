@@ -62,19 +62,20 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/extensions?page=&size=` | 扩展分页列表（`ExtensionView`，含 `serverRef` 接入形态与 `removable`）；`enabled` 修改审计 `extension.update` |
+| GET | `/api/v1/extensions?page=&size=` | 扩展分页列表（`ExtensionView`，含 `serverRef` 接入形态、`removable` 与 `runtimeIsolation`：`WORKSPACE`/`GLOBAL`）；`enabled` 修改审计 `extension.update` |
 | POST | `/api/v1/extensions/gateway` | 从 MCP 网关目录生成插件接入包并安装：`{id,name,description?,serverRef,tools?,trustLevel?}`（`trustLevel` 仅 `community`/`verified`，默认 `community`；`tools` 空表示 `"*"`）；经网关校验 `serverRef`/白名单工具；审计 `extension.install` |
 | PATCH | `/api/v1/extensions/{extensionId}` | `{enabled}` 启停 |
+| PUT | `/api/v1/extensions/{extensionId}/runtime-isolation` | `{runtimeIsolation}`（`WORKSPACE` 默认 / `GLOBAL`）设置插件运行隔离模式；审计 `extension.runtime-isolation`；重置该插件全部会话 |
 | POST | `/api/v1/extensions/install` | multipart zip（≤20MB）；审计 `extension.install`；归档版本；网关插件安装时校验 `serverRef` 与白名单工具 |
 | DELETE | `/api/v1/extensions/{extensionId}` | 卸载非内置、管理端安装的插件：仅当其他 workspace 无该扩展安装记录时允许（否则 400）；删除本 workspace 的安装记录、配置与版本归档，注销工具并清理安装目录；同 id 的目录插件重新加载；审计 `extension.uninstall`；不删除网关中的 MCP Server；204 No Content |
-| GET | `/api/v1/extensions/{extensionId}/config` | 配置 schema + 普通值回显 + `configuredSecrets`（secret 不回显） |
-| PUT | `/api/v1/extensions/{extensionId}/config` | `{values:{key:value}}`；secret 留空保持；审计 `extension.config.update`；保存后重置插件连接使新 env 生效 |
+| GET | `/api/v1/extensions/{extensionId}/config` | 配置 schema + 普通值回显 + `configuredSecrets`（secret 不回显）；按当前插件隔离模式读取工作区配置或全局配置 |
+| PUT | `/api/v1/extensions/{extensionId}/config` | `{values:{key:value}}`；secret 留空保持；按当前隔离模式写入工作区或全局配置；审计 `extension.config.update`；保存后重置插件连接使新 env 生效 |
 | GET | `/api/v1/extensions/{extensionId}/logs?tail=200` | 运行状态/连接状态/lastError/stderr 环形日志（≤500 行） |
 | GET | `/api/v1/extensions/{extensionId}/health` | 扩展健康状态 |
 | GET | `/api/v1/extensions/{extensionId}/versions` | 版本历史 |
 | POST | `/api/v1/extensions/{extensionId}/versions/{version}/rollback` | 回滚；审计 `extension.rollback` |
-| GET | `/api/v1/slots` | 14 槽位列表：`slot,label,description,currentExtensionId,options[{extensionId,name}]` |
-| PUT | `/api/v1/slots/{slot}/binding` | `{extensionId}` 切换绑定；审计 `slot.bind` |
+| GET | `/api/v1/slots` | 当前管理员工作区的 14 槽位列表：`slot,label,description,currentExtensionId,options[{extensionId,name}]`（未绑定工作区回落全局默认实现） |
+| PUT | `/api/v1/slots/{slot}/binding` | `{extensionId}` 仅切换当前工作区绑定并持久化；审计 `slot.bind` |
 
 ### 4.2 模型、Agent、技能、成员
 

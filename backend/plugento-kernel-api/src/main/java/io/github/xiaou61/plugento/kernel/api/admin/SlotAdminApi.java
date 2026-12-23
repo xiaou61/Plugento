@@ -4,7 +4,7 @@ import java.util.List;
 
 public interface SlotAdminApi {
 
-    List<SlotView> list();
+    List<SlotView> list(long workspaceId);
 
     void bind(long workspaceId, String slot, String extensionId);
 }

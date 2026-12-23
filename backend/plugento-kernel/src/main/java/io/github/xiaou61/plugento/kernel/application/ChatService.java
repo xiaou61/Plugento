@@ -354,7 +354,7 @@ public class ChatService implements ChatApi {
         }
         sessionEventMapper.deleteAfter(sessionId, throughEventId);
         if (!removedRunIds.isEmpty()) {
-            runFeedbackMapper.deleteByRunIds(removedRunIds);
+            runFeedbackMapper.deleteByRunIds(sessionId, removedRunIds);
         }
         messageMapper.deleteAfter(sessionId, boundaryMessageId);
         sessionMapper.updateContextClear(sessionId, clearMessageId);
@@ -533,13 +533,14 @@ public class ChatService implements ChatApi {
             if (content.isBlank()) {
                 throw new IllegalArgumentException("上一轮提问内容为空，无法重新生成");
             }
-            Long previousRunId = lastUser.runId;
-            RunRow previousRun = previousRunId == null ? null : runMapper.findById(previousRunId).orElse(null);
-            String skillKey = previousRun == null ? null : previousRun.skillKey;
+            // 取会话最新的 Run：USER_MESSAGE 事件保留首次 runId，再次重新生成时不能用它当上一轮 Run
+            RunRow latestRun = runMapper.findLatestBySession(sessionId).orElse(null);
+            Long previousRunId = latestRun != null ? latestRun.id : lastUser.runId;
+            String skillKey = latestRun != null ? latestRun.skillKey : null;
             // 清理最后一条用户消息之后的助手/思考/工具/通知事件与消息，并重置外部运行底座绑定
             rewindSession(workspaceId, userId, sessionId, lastUser.id);
             if (previousRunId != null) {
-                runFeedbackMapper.deleteByRunIds(List.of(previousRunId));
+                runFeedbackMapper.deleteByRunIds(sessionId, List.of(previousRunId));
             }
             SessionRow freshSession = requireOwnedSession(workspaceId, userId, sessionId);
             AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, freshSession);
@@ -581,6 +582,41 @@ public class ChatService implements ChatApi {
             String existingUserContent) {
         long sessionId = session.id;
         Instant now = Instant.now();
+        ActiveRun active = new ActiveRun();
+        active.workspaceId = workspaceId;
+        active.sessionId = sessionId;
+        active.llmStartedAt = now;
+        activeRuns.put(run.id, active);
+        try {
+            doExecuteRun(workspaceId, session, run, agentProfile, existingUserContent, active, now);
+        } catch (RuntimeException e) {
+            log.warn("Run 准备或启动失败（run={}）：{}", run.id, Errors.message(e), e);
+            if (!active.finished) {
+                try {
+                    finishFailed(run.id, active, "RUN_START_FAILED", Errors.message(e));
+                    return;
+                } catch (RuntimeException finishError) {
+                    log.warn("Run 失败收尾异常（run={}）：{}", run.id, Errors.message(finishError));
+                }
+            }
+            activeRuns.remove(run.id);
+            try {
+                runMapper.updateFinished(run.id, "FAILED", "RUN_START_FAILED",
+                        Texts.truncate(Errors.message(e), 2000), null, null, Instant.now());
+            } catch (RuntimeException ignored) {
+                // 数据库已不可用时无法继续落库
+            }
+            try {
+                runEventHub.publish(run.id, "run.finished", Map.of("runId", run.id, "status", "FAILED"));
+            } catch (RuntimeException ignored) {
+                // 事件推送失败不影响状态收尾
+            }
+        }
+    }
+
+    private void doExecuteRun(long workspaceId, SessionRow session, RunRow run, AgentProfileRow agentProfile,
+            String existingUserContent, ActiveRun active, Instant now) {
+        long sessionId = session.id;
         SessionEventRow queuedEvent = sessionEventMapper.findFirstByRunAndType(run.id, "QUEUED_MESSAGE").orElse(null);
         String content = "";
         if (queuedEvent != null) {
@@ -623,11 +659,6 @@ public class ChatService implements ChatApi {
         String skillPrompt = nativeRun ? buildSkillPrompt(workspaceId, agentProfile, run.skillKey) : null;
         AttachedFiles attached = attachmentsForRun(workspaceId, run.id);
         List<String> attachmentLines = attached.lines();
-        ActiveRun active = new ActiveRun();
-        active.workspaceId = workspaceId;
-        active.sessionId = sessionId;
-        activeRuns.put(run.id, active);
-
         SessionRow fresh = sessionMapper.findById(sessionId).orElse(session);
         long afterMessageId = fresh.contextClearMessageId == null ? 0L : fresh.contextClearMessageId;
         List<ChatMessage> history = contextBuilder.toChatMessages(
@@ -644,7 +675,7 @@ public class ChatService implements ChatApi {
         if (nativeRun) {
             ContextProvider contextProvider;
             try {
-                contextProvider = slotRegistry.get(SlotType.CONTEXT, ContextProvider.class);
+                contextProvider = slotRegistry.get(SlotType.CONTEXT, ContextProvider.class, workspaceId);
             } catch (RuntimeException e) {
                 contextProvider = contextBuilder;
             }
@@ -736,7 +767,7 @@ public class ChatService implements ChatApi {
         HarnessEventSinkAdapter sink = new HarnessEventSinkAdapter(run.id, active);
         if (nativeRun) {
             try {
-                HarnessEngine engine = slotRegistry.get(SlotType.HARNESS, HarnessEngine.class);
+                HarnessEngine engine = slotRegistry.get(SlotType.HARNESS, HarnessEngine.class, workspaceId);
                 HarnessRun handle = engine.start(nativeRequest, sink::onEvent);
                 active.handle = handle;
                 if (active.cancelled.get()) {
@@ -860,7 +891,7 @@ public class ChatService implements ChatApi {
         }
         FileStorage storage;
         try {
-            storage = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class);
+            storage = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class, workspaceId);
         } catch (RuntimeException e) {
             storage = null;
         }
@@ -1131,7 +1162,7 @@ public class ChatService implements ChatApi {
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "message.done", Map.of("text", text));
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "COMPLETED"));
-        recordTelemetry("run.completed", Map.of("runId", runId, "promptTokens", active.promptTokens.get(),
+        recordTelemetry(active.workspaceId, "run.completed", Map.of("runId", runId, "promptTokens", active.promptTokens.get(),
                 "completionTokens", active.completionTokens.get()));
     }
 
@@ -1166,7 +1197,7 @@ public class ChatService implements ChatApi {
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "error", Map.of("message", truncated));
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "FAILED"));
-        recordTelemetry("run.failed", Map.of("runId", runId, "errorCode", String.valueOf(errorCode)));
+        recordTelemetry(active.workspaceId, "run.failed", Map.of("runId", runId, "errorCode", String.valueOf(errorCode)));
     }
 
     private void finishCancelled(long runId, ActiveRun active) {
@@ -1190,7 +1221,7 @@ public class ChatService implements ChatApi {
         activeRuns.remove(runId);
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "CANCELLED"));
-        recordTelemetry("run.cancelled", Map.of("runId", runId));
+        recordTelemetry(active.workspaceId, "run.cancelled", Map.of("runId", runId));
     }
 
     private void finishCancelledFromDb(long runId) {
@@ -1398,9 +1429,9 @@ public class ChatService implements ChatApi {
         return sessionLocks.computeIfAbsent(sessionId, key -> new Object());
     }
 
-    private void recordTelemetry(String event, Map<String, Object> attributes) {
+    private void recordTelemetry(long workspaceId, String event, Map<String, Object> attributes) {
         try {
-            slotRegistry.get(SlotType.TELEMETRY, TelemetryExporter.class).record(event, attributes);
+            slotRegistry.get(SlotType.TELEMETRY, TelemetryExporter.class, workspaceId).record(event, attributes);
         } catch (RuntimeException ignored) {
             // 遥测失败不影响主流程
         }

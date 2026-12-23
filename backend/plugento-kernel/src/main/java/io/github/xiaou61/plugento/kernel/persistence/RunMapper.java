@@ -63,7 +63,7 @@ public interface RunMapper {
             UPDATE runs SET status = #{status}, error_code = #{errorCode}, error_message = #{errorMessage},
                             prompt_tokens = #{promptTokens}, completion_tokens = #{completionTokens},
                             finished_at = #{finishedAt}
-            WHERE id = #{id}
+            WHERE id = #{id} AND status IN ('QUEUED','PENDING','RUNNING','WAITING_CONFIRMATION')
             """)
     int updateFinished(@Param("id") long id,
             @Param("status") String status,
@@ -75,6 +75,13 @@ public interface RunMapper {
 
     @Update("UPDATE runs SET status = #{status} WHERE id = #{id}")
     int updateStatus(@Param("id") long id, @Param("status") String status);
+
+    /** 仅当当前状态等于 expected 时更新状态（用于确认等待/恢复运行的原子状态迁移）。 */
+    @Update("UPDATE runs SET status = #{status} WHERE id = #{id} AND status = #{expected}")
+    int updateStatusIf(@Param("id") long id, @Param("status") String status, @Param("expected") String expected);
+
+    @Select("SELECT " + COLUMNS + " FROM runs WHERE session_id = #{sessionId} ORDER BY id DESC LIMIT 1")
+    Optional<RunRow> findLatestBySession(@Param("sessionId") long sessionId);
 
     @Select("""
             <script>

@@ -28,6 +28,7 @@ export default function RequestsPage() {
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<RequestLog | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -35,11 +36,17 @@ export default function RequestsPage() {
     const params = new URLSearchParams({ page: String(page), size: String(size) });
     if (status) params.set('status', status);
     if (modelFilter) params.set('model', modelFilter);
-    client.request<PageResult<RequestLog>>(`/requests?${params.toString()}`)
+    client
+      .request<PageResult<RequestLog>>(`/requests?${params.toString()}`)
       .then((result) => {
         if (!alive) return;
+        setLoadError('');
         setItems(result.items);
         setTotal(result.total);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setLoadError(e instanceof Error ? e.message : '加载请求日志失败');
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -53,6 +60,8 @@ export default function RequestsPage() {
     setDetailLoading(true);
     try {
       setDetail(await client.request<RequestLog>(`/requests/${id}`));
+    } catch {
+      setDetail(null);
     } finally {
       setDetailLoading(false);
     }
@@ -146,6 +155,11 @@ export default function RequestsPage() {
 
   return (
     <div className="gw-panel">
+      {loadError && (
+        <Typography.Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
+          {loadError}
+        </Typography.Text>
+      )}
       <div className="gw-panel-head">
         <div>
           <Typography.Title level={5} style={{ margin: 0 }}>

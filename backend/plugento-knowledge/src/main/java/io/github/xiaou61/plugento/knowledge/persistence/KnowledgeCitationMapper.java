@@ -29,6 +29,9 @@ public interface KnowledgeCitationMapper {
             """)
     List<KnowledgeCitationRow> listByRun(@Param("workspaceId") long workspaceId, @Param("runId") long runId);
 
-    @Delete("DELETE FROM run_knowledge_citations WHERE run_id = #{runId}")
-    int deleteByRun(@Param("runId") long runId);
+    @Delete("DELETE FROM run_knowledge_citations WHERE workspace_id = #{workspaceId} AND run_id = #{runId}")
+    int deleteByRun(@Param("workspaceId") long workspaceId, @Param("runId") long runId);
+
+    @Select("SELECT COALESCE(MAX(rank_no), 0) FROM run_knowledge_citations WHERE workspace_id = #{workspaceId} AND run_id = #{runId}")
+    int maxRank(@Param("workspaceId") long workspaceId, @Param("runId") long runId);
 }

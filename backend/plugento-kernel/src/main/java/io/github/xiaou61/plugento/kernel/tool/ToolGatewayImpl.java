@@ -97,7 +97,7 @@ public class ToolGatewayImpl implements ToolGateway {
             }
         }
         boolean needsConfirmation = policyRequiresConfirmation(
-                resolved.registration().trustLevel(), resolved.descriptor());
+                workspaceId, resolved.registration().trustLevel(), resolved.descriptor());
 
         Instant startedAt = Instant.now();
         int seq = traceRecorder.nextSeq(runId);
@@ -110,15 +110,20 @@ public class ToolGatewayImpl implements ToolGateway {
         attributes.put("needsConfirmation", needsConfirmation);
 
         if (needsConfirmation) {
-            runMapper.updateStatus(runId, "WAITING_CONFIRMATION");
+            // 先登记等待项再发布事件/置状态，避免客户端收到 confirmation.required 后立即答复却找不到等待项
+            CompletableFuture<Boolean> decision = confirmationGate.await(
+                    runId, stepId, call.name(), call.argumentsJson());
+            int markedWaiting = runMapper.updateStatusIf(runId, "WAITING_CONFIRMATION", "RUNNING");
+            if (markedWaiting == 0) {
+                // 运行已取消/结束：立即以拒绝完成等待，不阻塞 10 分钟
+                confirmationGate.decide(runId, stepId, false);
+            }
             recordEvent(workspaceId, runId, traceId, spanId, seq, "confirmation.required",
                     call.name(), "WAITING", Map.of("stepId", stepId, "toolName", call.name()));
             runEventHub.publish(runId, "confirmation.required", Map.of(
                     "stepId", stepId,
                     "toolName", call.name(),
                     "argumentsJson", call.argumentsJson() == null ? "" : call.argumentsJson()));
-            CompletableFuture<Boolean> decision = confirmationGate.await(
-                    runId, stepId, call.name(), call.argumentsJson());
             boolean approved;
             try {
                 approved = decision.get(10, TimeUnit.MINUTES);
@@ -152,9 +157,7 @@ public class ToolGatewayImpl implements ToolGateway {
             attributes.put("approved", true);
             recordEvent(workspaceId, runId, traceId, spanId, seq, "confirmation.decided",
                     call.name(), "APPROVED", Map.of("stepId", stepId, "approved", true));
-            if ("WAITING_CONFIRMATION".equals(currentStatus)) {
-                runMapper.updateStatus(runId, "RUNNING");
-            }
+            runMapper.updateStatusIf(runId, "RUNNING", "WAITING_CONFIRMATION");
         }
 
         runEventHub.publish(runId, "tool.started", Map.of(
@@ -219,10 +222,10 @@ public class ToolGatewayImpl implements ToolGateway {
                 type, name, status, Json.stringifyOrFallback(payload, "{}"), Instant.now()));
     }
 
-    private boolean policyRequiresConfirmation(TrustLevel trustLevel,
+    private boolean policyRequiresConfirmation(long workspaceId, TrustLevel trustLevel,
             io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor descriptor) {
         try {
-            return slotRegistry.get(SlotType.POLICY, PolicyProvider.class)
+            return slotRegistry.get(SlotType.POLICY, PolicyProvider.class, workspaceId)
                     .requiresConfirmation(trustLevel, descriptor);
         } catch (RuntimeException e) {
             return !(trustLevel != null && trustLevel != TrustLevel.COMMUNITY

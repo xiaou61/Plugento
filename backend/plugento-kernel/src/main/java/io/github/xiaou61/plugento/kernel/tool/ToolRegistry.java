@@ -86,7 +86,7 @@ public class ToolRegistry {
             if (disabled.contains(registration.extensionId())) {
                 continue;
             }
-            out.addAll(descriptorsOf(registration));
+            out.addAll(descriptorsOf(registration, null));
         }
         return out;
     }
@@ -102,15 +102,15 @@ public class ToolRegistry {
                     && !allowedPlugins.contains(registration.extensionId())) {
                 continue;
             }
-            out.addAll(descriptorsOf(registration));
+            out.addAll(descriptorsOf(registration, workspaceId));
         }
         return out;
     }
 
-    private static List<ToolDescriptor> descriptorsOf(Registration registration) {
+    private static List<ToolDescriptor> descriptorsOf(Registration registration, Long workspaceId) {
         List<ToolDescriptor> out = new ArrayList<>();
         try {
-            for (ToolDescriptor descriptor : registration.provider().listTools()) {
+            for (ToolDescriptor descriptor : registration.provider().listTools(workspaceId)) {
                 out.add(new ToolDescriptor(
                         descriptor.name(),
                         descriptor.description(),
@@ -167,7 +167,7 @@ public class ToolRegistry {
                 continue;
             }
             try {
-                for (ToolDescriptor descriptor : registration.provider().listTools()) {
+                for (ToolDescriptor descriptor : registration.provider().listTools(workspaceId)) {
                     if (toolName.equals(descriptor.name())) {
                         return Optional.of(new Resolved(registration, descriptor));
                     }

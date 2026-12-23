@@ -5,14 +5,17 @@ import { Plugin } from '../index.js';
 test('plugin handles initialize, tools/list and tools/call', async () => {
   const plugin = new Plugin({ name: 'test-plugin', version: '0.2.0' });
   plugin.tool('echo', '回显文本', { type: 'object', properties: { text: { type: 'string' } } }, ({ text }) => `echo:${text}`);
+  plugin.tool('read', '只读工具', { type: 'object', properties: {} }, () => 'ok', { readOnly: true });
 
   const init = await plugin.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   assert.equal(init.result.serverInfo.name, 'test-plugin');
 
   const list = await plugin.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.equal(list.result.tools.length, 1);
-  assert.equal(list.result.tools[0].name, 'echo');
-  assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
+  assert.equal(list.result.tools.length, 2);
+  const echo = list.result.tools.find((t) => t.name === 'echo');
+  const read = list.result.tools.find((t) => t.name === 'read');
+  assert.equal(echo.annotations.readOnlyHint, false);
+  assert.equal(read.annotations.readOnlyHint, true);
 
   const call = await plugin.handle({
     jsonrpc: '2.0',

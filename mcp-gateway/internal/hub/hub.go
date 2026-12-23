@@ -58,7 +58,7 @@ func (h *Hub) PublishRaw(payload []byte) {
 }
 
 func (h *Hub) Subscribe() (chan []byte, func()) {
-	ch := make(chan []byte, 64)
+	ch := make(chan []byte, maxRing*2)
 	h.mu.Lock()
 	h.clients[ch] = struct{}{}
 	backlog := append([][]byte(nil), h.ring...)

@@ -543,11 +543,8 @@ public class WeComChannelService implements WeComChannelApi {
 
     private static boolean cardEventApprove(String eventKey) {
         String key = eventKey == null ? "" : eventKey.trim().toLowerCase(Locale.ROOT);
-        if (key.contains("reject") || key.contains("拒绝") || key.equals("bottom_1") || key.equals("button_1")
-                || key.equals("1")) {
-            return false;
-        }
-        return true;
+        // 仅明确的同意按键才算同意（卡片按钮带 key=approve/reject）；未知/空 EventKey 一律按拒绝处理
+        return key.equals("approve") || key.equals("同意") || key.equals("同意执行") || key.contains("approve");
     }
 
     private static String maskAndTruncate(String json) {

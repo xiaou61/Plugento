@@ -58,19 +58,25 @@ public class ArtifactCollector {
             if (!resolved.startsWith(artifactsRoot)) {
                 throw new IllegalArgumentException("产出文件越出目录：" + relative);
             }
-            if (!Files.isRegularFile(resolved)) {
-                throw new IllegalArgumentException("插件声明的产出文件不存在：" + relative);
-            }
             try {
+                // 真实路径校验：防止 artifacts 目录内的符号链接指向目录外文件
+                Path realRoot = artifactsRoot.toRealPath();
+                Path realFile = resolved.toRealPath();
+                if (!realFile.startsWith(realRoot)) {
+                    throw new IllegalArgumentException("产出文件越出目录：" + relative);
+                }
+                if (!Files.isRegularFile(realFile)) {
+                    throw new IllegalArgumentException("插件声明的产出文件不存在：" + relative);
+                }
                 Path runDir = artifactsRoot.resolve("run-" + runId);
                 Files.createDirectories(runDir);
                 String uniqueName = java.util.UUID.randomUUID().toString().replace("-", "")
-                        + "__" + resolved.getFileName();
+                        + "__" + realFile.getFileName();
                 Path stored = runDir.resolve(uniqueName).normalize();
                 if (!stored.startsWith(artifactsRoot)) {
                     throw new IllegalArgumentException("产出文件存放路径非法：" + relative);
                 }
-                Files.copy(resolved, stored, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(realFile, stored, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 // 网关上传回调写入的暂存文件在收集后清理（gateway-<runId>/ 目录）
                 if (relative.startsWith("gateway-")) {
                     try {
@@ -92,7 +98,7 @@ public class ArtifactCollector {
                 row.name = name;
                 row.mimeType = mimeOf(name);
                 row.size = size;
-                row.sha256 = Digests.sha256Hex(Files.readAllBytes(stored));
+                row.sha256 = Digests.sha256Hex(stored);
                 row.storageKey = storageKey;
                 row.createdAt = Instant.now();
                 fileMapper.insert(row);

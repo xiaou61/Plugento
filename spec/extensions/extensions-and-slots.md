@@ -57,6 +57,7 @@
 - `McpToolProvider` 通过 `McpHost`（`StdioMcpHost`，官方 MCP Java SDK）懒启动子进程，缓存工具清单与进程连接；启动失败记录 `lastError` 与 stderr。
 - 进程环境变量：继承宿主环境 + `PLUGENTO_ARTIFACT_DIR`（产出目录）+ 清单 `config` 的每个字段 `PLUGENTO_CONFIG_<key>`（已保存值优先，否则默认值；secret 字段以明文仅注入子进程环境，不落日志）。
 - 保存配置后 `ToolRegistry.resetProvider(pluginId)` 关闭旧连接，下一次工具调用重建进程，使新配置/新版本生效。
+- **运行隔离（ADR-0031）**：每个插件有 `runtimeIsolation`：`WORKSPACE`（默认，按工作区隔离：每个工作区独立会话、读取本工作区 `extension_configs`）或 `GLOBAL`（全局共享：单会话，只读取 `extension_global_configs` 一份全局配置，各工作区原有配置保留但不生效）。无工作区上下文的工具元数据探测只用 manifest 默认值；`McpToolProvider` 按工作区维护会话池。管理端「插件设置」可切换，存储于 `extension_runtime_settings`。
 - stderr 按插件 id 写入环形缓冲（`StdioMcpHost` 最多保留 500 行；`GET /extensions/{id}/logs?tail=` 默认 200，取值夹在 1~500；health 取最近 50 行），stdout 专用于 MCP 协议。
 - `run_once`/`exception` 处理：超时遵循 `runtime.timeoutSeconds`。
 - 产出文件：工具结果 `structuredContent.artifacts[{file,name}]` 指向 `PLUGENTO_ARTIFACT_DIR` 内文件；核心校验路径不逃出目录，复制登记为 `files(kind=ARTIFACT)`，推送 `artifact.created` SSE。
@@ -65,7 +66,7 @@
 
 1. **发现/加载**：启动扫描 `plugins/`（`PLUGENTO_EXTENSIONS_DIR`）与安装目录（`PLUGENTO_EXTENSIONS_INSTALL_DIR`，默认 `data/extensions`），登记 manifest、技能与工具提供者；注册 `extension_installations`。
 2. **zip 安装**：`POST /api/v1/extensions/install`（multipart zip，≤20MB，防 zip-slip/路径逃逸、校验必须含单一插件清单与 id 匹配）；解压到安装目录；当前版本归档到 `.versions/<pluginId>/<safeVersion>-<millis>`；更新/插入 `extension_installations` 与 `extension_install_versions`（`clearActive` 后插入 active）；注册工具与技能。审计 `extension.install`。
-3. **配置**：`GET/PUT /api/v1/extensions/{id}/config`。secret 字段用 `SecretBox`（AES-256-GCM，`enc:v1:` 前缀）存入 `extension_configs.value_enc`，接口只回显非 secret 值和 `configuredSecrets`；secret 留空表示保持原值。审计 `extension.config.update` 且脱敏。
+3. **配置**：`GET/PUT /api/v1/extensions/{id}/config`。secret 字段用 `SecretBox`（AES-256-GCM，`enc:v1:` 前缀）存入 `extension_configs.value_enc`（`GLOBAL` 模式存 `extension_global_configs`），接口只回显非 secret 值和 `configuredSecrets`；secret 留空表示保持原值。审计 `extension.config.update` 且脱敏。运行隔离切换接口 `PUT /api/v1/extensions/{id}/runtime-isolation`，审计 `extension.runtime-isolation`。
 4. **启停**：`PATCH /api/v1/extensions/{id} {enabled}` → `extension_installations.enabled` + `ToolRegistry.setEnabled`；停用工具不参与模型可见列表。审计 `extension.update`。
 5. **版本历史与回滚**：`GET /extensions/{id}/versions`；`POST /versions/{version}/rollback` 校验归档在 `.versions` 内且 manifest id 一致，覆盖运行目录并切 active。审计 `extension.rollback`。
 6. **日志/健康**：`GET /extensions/{id}/logs?tail=200`、`GET /extensions/{id}/health` 供管理端抽屉展示运行状态、连接状态、lastError、stderr 日志。
@@ -76,7 +77,7 @@
 - `SlotRegistry` 维护 14 个 `SlotType` 的已登记实现与 active 实现；`register` 登记并激活、`offer` 仅登记、`bind` 切换并写 `capability_bindings`。
 - `GET /api/v1/slots` 返回中文 `label/description/currentExtensionId/options`；`PUT /api/v1/slots/{slot}/binding {extensionId}` 校验实现类型后切换。审计 `slot.bind`。
 - 管理端按作用域分 2 组展示（Agent 运行能力 / 平台基础设施）；仅 `options > 1` 的槽位可点击切换，单实现槽位只读；分组见 [frontend/ux.md](../frontend/ux.md#52-页面清单)。
-- 约束：同一时刻每槽位仅一个 active 实现；当前 rc.1 以内存 `SlotRegistry` 为运行真值（全局、不分 workspace），`capability_bindings` 按 workspace 落库仅作展示/审计，重启不回读、恢复启动装配的默认实现。
+- 约束：同一时刻每个工作区每槽位仅一个 active 实现；`SlotRegistry` 保存全局默认实现与工作区覆盖，未单独绑定的工作区回落默认实现。绑定写入 `capability_bindings` 并在事务提交后切换内存绑定；启动时 `SlotBindingLoader` 回读恢复，重启不丢失工作区绑定。`GET /api/v1/slots` 与 `PUT /api/v1/slots/{slot}/binding` 均按当前管理员工作区解析，不再影响其他工作区。
 
 ## 7. SDK 与开发工具
 

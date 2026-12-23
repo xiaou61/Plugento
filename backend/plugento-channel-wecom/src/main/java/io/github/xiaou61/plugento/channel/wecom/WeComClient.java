@@ -78,8 +78,8 @@ public class WeComClient {
                 Map.of("keyname", "工具", "value", truncate(toolName, 100)),
                 Map.of("keyname", "确认单号", "value", taskId)));
         card.put("button_list", List.of(
-                Map.of("text", "同意执行", "style", 1),
-                Map.of("text", "拒绝", "style", 2)));
+                Map.of("text", "同意执行", "style", 1, "key", "approve"),
+                Map.of("text", "拒绝", "style", 2, "key", "reject")));
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("touser", touser);

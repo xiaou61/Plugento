@@ -102,24 +102,35 @@ func (g *Gateway) loadArtifactBytes(server domain.Server, artifact rawArtifact, 
 		filepath.Clean(resolved) != cleanDir {
 		return nil, "", "", "", fmt.Errorf("产物路径越出允许目录：%s", file)
 	}
-	info, err := os.Stat(resolved)
+	realDir, err := filepath.EvalSymlinks(artifactDir)
 	if err != nil {
+		return nil, "", "", "", fmt.Errorf("产物目录不可用：%s", file)
+	}
+	realFile, err := filepath.EvalSymlinks(resolved)
+	if err != nil {
+		return nil, "", "", "", fmt.Errorf("产物文件不存在：%s", file)
+	}
+	if !strings.HasPrefix(realFile, realDir+string(os.PathSeparator)) {
+		return nil, "", "", "", fmt.Errorf("产物路径越出允许目录：%s", file)
+	}
+	info, err := os.Stat(realFile)
+	if err != nil || !info.Mode().IsRegular() {
 		return nil, "", "", "", fmt.Errorf("产物文件不存在：%s", file)
 	}
 	if info.Size() > maxBytes {
 		return nil, "", "", "", fmt.Errorf("产物超过大小上限 %d MB", g.cfg.MaxArtifactMB)
 	}
-	raw, err := os.ReadFile(resolved)
+	raw, err := os.ReadFile(realFile)
 	if err != nil {
 		return nil, "", "", "", fmt.Errorf("读取产物失败：%w", err)
 	}
 	if name == "" {
-		name = filepath.Base(resolved)
+		name = filepath.Base(realFile)
 	}
 	if contentType == "" {
 		contentType = guessMime(name)
 	}
-	return raw, name, contentType, resolved, nil
+	return raw, name, contentType, realFile, nil
 }
 
 func (g *Gateway) callbackUpload(ctx context.Context, server domain.Server, req callRequest,

@@ -101,7 +101,10 @@ public final class SandboxLauncher {
             throw new IllegalArgumentException("外部 Agent 启动命令为空");
         }
         String mode = row.sandboxMode == null || row.sandboxMode.isBlank()
-                ? properties.defaultSandboxMode() : row.sandboxMode.trim().toUpperCase();
+                ? properties.defaultSandboxMode() : row.sandboxMode.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!"DOCKER".equals(mode) && !"LOCAL".equals(mode)) {
+            throw new IllegalArgumentException("不支持的外部 Agent 沙箱模式：" + mode);
+        }
         try {
             if ("DOCKER".equals(mode)) {
                 return launchDocker(row, command, workspaceDir, stateDir, runId, env);

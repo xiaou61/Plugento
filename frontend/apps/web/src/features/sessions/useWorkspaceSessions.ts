@@ -12,31 +12,38 @@ export function useWorkspaceSessions() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Session[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const tokenRef = useRef<string | null>(null);
+  const [activeToken, setActiveToken] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   useEffect(() => {
     const q = searchQuery.trim();
+    const seq = ++searchSeqRef.current;
     if (!q) {
       setSearchResults(null);
       setSearching(false);
       return;
     }
-    const activeToken = tokenRef.current;
     if (!activeToken) return;
     setSearching(true);
     const timer = setTimeout(() => {
       sessionsApi
         .search(activeToken, q)
-        .then((result) => setSearchResults(result.items))
-        .catch(() => setSearchResults([]))
-        .finally(() => setSearching(false));
+        .then((result) => {
+          if (searchSeqRef.current === seq) setSearchResults(result.items);
+        })
+        .catch(() => {
+          if (searchSeqRef.current === seq) setSearchResults([]);
+        })
+        .finally(() => {
+          if (searchSeqRef.current === seq) setSearching(false);
+        });
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, activeToken]);
 
-  async function loadSessions(activeToken: string) {
-    tokenRef.current = activeToken;
-    const result = await sessionsApi.list(activeToken);
+  async function loadSessions(token: string) {
+    setActiveToken(token);
+    const result = await sessionsApi.list(token);
     setSessions(result.items);
     return result;
   }
@@ -50,10 +57,10 @@ export function useWorkspaceSessions() {
     }
   }
 
-  async function loadAgents(activeToken: string) {
-    tokenRef.current = activeToken;
+  async function loadAgents(token: string) {
+    setActiveToken(token);
     try {
-      const list = await apiRequest<Agent[]>('/api/v1/agents', activeToken);
+      const list = await apiRequest<Agent[]>('/api/v1/agents', token);
       setAgents(list);
       return list;
     } catch {
@@ -63,6 +70,7 @@ export function useWorkspaceSessions() {
   }
 
   function reset() {
+    setActiveToken(null);
     setSessions([]);
     setAgents([]);
     setSkills([]);

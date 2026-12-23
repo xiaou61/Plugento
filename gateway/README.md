@@ -22,8 +22,9 @@ gateway/
 | --- | --- | --- |
 | `PLUGENTO_GATEWAY_ADDR` | `:9000` | 监听地址 |
 | `PLUGENTO_GATEWAY_DATA_DIR` | `./data` | 数据目录（`gateway.db`） |
-| `PLUGENTO_GATEWAY_SECRET_KEY` | 开发默认值（生产必须设置） | 上游 Provider Key 加密密钥 |
-| `PLUGENTO_GATEWAY_ADMIN_TOKEN` | 空（管理 API 无鉴权，生产必须设置） | 管理 API / 管理 UI 登录 Token |
+| `PLUGENTO_GATEWAY_SECRET_KEY` | 无（未设置时拒绝启动，需显式配置） | 上游 Provider Key 加密密钥 |
+| `PLUGENTO_GATEWAY_ADMIN_TOKEN` | 无（未设置时拒绝启动，需显式配置） | 管理 API / 管理 UI 登录 Token |
+| `PLUGENTO_GATEWAY_DEV_MODE` | 空 | 本地调试设为 `1`：允许使用开发默认密钥与无鉴权管理 API，禁止用于生产 |
 | `PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY` | `false` | 是否要求 `/v1/*` 携带有效的虚拟客户端 Key（`sk-plg-...`） |
 | `PLUGENTO_GATEWAY_WEB_DIR` | 空（使用内嵌 UI） | 可选：外置管理 UI 静态目录 |
 
@@ -37,6 +38,7 @@ cd frontend && pnpm install && pnpm --filter @plugento/gateway-ui build
 cd gateway && go test ./...
 
 # 3. 本地运行
+PLUGENTO_GATEWAY_DEV_MODE=1 \
 PLUGENTO_GATEWAY_SECRET_KEY=dev-secret \
 PLUGENTO_GATEWAY_ADMIN_TOKEN=dev-admin \
 PLUGENTO_GATEWAY_ADDR=127.0.0.1:9000 \

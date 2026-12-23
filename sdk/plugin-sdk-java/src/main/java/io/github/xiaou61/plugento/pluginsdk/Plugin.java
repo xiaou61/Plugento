@@ -138,14 +138,20 @@ public final class Plugin {
             if (line.isEmpty()) {
                 continue;
             }
+            Map<String, Object> request;
             try {
-                Map<String, Object> request = Json.parseObject(line);
+                request = Json.parseObject(line);
+            } catch (IllegalArgumentException e) {
+                System.err.println("[" + name + "] invalid json: " + line.substring(0, Math.min(200, line.length())));
+                continue;
+            }
+            try {
                 Map<String, Object> response = handle(request);
                 if (response != null) {
                     writer.println(Json.stringify(response));
                 }
-            } catch (IllegalArgumentException e) {
-                System.err.println("[" + name + "] invalid json: " + line.substring(0, Math.min(200, line.length())));
+            } catch (Exception e) {
+                System.err.println("[" + name + "] request failed: " + e);
             }
         }
     }

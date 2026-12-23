@@ -8,6 +8,7 @@ import {
   Input,
   List,
   ModalForm,
+  PagedTable,
   PlusOutlined,
   Popconfirm,
   ProFormDigit,
@@ -21,7 +22,9 @@ import {
   Upload,
   UploadOutlined,
   App as AntApp,
+  type ProColumns,
 } from '@plugento/ui';
+import { fetchPaged } from '../../shared/api';
 import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import type { KnowledgeBaseView } from '../../shared/types';
@@ -44,9 +47,8 @@ export default function KnowledgePage() {
   const knowledgeEnabled = capabilities.has('knowledge');
   const refreshToken = useAdminRefreshToken();
   const [reloadKey, setReloadKey] = useState(0);
-  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseView[]>([]);
   const [knowledgeBaseKey, setKnowledgeBaseKey] = useState<string | null>(null);
-  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocumentView[]>([]);
+  const [hasPendingDocs, setHasPendingDocs] = useState(false);
   const [knowledgeSearchQuery, setKnowledgeSearchQuery] = useState('');
   const [knowledgeSearchHits, setKnowledgeSearchHits] = useState<KnowledgeSearchHit[]>([]);
   const [knowledgeChunksOpen, setKnowledgeChunksOpen] = useState(false);
@@ -62,20 +64,11 @@ export default function KnowledgePage() {
 
   useEffect(() => {
     if (!knowledgeEnabled) {
-      setKnowledgeBases([]);
       setEmbeddingConfig(null);
       setMemories([]);
       return;
     }
     let active = true;
-    knowledgeApi
-      .listBases()
-      .then((items) => {
-        if (active) setKnowledgeBases(items);
-      })
-      .catch((e) => {
-        if (active) message.error(errorText(e, '加载知识库失败'));
-      });
     knowledgeApi
       .getEmbeddingConfig()
       .then((config) => {
@@ -98,33 +91,167 @@ export default function KnowledgePage() {
   }, [reloadKey, refreshToken, knowledgeEnabled, message]);
 
   useEffect(() => {
-    if (!knowledgeBaseKey || !knowledgeEnabled) return;
-    let active = true;
-    knowledgeApi
-      .listDocs(knowledgeBaseKey)
-      .then((items) => {
-        if (active) setKnowledgeDocs(items);
-      })
-      .catch((e) => {
-        if (active) message.error(errorText(e, '加载知识文档失败'));
-      });
-    return () => {
-      active = false;
-    };
-  }, [knowledgeBaseKey, reloadKey, refreshToken, knowledgeEnabled, message]);
+    setKnowledgeChunksOpen(false);
+    setKnowledgeChunksDoc(null);
+    setKnowledgeChunks([]);
+    setKnowledgeSearchHits([]);
+    setKnowledgeSearchQuery('');
+    setHasPendingDocs(false);
+  }, [knowledgeBaseKey]);
 
   useEffect(() => {
-    if (!knowledgeEnabled || !knowledgeBaseKey) return;
-    const pending = knowledgeDocs.some((doc) => ['PENDING', 'PARSING', 'EMBEDDING'].includes(doc.status));
-    if (!pending) return;
-    const timer = window.setTimeout(() => {
-      knowledgeApi
-        .listDocs(knowledgeBaseKey)
-        .then(setKnowledgeDocs)
-        .catch(() => undefined);
-    }, 1500);
+    if (!knowledgeEnabled || !knowledgeBaseKey || !hasPendingDocs) return;
+    const timer = window.setTimeout(() => setReloadKey((key) => key + 1), 1500);
     return () => window.clearTimeout(timer);
-  }, [knowledgeDocs, knowledgeBaseKey, knowledgeEnabled]);
+  }, [knowledgeEnabled, knowledgeBaseKey, hasPendingDocs, reloadKey]);
+
+  const baseColumns: ProColumns<KnowledgeBaseView>[] = [
+    { title: '名称', dataIndex: 'name', width: 180, ellipsis: true },
+    {
+      title: 'Key',
+      dataIndex: 'key',
+      width: 170,
+      render: (_, record) => <Typography.Text code>{record.key}</Typography.Text>,
+    },
+    { title: '说明', dataIndex: 'description', ellipsis: true },
+    {
+      title: '状态',
+      dataIndex: 'enabled',
+      width: 90,
+      render: (_, record) => (
+        <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '启用' : '停用'} />
+      ),
+    },
+    {
+      title: '操作',
+      width: 180,
+      render: (_, record) => (
+        <Space size={4}>
+          <Button
+            size="small"
+            type={knowledgeBaseKey === record.key ? 'primary' : 'link'}
+            onClick={() => {
+              setKnowledgeBaseKey(record.key);
+              setKnowledgeSearchHits([]);
+            }}
+          >
+            管理文档
+          </Button>
+          <Popconfirm
+            title="确认删除这个知识库及其文档？"
+            onConfirm={async () => {
+              try {
+                await knowledgeApi.removeBase(record.key);
+                message.success('知识库已删除');
+                if (knowledgeBaseKey === record.key) {
+                  setKnowledgeBaseKey(null);
+                }
+                reload();
+              } catch (e) {
+                message.error(errorText(e, '删除失败'));
+              }
+            }}
+          >
+            <Button size="small" danger type="link">
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const docColumns: ProColumns<KnowledgeDocumentView>[] = [
+    { title: '文档', dataIndex: 'name', width: 220, ellipsis: true },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 140,
+      render: (_, record) => (
+        <Tag
+          color={
+            record.status === 'READY'
+              ? 'green'
+              : record.status === 'READY_LEXICAL'
+                ? 'blue'
+                : record.status === 'FAILED'
+                  ? 'red'
+                  : 'gold'
+          }
+        >
+          {record.status}
+        </Tag>
+      ),
+    },
+    { title: '分块', dataIndex: 'chunkCount', width: 80 },
+    {
+      title: '错误',
+      dataIndex: 'errorMessage',
+      ellipsis: true,
+      render: (_, record) => record.errorMessage || '—',
+    },
+    {
+      title: '操作',
+      width: 220,
+      render: (_, record) => (
+        <Space size={4}>
+          <Button
+            size="small"
+            type="link"
+            onClick={async () => {
+              if (!knowledgeBaseKey) return;
+              setKnowledgeChunksDoc(record);
+              setKnowledgeChunks([]);
+              setKnowledgeChunksOpen(true);
+              setKnowledgeChunksLoading(true);
+              try {
+                setKnowledgeChunks(await knowledgeApi.listChunks(knowledgeBaseKey, record.id));
+              } catch (e) {
+                message.error(errorText(e, '加载分块失败'));
+              } finally {
+                setKnowledgeChunksLoading(false);
+              }
+            }}
+          >
+            分块
+          </Button>
+          <Button
+            size="small"
+            type="link"
+            onClick={async () => {
+              if (!knowledgeBaseKey) return;
+              try {
+                await knowledgeApi.reindexDoc(knowledgeBaseKey, record.id);
+                message.success('索引已重建');
+                reload();
+              } catch (e) {
+                message.error(errorText(e, '重建失败'));
+              }
+            }}
+          >
+            重建索引
+          </Button>
+          <Popconfirm
+            title="确认删除这个文档？"
+            onConfirm={async () => {
+              if (!knowledgeBaseKey) return;
+              try {
+                await knowledgeApi.removeDoc(knowledgeBaseKey, record.id);
+                message.success('文档已删除');
+                reload();
+              } catch (e) {
+                message.error(errorText(e, '删除失败'));
+              }
+            }}
+          >
+            <Button size="small" danger type="link">
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
 
   async function testEmbedding() {
     setEmbeddingTesting(true);
@@ -197,66 +324,15 @@ export default function KnowledgePage() {
           </Space>
         }
       >
-        <Table<KnowledgeBaseView>
+        <PagedTable<KnowledgeBaseView>
           rowKey="id"
-          dataSource={knowledgeBases}
-          pagination={false}
-          columns={[
-            { title: '名称', dataIndex: 'name', width: 180, ellipsis: true },
-            {
-              title: 'Key',
-              dataIndex: 'key',
-              width: 170,
-              render: (_, record) => <Typography.Text code>{record.key}</Typography.Text>,
-            },
-            { title: '说明', dataIndex: 'description', ellipsis: true },
-            {
-              title: '状态',
-              dataIndex: 'enabled',
-              width: 90,
-              render: (_, record) => (
-                <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '启用' : '停用'} />
-              ),
-            },
-            {
-              title: '操作',
-              width: 180,
-              render: (_, record) => (
-                <Space size={4}>
-                  <Button
-                    size="small"
-                    type={knowledgeBaseKey === record.key ? 'primary' : 'link'}
-                    onClick={() => {
-                      setKnowledgeBaseKey(record.key);
-                      setKnowledgeSearchHits([]);
-                    }}
-                  >
-                    管理文档
-                  </Button>
-                  <Popconfirm
-                    title="确认删除这个知识库及其文档？"
-                    onConfirm={async () => {
-                      try {
-                        await knowledgeApi.removeBase(record.key);
-                        message.success('知识库已删除');
-                        if (knowledgeBaseKey === record.key) {
-                          setKnowledgeBaseKey(null);
-                          setKnowledgeDocs([]);
-                        }
-                        reload();
-                      } catch (e) {
-                        message.error(errorText(e, '删除失败'));
-                      }
-                    }}
-                  >
-                    <Button size="small" danger type="link">
-                      删除
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
+          columns={baseColumns}
+          search={false}
+          options={false}
+          params={{ refreshToken, reload: reloadKey }}
+          request={(params) =>
+            fetchPaged<KnowledgeBaseView>('/api/v1/admin/knowledge-bases', params, [], (msg) => message.error(msg))
+          }
         />
       </ListPanel>
 
@@ -309,98 +385,23 @@ export default function KnowledgePage() {
             </Space>
           }
         >
-          <Table<KnowledgeDocumentView>
+          <PagedTable<KnowledgeDocumentView>
+            key={knowledgeBaseKey}
             rowKey="id"
-            dataSource={knowledgeDocs}
-            pagination={false}
-            columns={[
-              { title: '文档', dataIndex: 'name', width: 220, ellipsis: true },
-              {
-                title: '状态',
-                dataIndex: 'status',
-                width: 140,
-                render: (_, record) => (
-                  <Tag
-                    color={
-                      record.status === 'READY'
-                        ? 'green'
-                        : record.status === 'READY_LEXICAL'
-                          ? 'blue'
-                          : record.status === 'FAILED'
-                            ? 'red'
-                            : 'gold'
-                    }
-                  >
-                    {record.status}
-                  </Tag>
-                ),
-              },
-              { title: '分块', dataIndex: 'chunkCount', width: 80 },
-              {
-                title: '错误',
-                dataIndex: 'errorMessage',
-                ellipsis: true,
-                render: (_, record) => record.errorMessage || '—',
-              },
-              {
-                title: '操作',
-                width: 220,
-                render: (_, record) => (
-                  <Space size={4}>
-                    <Button
-                      size="small"
-                      type="link"
-                      onClick={async () => {
-                        setKnowledgeChunksDoc(record);
-                        setKnowledgeChunks([]);
-                        setKnowledgeChunksOpen(true);
-                        setKnowledgeChunksLoading(true);
-                        try {
-                          setKnowledgeChunks(await knowledgeApi.listChunks(knowledgeBaseKey, record.id));
-                        } catch (e) {
-                          message.error(errorText(e, '加载分块失败'));
-                        } finally {
-                          setKnowledgeChunksLoading(false);
-                        }
-                      }}
-                    >
-                      分块
-                    </Button>
-                    <Button
-                      size="small"
-                      type="link"
-                      onClick={async () => {
-                        try {
-                          await knowledgeApi.reindexDoc(knowledgeBaseKey, record.id);
-                          message.success('索引已重建');
-                          reload();
-                        } catch (e) {
-                          message.error(errorText(e, '重建失败'));
-                        }
-                      }}
-                    >
-                      重建索引
-                    </Button>
-                    <Popconfirm
-                      title="确认删除这个文档？"
-                      onConfirm={async () => {
-                        try {
-                          await knowledgeApi.removeDoc(knowledgeBaseKey, record.id);
-                          message.success('文档已删除');
-                          reload();
-                        } catch (e) {
-                          message.error(errorText(e, '删除失败'));
-                        }
-                      }}
-                    >
-                      <Button size="small" danger type="link">
-                        删除
-                      </Button>
-                    </Popconfirm>
-                  </Space>
-                ),
-              },
-            ]}
+            columns={docColumns}
+            search={false}
+            options={false}
+            params={{ refreshToken, reload: reloadKey }}
+            request={async (params) => {
+              const result = await fetchPaged<KnowledgeDocumentView>(
+                `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents`,
+                params,
+                [],
+                (msg) => message.error(msg),
+              );
+              setHasPendingDocs(result.data.some((doc) => ['PENDING', 'PARSING', 'EMBEDDING'].includes(doc.status)));
+              return result;
+            }}
           />
           <Flex gap={8} style={{ marginTop: 16 }}>
             <Input

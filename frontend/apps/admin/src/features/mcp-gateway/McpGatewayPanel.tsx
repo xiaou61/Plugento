@@ -347,6 +347,9 @@ export function McpGatewayPanel({
           }
         }
         setLive(false);
+        if (!controller.signal.aborted) {
+          retryTimer = window.setTimeout(() => void connect(), 2500);
+        }
       } catch {
         setLive(false);
         if (!controller.signal.aborted) {
@@ -803,12 +806,13 @@ export function McpGatewayPanel({
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="#cbd5e1" />
               </marker>
             </defs>
-            <path d={FLOW_LEFT_PATH} className="plugento-flow-edge" markerEnd="url(#mcp-flow-arrow)" />
+            <path d={FLOW_LEFT_PATH} className="plugento-flow-edge" stroke="#cbd5e1" markerEnd="url(#mcp-flow-arrow)" />
             {serverNodes.map((_, index) => (
               <path
                 key={`base-s-${index}`}
                 d={serverPath(index, serverNodes.length)}
                 className="plugento-flow-edge"
+                stroke="#cbd5e1"
                 markerEnd="url(#mcp-flow-arrow)"
               />
             ))}

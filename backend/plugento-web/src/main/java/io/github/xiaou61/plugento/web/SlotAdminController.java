@@ -25,8 +25,8 @@ public class SlotAdminController {
     }
 
     @GetMapping
-    public List<SlotView> list() {
-        return slotAdminApi.list();
+    public List<SlotView> list(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        return slotAdminApi.list(user.workspaceId());
     }
 
     @AuditAction(action = "slot.bind", description = "切换槽位绑定", targetType = "slot")
@@ -38,6 +38,6 @@ public class SlotAdminController {
             throw new IllegalArgumentException("缺少 extensionId");
         }
         slotAdminApi.bind(user.workspaceId(), slot, request.extensionId());
-        return slotAdminApi.list();
+        return slotAdminApi.list(user.workspaceId());
     }
 }

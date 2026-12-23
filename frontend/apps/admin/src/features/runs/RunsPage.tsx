@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   App as AntApp,
@@ -61,6 +61,7 @@ export default function RunsPage() {
   const [runTrace, setRunTrace] = useState<RunTraceView | null>(null);
   const [auditDetail, setAuditDetail] = useState<AuditLogView | null>(null);
   const [feedbackSummary, setFeedbackSummary] = useState<RunFeedbackSummaryView | null>(null);
+  const traceRequestRef = useRef(0);
 
   useEffect(() => {
     let alive = true;
@@ -79,16 +80,18 @@ export default function RunsPage() {
 
   const loadRunTrace = useCallback(
     async (runId: number) => {
+      const requestId = ++traceRequestRef.current;
       setRunDetailId(runId);
       setRunTrace(null);
       setRunDetailOpen(true);
       setRunDetailLoading(true);
       try {
-        setRunTrace(await runsApi.trace(runId));
+        const trace = await runsApi.trace(runId);
+        if (traceRequestRef.current === requestId) setRunTrace(trace);
       } catch (e) {
-        message.error(errorText(e, '加载运行追踪失败'));
+        if (traceRequestRef.current === requestId) message.error(errorText(e, '加载运行追踪失败'));
       } finally {
-        setRunDetailLoading(false);
+        if (traceRequestRef.current === requestId) setRunDetailLoading(false);
       }
     },
     [message],

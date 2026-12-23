@@ -1,5 +1,4 @@
-import { api, type PageResult } from '@plugento/core';
-import type { KnowledgeBaseView } from '../../shared/types';
+import { api } from '@plugento/core';
 import type {
   EmbeddingConfigForm,
   EmbeddingConfigView,
@@ -15,9 +14,6 @@ import type {
 const basePath = (key: string) => `/api/v1/admin/knowledge-bases/${encodeURIComponent(key)}`;
 
 export const knowledgeApi = {
-  listBases(): Promise<KnowledgeBaseView[]> {
-    return api.get<PageResult<KnowledgeBaseView>>('/api/v1/admin/knowledge-bases?page=1&size=50').then((p) => p.items);
-  },
   async getEmbeddingConfig(): Promise<EmbeddingConfigView | null> {
     const config = await api.get<EmbeddingConfigView | null>('/api/v1/admin/knowledge-embedding');
     return config && config.id ? config : null;
@@ -31,9 +27,6 @@ export const knowledgeApi = {
   },
   removeBase(key: string): Promise<void> {
     return api.delete<void>(basePath(key));
-  },
-  listDocs(key: string): Promise<KnowledgeDocumentView[]> {
-    return api.get<PageResult<KnowledgeDocumentView>>(`${basePath(key)}/documents?page=1&size=50`).then((p) => p.items);
   },
   reindexBase(key: string): Promise<{ reindexed: number }> {
     return api.post<{ reindexed: number }>(`${basePath(key)}/reindex`);

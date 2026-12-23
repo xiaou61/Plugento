@@ -36,7 +36,7 @@
   background: #2563eb;
 }
 
-.plugento-admin-logo span {
+.plugento-admin-logo > span:not(.ant-avatar) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -46,7 +46,7 @@
   padding: 0;
 }
 
-.ant-layout-sider-collapsed .plugento-admin-logo span {
+.ant-layout-sider-collapsed .plugento-admin-logo > span:not(.ant-avatar) {
   display: none;
 }
 

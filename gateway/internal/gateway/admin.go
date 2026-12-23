@@ -642,7 +642,11 @@ func (g *Gateway) adminCreateClientKey(w http.ResponseWriter, r *http.Request) {
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
-	plain := crypto.RandomToken("sk-plg-", 24)
+	plain, err := crypto.RandomToken("sk-plg-", 24)
+	if err != nil {
+		writeAdminError(w, http.StatusInternalServerError, "生成密钥失败")
+		return
+	}
 	ck, err := g.store.CreateClientKey(strings.TrimSpace(in.Name), crypto.HashKey(plain), crypto.MaskKey(plain), allowed, enabled)
 	if err != nil {
 		writeAdminError(w, http.StatusBadRequest, err.Error())

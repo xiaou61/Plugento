@@ -30,7 +30,9 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `extension_installations` | id, workspace_id, extension_id, kind, version, trust_level, enabled, runtime_state, installed_by, last_error, created_at, updated_at | 工作区扩展安装/启停状态 |
 | `extension_install_versions` | id, installation_id, version, manifest_json, package_path, active, installed_at | zip 安装版本归档与回滚（`package_path` 位于 `.versions` 下） |
 | `extension_configs` | id, installation_id, config_key, value_enc, is_secret, updated_at；唯一键 `(installation_id, config_key)` | 扩展配置；secret 字段加密存储 |
-| `capability_bindings` | id, workspace_id, slot, extension_id, config_json, priority, enabled, created_at | 槽位绑定记录（当前运行时以 `SlotRegistry` 为准并同步落库） |
+| `extension_runtime_settings` | extension_id(PK), isolation_mode(`WORKSPACE`/`GLOBAL`, 默认 `WORKSPACE`), updated_at | 插件运行隔离模式（全局按 extension_id 唯一）；迁移 `V20261223120000__extension_runtime_isolation.sql` |
+| `extension_global_configs` | extension_id, config_key, value_enc, is_secret, updated_at；主键 `(extension_id, config_key)` | `GLOBAL` 模式插件的全局配置；与工作区 `extension_configs` 互不影响 |
+| `capability_bindings` | id, workspace_id, slot, extension_id, config_json, priority, enabled, created_at | 槽位绑定记录；按工作区生效并在启动时由 `SlotBindingLoader` 回读到 `SlotRegistry` |
 | `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`）；`knowledge_base_keys_json` 存可用知识库 key 列表（`NULL`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库），知识检索按 Agent 过滤（迁移 `V20261222160000__agent_knowledge_and_webhook_limit.sql`） |
 | `skills` | id, workspace_id, skill_key, name, description, prompt_md, enabled, created_at；唯一键 `(workspace_id, skill_key)` | 工作区自定义技能；与插件技能合并展示 |
 | `scheduled_tasks` | id, workspace_id, session_id, name, cron_expression, prompt, enabled, created_by, last_run_at, last_error, created_at, updated_at；索引 `(workspace_id, enabled)`、`(enabled)` | 定时触发器：按 cron（UTC）周期自动向 session 发起 Run；`last_run_at` 原子 claim 防多副本重复；Run 异步，终态后回写 last_run_at/last_error，会话不存在时停用任务 |
@@ -173,5 +175,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   20. `V20261222180000__external_agent_sessions.sql` — `external_agent_sessions`
   21. `V20261222190000__session_events.sql` — `session_events`、`sessions.context_clear_message_id`
   22. `V20261222210000__run_feedback.sql` — `run_feedback`
+  23. `V20261223120000__extension_runtime_isolation.sql` — `extension_runtime_settings`、`extension_global_configs`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

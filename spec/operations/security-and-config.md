@@ -155,8 +155,9 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | --- | --- | --- |
 | `PLUGENTO_GATEWAY_ADDR` | `:9000` | 网关监听地址；生产建议只监听回环并由 nginx 反代 |
 | `PLUGENTO_GATEWAY_DATA_DIR` | `./data` | 数据目录（SQLite `gateway.db`） |
-| `PLUGENTO_GATEWAY_SECRET_KEY` 🔒 | 开发默认值（启动告警） | 上游 Provider Key 的 AES-256-GCM 加密密钥；生产必须显式设置随机长密钥 |
-| `PLUGENTO_GATEWAY_ADMIN_TOKEN` 🔒 | 空（管理 API 无鉴权，启动告警） | 管理 API 与管理 UI 登录 Token；生产必须设置 |
+| `PLUGENTO_GATEWAY_SECRET_KEY` 🔒 | 无（未设置拒绝启动） | 上游 Provider Key 的 AES-256-GCM 加密密钥；必须显式设置随机长密钥 |
+| `PLUGENTO_GATEWAY_ADMIN_TOKEN` 🔒 | 无（未设置拒绝启动） | 管理 API 与管理 UI 登录 Token；必须设置；仅本地调试可配合 `PLUGENTO_GATEWAY_DEV_MODE=1` 放空 |
+| `PLUGENTO_GATEWAY_DEV_MODE` | 空 | 本地调试设为 `1` 时允许使用开发默认加密密钥与无鉴权管理 API；禁止用于生产 |
 | `PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY` | `false` | `true` 时 `/v1/*` 必须携带有效虚拟客户端 Key（`sk-plg-...`）；生产建议 `true` |
 | `PLUGENTO_GATEWAY_WEB_DIR` | 空（内嵌 UI） | 可选：使用外置管理 UI 静态目录 |
 | `PLUGENTO_GATEWAY_ENABLED`（Plugento 后端） | `false` | 为 `true` 时注册 `GatewayAdminProxyController` 与 `model-gateway` 能力，管理端显示「路由网关」菜单 |

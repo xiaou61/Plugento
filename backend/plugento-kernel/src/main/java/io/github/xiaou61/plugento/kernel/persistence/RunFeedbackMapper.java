@@ -37,11 +37,12 @@ public interface RunFeedbackMapper {
 
     @Delete("""
             <script>
-            DELETE FROM run_feedback WHERE run_id IN
+            DELETE f FROM run_feedback f JOIN runs r ON r.id = f.run_id
+            WHERE r.session_id = #{sessionId} AND f.run_id IN
             <foreach collection="runIds" item="runId" open="(" separator="," close=")">#{runId}</foreach>
             </script>
             """)
-    int deleteByRunIds(@Param("runIds") List<Long> runIds);
+    int deleteByRunIds(@Param("sessionId") long sessionId, @Param("runIds") List<Long> runIds);
 
     @Delete("""
             DELETE f FROM run_feedback f JOIN runs r ON r.id = f.run_id

@@ -29,6 +29,38 @@ class DefaultHarnessEngineTrimTest {
     }
 
     @Test
+    @DisplayName("并行工具调用时成组保留 assistant 与全部 tool 结果，不留下孤立 tool 消息")
+    void keepsParallelToolCallGroupValid() {
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(new ChatMessage("system", "你是助手"));
+        messages.add(new ChatMessage("user", "帮我查两个东西"));
+        messages.add(new ChatMessage("assistant", "", List.of(
+                new ToolCall("c1", "tool_a", "{}"), new ToolCall("c2", "tool_b", "{}")), null));
+        messages.add(new ChatMessage("tool", "结果一".repeat(800), List.of(), "c1"));
+        messages.add(new ChatMessage("tool", "结果二".repeat(800), List.of(), "c2"));
+        List<ChatMessage> trimmed = DefaultHarnessEngine.fitMessages(messages, 1024);
+        assertThat(trimmed.get(0).role()).isEqualTo("system");
+        assertThat(trimmed.get(trimmed.size() - 3).role()).isEqualTo("assistant");
+        assertThat(trimmed.get(trimmed.size() - 3).toolCalls()).hasSize(2);
+        assertThat(trimmed.get(trimmed.size() - 2).role()).isEqualTo("tool");
+        assertThat(trimmed.get(trimmed.size() - 2).toolCallId()).isEqualTo("c1");
+        assertThat(trimmed.get(trimmed.size() - 1).role()).isEqualTo("tool");
+        assertThat(trimmed.get(trimmed.size() - 1).toolCallId()).isEqualTo("c2");
+    }
+
+    @Test
+    @DisplayName("最新消息超过预算时仍保留最新用户消息而不是只剩 system")
+    void keepsNewestUserMessageWhenOverBudget() {
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(new ChatMessage("system", "你是助手"));
+        messages.add(new ChatMessage("user", "长问题".repeat(2000)));
+        List<ChatMessage> trimmed = DefaultHarnessEngine.fitMessages(messages, 1024);
+        assertThat(trimmed.get(0).role()).isEqualTo("system");
+        assertThat(trimmed.get(trimmed.size() - 1).role()).isEqualTo("user");
+        assertThat(trimmed.get(trimmed.size() - 1).content()).isNotBlank();
+    }
+
+    @Test
     @DisplayName("预算足够时不改动消息列表")
     void keepsMessagesWhenWithinBudget() {
         List<ChatMessage> messages = List.of(

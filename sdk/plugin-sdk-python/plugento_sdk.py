@@ -25,7 +25,7 @@ class Plugin:
         self.version = version
         self._tools = {}
 
-    def tool(self, name, description, schema=None, read_only=True, destructive=False):
+    def tool(self, name, description, schema=None, read_only=False, destructive=False):
         """装饰器：注册一个工具。handler(arguments: dict) 返回 str 或 (text, structured, is_error)。"""
         def decorator(handler):
             self._tools[name] = {
@@ -46,8 +46,12 @@ class Plugin:
         ]
 
     def _handle(self, request):
+        if not isinstance(request, dict):
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
         method = request.get("method")
-        params = request.get("params") or {}
+        params = request.get("params")
+        if not isinstance(params, dict):
+            params = {}
         request_id = request.get("id")
         if method == "initialize":
             protocol = params.get("protocolVersion") or "2024-11-05"
@@ -124,7 +128,18 @@ class Plugin:
             except Exception:
                 sys.stderr.write("[%s] invalid json: %s\n" % (self.name, line[:200]))
                 continue
-            response = self._handle(request)
+            if not isinstance(request, dict):
+                sys.stderr.write("[%s] invalid request: %s\n" % (self.name, line[:200]))
+                continue
+            try:
+                response = self._handle(request)
+            except Exception:
+                sys.stderr.write("[%s] request failed: %s\n" % (self.name, traceback.format_exc()))
+                response = {
+                    "jsonrpc": "2.0",
+                    "id": request.get("id"),
+                    "error": {"code": -32603, "message": "Internal error"},
+                }
             if response is not None:
                 sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
                 sys.stdout.flush()

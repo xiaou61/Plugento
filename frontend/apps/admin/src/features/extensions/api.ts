@@ -16,6 +16,9 @@ export const extensionsApi = {
   setEnabled(id: string, enabled: boolean): Promise<unknown> {
     return api.patch(`/api/v1/extensions/${id}`, { enabled });
   },
+  setRuntimeIsolation(id: string, runtimeIsolation: string): Promise<ExtensionView> {
+    return api.put<ExtensionView>(`/api/v1/extensions/${id}/runtime-isolation`, { runtimeIsolation });
+  },
   install(file: File): Promise<unknown> {
     const form = new FormData();
     form.append('file', file);

@@ -47,6 +47,16 @@ class ModuleRegistryTest {
     }
 
     @Test
+    @DisplayName("模块依赖存在环时启动失败")
+    void rejectsDependencyCycle() {
+        assertThatThrownBy(() -> new ModuleRegistry(List.of(
+                module("a-module", List.of(), List.of("b-module")),
+                module("b-module", List.of(), List.of("a-module")))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("环");
+    }
+
+    @Test
     @DisplayName("没有任何可选模块时能力清单为空")
     void emptyRegistryHasNoCapabilities() {
         ModuleRegistry registry = new ModuleRegistry(List.of());

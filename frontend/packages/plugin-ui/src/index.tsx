@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 export const PLUGIN_UI_PROTOCOL = 'plugin-ui/v1';
@@ -64,7 +64,16 @@ export const PluginFrame = forwardRef<PluginFrameHandle, PluginFrameProps>(funct
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(minHeight);
 
-  const targetOrigin = src && allowOrigins.length > 0 ? allowOrigins[0] : '*';
+  const targetOrigin = useMemo(() => {
+    if (!src) return '*';
+    try {
+      const origin = new URL(src, window.location.origin).origin;
+      if (allowOrigins.length === 0 || allowOrigins.includes(origin)) return origin;
+      return allowOrigins[0] ?? '*';
+    } catch {
+      return allowOrigins[0] ?? '*';
+    }
+  }, [src, allowOrigins]);
 
   const sendInit = useCallback(() => {
     const target = iframeRef.current?.contentWindow;
@@ -76,10 +85,7 @@ export const PluginFrame = forwardRef<PluginFrameHandle, PluginFrameProps>(funct
     ref,
     () => ({
       postMessage: (message: Record<string, unknown>) => {
-        iframeRef.current?.contentWindow?.postMessage(
-          { protocol: PLUGIN_UI_PROTOCOL, ...message },
-          targetOrigin,
-        );
+        iframeRef.current?.contentWindow?.postMessage({ protocol: PLUGIN_UI_PROTOCOL, ...message }, targetOrigin);
       },
       getWindow: () => iframeRef.current?.contentWindow ?? null,
     }),

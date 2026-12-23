@@ -54,7 +54,7 @@ public class LocalFileStorage implements FileStorage {
             throw new IllegalArgumentException("文件 key 不能为空");
         }
         Path path = root.resolve(key).normalize();
-        if (!path.startsWith(root)) {
+        if (path.equals(root) || !path.startsWith(root)) {
             throw new IllegalArgumentException("文件 key 越出存储目录：" + key);
         }
         return path;

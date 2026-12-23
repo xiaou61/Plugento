@@ -32,6 +32,9 @@ public final class TokenEstimates {
         if (estimate(text) <= maxTokens) {
             return text;
         }
+        if (maxTokens == 1) {
+            return "…";
+        }
         int target = Math.max(1, maxTokens - 1);
         int lo = 0;
         int hi = text.length();

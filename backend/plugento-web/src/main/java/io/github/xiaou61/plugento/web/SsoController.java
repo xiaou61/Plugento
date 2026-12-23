@@ -129,11 +129,20 @@ public class SsoController {
     }
 
     private static String safeLocalReturnTo(String returnTo) {
-        if (returnTo == null || !returnTo.startsWith("/") || returnTo.startsWith("//")
-                || returnTo.contains("\r") || returnTo.contains("\n")) {
+        if (returnTo == null) {
             return "/";
         }
-        return returnTo;
+        String value = returnTo.trim();
+        if (!value.startsWith("/") || value.startsWith("//") || value.indexOf('\\') >= 0
+                || value.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
+            return "/";
+        }
+        try {
+            URI.create(value);
+            return value;
+        } catch (IllegalArgumentException e) {
+            return "/";
+        }
     }
 
     private void recordAuth(String action, String description, long workspaceId, Long actorId,
