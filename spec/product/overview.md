@@ -54,12 +54,17 @@
 11. **Agent 输出 Markdown 渲染与消息操作（ADR-0029）**：`@plugento/ui/markdown` 的 `MarkdownContent` 支持流式增量解析/半截语法补全/淡入尾光标、CJK 强调、代码高亮与复制、表格滚动、KaTeX 公式与 Mermaid（懒加载 + 围栏闭合门控 + 失败回退）、链接/图片/HTML 安全默认值、行内引用 `[n]`、查看原文；工作台消息悬停操作含复制、从此分叉、最后一条助手消息「重新生成」（复用最后一条用户提问与附件/技能重跑）以及「有帮助 / 没帮助」反馈（`run_feedback` 落库并随会话回显）。
 12. **文档与发布形态**：按「企业接入与触发 / 知识与上下文 / 会话与前端体验」主线同步 `spec/`、ADR-0023～0030 与双 VitePress 文档站（ADR-0022）。
 
-### 3.2 rc.3 规划范围（规格先行，代码实现随规格同步推进）
+### 3.2 rc.3 实现范围（含原「明确不纳入」项，已全部纳入实现）
 
 1. **团队协作会话（主线，[ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md)）**：会话从「一人私有」扩展为「同工作区成员按角色共享」——Viewer / Participant / Editor / Owner 四档角色量表；`session_members` 分享（仅限同工作区已登录成员，`ADMIN` 不自动可见、非成员 404 不泄露）；委托身份地基 `runs.initiator_user_id`（个人记忆、工具上下文、确认/取消与多窗口用户 Token 配额均按 Run 发起人计算）；深链 `/chat/:sessionId` 与分享弹窗；Chat mode（`CHAT_MESSAGE` 人类消息不建 Run，显式 `@Agent` 唤起 Agent，未读聊天以 `<chat>` 摘要附给下一次输入）；会话级 SSE 与在线在场；Phase A 共享地基与 Phase B 多人对话、会话级 SSE/在场已落地，Phase C 按时间裁剪。
 2. **工具与文档渐进披露（并行主线，[ADR-0035](../adr/ADR-0035-progressive-tool-and-doc-disclosure.md)）**：可选平台设置 `tools.progressive`（默认关闭）开启后 NATIVE Run 初始只下发常驻工具（模块内置工具 + 点名技能声明工具 + `tool_search`/`tool_describe` 发现工具），其余工具以命名空间目录列出、按需 describe 展开 schema 并 pin 到本 Run；`skills.progressive`（默认关闭）开启后未点名绑定技能只注入大纲，通过只读 `skill_read` 按章节读取；Trace `context.budget` 记录工具 schema token 占比。
 3. **代码执行可选模块与沙箱后端可插拔（B1/A1，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）**：可选模块 `plugento-code-sandbox`（运行时开关 `features.code-sandbox` 默认关闭）为 NATIVE Agent 提供 `python_run` 工具（默认每次调用走确认卡），在按 Run 隔离的本地 Docker Python 容器中执行（无网络、无宿主挂载、降权，超时/输出截断，Run 结束回收）；外部 Agent 沙箱抽为 `SandboxBackend` 契约（内置 LOCAL/DOCKER 行为不变），OpenSandbox 远程后端 / Code Interpreter 作为后续可选实现。
-4. **明确不纳入 rc.3 范围**：MCP 网关 OpenAPI 源、前端扩展点 2.0、交互式沙箱 HTML 产物、知识库 Phase 3（Rerank/OCR/外部向量库等）、免登录分享链接、跨工作区协作、通用 ACL 引擎、消息撤回/编辑、站内通知中心、多实例 Redis Pub/Sub 会话广播。
+4. **协作增强与 ACL（[ADR-0037](../adr/ADR-0037-session-collaboration-enhancements.md)）**：站内通知中心（`@成员` 提及、会话共享；铃铛轮询/全部已读）；聊天消息编辑与撤回（发送人/Editor+，会话内实时更新）；免登录公开分享链接（Owner 创建/撤销、token 哈希存储、只读 `/share/:token` 页面）；跨工作区成员协作（成员目录 `scope=all`）；通用 ACL 引擎（`acl_entries`，首期接入 Agent 使用权限）。
+5. **多实例集群（[ADR-0038](../adr/ADR-0038-cluster-session-broadcast-and-lock.md)）**：可选 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 会话事件广播与分布式会话锁，默认单实例零依赖。
+6. **交互式沙箱 HTML 产物（[ADR-0039](../adr/ADR-0039-interactive-sandbox-html-widget.md)）**：内置工具 `html_widget` 生成版本化 HTML 小组件，严格 CSP + `sandbox` iframe 渲染，`widget:message` 回传文本到输入框。
+7. **知识库 Phase 3（[ADR-0040](../adr/ADR-0040-knowledge-phase3.md)）**：查询改写/Rerank（默认关闭）、外部 VectorIndex、外部 OCR、Markdown 表格感知分块、http-json 文档源同步、召回质量评测（Top1/Recall/MRR）。
+8. **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 受控插槽注册表（`message.action`/`composer.toolbar`/`session.sidebar`/`run.detail.tab`/`settings.section`/`file.previewer`），内置聊天消息复制走同一接口。
+9. **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：第三类 Server 源 `openapi`，OpenAPI JSON 解析为 operation 列表，管理员白名单暴露、SSRF 默认拦截内网。
 
 ## 4. 明确不在 rc.1 范围 / 后续候选
 

@@ -89,7 +89,7 @@
   - `presence`（`name="presence.updated"`）：`data` 为 `{count, names}`（`names` 最多前 5 个显示名），连接建立/断开或成员被移除断开时广播。
   - 接口 `GET /api/v1/sessions/{sessionId}/events/stream?afterId=0`：先 `SessionAccess` 校验成员身份（Viewer 也可订阅），创建订阅前先回放 `session_events` 中 `id > afterId` 的持久化事件（以 `session.event` 帧发出），再接实时缓冲，保证回放与实时不丢不重（订阅注册与回放通过 `SessionEventHub` 的同会话锁串行完成，事件按 `id` 去重）。token 级流式仍走 `GET /api/v1/runs/{runId}/events`（权限放宽为会话成员，Viewer 可看），前端对会话内活跃 `activeRunId` 订阅该 Run 流、对会话事件流做增量合并与触发详情刷新。
   - 前端 `SessionTimeline` 增加 `chat` 类型渲染（按发送人左右/头像样式 + 「聊天」标记、`@` 高亮），排队卡片与用户消息显示发送人姓名；移除成员后其 SSE 被服务端关闭，前端收到 403/404/断流停止重连。
-- **单实例约束**：`sessionLock`（JVM `synchronized`）、`RunEventHub`、`SessionEventHub` 均为单实例内存态。`rc.3` 会话协作**明确以单后端实例为部署前提**（聊天 Run 本身目前也不支持跨实例互斥）；多实例部署需在后续版本统一引入 Redis Pub/Sub 与分布式会话锁，写进 `testing-and-delivery.md` 与 `security-and-config.md`。
+- **单实例约束**：`sessionLock`（JVM `synchronized`）、`RunEventHub`、`SessionEventHub` 均为单实例内存态。`rc.3` 会话协作**明确以单后端实例为部署前提**（聊天 Run 本身目前也不支持跨实例互斥）；多实例部署需在后续版本统一引入 Redis Pub/Sub 与分布式会话锁，写进 `testing-and-delivery.md` 与 `security-and-config.md`。 **更新（2026-12-24）**：多实例场景已由 [ADR-0038](ADR-0038-cluster-session-broadcast-and-lock.md) 补充——配置 `PLUGENTO_CLUSTER_REDIS_URL` 后使用 Redis Pub/Sub 会话事件广播与分布式会话锁；`presence.updated` 仍为节点内视角。
 - **单写者模型不变**：ADR-0030 的 `QUEUED` 排队与 `dispatchNextQueued` 保留；多人同时给 Agent 发消息按到达顺序排队，排队卡片显示发送人；取消他人排队项仅 Editor+ 允许。
 
 ### 6. 审计与生命周期细节

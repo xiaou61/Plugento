@@ -25,8 +25,13 @@ public class MemberDirectoryController {
     @GetMapping("/member-directory")
     public List<MemberDirectoryItem> search(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
-            @RequestParam(defaultValue = "") String q) {
-        return accountApi.searchDirectory(user.workspaceId(), q, 20).stream()
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "workspace") String scope) {
+        // scope=all 时跨工作区搜索（rc.3 跨工作区协作）；默认仅本工作区
+        var users = "all".equalsIgnoreCase(scope)
+                ? accountApi.searchAllDirectory(q, 20)
+                : accountApi.searchDirectory(user.workspaceId(), q, 20);
+        return users.stream()
                 .map(view -> new MemberDirectoryItem(view.id(), view.displayName()))
                 .toList();
     }

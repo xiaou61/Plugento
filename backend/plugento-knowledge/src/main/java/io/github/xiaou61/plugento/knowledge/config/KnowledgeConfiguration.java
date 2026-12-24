@@ -3,6 +3,10 @@ package io.github.xiaou61.plugento.knowledge.config;
 import io.github.xiaou61.plugento.kernel.api.module.ModuleDescriptor;
 import io.github.xiaou61.plugento.kernel.api.module.PlatformModule;
 import io.github.xiaou61.plugento.knowledge.KnowledgeService;
+import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeChunkMapper;
+import io.github.xiaou61.plugento.knowledge.vector.HttpVectorIndex;
+import io.github.xiaou61.plugento.knowledge.vector.MysqlVectorIndex;
+import io.github.xiaou61.plugento.knowledge.vector.VectorIndex;
 import java.util.List;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.ApplicationRunner;
@@ -24,5 +28,16 @@ public class KnowledgeConfiguration {
     @Bean
     ApplicationRunner knowledgeIndexRecovery(KnowledgeService knowledgeService) {
         return args -> knowledgeService.recoverUnfinishedIndexes();
+    }
+
+    /** 向量索引适配器（rc.3）：默认 MySQL 内置向量；配置 plugento.knowledge.vector-index-url 后切换外部向量库。 */
+    @Bean
+    VectorIndex vectorIndex(KnowledgeChunkMapper chunkMapper,
+            @org.springframework.beans.factory.annotation.Value("${plugento.knowledge.vector-index-url:}") String vectorIndexUrl,
+            @org.springframework.beans.factory.annotation.Value("${plugento.knowledge.vector-index-api-key:}") String apiKey) {
+        if (vectorIndexUrl != null && !vectorIndexUrl.isBlank()) {
+            return new HttpVectorIndex(vectorIndexUrl, apiKey);
+        }
+        return new MysqlVectorIndex(chunkMapper);
     }
 }

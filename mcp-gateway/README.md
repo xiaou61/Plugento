@@ -123,6 +123,11 @@ Plugento 后端配置 `PLUGENTO_MCP_GATEWAY_ENABLED=true`、`PLUGENTO_MCP_GATEWA
 - 管理页经 `/api/v1/admin/mcp-gateway/**` 代理到网关 `/admin/api/**`（复用 Cookie 管理员会话 + 注入内部 Token，写操作审计 `mcp-gateway.config`），支持 MCP Server 登记/编辑/删除/刷新工具与调用日志查看。
 - P1：装配 `HttpMcpGatewayClient`（`McpGatewayClient` 端口）；插件清单 `mcp` 字段（`transport=gateway` + `serverRef` + `tools` 白名单）经 `GatewayMcpToolProvider` 注册进 `ToolRegistry`；安装/回滚时经网关校验 `serverRef` 与白名单工具；管理端插件卡片展示「网关接入 / 本地进程」标签；内部产物回调 `POST /api/v1/internal/mcp-gateway/artifacts` 接收网关上传的产物并暂存，由 `ArtifactCollector` 登记后清理。
 
+## OpenAPI 源（rc.3）
+
+- `POST /admin/api/servers` 支持 `"transport":"openapi"`：`url` 为 OpenAPI 文档地址（只收 JSON），可选 `baseUrl` 覆盖调用根地址；`POST /admin/api/servers/{ref}/refresh` 解析并缓存 operations（默认全部不暴露）；`GET /admin/api/servers/{ref}/tools` 查看 operations，`PUT /admin/api/servers/{ref}/tools {"tools":[...]}` 保存白名单后数据面 `tools/list` 才返回对应工具。`GET`/`HEAD` 推断只读，其余标 `destructive`，路径含 `admin`/`actuator`/`internal` 标 `highRisk`。
+- SSRF 防护：默认拒绝回环/私网/链路本地文档地址；需要访问内网文档时用 `PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOW_PRIVATE=true` 或 `PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOWED_HOSTS=host1,host2` 显式放行。OpenAPI 配置与 operation 缓存存 `mcp_openapi_servers`（SQLite 或 Redis）。
+
 ## 已知边界（P0 / P1）
 
 - 多实例需配置 `PLUGENTO_MCP_GATEWAY_REDIS_URL` 指向同一 Redis 并使用相同前缀，并让 Plugento 的 `PLUGENTO_MCP_GATEWAY_URL` 指向负载均衡/固定入口；未配置 Redis 时仅支持单实例 + 本地 SQLite。多实例下各实例仍各自托管本机上的 stdio 子进程与产物目录（产物上传回调仍指向 Plugento），SSE 80 条回放缓冲为实例本地；带过滤条件的调用日志分页在 Redis 模式下按时间倒序扫描（日志量大后需改索引）。

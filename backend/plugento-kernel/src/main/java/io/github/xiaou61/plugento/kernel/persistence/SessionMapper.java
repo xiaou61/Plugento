@@ -17,8 +17,8 @@ public interface SessionMapper {
     String COLUMNS = "id, workspace_id, user_id, agent_profile_id, agent_kind, external_runtime_id, title, "
             + "context_clear_message_id, chat_heard_event_id, created_at, updated_at";
 
-    /** 「我的 + 共享给我的」可见会话条件（ADR-0034）。 */
-    String VISIBLE = "s.workspace_id = #{workspaceId} AND (s.user_id = #{userId} OR EXISTS "
+    /** 「我的 + 共享给我的」可见会话条件（ADR-0034；跨工作区协作下不按会话工作区过滤）。 */
+    String VISIBLE = "(s.user_id = #{userId} OR EXISTS "
             + "(SELECT 1 FROM session_members sm WHERE sm.session_id = s.id AND sm.user_id = #{userId}))";
 
     String SEARCH_MATCH = "(LOCATE(#{q}, s.title) > 0 "
@@ -47,6 +47,12 @@ public interface SessionMapper {
 
     @Select("SELECT user_id FROM sessions WHERE id = #{id}")
     Long findUserIdById(@Param("id") long id);
+
+    @Select("SELECT workspace_id FROM sessions WHERE id = #{id}")
+    Long findWorkspaceIdById(@Param("id") long id);
+
+    @Select("SELECT workspace_id FROM memberships WHERE user_id = #{userId} ORDER BY id ASC LIMIT 1")
+    Long findWorkspaceIdByUserId(@Param("userId") long userId);
 
     @Select("SELECT display_name FROM users WHERE id = #{id}")
     String findUserDisplayName(@Param("id") long id);

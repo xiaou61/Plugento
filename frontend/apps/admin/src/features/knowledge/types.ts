@@ -63,3 +63,36 @@ export type MemoryView = {
 };
 
 export type MemoryForm = { title: string; content: string; shared?: boolean };
+
+export type EvalCaseInput = { query: string; expectedDocumentName: string };
+
+export type EvalCaseResult = {
+  query: string;
+  expectedDocumentName: string;
+  top1Hit: boolean;
+  recallHit: boolean;
+  rank: number;
+};
+
+export type EvalResult = {
+  total: number;
+  top1Accuracy: number;
+  recall: number;
+  mrr: number;
+  cases: EvalCaseResult[];
+};
+
+export type KnowledgeSourceView = {
+  id: number;
+  kbId: number;
+  name: string;
+  connectorType: string;
+  configJson: string;
+  status: string;
+  lastError: string | null;
+  lastSyncAt: string | null;
+  lastSyncedCount: number;
+  createdAt: string;
+};
+
+export type SourceSyncResult = { synced: number; status: string; lastError: string | null };

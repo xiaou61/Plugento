@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Agent, SessionPresence, SessionRole } from '@plugento/core';
 import { AgentIcon, Badge, Button, Popconfirm, Segmented, Space, Tooltip, Typography } from '@plugento/ui';
 import type { WorkMode } from '../../shared/workMode';
@@ -23,6 +24,7 @@ export function ChatHeader({
   onCompactContext,
   onForkSession,
   onShare,
+  headerExtra,
 }: {
   sessionTitle?: string;
   currentAgent?: Agent;
@@ -44,6 +46,8 @@ export function ChatHeader({
   onCompactContext: () => void;
   onForkSession: () => void;
   onShare: () => void;
+  /** 宿主头部扩展（如站内通知铃铛），由 App 注入 */
+  headerExtra?: ReactNode;
 }) {
   const contextDisabled = busy || contextBusy;
   // 角色裁剪（ADR-0034）：上下文生命周期操作 Editor+；刷新纪要 Participant+；分享仅 Owner
@@ -76,6 +80,7 @@ export function ChatHeader({
         </div>
       </div>
       <Space size={8}>
+        {headerExtra}
         {currentSessionId && canEdit && (
           <>
             <Popconfirm

@@ -20,7 +20,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 24 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 25 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@
 | `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐（含 `features.code-sandbox` 与 `python_run`）、审计与恢复默认 |
 | `WeComChannelIntegrationTest` | 1 | 企业微信双向渠道：回调验签解密、MsgId 去重、消息触发 Run、互动卡片按钮确认、越权拒绝、文本确认、超时自动拒绝、停用 404 与审计 |
 | `SsoIntegrationTest` | 1 | 企业身份联合：OIDC 与企业微信登录跳转、state/PKCE、回调签发会话、自动开通 MEMBER、二次登录复用、停用拒绝与审计 |
-| `ExternalAgentIntegrationTest` | 2 | 外部运行底座：模块能力清单、内置底座补齐、底座 CRUD/密钥不回显、创建 Agent 选择 `runtimeKind`、`/agents` 目录、会话绑定 AgentProfile、ACP 运行（文本/思考/计划/工具与输出/权限请求）、SSE 与 `session_events` 持久化、多轮 `session/load` 恢复与回放忽略、恢复被拒时回退历史 prompt、审计、底座停用后创建会话 400 与清理 |
+| `ExternalAgentIntegrationTest` | 3 | 外部运行底座：模块能力清单、内置底座补齐、底座 CRUD/密钥不回显、创建 Agent 选择 `runtimeKind`、`/agents` 目录、会话绑定 AgentProfile、ACP 运行（文本/思考/计划/工具与输出/权限请求）、SSE 与 `session_events` 持久化、多轮 `session/load` 恢复与回放忽略、恢复被拒时回退历史 prompt、审计、底座停用后创建会话 400 与清理；rc.3 Phase C 回归：外部底座（ACP）会话共享给 Participant 成员后，成员可查看会话、发起 Run（`initiator_user_id`=成员）、订阅 Run SSE 与会话 SSE 回放 |
 | `SessionJournalIntegrationTest` | 3 | 会话事件流与生命周期：同会话串行排队（`QUEUED` → 自动执行 → 取消排队消息）、上下文清空/压缩（摘要与新历史边界）、分叉/回退、会话历史搜索、后端启动恢复遗留 `RUNNING` 为 `INTERRUPTED` |
 | `GatewayAdminProxyIntegrationTest` | 1 | 网关管理无感代理：`model-gateway` 能力清单、匿名 401、Cookie 会话转发、后端注入内部 Token、写请求透传、SSE 透传、未知路径 404 |
 | `McpGatewayAdminProxyIntegrationTest` | 1 | MCP 网关管理代理与插件从网关接入（能力清单、工具列表、安装/校验/卸载） |
@@ -48,6 +48,7 @@
 | `ArchitectureGuardTest` | 4 | 固定架构检查：kernel-api 框架无关、Controller 不直连持久化层、`/api/v1` 写接口必须有 `@AuditAction`（`AuthController` 手动审计白名单）、前端业务应用只通过 `@plugento/ui` 引用组件库 |
 | `SessionCollaborationIntegrationTest`（**rc.3 Phase A+B 已落地**，4 个用例） | 4 | 会话角色与委托身份：Owner 分享 Viewer/Participant/Editor；非成员访问会话/成员/Run/文件/会话 SSE 一律 404、角色不足 403；成员目录 `/api/v1/member-directory` 仅回 id/displayName；Participant 发 Run 记 `initiator_user_id` 且工具上下文 userId 取发起人、事件带 `senderId/senderName`、只能确认/取消本人 Run；Editor 可确认/取消任意 Run、`regenerate`（新 Run 发起人取原提问发送人）/`fork`（新会话归分叉者且不复制成员）；Owner 增改成员与移除成员（取消其未终态/排队 Run、写 `NOTICE(member-removed)`、后续 404）；绑定会话文件仅成员可下载、未绑定上传件同工作区可下载；审计 `session.member.add/update/remove`；`CHAT_MESSAGE` 只写事件不建 Run/不写 `messages`（Viewer 403、空/超长/非法提及 400）；未读聊天以 `<chat>` 块拼在本轮提问前（最多 100 条）、进执行后原子推进 `chat_heard_event_id`、下一轮不重复；模型历史 USER 消息带「姓名：」前缀且 `messages` 原文不变；`reset`/`rewind`/`fork` 的水位规则（含副本视为已读不重播）；会话 SSE 回放+实时+`session.event` 帧与 `presence.updated` 在场（连接/断开）、移除成员与删除会话断流；`GET /sessions/{id}` 带 `presence` |
 | `ProgressiveDisclosureIntegrationTest`（**rc.3 已落地**，5 个用例） | 5 | 渐进披露（ADR-0035）：`tools.progressive` 默认关闭时全量下发、无发现工具与工具目录、`context.budget` 记 `full`；开启后初始 `HarnessRequest.tools` 仅含常驻模块内置工具（`tool_search`/`tool_describe`）+ 点名技能声明工具，其余已授权工具折叠进系统提示词 `【可用工具目录】`（按 `origin` 命名空间，受 `tools.catalogMaxTokens` 限制，未授权插件不出现）；`tool_search`（关键词/命名空间索引）与 `tool_describe` 结果受 `pluginKeys` 过滤、未授权与不存在统一 `{"error":"工具不存在或未授权"}`、返回的完整 `ToolDescriptor` 在下一步进入 `ModelRequest.tools`（`ToolGateway.disclosedTools`）且 Run 终态清理、命名空间索引不登记；未 describe 直接调用已授权只读工具照常执行、未授权工具仍被 `TOOL_NOT_ALLOWED` 拒绝；`skills.progressive` 开启后未点名绑定技能只注入一行大纲、点名的技能（含 `runs.skill_key`）全文注入，`skill_read` 返回大纲+正文或按 `##` 二级标题读章节（含子节）、不在绑定范围统一 `{"error":"技能不存在或未绑定"}`；`context.budget` 含 `toolsSchemaTokens/toolsTotalAvailable/toolsPinnedCount/toolsDisclosureMode` 且写入 `llmRequestJson.contextBudget`；平台设置 `disclosure` 分组默认值/范围/类型校验与审计 `settings.update`。**未覆盖**：`skills[].tools` 声明的插件技能常驻 pin、超长目录真实截断断言 |
+| `Rc3ExtrasIntegrationTest`（**rc.3 扩展项已落地**，6 个用例） | 6 | 原「明确不纳入 rc.3」能力回归：站内通知（会话共享 + `@成员` 提及通知写入/未读数/单条已读/全部已读）；聊天消息编辑（仅本人、已撤回不可编辑）与撤回（本人/Editor+、owner 可撤回他人）经会话 SSE 更新；公开分享链接（Owner 创建/列出/撤销、明文 token 只返回一次、免登录只读视图不含 userId/members、无效 token 404）；跨工作区成员协作与 Agent ACL（`acl_entries` DENY 拦截创建会话、`/agents` 目录过滤、跨工作区成员访问会话与下载绑定会话文件放行、跨工作区未绑定文件拒绝）；交互式 HTML 产物（`html_widget` 版本递增、列表/渲染接口、CSP 头含 `sandbox allow-scripts allow-forms` 与 `connect-src 'none'`）；知识库 Phase 3（`evaluate` Top1/Recall/MRR、http-json 文档源登记/同步/删除、Markdown 表格分块保留表头、平台设置 `knowledge.queryRewrite/rerank` 默认值）；集群锁未配置 Redis 时无操作降级不阻塞会话运行 |
 
 ### 1.3 前端与 SDK 检查
 
@@ -58,6 +59,7 @@
 - `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏/合计 ≤950 KB、单 chunk ≤420 KB；工作台：首屏 ≤480 KB、单 chunk ≤480 KB、含懒加载合计 ≤1600 KB），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
+- `cd mcp-gateway && go test ./...`：Go MCP 网关单测/集成测试（含 rc.3 OpenAPI 源：`TestOpenAPISourceFlow` 登记/刷新/白名单/调用与 `TestOpenAPISSRFBlockedByDefault` 默认拦截回环与私网地址）。
 - `cd tools/mock-oidc && go test ./...`：Mock OIDC 身份提供方测试（discovery、authorize + PKCE S256、token 换码、RS256 id_token/JWKS 验签与 userinfo）；联调/演示时可用它代替真实 OIDC IdP，但不替代真实 IdP 兼容性验证。
 - `cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs`：TS 插件 SDK 单测。
 - `python -m py_compile sdk/plugin-sdk-python/plugento_sdk.py sdk/channel-sdk/channel_sdk.py plugins/excel/server.py plugins/text-tools/server.py`：Python 插件/SDK 语法检查。

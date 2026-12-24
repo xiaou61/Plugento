@@ -169,3 +169,49 @@ export type CapabilitiesView = {
   capabilities: string[];
   modules: ModuleView[];
 };
+
+/** 站内通知（rc.3）：按用户隔离，已读为纯展示状态。 */
+export type NotificationView = {
+  id: number;
+  type: string;
+  title: string;
+  content: string;
+  sessionId: number | null;
+  eventId: number | null;
+  actorId: number | null;
+  read: boolean;
+  createdAt: string;
+};
+
+/** 会话公开分享链接（仅回 token 前缀，明文只在创建时返回一次）。 */
+export type SessionShareLink = {
+  id: number;
+  tokenPrefix: string;
+  expiresAt: string;
+  createdAt: string;
+};
+
+export type CreateShareLinkResult = {
+  link: SessionShareLink;
+  token: string;
+  path: string;
+};
+
+/** 免登录分享的只读会话视图：不含成员与归属信息。 */
+export type PublicSharedSession = {
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: { role: string; content: string; createdAt: string }[];
+  events: SessionEvent[];
+};
+
+/** 交互式沙箱 HTML 产物（版本化，同名版本号递增）。 */
+export type HtmlWidget = {
+  id: number;
+  sessionId: number;
+  runId: number | null;
+  name: string;
+  version: number;
+  createdAt: string;
+};

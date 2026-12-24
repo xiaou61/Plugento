@@ -169,7 +169,8 @@ public class AuthFilter extends OncePerRequestFilter {
                 || ("POST".equalsIgnoreCase(method) && path.startsWith("/api/v1/triggers/webhook/"))
                 || (("GET".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method))
                         && path.startsWith("/api/v1/channels/wecom/"))
-                || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/agent-icons/"));
+                || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/agent-icons/"))
+                || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/public/shares/"));
     }
 
     private static boolean isAdminPath(String path) {
@@ -178,6 +179,7 @@ public class AuthFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/v1/llm-profiles")
                 || path.startsWith("/api/v1/agent-profiles")
                 || path.startsWith("/api/v1/members")
+                || path.startsWith("/api/v1/acl")
                 || path.startsWith("/api/v1/admin/");
     }
 

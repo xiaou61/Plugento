@@ -6,7 +6,13 @@ import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
+import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi.EvalCaseInput;
+import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi.EvalCaseResult;
+import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi.EvalResult;
+import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi.KnowledgeSourceView;
+import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi.SourceSyncResult;
 import io.github.xiaou61.plugento.kernel.api.security.SecretCipher;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.knowledge.parse.DocumentParser;
@@ -22,6 +28,10 @@ import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeCitationMapper;
 import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeCitationRow;
 import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeDocumentMapper;
 import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeDocumentRow;
+import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeSourceMapper;
+import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeSourceRow;
+import io.github.xiaou61.plugento.knowledge.parse.OcrClient;
+import io.github.xiaou61.plugento.knowledge.vector.VectorIndex;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,11 +70,18 @@ public class KnowledgeService implements KnowledgeApi {
     private final EmbeddingProfileMapper embeddingMapper;
     private final SecretCipher secretCipher;
     private final PlatformSettingsApi settingsApi;
+    private final KnowledgeEnhancer enhancer;
+    private final VectorIndex vectorIndex;
+    private final OcrClient ocrClient;
+    private final KnowledgeSourceMapper sourceMapper;
+    private final DocumentSourceConnector sourceConnector;
     private final Path storageRoot;
 
     public KnowledgeService(KnowledgeBaseMapper baseMapper, KnowledgeDocumentMapper documentMapper,
             KnowledgeChunkMapper chunkMapper, KnowledgeCitationMapper citationMapper,
             EmbeddingProfileMapper embeddingMapper, SecretCipher secretCipher, PlatformSettingsApi settingsApi,
+            KnowledgeEnhancer enhancer, VectorIndex vectorIndex, OcrClient ocrClient,
+            KnowledgeSourceMapper sourceMapper, DocumentSourceConnector sourceConnector,
             @Value("${plugento.knowledge.dir:data/knowledge}") String storageDir) {
         this.baseMapper = baseMapper;
         this.documentMapper = documentMapper;
@@ -73,6 +90,11 @@ public class KnowledgeService implements KnowledgeApi {
         this.embeddingMapper = embeddingMapper;
         this.secretCipher = secretCipher;
         this.settingsApi = settingsApi;
+        this.enhancer = enhancer;
+        this.vectorIndex = vectorIndex;
+        this.ocrClient = ocrClient;
+        this.sourceMapper = sourceMapper;
+        this.sourceConnector = sourceConnector;
         this.storageRoot = Path.of(storageDir).toAbsolutePath().normalize();
     }
 
@@ -279,6 +301,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         chunkMapper.deleteByDocument(row.id, workspaceId);
         documentMapper.delete(row.id, workspaceId);
+        vectorIndex.deleteDocument(workspaceId, documentId);
         deleteStoredFile(row.storedPath);
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("id", row.id);
@@ -305,7 +328,25 @@ public class KnowledgeService implements KnowledgeApi {
             row.updatedAt = Instant.now();
             documentMapper.updateStatus(row);
             Path file = Path.of(row.storedPath);
-            List<DocumentParser.Section> sections = DocumentParser.parse(file, row.name);
+            List<DocumentParser.Section> sections;
+            String lowerName = row.name == null ? "" : row.name.toLowerCase(java.util.Locale.ROOT);
+            boolean image = lowerName.endsWith(".png") || lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg");
+            if (image) {
+                String ocrText = ocrClient.recognize(row.name, row.mimeType, Files.readAllBytes(file));
+                if (ocrText == null || ocrText.isBlank()) {
+                    throw new IllegalArgumentException("OCR 未配置或未识别到文本，无法解析图片文档");
+                }
+                sections = List.of(new DocumentParser.Section("OCR", ocrText));
+            } else {
+                sections = DocumentParser.parse(file, row.name);
+                long parsedChars = sections.stream().mapToLong(sec -> sec.text() == null ? 0 : sec.text().strip().length()).sum();
+                if (lowerName.endsWith(".pdf") && parsedChars < 20 && ocrClient.configured()) {
+                    String ocrText = ocrClient.recognize(row.name, row.mimeType, Files.readAllBytes(file));
+                    if (ocrText != null && !ocrText.isBlank()) {
+                        sections = List.of(new DocumentParser.Section("OCR", ocrText));
+                    }
+                }
+            }
             int chunkMaxChars = settingsApi.getInt(row.workspaceId, "knowledge.chunkMaxChars");
             int chunkOverlap = settingsApi.getInt(row.workspaceId, "knowledge.chunkOverlap");
             List<TextChunker.Chunk> chunks = TextChunker.chunk(sections, chunkMaxChars, chunkOverlap);
@@ -335,6 +376,7 @@ public class KnowledgeService implements KnowledgeApi {
                     embeddingModel = null;
                 }
             }
+            List<KnowledgeChunkRow> insertedChunks = new ArrayList<>();
             for (int i = 0; i < chunks.size(); i++) {
                 TextChunker.Chunk chunk = chunks.get(i);
                 KnowledgeChunkRow chunkRow = new KnowledgeChunkRow();
@@ -350,6 +392,14 @@ public class KnowledgeService implements KnowledgeApi {
                 chunkRow.embeddingModel = embeddingModel;
                 chunkRow.createdAt = now;
                 chunkMapper.insert(chunkRow);
+                insertedChunks.add(chunkRow);
+            }
+            if (vectors != null) {
+                List<VectorIndex.Entry> entries = new ArrayList<>();
+                for (int i = 0; i < insertedChunks.size(); i++) {
+                    entries.add(new VectorIndex.Entry(insertedChunks.get(i).id, EmbeddingClient.fromBytes(vectors.get(i))));
+                }
+                vectorIndex.upsert(row.workspaceId, row.kbId, row.id, entries);
             }
             row.status = lexicalOnly ? "READY_LEXICAL" : "READY";
             row.errorMessage = null;
@@ -399,11 +449,25 @@ public class KnowledgeService implements KnowledgeApi {
     }
 
     public List<Hit> search(long workspaceId, List<Long> kbIds, String query, int topK) {
-        String cleanedQuery = query == null ? "" : query.trim();
-        if (cleanedQuery.isEmpty() || kbIds == null || kbIds.isEmpty()) {
+        String cleaned = query == null ? "" : query.trim();
+        if (cleaned.isEmpty() || kbIds == null || kbIds.isEmpty()) {
             return List.of();
         }
         int limit = Math.max(1, Math.min(topK <= 0 ? 5 : topK, 20));
+        Map<Long, Hit> merged = new LinkedHashMap<>();
+        for (String variant : enhancer.rewriteQueries(workspaceId, cleaned)) {
+            for (Hit hit : searchCore(workspaceId, kbIds, variant, limit)) {
+                merged.putIfAbsent(hit.chunkId(), hit);
+            }
+        }
+        List<Hit> hits = new ArrayList<>(merged.values());
+        if (hits.size() > limit) {
+            hits = new ArrayList<>(hits.subList(0, limit));
+        }
+        return enhancer.rerank(workspaceId, cleaned, hits);
+    }
+
+    private List<Hit> searchCore(long workspaceId, List<Long> kbIds, String cleanedQuery, int limit) {
         Map<Long, ChunkScore> fused = new LinkedHashMap<>();
 
         List<KnowledgeChunkRow> lexical = new ArrayList<>();
@@ -430,21 +494,22 @@ public class KnowledgeService implements KnowledgeApi {
             try {
                 String apiKey = decryptApiKey(embedding);
                 float[] queryVector = EmbeddingClient.embed(embedding.baseUrl, embedding.model, apiKey, cleanedQuery, embedding.dimensions);
-                List<KnowledgeChunkRow> candidates = chunkMapper.listWithEmbeddings(workspaceId, kbIds,
-                        MAX_VECTOR_CANDIDATES);
-                List<VectorHit> scored = new ArrayList<>();
-                for (KnowledgeChunkRow candidate : candidates) {
-                    float[] vector = EmbeddingClient.fromBytes(candidate.embedding);
-                    double cosine = EmbeddingClient.cosine(queryVector, vector);
-                    if (cosine > 0) {
-                        scored.add(new VectorHit(candidate, cosine));
+                List<VectorIndex.Match> matches = vectorIndex.search(workspaceId, kbIds, queryVector, 30);
+                if (!matches.isEmpty()) {
+                    List<Long> ids = matches.stream().map(VectorIndex.Match::chunkId).toList();
+                    Map<Long, KnowledgeChunkRow> rowsById = new LinkedHashMap<>();
+                    for (KnowledgeChunkRow chunkRow : chunkMapper.findByIds(workspaceId, ids)) {
+                        rowsById.put(chunkRow.id, chunkRow);
                     }
-                }
-                scored.sort(Comparator.comparingDouble(VectorHit::score).reversed());
-                for (int i = 0; i < Math.min(30, scored.size()); i++) {
-                    VectorHit hit = scored.get(i);
-                    fused.computeIfAbsent(hit.row().id, id -> new ChunkScore(hit.row()))
-                            .vectorRank = i + 1;
+                    int rank = 0;
+                    for (VectorIndex.Match match : matches) {
+                        KnowledgeChunkRow chunkRow = rowsById.get(match.chunkId());
+                        if (chunkRow == null) {
+                            continue;
+                        }
+                        rank++;
+                        fused.computeIfAbsent(chunkRow.id, id -> new ChunkScore(chunkRow)).vectorRank = rank;
+                    }
                 }
             } catch (RuntimeException e) {
                 log.warn("向量检索失败，仅使用关键词检索：{}", e.getMessage());
@@ -688,5 +753,146 @@ public class KnowledgeService implements KnowledgeApi {
             return null;
         }
         return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    // ---------- rc.3 Phase 3：召回质量评测与文档源同步 ----------
+
+    @Override
+    public EvalResult evaluate(long workspaceId, String kbKey, List<EvalCaseInput> cases, int topK) {
+        int k = Math.max(1, Math.min(topK <= 0 ? 5 : topK, 20));
+        List<EvalCaseResult> results = new ArrayList<>();
+        int top1 = 0;
+        int recall = 0;
+        double mrr = 0;
+        if (cases != null) {
+            for (EvalCaseInput item : cases) {
+                if (item == null || item.query() == null || item.query().isBlank()) {
+                    continue;
+                }
+                List<SearchHit> hits = search(workspaceId, kbKey, item.query(), k);
+                String expected = item.expectedDocumentName() == null ? "" : item.expectedDocumentName().trim();
+                int rank = 0;
+                if (!expected.isEmpty()) {
+                    for (int i = 0; i < hits.size(); i++) {
+                        String docName = hits.get(i).documentName() == null ? "" : hits.get(i).documentName();
+                        if (docName.contains(expected)) {
+                            rank = i + 1;
+                            break;
+                        }
+                    }
+                }
+                boolean top1Hit = rank == 1;
+                boolean recallHit = rank > 0;
+                if (top1Hit) {
+                    top1++;
+                }
+                if (recallHit) {
+                    recall++;
+                    mrr += 1.0 / rank;
+                }
+                results.add(new EvalCaseResult(item.query(), expected, top1Hit, recallHit, rank, hits));
+            }
+        }
+        int total = results.size();
+        double denom = total == 0 ? 1.0 : total;
+        return new EvalResult(total, round4(top1 / denom), round4(recall / denom), round4(mrr / denom), results);
+    }
+
+    private static double round4(double value) {
+        return Math.round(value * 10000.0) / 10000.0;
+    }
+
+    @Override
+    public List<KnowledgeSourceView> listSources(long workspaceId, String kbKey) {
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        return sourceMapper.listByBase(workspaceId, base.id).stream().map(this::toSourceView).toList();
+    }
+
+    @Override
+    @Transactional
+    public KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name, String config) {
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        String cleanName = requireText(name, "name", 100);
+        normalizeSourceConfig(config);
+        Instant now = Instant.now();
+        KnowledgeSourceRow row = new KnowledgeSourceRow();
+        row.workspaceId = workspaceId;
+        row.kbId = base.id;
+        row.name = cleanName;
+        row.connectorType = "http-json";
+        row.configJson = config;
+        row.status = "IDLE";
+        row.lastSyncedCount = 0;
+        row.createdBy = actorId;
+        row.createdAt = now;
+        row.updatedAt = now;
+        sourceMapper.insert(row);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("id", row.id);
+        after.put("kbKey", kbKey);
+        after.put("name", cleanName);
+        after.put("connectorType", row.connectorType);
+        AuditChanges.record(null, after);
+        return toSourceView(row);
+    }
+
+    @Override
+    @Transactional
+    public void deleteSource(long workspaceId, String kbKey, long sourceId) {
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        KnowledgeSourceRow row = sourceMapper.find(sourceId, workspaceId, base.id)
+                .orElseThrow(() -> new NotFoundException("文档源不存在：" + sourceId));
+        sourceMapper.delete(sourceId, workspaceId, base.id);
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("id", row.id);
+        before.put("kbKey", kbKey);
+        before.put("name", row.name);
+        before.put("connectorType", row.connectorType);
+        AuditChanges.record(before, null);
+    }
+
+    @Override
+    public SourceSyncResult syncSource(long workspaceId, long actorId, String kbKey, long sourceId) {
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        KnowledgeSourceRow row = sourceMapper.find(sourceId, workspaceId, base.id)
+                .orElseThrow(() -> new NotFoundException("文档源不存在：" + sourceId));
+        Instant now = Instant.now();
+        try {
+            List<DocumentSourceConnector.SourceDoc> docs = sourceConnector.fetch(row.configJson);
+            int synced = 0;
+            for (DocumentSourceConnector.SourceDoc doc : docs) {
+                String fileName = sanitizeFileName(doc.title()) + ".md";
+                uploadDocument(workspaceId, actorId, kbKey, fileName, "text/markdown",
+                        doc.content().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                synced++;
+            }
+            sourceMapper.updateSyncResult(row.id, "SYNCED", null, now, synced, now);
+            return new SourceSyncResult(synced, "SYNCED", null);
+        } catch (RuntimeException e) {
+            String message = truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 1000);
+            sourceMapper.updateSyncResult(row.id, "ERROR", message, now,
+                    row.lastSyncedCount == null ? 0 : row.lastSyncedCount, now);
+            return new SourceSyncResult(0, "ERROR", message);
+        }
+    }
+
+    private void normalizeSourceConfig(String config) {
+        try {
+            var node = Json.mapper().readTree(config == null || config.isBlank() ? "{}" : config);
+            String url = node.path("url").asText("").trim();
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                throw new IllegalArgumentException("文档源 url 仅支持 http/https");
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("文档源配置不是合法 JSON");
+        }
+    }
+
+    private KnowledgeSourceView toSourceView(KnowledgeSourceRow row) {
+        return new KnowledgeSourceView(row.id, row.kbId == null ? 0L : row.kbId, row.name, row.connectorType,
+                row.configJson, row.status, row.lastError, row.lastSyncAt,
+                row.lastSyncedCount == null ? 0 : row.lastSyncedCount, row.createdAt);
     }
 }

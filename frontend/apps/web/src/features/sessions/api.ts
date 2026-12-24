@@ -1,10 +1,12 @@
 import {
   apiRequest,
+  type CreateShareLinkResult,
   type MemberDirectoryItem,
   type PageResult,
   type Session,
   type SessionDetail,
   type SessionMembersView,
+  type SessionShareLink,
 } from '@plugento/core';
 
 export const sessionsApi = {
@@ -48,8 +50,24 @@ export const sessionsApi = {
       body: JSON.stringify({ throughEventId: throughEventId ?? null }),
     });
   },
-  directory(token: string, query: string): Promise<MemberDirectoryItem[]> {
-    return apiRequest<MemberDirectoryItem[]>(`/api/v1/member-directory?q=${encodeURIComponent(query)}`, token);
+  directory(token: string, query: string, scope: 'workspace' | 'all' = 'workspace'): Promise<MemberDirectoryItem[]> {
+    const scopeParam = scope === 'all' ? '&scope=all' : '';
+    return apiRequest<MemberDirectoryItem[]>(
+      `/api/v1/member-directory?q=${encodeURIComponent(query)}${scopeParam}`,
+      token,
+    );
+  },
+  shareLinks(token: string, sessionId: number): Promise<SessionShareLink[]> {
+    return apiRequest<SessionShareLink[]>(`/api/v1/sessions/${sessionId}/share-links`, token);
+  },
+  createShareLink(token: string, sessionId: number, expiresInHours: number): Promise<CreateShareLinkResult> {
+    return apiRequest<CreateShareLinkResult>(`/api/v1/sessions/${sessionId}/share-links`, token, {
+      method: 'POST',
+      body: JSON.stringify({ expiresInHours }),
+    });
+  },
+  revokeShareLink(token: string, sessionId: number, linkId: number): Promise<void> {
+    return apiRequest<void>(`/api/v1/sessions/${sessionId}/share-links/${linkId}`, token, { method: 'DELETE' });
   },
   members(token: string, sessionId: number): Promise<SessionMembersView> {
     return apiRequest<SessionMembersView>(`/api/v1/sessions/${sessionId}/members`, token);

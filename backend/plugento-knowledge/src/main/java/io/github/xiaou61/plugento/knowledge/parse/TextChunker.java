@@ -55,6 +55,28 @@ public final class TextChunker {
     }
 
     private static void slide(List<Chunk> out, String text, String anchor, int limit, int overlapChars) {
+        // 表格增强：超长 Markdown 表格按行切分，每个分块重复表头（前两行），避免表头与数据错位
+        String[] lines = text.split("\n");
+        if (lines.length >= 3 && lines[0].strip().startsWith("|")
+                && lines[1].matches("^\\s*\\|?[\\s:|-]+\\|[\\s|:-]*$")) {
+            String header = lines[0] + "\n" + lines[1];
+            StringBuilder current = new StringBuilder(header);
+            for (int i = 2; i < lines.length; i++) {
+                String line = lines[i];
+                if (current.length() > header.length() && current.length() + 1 + line.length() > limit) {
+                    String piece = current.toString().trim();
+                    out.add(new Chunk(piece, anchor, estimateTokens(piece)));
+                    current.setLength(0);
+                    current.append(header);
+                }
+                current.append('\n').append(line);
+            }
+            if (current.length() > header.length()) {
+                String piece = current.toString().trim();
+                out.add(new Chunk(piece, anchor, estimateTokens(piece)));
+            }
+            return;
+        }
         int step = Math.max(1, limit - overlapChars);
         for (int start = 0; start < text.length(); start += step) {
             int end = Math.min(text.length(), start + limit);

@@ -739,30 +739,32 @@ func (g *Gateway) decryptMap(cipherText string) (map[string]string, error) {
 }
 
 type ServerView struct {
-	ID               int64             `json:"id"`
-	Ref              string            `json:"ref"`
-	Name             string            `json:"name"`
-	Transport        string            `json:"transport"`
-	URL              string            `json:"url"`
-	Headers          map[string]string `json:"headers"`
-	SecretHeaderKeys []string          `json:"secretHeaderKeys"`
-	Command          []string          `json:"command"`
-	Cwd              string            `json:"cwd"`
-	Env              map[string]string `json:"env"`
-	SecretEnvKeys    []string          `json:"secretEnvKeys"`
-	TimeoutSeconds   int               `json:"timeoutSeconds"`
-	Enabled          bool              `json:"enabled"`
-	Tools            []domain.Tool     `json:"tools"`
-	ToolCount        int               `json:"toolCount"`
-	ToolsFetchedAt   *time.Time        `json:"toolsFetchedAt"`
-	LastError        string            `json:"lastError"`
-	LastCheckedAt    *time.Time        `json:"lastCheckedAt"`
-	CircuitOpen      bool              `json:"circuitOpen"`
-	CircuitFailures  int               `json:"circuitFailures"`
-	OAuthConfigured  bool              `json:"oauthConfigured"`
-	OAuthFlow        string            `json:"oauthFlow,omitempty"`
-	CreatedAt        time.Time         `json:"createdAt"`
-	UpdatedAt        time.Time         `json:"updatedAt"`
+	ID                int64                     `json:"id"`
+	Ref               string                    `json:"ref"`
+	Name              string                    `json:"name"`
+	Transport         string                    `json:"transport"`
+	URL               string                    `json:"url"`
+	Headers           map[string]string         `json:"headers"`
+	SecretHeaderKeys  []string                  `json:"secretHeaderKeys"`
+	Command           []string                  `json:"command"`
+	Cwd               string                    `json:"cwd"`
+	Env               map[string]string         `json:"env"`
+	SecretEnvKeys     []string                  `json:"secretEnvKeys"`
+	TimeoutSeconds    int                       `json:"timeoutSeconds"`
+	Enabled           bool                      `json:"enabled"`
+	Tools             []domain.Tool             `json:"tools"`
+	ToolCount         int                       `json:"toolCount"`
+	BaseURL           string                    `json:"baseUrl,omitempty"`
+	OpenAPIOperations []domain.OpenAPIOperation `json:"openapiOperations,omitempty"`
+	ToolsFetchedAt    *time.Time                `json:"toolsFetchedAt"`
+	LastError         string                    `json:"lastError"`
+	LastCheckedAt     *time.Time                `json:"lastCheckedAt"`
+	CircuitOpen       bool                      `json:"circuitOpen"`
+	CircuitFailures   int                       `json:"circuitFailures"`
+	OAuthConfigured   bool                      `json:"oauthConfigured"`
+	OAuthFlow         string                    `json:"oauthFlow,omitempty"`
+	CreatedAt         time.Time                 `json:"createdAt"`
+	UpdatedAt         time.Time                 `json:"updatedAt"`
 }
 
 func (g *Gateway) viewOf(server domain.Server) ServerView {
@@ -801,12 +803,20 @@ func (g *Gateway) viewOf(server domain.Server) ServerView {
 	if oauthCfg, _, found, err := g.store.GetOAuth(server.ID); err == nil && found {
 		oauthFlow = oauthCfg.Flow
 	}
+	var openAPIConfig store.OpenAPIConfig
+	if server.Transport == domain.TransportOpenAPI {
+		if cfg, err := g.store.GetOpenAPI(server.ID); err == nil {
+			openAPIConfig = cfg
+			tools = enabledOpenAPITools(cfg)
+		}
+	}
 	return ServerView{
 		ID: server.ID, Ref: server.Ref, Name: server.Name, Transport: server.Transport,
 		URL: server.URL, Headers: headers, SecretHeaderKeys: secretHeaderKeys,
 		Command: command, Cwd: server.Cwd, Env: env, SecretEnvKeys: secretEnvKeys,
 		TimeoutSeconds: server.TimeoutSeconds, Enabled: server.Enabled,
-		Tools: tools, ToolCount: len(tools), ToolsFetchedAt: server.ToolsFetchedAt,
+		Tools: tools, ToolCount: len(tools), BaseURL: openAPIConfig.BaseURL,
+		OpenAPIOperations: openAPIConfig.Operations, ToolsFetchedAt: server.ToolsFetchedAt,
 		LastError: server.LastError, LastCheckedAt: server.LastCheckedAt,
 		CircuitOpen: circuitOpen, CircuitFailures: circuitFailures,
 		OAuthConfigured: oauthFlow != "", OAuthFlow: oauthFlow,
@@ -822,8 +832,8 @@ func validateServerInput(input *domain.ServerInput, creating bool, ref string) e
 		return fmt.Errorf("serverRef 不合法：需为小写字母、数字、连字符组成（1~%d 字符）", maxRefLen)
 	}
 	transport := strings.ToLower(strings.TrimSpace(input.Transport))
-	if transport != domain.TransportHTTP && transport != domain.TransportStdio {
-		return fmt.Errorf("transport 只支持 http 或 stdio")
+	if transport != domain.TransportHTTP && transport != domain.TransportStdio && transport != domain.TransportOpenAPI {
+		return fmt.Errorf("transport 只支持 http、stdio 或 openapi")
 	}
 	if creating && strings.TrimSpace(input.Name) == "" {
 		return fmt.Errorf("名称不能为空")
@@ -831,10 +841,10 @@ func validateServerInput(input *domain.ServerInput, creating bool, ref string) e
 	if input.TimeoutSeconds != nil && (*input.TimeoutSeconds < 1 || *input.TimeoutSeconds > 3600) {
 		return fmt.Errorf("timeoutSeconds 需在 1~3600 之间")
 	}
-	if transport == domain.TransportHTTP {
+	if transport == domain.TransportHTTP || transport == domain.TransportOpenAPI {
 		url := strings.TrimSpace(input.URL)
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			return fmt.Errorf("HTTP 传输需要合法的 http(s) URL")
+			return fmt.Errorf("需要合法的 http(s) URL（HTTP 为 MCP 地址，OpenAPI 为文档地址）")
 		}
 		if err := validateMapKeys(input.Headers, "headers"); err != nil {
 			return err
@@ -910,7 +920,18 @@ func (g *Gateway) createServer(input domain.ServerInput) (domain.Server, error) 
 		server.Env = map[string]string{}
 		server.SecretEnvEnc = ""
 	}
-	return g.store.CreateServer(server)
+	created, err := g.store.CreateServer(server)
+	if err != nil {
+		return domain.Server{}, err
+	}
+	if transport == domain.TransportOpenAPI && input.BaseURL != nil {
+		if err := g.store.SaveOpenAPI(created.ID, store.OpenAPIConfig{
+			BaseURL: strings.TrimSpace(*input.BaseURL),
+		}); err != nil {
+			return domain.Server{}, err
+		}
+	}
+	return created, nil
 }
 
 func (g *Gateway) updateServer(ref string, input domain.ServerInput) (domain.Server, error) {
@@ -928,7 +949,7 @@ func (g *Gateway) updateServer(ref string, input domain.ServerInput) (domain.Ser
 		transport := strings.ToLower(strings.TrimSpace(input.Transport))
 		if transport != server.Transport {
 			server.Transport = transport
-			if transport == domain.TransportHTTP {
+			if transport != domain.TransportStdio {
 				server.Command = []string{}
 				server.Cwd = ""
 				server.Env = map[string]string{}
@@ -990,10 +1011,26 @@ func (g *Gateway) updateServer(ref string, input domain.ServerInput) (domain.Ser
 	} else {
 		server.Command = []string{}
 		server.Cwd = ""
+		if server.Transport == domain.TransportOpenAPI {
+			server.Env = map[string]string{}
+			server.SecretEnvEnc = ""
+		}
 	}
 	updated, err := g.store.UpdateServer(server)
 	if err != nil {
 		return domain.Server{}, err
+	}
+	if updated.Transport == domain.TransportOpenAPI && input.BaseURL != nil {
+		cfg, cfgErr := g.store.GetOpenAPI(updated.ID)
+		if cfgErr != nil {
+			return domain.Server{}, cfgErr
+		}
+		if trimmed := strings.TrimSpace(*input.BaseURL); trimmed != cfg.BaseURL {
+			cfg.BaseURL = trimmed
+			if err := g.store.SaveOpenAPI(updated.ID, cfg); err != nil {
+				return domain.Server{}, err
+			}
+		}
 	}
 	g.invalidateServer(updated.ID, false)
 	return updated, nil

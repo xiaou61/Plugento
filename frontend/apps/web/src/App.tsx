@@ -1,4 +1,11 @@
-import { useEffect, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
 import type { SessionRole } from '@plugento/core';
@@ -35,12 +42,28 @@ import { ShareModal } from './features/sessions/ShareModal';
 import { useWorkspaceSessions } from './features/sessions/useWorkspaceSessions';
 import './layout/workbench.css';
 
+// 公开分享只读页独立分包，不占工作台首屏体积预算
+const NotificationBell = lazy(() =>
+  import('./features/notifications/NotificationBell').then((m) => ({ default: m.NotificationBell })),
+);
+const PublicSharePage = lazy(() =>
+  import('./features/sessions/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
+);
+
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Workbench />} />
         <Route path="/chat/:sessionId" element={<Workbench />} />
+        <Route
+          path="/share/:token"
+          element={
+            <Suspense fallback={null}>
+              <PublicSharePage />
+            </Suspense>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
@@ -389,6 +412,15 @@ function Workbench() {
             onCompactContext={() => void chat.compactContext()}
             onForkSession={() => void chat.forkSession()}
             onShare={() => setShareOpen(true)}
+            headerExtra={
+              <Suspense fallback={null}>
+                <NotificationBell
+                  token={activeToken}
+                  onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
+                  onError={chat.setError}
+                />
+              </Suspense>
+            }
           />
         </Layout.Header>
 
@@ -439,6 +471,9 @@ function Workbench() {
                   feedbackByRun={chat.feedbackByRun}
                   onFeedback={(runId, rating) => void chat.setFeedback(runId, rating)}
                   onRegenerate={canEdit ? () => void chat.regenerateLast() : undefined}
+                  onEditChat={(eventId, content) => void chat.editChatMessage(eventId, content)}
+                  onRecallChat={(eventId) => void chat.recallChatMessage(eventId)}
+                  canManageChat={canEdit}
                   currentUserId={auth.user.id}
                 />
                 {canParticipate && (
@@ -499,6 +534,8 @@ function Workbench() {
             width={rightPaneWidth}
             artifacts={chat.artifacts}
             onDownload={(fileId, name) => void chat.downloadArtifact(fileId, name)}
+            widgets={chat.widgets}
+            onWidgetMessage={(text) => chat.setInput((prev) => (prev ? `${prev} ${text}` : text))}
             citations={chat.citations}
             citationRunId={chat.citationRunId}
             onOpenCitation={chat.openCitation}

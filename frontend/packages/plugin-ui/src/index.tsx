@@ -1,5 +1,14 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { ComponentType, CSSProperties } from 'react';
 
 export const PLUGIN_UI_PROTOCOL = 'plugin-ui/v1';
 
@@ -181,3 +190,82 @@ export const PluginFrame = forwardRef<PluginFrameHandle, PluginFrameProps>(funct
 });
 
 export { PLUGIN_UI_PROTOCOL as default };
+
+/** 前端扩展点 2.0（rc.3）：宿主只暴露受控插槽，插件/内置功能走同一接口注册，不直接访问应用内部状态。 */
+export type ExtensionSlotName =
+  'message.action' | 'composer.toolbar' | 'session.sidebar' | 'run.detail.tab' | 'settings.section' | 'file.previewer';
+
+export type ExtensionContext = Record<string, unknown>;
+
+export type ExtensionContribution = {
+  id: string;
+  slot: ExtensionSlotName;
+  /** 展示用标题（运行详情 Tab / 设置分区等带标签的插槽） */
+  title?: string;
+  /** 同一插槽内升序排列，默认 100 */
+  order?: number;
+  component: ComponentType<ExtensionContext>;
+};
+
+/** 插槽注册表：只保存 renderer 级组件，不执行未经宿主确认的脚本；重复 id 忽略。 */
+export class ExtensionRegistry {
+  private readonly contributions = new Map<ExtensionSlotName, ExtensionContribution[]>();
+  private readonly listeners = new Set<() => void>();
+  private revision = 0;
+
+  register(contribution: ExtensionContribution): () => void {
+    const list = this.contributions.get(contribution.slot) ?? [];
+    if (list.some((item) => item.id === contribution.id)) return () => undefined;
+    const next = [...list, contribution].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+    this.contributions.set(contribution.slot, next);
+    this.emit();
+    return () => this.unregister(contribution.slot, contribution.id);
+  }
+
+  unregister(slot: ExtensionSlotName, id: string): void {
+    const list = this.contributions.get(slot);
+    if (!list) return;
+    const next = list.filter((item) => item.id !== id);
+    if (next.length === list.length) return;
+    if (next.length === 0) this.contributions.delete(slot);
+    else this.contributions.set(slot, next);
+    this.emit();
+  }
+
+  list(slot: ExtensionSlotName): ExtensionContribution[] {
+    return [...(this.contributions.get(slot) ?? [])];
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): number => this.revision;
+
+  private emit(): void {
+    this.revision += 1;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+export const extensionRegistry = new ExtensionRegistry();
+
+export function registerExtension(contribution: ExtensionContribution): () => void {
+  return extensionRegistry.register(contribution);
+}
+
+/** 渲染某插槽的全部贡献；无贡献时返回 null，单个扩展抛错由 React 错误边界/宿主兜底。 */
+export function ExtensionSlot({ slot, ...context }: { slot: ExtensionSlotName } & ExtensionContext) {
+  useSyncExternalStore(extensionRegistry.subscribe, extensionRegistry.getSnapshot, extensionRegistry.getSnapshot);
+  const items = extensionRegistry.list(slot);
+  if (items.length === 0) return null;
+  return (
+    <>
+      {items.map((item) => {
+        const Component = item.component;
+        return <Component key={item.id} {...context} />;
+      })}
+    </>
+  );
+}

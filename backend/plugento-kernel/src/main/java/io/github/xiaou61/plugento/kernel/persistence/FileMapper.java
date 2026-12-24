@@ -29,6 +29,13 @@ public interface FileMapper {
     Optional<FileRow> findByIdAndWorkspace(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
     @Select("""
+            SELECT id, workspace_id, session_id, run_id, kind, name, mime_type, size,
+                   sha256, storage_key, created_at
+            FROM files WHERE id = #{id}
+            """)
+    Optional<FileRow> findById(@Param("id") long id);
+
+    @Select("""
             <script>
             SELECT id, workspace_id, session_id, run_id, kind, name, mime_type, size,
                    sha256, storage_key, created_at

@@ -23,6 +23,9 @@ public interface AccountApi {
      */
     List<UserView> searchDirectory(long workspaceId, String keyword, int limit);
 
+    /** 全工作区成员目录（rc.3 跨工作区协作）：跨工作区匹配 ACTIVE 用户的显示名/用户名，只含 id/displayName 语义。 */
+    List<UserView> searchAllDirectory(String keyword, int limit);
+
     UserView createMember(long workspaceId, String username, String password, String displayName, String role);
 
     void deleteMember(long workspaceId, long userId);

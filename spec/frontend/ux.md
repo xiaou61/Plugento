@@ -30,7 +30,7 @@
 ### 2.1 通用组件
 
 - **`PagedTable`**：基于 `ProTable`，默认每页 10、可选 10/20/50、显示总数（`共 N 条`）、快速跳页；所有管理端列表页必须使用。导出 `DEFAULT_PAGE_SIZE`、`PAGE_SIZE_OPTIONS`。
-- **rc.3 工作台新增交互**（仍只用 `@plugento/ui` 受控导出，白蓝企业风）：会话角色与成员标签、分享弹窗（`Modal` + `Select`/`Input` + 成员列表）、在场头像（`Avatar`/`Tooltip`）、Composer 发送目标 `Segmented` 与 `@` 提及面板、时间线 `chat` 类型消息样式与发送人标签；不新增面向插件的组件级扩展点（前端扩展点 2.0 不在 rc.3）。
+- **rc.3 工作台新增交互**（仍只用 `@plugento/ui` 受控导出，白蓝企业风）：会话角色与成员标签、分享弹窗（`Modal` + `Select`/`Input` + 成员列表）、在场头像（`Avatar`/`Tooltip`）、Composer 发送目标 `Segmented` 与 `@` 提及面板、时间线 `chat` 类型消息样式与发送人标签；rc.3 扩展项：头部站内通知铃铛（`Popover` + 列表 + 全部已读，懒加载分包）、聊天消息「编辑/撤回」行内操作与「已编辑」/已撤回样式、分享弹窗「跨工作区搜索」开关与「免登录公开分享」链接创建/撤销、公开只读页 `/share/:token`（懒加载分包）、产出区「交互产物」版本切换与沙箱 iframe、聊天消息操作插槽 `ExtensionSlot`（内置「复制」）
 - **`LoginShell`**：系统工作台与管理端共用的登录页外壳（白蓝分栏企业风）：左侧深蓝渐变品牌区（品牌 mark、胶囊标语、主标题/说明、能力特性列表、底部流动 SVG 路径动画与脚注），右侧浅色表单区（白色登录卡 + 品牌 mark + 标题/副标题 + 表单插槽 + 版权行）；支持 `features`、动态插槽与 `<900px` 单列响应式、`prefers-reduced-motion` 关闭动画。
 - **`SsoLoginButtons`**：登录表单下方的企业登录入口；调用 `GET /api/v1/auth/sso/providers`，有启用提供方时显示分隔线与企业 SSO / 企业微信登录按钮（跳转 `/api/v1/auth/sso/{key}/login?returnTo=`），未配置时不渲染。
 - **`AgentIcon`**：`icon` 为 `/...`、`http(s)://...` 时渲染图片（`<img>` 裁剪圆角），否则按 emoji/文本渲染，空值回退 `🤖`；尺寸通过 `size` 控制。
@@ -161,6 +161,8 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 ## 6. `plugin-ui` 宿主
 
 `frontend/packages/plugin-ui` 提供 `PluginFrame`：以沙箱 iframe 加载插件 UI（`sandbox="allow-scripts"`），通过 `postMessage` 实现 `plugin-ui/v1` 握手、主题变量下发与事件订阅；校验消息 `source`、`origin` 与协议版本，不向 iframe 暴露宿主 token。
+
+rc.3 另提供前端扩展点注册表：`ExtensionRegistry` / `ExtensionSlot` / `registerExtension`，插槽名见 [extensions-and-slots.md §6.1](../extensions/extensions-and-slots.md)；内置功能（聊天消息复制）走同一接口，`apps/web/src/extensions/builtinExtensions.tsx` 在入口注册。
 
 ## 7. 可访问性与细节约定
 

@@ -10,6 +10,7 @@ import {
   CopyOutlined,
   DislikeOutlined,
   Flex,
+  Input,
   LikeOutlined,
   Popconfirm,
   Space,
@@ -18,6 +19,7 @@ import {
   Typography,
 } from '@plugento/ui';
 import { MarkdownContent } from '@plugento/ui/markdown';
+import { ExtensionSlot } from '@plugento/plugin-ui';
 import { summarizeToolCall, toolDisplayTitle, type WorkMode } from './shared/workMode';
 import type { Citation, PlanEntry } from './shared/types';
 
@@ -55,6 +57,8 @@ export type TimelineItem =
       senderId?: number | null;
       senderName: string;
       content: string;
+      editedAt?: string;
+      recalled?: boolean;
     }
   | {
       kind: 'assistant';
@@ -95,6 +99,8 @@ type RowHandlers = {
   openCitation: (runId: number, rank?: number) => void;
   feedback: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
   regenerate: () => void;
+  editChat: (eventId: number, content: string) => void;
+  recallChat: (eventId: number) => void;
 };
 
 type RowCommon = {
@@ -104,6 +110,7 @@ type RowCommon = {
   canCite: boolean;
   canFeedback: boolean;
   canRegenerate: boolean;
+  canManageChat: boolean;
   handlers: RowHandlers;
 };
 
@@ -139,6 +146,8 @@ export function buildTimeline(events: SessionEvent[]): TimelineItem[] {
           senderId: typeof payload.senderId === 'number' ? payload.senderId : null,
           senderName: typeof payload.senderName === 'string' && payload.senderName ? payload.senderName : '成员',
           content: String(payload.content ?? ''),
+          editedAt: typeof payload.editedAt === 'string' ? payload.editedAt : undefined,
+          recalled: Boolean(payload.recalled),
         });
         break;
       case 'ASSISTANT_MESSAGE':
@@ -301,18 +310,100 @@ function renderMentionText(text: string) {
   );
 }
 
-const ChatRow = memo(function ChatRow({ item, currentUserId }: { item: ChatItem; currentUserId?: number | null }) {
+const ChatRow = memo(function ChatRow({
+  item,
+  currentUserId,
+  common,
+  canManageChat,
+}: {
+  item: ChatItem;
+  currentUserId?: number | null;
+  common: RowCommon;
+  canManageChat: boolean;
+}) {
   const mine = currentUserId != null && item.senderId === currentUserId;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(item.content);
+  const recalled = Boolean(item.recalled);
+  const canEdit = !recalled && mine && !common.actionsDisabled;
+  const canRecall = !recalled && !common.actionsDisabled && (mine || canManageChat);
   return (
-    <div className={`plugento-chat-row${mine ? ' is-mine' : ''}`}>
+    <div className={`plugento-chat-row${mine ? ' is-mine' : ''}${recalled ? ' is-recalled' : ''}`}>
       <div className="plugento-chat-meta">
         <Avatar size={20}>{item.senderName.slice(0, 1)}</Avatar>
         <Typography.Text strong style={{ fontSize: 12 }}>
           {item.senderName}
         </Typography.Text>
         <Tag className="plugento-chat-badge">聊天</Tag>
+        {item.editedAt && !recalled && <Tag>已编辑</Tag>}
       </div>
-      <div className="plugento-chat-bubble">{renderMentionText(item.content)}</div>
+      {editing ? (
+        <Flex vertical gap={4} style={{ minWidth: 260 }}>
+          <Input.TextArea
+            size="small"
+            autoSize={{ minRows: 1, maxRows: 4 }}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-label="编辑消息"
+          />
+          <Space size={4}>
+            <Button
+              size="small"
+              type="primary"
+              disabled={!draft.trim()}
+              onClick={() => {
+                if (item.eventId != null) common.handlers.editChat(item.eventId, draft.trim());
+                setEditing(false);
+              }}
+            >
+              保存
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                setEditing(false);
+                setDraft(item.content);
+              }}
+            >
+              取消
+            </Button>
+          </Space>
+        </Flex>
+      ) : (
+        <div className="plugento-chat-bubble">{recalled ? '该消息已撤回' : renderMentionText(item.content)}</div>
+      )}
+      {!recalled && !editing && item.eventId != null && (canEdit || canRecall) && (
+        <div className="plugento-msg-actions">
+          {canEdit && (
+            <Button
+              size="small"
+              type="link"
+              onClick={() => {
+                setDraft(item.content);
+                setEditing(true);
+              }}
+            >
+              编辑
+            </Button>
+          )}
+          {canRecall && (
+            <Popconfirm
+              title="确认撤回这条消息？"
+              onConfirm={() => common.handlers.recallChat(item.eventId as number)}
+              disabled={common.actionsDisabled}
+            >
+              <Button size="small" type="link" danger disabled={common.actionsDisabled}>
+                撤回
+              </Button>
+            </Popconfirm>
+          )}
+        </div>
+      )}
+      {!recalled && !editing && (
+        <div className="plugento-msg-actions">
+          <ExtensionSlot slot="message.action" content={item.content} eventId={item.eventId} mine={mine} />
+        </div>
+      )}
     </div>
   );
 });
@@ -528,6 +619,9 @@ export type TimelineViewProps = {
   feedbackByRun?: Record<number, 'UP' | 'DOWN'>;
   onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
   onRegenerate?: () => void;
+  onEditChat?: (eventId: number, content: string) => void;
+  onRecallChat?: (eventId: number) => void;
+  canManageChat?: boolean;
   workMode?: WorkMode;
   currentUserId?: number | null;
 };
@@ -542,12 +636,15 @@ export function TimelineView({
   feedbackByRun,
   onFeedback,
   onRegenerate,
+  onEditChat,
+  onRecallChat,
+  canManageChat = false,
   workMode = 'office',
   currentUserId,
 }: TimelineViewProps) {
   // 回调经 ref 读取最新值，行组件的 props 才能保持稳定（长会话流式时历史行不重渲染）
-  const liveHandlers = useRef({ onRewind, onFork, onOpenCitation, onFeedback, onRegenerate });
-  liveHandlers.current = { onRewind, onFork, onOpenCitation, onFeedback, onRegenerate };
+  const liveHandlers = useRef({ onRewind, onFork, onOpenCitation, onFeedback, onRegenerate, onEditChat, onRecallChat });
+  liveHandlers.current = { onRewind, onFork, onOpenCitation, onFeedback, onRegenerate, onEditChat, onRecallChat };
   const handlers = useMemo<RowHandlers>(
     () => ({
       rewind: (eventId) => liveHandlers.current.onRewind?.(eventId),
@@ -555,6 +652,8 @@ export function TimelineView({
       openCitation: (runId, rank) => liveHandlers.current.onOpenCitation?.(runId, rank),
       feedback: (runId, rating) => liveHandlers.current.onFeedback?.(runId, rating),
       regenerate: () => liveHandlers.current.onRegenerate?.(),
+      editChat: (eventId, content) => liveHandlers.current.onEditChat?.(eventId, content),
+      recallChat: (eventId) => liveHandlers.current.onRecallChat?.(eventId),
     }),
     [],
   );
@@ -571,9 +670,10 @@ export function TimelineView({
       canCite,
       canFeedback,
       canRegenerate,
+      canManageChat,
       handlers,
     }),
-    [actionsDisabled, canRewind, canFork, canCite, canFeedback, canRegenerate, handlers],
+    [actionsDisabled, canRewind, canFork, canCite, canFeedback, canRegenerate, canManageChat, handlers],
   );
   // 重新生成只针对最后一条用户提问：仅当最后一条助手消息位于最后一条用户消息之后才挂在助手消息上；
   // 最新一轮没有助手回复（如失败且无部分回答）时，挂在最后一条用户消息上，避免误挂到上一轮助手消息
@@ -612,7 +712,7 @@ export function TimelineView({
             );
             break;
           case 'chat':
-            row = <ChatRow item={item} currentUserId={currentUserId} />;
+            row = <ChatRow item={item} currentUserId={currentUserId} common={common} canManageChat={canManageChat} />;
             break;
           case 'assistant': {
             const citations = item.runId != null && citationsByRun ? citationsByRun[item.runId] : undefined;

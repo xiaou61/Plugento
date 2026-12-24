@@ -1,5 +1,7 @@
 import { api } from '@plugento/core';
 import type {
+  EvalCaseInput,
+  EvalResult,
   EmbeddingConfigForm,
   EmbeddingConfigView,
   EmbeddingTestResult,
@@ -7,8 +9,10 @@ import type {
   KnowledgeChunkView,
   KnowledgeDocumentView,
   KnowledgeSearchHit,
+  KnowledgeSourceView,
   MemoryForm,
   MemoryView,
+  SourceSyncResult,
 } from './types';
 
 const basePath = (key: string) => `/api/v1/admin/knowledge-bases/${encodeURIComponent(key)}`;
@@ -49,6 +53,21 @@ export const knowledgeApi = {
   },
   search(key: string, query: string): Promise<KnowledgeSearchHit[]> {
     return api.post<KnowledgeSearchHit[]>(`${basePath(key)}/search`, { query, topK: 5 });
+  },
+  evaluate(key: string, cases: EvalCaseInput[], topK = 5): Promise<EvalResult> {
+    return api.post<EvalResult>(`${basePath(key)}/evaluate`, { cases, topK });
+  },
+  listSources(key: string): Promise<KnowledgeSourceView[]> {
+    return api.get<KnowledgeSourceView[]>(`${basePath(key)}/sources`).then((list) => (Array.isArray(list) ? list : []));
+  },
+  createSource(key: string, name: string, config: string): Promise<KnowledgeSourceView> {
+    return api.post<KnowledgeSourceView>(`${basePath(key)}/sources`, { name, config });
+  },
+  deleteSource(key: string, id: number): Promise<void> {
+    return api.delete<void>(`${basePath(key)}/sources/${id}`);
+  },
+  syncSource(key: string, id: number): Promise<SourceSyncResult> {
+    return api.post<SourceSyncResult>(`${basePath(key)}/sources/${id}/sync`);
   },
   testEmbedding(): Promise<EmbeddingTestResult> {
     return api.post<EmbeddingTestResult>('/api/v1/admin/knowledge-embedding/test', {});

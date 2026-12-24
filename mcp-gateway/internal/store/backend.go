@@ -20,6 +20,9 @@ type Backend interface {
 	RecordServerError(id int64, message string, checkedAt *time.Time) error
 	DeleteServerByRef(ref string) error
 
+	GetOpenAPI(serverID int64) (OpenAPIConfig, error)
+	SaveOpenAPI(serverID int64, config OpenAPIConfig) error
+
 	GetWorkspaceCredentials(serverID, workspaceID int64) (WorkspaceCredentials, error)
 	UpsertWorkspaceCredentials(serverID, workspaceID int64, headersEnc, envEnc string) error
 	DeleteWorkspaceCredentials(serverID, workspaceID int64) error

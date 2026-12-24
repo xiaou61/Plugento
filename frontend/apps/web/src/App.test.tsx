@@ -140,6 +140,8 @@ vi.mock('@plugento/ui', async () => {
     Alert: make('Alert'),
     Avatar: make('Avatar'),
     Badge: make('Badge'),
+    BellOutlined: make('BellOutlined'),
+    DeleteOutlined: make('DeleteOutlined'),
     Bubble: make('Bubble'),
     Segmented: make('Segmented'),
     Button: make('Button'),
@@ -167,6 +169,7 @@ vi.mock('@plugento/ui', async () => {
     PaperClipOutlined: make('PaperClipOutlined'),
     PlusOutlined: make('PlusOutlined'),
     Popconfirm: make('Popconfirm'),
+    Popover: make('Popover'),
     RightOutlined: make('RightOutlined'),
     RobotOutlined: make('RobotOutlined'),
     Select: make('Select'),
@@ -661,6 +664,8 @@ describe('App Chat mode、提及与会话 SSE', () => {
 
     render(<App />);
     await screen.findByText('开始一次 Agent 任务');
+    // 等待会话深链加载完成（会话 ID 就绪后头部才出现「分享」），避免发送目标写入竞态
+    await screen.findByText('分享');
     fireEvent.click(screen.getByText('对成员'));
     expect(window.localStorage.getItem('plugento.chatTarget.1.1')).toBe('member');
 

@@ -6,7 +6,7 @@
 ## 1. 通用约定
 
 - **认证**：除公开端点（`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/sso/**`、`GET/POST /api/v1/channels/wecom/{channelKey}/callback`、`GET /api/v1/agent-icons/{fileName}`、`POST /v1/traces`、`POST /api/v1/triggers/webhook/{token}`）外，均需有效的 HttpOnly Cookie 会话 `plugento_session`（服务端 `auth_sessions` 哈希校验；可选兼容 Bearer 同一不透明会话令牌，非 JWT）。非 GET/HEAD 的 `/api/v1/**` 写请求校验 `Origin`/`Referer` 同源或 `Sec-Fetch-Site`（允许 `same-origin`/`none` 及 `plugento.web.allowed-origins` 开发源），跨站返回 403。
-- **管理员路径**：`/api/v1/extensions/**`、`/api/v1/slots/**`、`/api/v1/llm-profiles/**`、`/api/v1/agent-profiles/**`、`/api/v1/members/**`（注意 `GET /api/v1/member-directory` **不在**此列，普通成员可用）、`/api/v1/admin/**`；非 ADMIN 返回 403。
+- **管理员路径**：`/api/v1/extensions/**`、`/api/v1/slots/**`、`/api/v1/llm-profiles/**`、`/api/v1/agent-profiles/**`、`/api/v1/members/**`（注意 `GET /api/v1/member-directory` **不在**此列，普通成员可用）、`/api/v1/admin/**`、`/api/v1/acl/**`（rc.3 通用 ACL 管理，Admin 恒放行）；非 ADMIN 返回 403。
 - **会话成员权限（rc.3，ADR-0034）**：会话与 Run 相关接口从「仅所有者」改为按会话角色（`OWNER`/`EDITOR`/`PARTICIPANT`/`VIEWER`，下表「权限」列注明最低要求）；**非会话成员（含未被分享的 `ADMIN`）一律返回 404**（`会话不存在` / `Run 不存在` / `文件不存在`，不泄露存在性）；**已是成员但角色不足返回 403**（`AccessDeniedException`）。确认/取消额外允许 `Participant` 操作 `runs.initiator_user_id == 当前用户` 的本人 Run。
 - **统一分页**：查询参数 `page`（默认 1）、`size`（默认 10，最大 100）；响应：
   ```json
@@ -55,7 +55,19 @@
 | DELETE | `/api/v1/runs/{runId}/feedback` | 会话角色：Viewer+ | 204；清除当前用户对该 Run 的反馈；审计 `run.feedback.clear` |
 | GET | `/api/v1/runs/{runId}/events?afterSeq=` | 会话角色：Viewer+ | SSE 事件流（rc.3 从「仅所有者」放宽为会话成员均可订阅 token/工具/确认流；非成员 404） |
 | POST | `/api/v1/files` | 登录 | multipart `file` 上传；审计 `file.upload`；返回 `FileView` |
-| GET | `/api/v1/files/{fileId}/content` | 登录（按文件所属会话鉴权） | 下载文件内容：文件 `session_id` 非空时要求当前用户为该会话成员（任意角色，非成员 404 `文件不存在`）；`session_id` 为空（未绑定会话上传件）时保持同工作区可下载。审计不新增 |
+| GET | `/api/v1/files/{fileId}/content` | 登录（按文件所属会话鉴权） | 下载文件内容：文件 `session_id` 非空时要求当前用户为该会话成员（任意角色，非成员 404 `文件不存在`，跨工作区成员同样放行）；`session_id` 为空（未绑定会话上传件）时保持同工作区可下载。审计不新增 |
+| PATCH | `/api/v1/sessions/{sessionId}/chat-messages/{eventId}` | 发送人本人（Participant+） | `{content}` 编辑自己的聊天消息：仅原地更新 `CHAT_MESSAGE` 事件 payload（`editedAt`/`content`），已撤回或非本人 400/403，非法/空内容 400；返回更新后的 `SessionEventView` 并经会话 SSE 广播更新；不写审计 |
+| DELETE | `/api/v1/sessions/{sessionId}/chat-messages/{eventId}` | 发送人本人或 Editor+ | 撤回聊天消息：payload 写 `recalled:true`、`recalledBy`、`recalledAt`，`content` 置「已撤回消息」；已撤回重复撤回幂等/400；返回更新后的 `SessionEventView` 并广播；不写审计 |
+| POST | `/api/v1/sessions/{sessionId}/share-links` | 会话角色：Owner | `{expiresInHours?}`（1~8760，默认 24）→ `CreateShareLinkResult{link:{id,tokenPrefix,expiresAt,createdAt}, token, path:"/share/{token}"}`；token 32 随机字节 Base64url 明文只返回一次、库内只存 SHA-256；审计 `session.share-link.create` |
+| GET | `/api/v1/sessions/{sessionId}/share-links` | 会话角色：Owner | 返回 `SessionShareLinkView[]`（仅前缀与到期时间） |
+| DELETE | `/api/v1/sessions/{sessionId}/share-links/{linkId}` | 会话角色：Owner | 204；撤销链接；审计 `session.share-link.revoke` |
+| GET | `/api/v1/public/shares/{token}` | 公开（免登录） | 只读会话视图 `PublicSharedSession{title,createdAt,updatedAt,messages[],events[]}`（不含成员/归属/内部配置）；无效/撤销/过期统一 404 |
+| GET | `/api/v1/notifications?page=&size=` | 登录 | 当前用户站内通知分页 `PageResult<NotificationView{id,type,title,content,sessionId,eventId,actorId,read,createdAt}>` |
+| GET | `/api/v1/notifications/unread-count` | 登录 | `{count}` 未读数 |
+| POST | `/api/v1/notifications/{id}/read` | 登录（本人通知） | 204 标记已读（纯展示，不写审计） |
+| POST | `/api/v1/notifications/read-all` | 登录 | 204 全部已读 |
+| GET | `/api/v1/sessions/{sessionId}/widgets` | 会话角色：Viewer+ | 会话交互产物列表 `HtmlWidgetView{id,sessionId,runId,name,version,createdAt}[]` |
+| GET | `/api/v1/widgets/{widgetId}/render` | 会话角色：Viewer+ | `text/html` 渲染沙箱产物；响应头 `Content-Security-Policy: sandbox allow-scripts allow-forms; default-src 'none'; ... connect-src 'none'; ...`、`nosniff`、`no-store`（ADR-0039） |
 
 ## 4. 管理端接口
 
@@ -97,7 +109,7 @@
 | GET | `/api/v1/admin/skills/templates` | 5 个技能模板及 installed 状态 |
 | POST | `/api/v1/admin/skills/templates/{key}/install` | 安装技能模板；审计 `skill.create` |
 | POST/PATCH/DELETE | `/api/v1/admin/skills`（`/{id}`） | 自定义技能 CRUD；审计 `skill.create/update/delete` |
-| GET | `/api/v1/member-directory?q=` | 登录 | 本工作区成员目录（rc.3）：`[{id, displayName}]`（只含 `ACTIVE` 成员，按 `displayName`/`username` 模糊匹配，最多返回 20 条，`q` 为空取前 20）；供分享弹窗与 `@` 选人。**注意路径不是 `/members/**`**，避免被 `AuthFilter` ADMIN 规则拦截；不返回 username/password/role |
+| GET | `/api/v1/member-directory?q=&scope=` | 登录 | 成员目录（rc.3）：`[{id, displayName}]`（只含 `ACTIVE` 成员，按 `displayName`/`username` 模糊匹配，最多返回 20 条，`q` 为空取前 20）；`scope` 默认本工作区，`scope=all` 跨工作区全量目录（供跨工作区邀请）。供分享弹窗与 `@` 选人。**注意路径不是 `/members/**`**，避免被 `AuthFilter` ADMIN 规则拦截；不返回 username/password/role |
 | GET | `/api/v1/sessions/{sessionId}/members` | 会话角色：Viewer+ | 会话成员视图 `{owner:{userId,displayName}, members:[{userId,displayName,role,invitedBy,createdAt}], myRole}`；非成员 404 |
 | POST | `/api/v1/sessions/{sessionId}/members` | 会话角色：Owner | 分享/添加成员 `{userId, role}` → `SessionMembersView`（`role` ∈ `EDITOR`/`PARTICIPANT`/`VIEWER`，不能授 `OWNER`；目标用户必须是当前工作区 `ACTIVE` 成员；若已存在该成员则按改角色处理记 `session.member.update`，否则新增）：写 `session_members` + `AuditChanges` before/after；新增审计 `session.member.add` |
 | PATCH | `/api/v1/sessions/{sessionId}/members/{userId}` | 会话角色：Owner | 改成员角色 `{role}`（`EDITOR`/`PARTICIPANT`/`VIEWER`）→ `SessionMembersView`；目标不是该会话成员返回 404；审计 `session.member.update` |
@@ -107,6 +119,18 @@
 | GET | `/api/v1/members?page=&size=` | 成员分页 |
 | POST | `/api/v1/members` | `{username,password(≥8),displayName,role}`；审计 `member.create` |
 | DELETE | `/api/v1/members/{userId}` | 移除成员；审计 `member.delete` |
+
+### 4.2.1 知识库 Phase 3 与通用 ACL（rc.3，[ADR-0040](../adr/ADR-0040-knowledge-phase3.md) / [ADR-0037](../adr/ADR-0037-session-collaboration-enhancements.md)）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/evaluate` | ADMIN | `{cases:[{query,expectedDocumentName}], topK?}` → `EvalResult{total,top1Accuracy,recall,mrr,cases[]}`；审计 `knowledge.evaluate` |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/sources` | ADMIN | 文档源列表 `KnowledgeSourceView[]` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/sources` | ADMIN | `{name, config(JSON字符串)}` 登记文档源（`http-json`：`{"url":"..."}`）；审计 `knowledge.source.create` |
+| DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/sources/{id}` | ADMIN | 204 删除文档源；审计 `knowledge.source.delete` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/sources/{id}/sync` | ADMIN | 同步文档源 → `SourceSyncResult{synced,status,lastError}`；审计 `knowledge.source.sync` |
+| GET/POST | `/api/v1/acl/{resourceType}/{resourceId}` | ADMIN | 查询/授予 ACL 条目 `{subjectType(USER/ROLE), subjectId, permission, effect(ALLOW/DENY)}`；授予审计 `acl.grant` |
+| DELETE | `/api/v1/acl/{resourceType}/{resourceId}/{entryId}` | ADMIN | 删除 ACL 条目；审计 `acl.revoke` |
 
 ### 4.3 运行治理与日志
 
@@ -253,6 +277,13 @@ Plugento 管理端无感代理（`/api/v1/admin/mcp-gateway/**`）：`AuthFilter
 
 Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：`POST /api/v1/internal/mcp-gateway/artifacts`（`multipart/form-data`，字段 `workspaceId/sessionId/runId/toolCallId/serverRef/tool/name/contentType/file`，`Authorization: Bearer <PLUGENTO_MCP_GATEWAY_TOKEN>`；`AuthFilter` 放行该路径并排除 Cookie 会话）→ `{file, name}`。校验 Token、Run 归属（`workspaceId`，`sessionId` 需与 Run 一致）与大小上限 `plugento.mcp-gateway.max-artifact-mb`（默认 20MB，multipart 单文件上限 25MB），写入 `artifacts/gateway-<runId>/<uuid>__<name>` 暂存区，由 `ArtifactCollector` 登记 `files(ARTIFACT)` 后清理；审计 `mcp-gateway.artifact`。
 
+### 5.5 MCP 网关 OpenAPI 源（rc.3，[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）
+
+- `POST/PATCH /admin/api/servers` 支持 `transport=openapi`：`url` 为 OpenAPI JSON 文档地址（只收 JSON），`baseUrl` 可选覆盖调用根地址；`GET /admin/api/servers` 返回 `baseUrl` 与 `openapiOperations[]`。
+- `POST /admin/api/servers/{ref}/refresh` 拉取解析 OpenAPI 文档并缓存 operations（`name/method/path/description/readOnly/destructive/highRisk/enabled/hasBody/bodyParam/parameters/tool`），全部 `enabled=false`。
+- `GET /admin/api/servers/{ref}/tools` 返回 `{ref,transport,baseUrl,tools,operations,toolsFetchedAt,lastError,lastCheckedAt}`；`PUT /admin/api/servers/{ref}/tools {tools:[name...]}` 保存白名单并重算 Server 工具缓存（仅 openapi 源，其他源 400）。
+- 数据面 `POST /v1/mcp/tools/list` 只返回白名单内工具，`POST /v1/mcp/tools/call` 按 path/query/header/body 参数位置转发并复用凭据/OAuth/限流/熔断/日志链路。
+
 ## 6. OTLP 接入（对外）
 
 | 协议 | 路径/端口 | Content-Type | 鉴权 |
@@ -268,7 +299,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`agent.create`、`agent.delete`、`agent.icon.upload`、`agent.quota.user.delete`、`agent.quota.user.update`、`agent.update`、`auth.login`、`auth.login.failed`、`auth.logout`、`auth.sso.login`、`auth.sso.login.failed`、`channel.wecom.confirm`、`channel.wecom.inbound`、`extension.config.update`、`extension.install`、`extension.rollback`、`extension.runtime-isolation`、`extension.uninstall`、`extension.update`、`external.create`、`external.delete`、`external.install`、`external.update`、`file.upload`、`gateway.config`、`knowledge.create`、`knowledge.delete`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.document.upload`、`knowledge.embedding.test`、`knowledge.embedding.update`、`knowledge.update`、`llm.create`、`llm.delete`、`llm.models.fetch`、`llm.update`、`mcp-gateway.artifact`、`mcp-gateway.config`、`member.create`、`member.delete`、`memory.create`、`memory.delete`、`memory.summary.refresh`、`run.cancel`、`run.confirm`、`run.feedback`、`run.feedback.clear`、`run.regenerate`、`run.start`、`scheduled-task.create`、`scheduled-task.delete`、`scheduled-task.update`、`session.compact`、`session.context.reset`、`session.create`、`session.delete`、`session.fork`、`session.member.add`、`session.member.remove`、`session.member.update`、`session.rewind`、`settings.update`、`skill.create`、`skill.delete`、`skill.update`、`slot.bind`、`sso.create`、`sso.delete`、`sso.update`、`webhook-trigger.create`、`webhook-trigger.delete`、`webhook-trigger.fire`、`webhook-trigger.update`、`wecom-channel.create`、`wecom-channel.delete`、`wecom-channel.update`。
+`agent.create`、`agent.delete`、`agent.icon.upload`、`agent.quota.user.delete`、`agent.quota.user.update`、`agent.update`、`auth.login`、`auth.login.failed`、`auth.logout`、`auth.sso.login`、`auth.sso.login.failed`、`channel.wecom.confirm`、`channel.wecom.inbound`、`extension.config.update`、`extension.install`、`extension.rollback`、`extension.runtime-isolation`、`extension.uninstall`、`extension.update`、`external.create`、`external.delete`、`external.install`、`external.update`、`file.upload`、`gateway.config`、`knowledge.create`、`knowledge.delete`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.document.upload`、`knowledge.embedding.test`、`knowledge.evaluate`、`knowledge.source.create`、`knowledge.source.delete`、`knowledge.source.sync`、`knowledge.embedding.update`、`knowledge.update`、`llm.create`、`llm.delete`、`llm.models.fetch`、`llm.update`、`mcp-gateway.artifact`、`mcp-gateway.config`、`member.create`、`member.delete`、`memory.create`、`memory.delete`、`memory.summary.refresh`、`acl.grant`、`acl.revoke`、`run.cancel`、`run.confirm`、`run.feedback`、`run.feedback.clear`、`run.regenerate`、`run.start`、`scheduled-task.create`、`scheduled-task.delete`、`scheduled-task.update`、`session.compact`、`session.context.reset`、`session.create`、`session.delete`、`session.fork`、`session.member.add`、`session.member.remove`、`session.member.update`、`session.rewind`、`session.share-link.create`、`session.share-link.revoke`、`settings.update`、`skill.create`、`skill.delete`、`skill.update`、`slot.bind`、`sso.create`、`sso.delete`、`sso.update`、`webhook-trigger.create`、`webhook-trigger.delete`、`webhook-trigger.fire`、`webhook-trigger.update`、`wecom-channel.create`、`wecom-channel.delete`、`wecom-channel.update`。
 
 ## 8. 错误与审计注意点
 

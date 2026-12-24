@@ -53,8 +53,15 @@ func (g *Gateway) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "refresh" && r.Method == http.MethodPost:
 		g.adminRefreshServer(w, r, parts[1])
-	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "tools" && r.Method == http.MethodGet:
-		g.adminServerTools(w, r, parts[1])
+	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "tools":
+		switch r.Method {
+		case http.MethodGet:
+			g.adminServerTools(w, r, parts[1])
+		case http.MethodPut:
+			g.adminSetOpenAPITools(w, r, parts[1])
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
 	case len(parts) == 4 && parts[0] == "servers" && parts[2] == "tools" && parts[3] == "call" && r.Method == http.MethodPost:
 		g.adminCallTool(w, r, parts[1])
 	case len(parts) == 3 && parts[0] == "servers" && parts[2] == "oauth":
@@ -239,8 +246,14 @@ func (g *Gateway) adminRefreshServer(w http.ResponseWriter, r *http.Request, ref
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if _, err := g.fetchTools(r.Context(), server, 0); err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+	var refreshErr error
+	if server.Transport == domain.TransportOpenAPI {
+		_, refreshErr = g.refreshOpenAPI(r.Context(), server)
+	} else {
+		_, refreshErr = g.fetchTools(r.Context(), server, 0)
+	}
+	if refreshErr != nil {
+		writeError(w, http.StatusBadGateway, refreshErr.Error())
 		return
 	}
 	updated, err := g.store.GetServerByRef(ref)
@@ -261,6 +274,29 @@ func (g *Gateway) adminServerTools(w http.ResponseWriter, r *http.Request, ref s
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if server.Transport == domain.TransportOpenAPI {
+		cfg, cfgErr := g.store.GetOpenAPI(server.ID)
+		if cfgErr != nil {
+			writeError(w, http.StatusInternalServerError, cfgErr.Error())
+			return
+		}
+		var fetchedAt *time.Time
+		if !cfg.UpdatedAt.IsZero() {
+			value := cfg.UpdatedAt
+			fetchedAt = &value
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ref":            server.Ref,
+			"transport":      server.Transport,
+			"baseUrl":        cfg.BaseURL,
+			"tools":          enabledOpenAPITools(cfg),
+			"operations":     cfg.Operations,
+			"toolsFetchedAt": fetchedAt,
+			"lastError":      server.LastError,
+			"lastCheckedAt":  server.LastCheckedAt,
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ref":            server.Ref,
 		"tools":          server.Tools,
@@ -268,6 +304,59 @@ func (g *Gateway) adminServerTools(w http.ResponseWriter, r *http.Request, ref s
 		"lastError":      server.LastError,
 		"lastCheckedAt":  server.LastCheckedAt,
 	})
+}
+
+type openAPIToolsInput struct {
+	Tools []string `json:"tools"`
+}
+
+// adminSetOpenAPITools 更新 OpenAPI 源的暴露白名单（默认全部不暴露；写入后数据面 tools/list 仅返回勾选的工具）。
+func (g *Gateway) adminSetOpenAPITools(w http.ResponseWriter, r *http.Request, ref string) {
+	server, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+ref)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if server.Transport != domain.TransportOpenAPI {
+		writeError(w, http.StatusBadRequest, "仅 OpenAPI 源支持工具白名单设置")
+		return
+	}
+	var input openAPIToolsInput
+	if err := decodeBody(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误："+err.Error())
+		return
+	}
+	enabled := map[string]bool{}
+	for _, name := range input.Tools {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			enabled[trimmed] = true
+		}
+	}
+	cfg, err := g.store.GetOpenAPI(server.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for i := range cfg.Operations {
+		cfg.Operations[i].Enabled = enabled[cfg.Operations[i].Name]
+	}
+	now := time.Now()
+	cfg.UpdatedAt = now
+	if err := g.store.SaveOpenAPI(server.ID, cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = g.store.SetServerTools(server.ID, enabledOpenAPITools(cfg), "", &now)
+	updated, err := g.store.GetServerByRef(ref)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, g.viewOf(updated))
 }
 
 type adminToolCallInput struct {
@@ -611,6 +700,9 @@ func parsePositiveInt(raw string, fallback int) int {
 }
 
 func (g *Gateway) fetchTools(ctx context.Context, server domain.Server, workspaceID int64) ([]domain.Tool, error) {
+	if server.Transport == domain.TransportOpenAPI {
+		return g.openAPITools(ctx, server)
+	}
 	mc, err := g.clientFor(server, workspaceID)
 	if err != nil {
 		now := time.Now()

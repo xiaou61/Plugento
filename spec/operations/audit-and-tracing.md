@@ -36,6 +36,7 @@ HTTP 请求
 - 审计动作共 **77 个**（含认证、业务与管理端，完整清单见 [api/api.md §7](../api/api.md#7-审计动作清单)）；rc.3 新增 `session.member.add`（添加会话成员）、`session.member.update`（修改会话成员角色）、`session.member.remove`（移除会话成员），`targetType="session"`、`changes_json` 记录 `{userId, role}` 前后值；`CHAT_MESSAGE` 人类聊天为纯展示写入不记审计；`run.confirm` / `run.cancel` / `run.start` / `run.regenerate` 的 `actor` 为实际操作登录人。
 - 知识检索与记忆注入通过 Trace 事件 `context.augmented`（augmenter=knowledge/memory，含命中数、chunkIds、memories 数与 hasSummary；rc.3 起 `ContextRequest.userId` 为 Run 发起人，个人记忆按发起人隔离）记录；上下文预算分配通过 Trace 事件 `context.budget`（contextWindow、inputBudgetTokens、fixedTokens、historyTokens、historyMessagesKept/Dropped；**rc.3 新增** `toolsSchemaTokens`（当前下发工具 schema 估算 token）、`toolsTotalAvailable`（当前 Agent 可用工具总数）、`toolsPinnedCount`（初始常驻 + 已按需展开工具数）、`toolsDisclosureMode`（`full`/`progressive`））记录，用于观察工具 schema token 占比与渐进披露效果；`memory_save` 工具调用写 `memory.create` 审计，`knowledge_search` 只读不写审计、引用写入 `run_knowledge_citations`。完整清单见 [api/api.md](../api/api.md#7-审计动作清单)。
 - `run.start` / `run.regenerate` 通过请求属性 `plugento.audit.targetId` 回填 `runId`，使运行记录与操作日志可以互链。
+- rc.3 审计动作：`session.share-link.create` / `session.share-link.revoke`（公开分享链接，targetId=sessionId）、`acl.grant` / `acl.revoke`（通用 ACL）、`knowledge.evaluate` / `knowledge.source.create` / `knowledge.source.delete` / `knowledge.source.sync`（知识库 Phase 3）；聊天消息发送/编辑/撤回与通知已读是纯展示写入，不写审计；`html_widget` 产物仅记 Run 步骤（`html_widgets` 版本落业务库），`GET /api/v1/widgets/{id}/render` 仅返回 strict CSP 的静态 HTML。
 - 登录失败时记录尝试的用户名（如有）、IP、UA 与失败原因；密码绝不出现在 `requestJson`/`changesJson`。
 
 ### 2. 查询与展示

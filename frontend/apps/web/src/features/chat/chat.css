@@ -288,3 +288,17 @@
   color: #1d4ed8;
   font-weight: 500;
 }
+
+.plugento-chat-row.is-recalled .plugento-chat-bubble {
+  color: #94a3b8;
+  font-style: italic;
+  background: #f8fafc;
+}
+
+.plugento-widget-frame {
+  width: 100%;
+  min-height: 220px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}

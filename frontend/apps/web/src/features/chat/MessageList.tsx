@@ -59,6 +59,9 @@ export function MessageList({
   feedbackByRun,
   onFeedback,
   onRegenerate,
+  onEditChat,
+  onRecallChat,
+  canManageChat,
   currentUserId,
 }: {
   messages: Message[];
@@ -88,6 +91,10 @@ export function MessageList({
   feedbackByRun: Record<number, 'UP' | 'DOWN'>;
   onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
   onRegenerate?: () => void;
+  onEditChat?: (eventId: number, content: string) => void;
+  onRecallChat?: (eventId: number) => void;
+  /** Editor+ 可撤回他人聊天消息 */
+  canManageChat?: boolean;
   /** 当前登录用户（聊天消息左右/头像样式与发送人标识用） */
   currentUserId?: number | null;
 }) {
@@ -197,6 +204,9 @@ export function MessageList({
               feedbackByRun={feedbackByRun}
               onFeedback={onFeedback}
               onRegenerate={onRegenerate}
+              onEditChat={onEditChat}
+              onRecallChat={onRecallChat}
+              canManageChat={canManageChat}
               workMode={workMode}
               currentUserId={currentUserId}
             />

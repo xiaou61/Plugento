@@ -1,13 +1,17 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
+import io.github.xiaou61.plugento.common.util.Digests;
 import io.github.xiaou61.plugento.common.util.Errors;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.common.util.Texts;
 import io.github.xiaou61.plugento.common.util.TokenEstimates;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
+import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
+import io.github.xiaou61.plugento.kernel.api.chat.CreateShareLinkResult;
+import io.github.xiaou61.plugento.kernel.api.chat.PublicSharedSession;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.QuotaExceededException;
@@ -21,12 +25,14 @@ import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionMemberResult;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionMemberView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionMembersView;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionShareLinkView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionView;
 import io.github.xiaou61.plugento.kernel.api.chat.SkillView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.notification.NotificationApi;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.context.ContextProvider;
@@ -47,6 +53,7 @@ import io.github.xiaou61.plugento.kernel.api.telemetry.TelemetryExporter;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolGateway;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
+import io.github.xiaou61.plugento.kernel.cluster.ClusterLock;
 import io.github.xiaou61.plugento.kernel.event.SessionEventHub;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
@@ -68,6 +75,8 @@ import io.github.xiaou61.plugento.kernel.persistence.SessionEventRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMemberMapper;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMemberRow;
+import io.github.xiaou61.plugento.kernel.persistence.SessionShareLinkMapper;
+import io.github.xiaou61.plugento.kernel.persistence.SessionShareLinkRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionRow;
 import io.github.xiaou61.plugento.kernel.persistence.SkillMapper;
 import io.github.xiaou61.plugento.kernel.persistence.SkillRow;
@@ -78,6 +87,7 @@ import io.github.xiaou61.plugento.kernel.tool.ToolDisclosureRegistry;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
 import io.github.xiaou61.plugento.kernel.trace.TraceIds;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -85,6 +95,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -114,6 +125,8 @@ public class ChatService implements ChatApi {
     /** 人类聊天消息单条上限与未读注入条数上限（ADR-0034）。 */
     private static final int MAX_CHAT_MESSAGE_CHARS = 4000;
     private static final int MAX_UNREAD_CHAT = 100;
+    private static final int MAX_SHARE_LINK_HOURS = 24 * 365;
+    private static final SecureRandom SHARE_RANDOM = new SecureRandom();
     /** 技能大纲解析 Markdown 二级标题（## 标题）用。 */
     private static final Pattern SKILL_H2 = Pattern.compile("^##\\s+(.+?)\\s*$");
 
@@ -161,6 +174,10 @@ public class ChatService implements ChatApi {
     private final SessionEventHub sessionEventHub;
     private final PlatformSettingsApi settingsApi;
     private final ToolDisclosureRegistry toolDisclosureRegistry;
+    private final NotificationApi notificationApi;
+    private final AclApi aclApi;
+    private final SessionShareLinkMapper shareLinkMapper;
+    private final ClusterLock clusterLock;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -192,13 +209,21 @@ public class ChatService implements ChatApi {
             SessionMemberMapper sessionMemberMapper,
             SessionEventHub sessionEventHub,
             PlatformSettingsApi settingsApi,
-            ToolDisclosureRegistry toolDisclosureRegistry) {
+            ToolDisclosureRegistry toolDisclosureRegistry,
+            NotificationApi notificationApi,
+            AclApi aclApi,
+            SessionShareLinkMapper shareLinkMapper,
+            ClusterLock clusterLock) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
         this.sessionEventHub = sessionEventHub;
         this.settingsApi = settingsApi;
         this.toolDisclosureRegistry = toolDisclosureRegistry;
+        this.notificationApi = notificationApi;
+        this.aclApi = aclApi;
+        this.shareLinkMapper = shareLinkMapper;
+        this.clusterLock = clusterLock;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -234,6 +259,9 @@ public class ChatService implements ChatApi {
                     .orElseThrow(() -> new NotFoundException("Agent 不存在"));
             if (agent.enabled != null && !agent.enabled) {
                 throw new IllegalArgumentException("Agent 已停用");
+            }
+            if (!aclApi.isAllowed(workspaceId, "agent", agent.id, userId, null, "USE")) {
+                throw new AccessDeniedException("当前用户无权使用该 Agent");
             }
         } else {
             agent = agentProfileMapper.findDefaultByWorkspace(workspaceId).orElse(null);
@@ -305,6 +333,7 @@ public class ChatService implements ChatApi {
     @Override
     public void deleteSession(long workspaceId, long userId, long sessionId) {
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.OWNER).session();
+        workspaceId = session.workspaceId;
         Instant now = Instant.now();
         for (RunRow run : runMapper.listOpenBySession(sessionId)) {
             ActiveRun active = activeRuns.remove(run.id);
@@ -340,6 +369,7 @@ public class ChatService implements ChatApi {
     @Override
     public SessionDetail resetContext(long workspaceId, long userId, long sessionId) {
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR).session();
+        workspaceId = session.workspaceId;
         requireIdle(sessionId);
         Instant now = Instant.now();
         long maxMessageId = messageMapper.maxIdBySession(sessionId);
@@ -358,6 +388,7 @@ public class ChatService implements ChatApi {
     @Override
     public SessionDetail compactSession(long workspaceId, long userId, long sessionId) {
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR).session();
+        workspaceId = session.workspaceId;
         requireIdle(sessionId);
         String transcript = currentContextTranscript(sessionId);
         if (transcript.isBlank()) {
@@ -389,6 +420,7 @@ public class ChatService implements ChatApi {
     @Override
     public SessionDetail rewindSession(long workspaceId, long userId, long sessionId, long throughEventId) {
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR).session();
+        workspaceId = session.workspaceId;
         requireIdle(sessionId);
         sessionEventMapper.findByIdAndSession(throughEventId, sessionId)
                 .orElseThrow(() -> new IllegalArgumentException("事件不存在或不属于当前会话"));
@@ -543,7 +575,9 @@ public class ChatService implements ChatApi {
             throw new IllegalArgumentException("消息内容不能为空");
         }
         List<Map<String, Object>> mentionPayload = normalizeMentions(mentions);
+        String startSenderName = sessionMapper.findUserDisplayName(userId);
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.PARTICIPANT).session();
+        workspaceId = session.workspaceId;
         AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, session);
         String agentKind = agentProfile == null ? "NATIVE"
                 : AgentProfileService.normalizeRuntimeKind(agentProfile.runtimeKind);
@@ -568,6 +602,7 @@ public class ChatService implements ChatApi {
         run.initiatorUserId = userId;
         run.startedAt = now;
         synchronized (sessionLock(sessionId)) {
+            try (ClusterLock.Lease ignored = clusterLock.acquire(sessionId)) {
             boolean startNow = runMapper.findOpenBySession(sessionId).isEmpty();
             run.status = startNow ? "PENDING" : "QUEUED";
             runMapper.insert(run);
@@ -580,14 +615,16 @@ public class ChatService implements ChatApi {
             Map<String, Object> queuedPayload = new LinkedHashMap<>();
             queuedPayload.put("content", content);
             queuedPayload.put("senderId", userId);
-            queuedPayload.put("senderName", sessionMapper.findUserDisplayName(userId));
+            queuedPayload.put("senderName", startSenderName);
             if (!mentionPayload.isEmpty()) {
                 queuedPayload.put("mentions", mentionPayload);
             }
-            appendEvent(sessionId, run.id, 0, "QUEUED_MESSAGE", queuedPayload, now);
+            SessionEventRow queuedRow = appendEvent(sessionId, run.id, 0, "QUEUED_MESSAGE", queuedPayload, now);
+            notifyMentions(mentions, userId, startSenderName, sessionId, queuedRow.id, content);
             sessionMapper.touch(sessionId, now);
             if (startNow) {
                 executeRun(workspaceId, session, run, agentProfile);
+            }
             }
         }
         return toView(runMapper.findById(run.id).orElse(run));
@@ -596,7 +633,9 @@ public class ChatService implements ChatApi {
     @Override
     public RunView regenerateLast(long workspaceId, long userId, long sessionId) {
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR).session();
+        workspaceId = session.workspaceId;
         synchronized (sessionLock(sessionId)) {
+            try (ClusterLock.Lease ignored = clusterLock.acquire(sessionId)) {
             if (runMapper.findOpenBySession(sessionId).isPresent()) {
                 throw new IllegalArgumentException("会话正在运行或排队中，请先等待完成或取消");
             }
@@ -657,6 +696,7 @@ public class ChatService implements ChatApi {
             sessionMapper.touch(sessionId, now);
             executeRun(workspaceId, freshSession, run, agentProfile, content);
             return toView(runMapper.findById(run.id).orElse(run));
+            }
         }
     }
 
@@ -939,6 +979,7 @@ public class ChatService implements ChatApi {
 
     private void dispatchNextQueued(long sessionId) {
         synchronized (sessionLock(sessionId)) {
+            try (ClusterLock.Lease ignored = clusterLock.acquire(sessionId)) {
             if (runMapper.findRunningBySession(sessionId).isPresent()) {
                 return;
             }
@@ -959,6 +1000,7 @@ public class ChatService implements ChatApi {
                 return;
             }
             executeRun(session.workspaceId, session, next, agentProfile);
+            }
         }
     }
 
@@ -2024,8 +2066,8 @@ public class ChatService implements ChatApi {
         if (access.session().userId != null && access.session().userId == targetUserId) {
             throw new IllegalArgumentException("不能修改会话所有者的角色");
         }
-        if (sessionMemberMapper.findActiveMemberDisplayName(workspaceId, targetUserId) == null) {
-            throw new IllegalArgumentException("目标用户不是当前工作区的有效成员");
+        if (sessionMemberMapper.findActiveUserDisplayName(targetUserId) == null) {
+            throw new IllegalArgumentException("目标用户不是有效成员");
         }
         Instant now = Instant.now();
         SessionMemberRow existing = sessionMemberMapper.findBySessionAndUser(sessionId, targetUserId).orElse(null);
@@ -2040,6 +2082,10 @@ public class ChatService implements ChatApi {
             row.updatedAt = now;
             sessionMemberMapper.insert(row);
             AuditChanges.record(null, Map.of("userId", targetUserId, "role", normalized));
+            String inviterName = sessionMapper.findUserDisplayName(actorUserId);
+            notificationApi.notify(targetUserId, "session.shared",
+                    (inviterName == null || inviterName.isBlank() ? "有成员" : inviterName) + " 邀请你加入会话",
+                    access.session().title == null ? "" : access.session().title, sessionId, null, actorUserId);
         } else if (!normalized.equals(existing.role)) {
             sessionMemberMapper.updateRole(sessionId, targetUserId, normalized, now);
             AuditChanges.record(Map.of("userId", targetUserId, "role", existing.role),
@@ -2136,7 +2182,6 @@ public class ChatService implements ChatApi {
     private RunAccess requireRun(long workspaceId, long userId, long runId, RunOperation operation) {
         RunRow run = runMapper.findById(runId).orElseThrow(() -> new NotFoundException("Run 不存在"));
         SessionRow session = sessionMapper.findById(run.sessionId)
-                .filter(row -> row.workspaceId != null && row.workspaceId == workspaceId)
                 .orElseThrow(() -> new NotFoundException("Run 不存在"));
         SessionRole role = sessionAccess.roleOf(session, userId);
         if (role == null) {
@@ -2178,8 +2223,163 @@ public class ChatService implements ChatApi {
         payload.put("content", text);
         payload.put("mentions", normalizeMentions(mentions));
         SessionEventRow row = appendEvent(sessionId, null, 0, "CHAT_MESSAGE", payload, now);
+        notifyMentions(mentions, userId, senderName, sessionId, row.id, text);
         sessionMapper.touch(sessionId, now);
         return toEventView(row);
+    }
+
+    @Override
+    public SessionEventView editChatMessage(long workspaceId, long userId, long sessionId, long eventId,
+            String content) {
+        SessionAccess.Access access = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.PARTICIPANT);
+        String text = content == null ? "" : content.trim();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("消息内容不能为空");
+        }
+        if (text.length() > MAX_CHAT_MESSAGE_CHARS) {
+            throw new IllegalArgumentException("消息内容不能超过 " + MAX_CHAT_MESSAGE_CHARS + " 字符");
+        }
+        SessionEventRow row = requireChatEvent(sessionId, eventId);
+        Map<String, Object> payload = readPayload(row.payloadJson);
+        if (Boolean.TRUE.equals(payload.get("recalled"))) {
+            throw new IllegalArgumentException("已撤回的消息不能编辑");
+        }
+        long sender = payload.get("senderId") instanceof Number n ? n.longValue() : -1L;
+        if (sender != userId) {
+            throw new AccessDeniedException("只能编辑自己发送的消息");
+        }
+        payload.put("content", text);
+        payload.put("editedAt", Instant.now().toString());
+        row.payloadJson = Json.stringifyOrFallback(payload, "{}");
+        sessionEventMapper.updatePayload(row.id, row.payloadJson);
+        SessionEventView view = toEventView(row);
+        sessionEventHub.publishUpdate(sessionId, view);
+        return view;
+    }
+
+    @Override
+    public SessionEventView recallChatMessage(long workspaceId, long userId, long sessionId, long eventId) {
+        SessionAccess.Access access = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.PARTICIPANT);
+        SessionEventRow row = requireChatEvent(sessionId, eventId);
+        Map<String, Object> payload = readPayload(row.payloadJson);
+        if (Boolean.TRUE.equals(payload.get("recalled"))) {
+            return toEventView(row);
+        }
+        long sender = payload.get("senderId") instanceof Number n ? n.longValue() : -1L;
+        if (sender != userId && !access.role().atLeast(SessionRole.EDITOR)) {
+            throw new AccessDeniedException("只能撤回自己发送的消息");
+        }
+        Map<String, Object> recalled = new LinkedHashMap<>();
+        recalled.put("senderId", sender);
+        Object senderName = payload.get("senderName");
+        if (senderName != null) {
+            recalled.put("senderName", senderName);
+        }
+        recalled.put("content", "已撤回消息");
+        recalled.put("recalled", true);
+        recalled.put("recalledBy", userId);
+        recalled.put("recalledAt", Instant.now().toString());
+        row.payloadJson = Json.stringifyOrFallback(recalled, "{}");
+        sessionEventMapper.updatePayload(row.id, row.payloadJson);
+        SessionEventView view = toEventView(row);
+        sessionEventHub.publishUpdate(sessionId, view);
+        return view;
+    }
+
+    @Override
+    public CreateShareLinkResult createShareLink(long workspaceId, long userId, long sessionId,
+            Integer expiresInHours) {
+        SessionAccess.Access access = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.OWNER);
+        if (expiresInHours != null && (expiresInHours <= 0 || expiresInHours > MAX_SHARE_LINK_HOURS)) {
+            throw new IllegalArgumentException(
+                    "有效期需在 1~" + MAX_SHARE_LINK_HOURS + " 小时之间（留空表示永久有效）");
+        }
+        byte[] bytes = new byte[32];
+        SHARE_RANDOM.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        Instant now = Instant.now();
+        SessionShareLinkRow row = new SessionShareLinkRow();
+        row.workspaceId = access.session().workspaceId;
+        row.sessionId = sessionId;
+        row.tokenHash = Digests.sha256Hex(token);
+        row.tokenPrefix = token.substring(0, 8);
+        row.createdBy = userId;
+        row.expiresAt = expiresInHours == null ? null : now.plusSeconds(expiresInHours * 3600L);
+        row.createdAt = now;
+        shareLinkMapper.insert(row);
+        return new CreateShareLinkResult(
+                new SessionShareLinkView(row.id, row.tokenPrefix, row.expiresAt, row.createdAt), token,
+                "/share/" + token);
+    }
+
+    @Override
+    public List<SessionShareLinkView> listShareLinks(long workspaceId, long userId, long sessionId) {
+        sessionAccess.require(workspaceId, userId, sessionId, SessionRole.OWNER);
+        return shareLinkMapper.listActiveBySession(sessionId).stream()
+                .map(row -> new SessionShareLinkView(row.id, row.tokenPrefix, row.expiresAt, row.createdAt))
+                .toList();
+    }
+
+    @Override
+    public void revokeShareLink(long workspaceId, long userId, long sessionId, long linkId) {
+        sessionAccess.require(workspaceId, userId, sessionId, SessionRole.OWNER);
+        if (shareLinkMapper.revoke(linkId, sessionId, Instant.now()) == 0) {
+            throw new NotFoundException("分享链接不存在");
+        }
+    }
+
+    @Override
+    public PublicSharedSession getPublicSharedSession(String token) {
+        if (token == null || token.isBlank()) {
+            throw new NotFoundException("分享链接不存在或已失效");
+        }
+        SessionShareLinkRow link = shareLinkMapper.findByTokenHash(Digests.sha256Hex(token.trim())).orElse(null);
+        if (link == null || link.revokedAt != null
+                || (link.expiresAt != null && !link.expiresAt.isAfter(Instant.now()))) {
+            throw new NotFoundException("分享链接不存在或已失效");
+        }
+        SessionRow session = sessionMapper.findById(link.sessionId).orElse(null);
+        if (session == null) {
+            throw new NotFoundException("分享链接不存在或已失效");
+        }
+        List<PublicSharedSession.PublicMessage> messages = messageMapper.listBySession(session.id).stream()
+                .map(row -> new PublicSharedSession.PublicMessage(row.role, row.content == null ? "" : row.content,
+                        row.createdAt))
+                .toList();
+        List<SessionEventView> events = sessionEventMapper.listBySession(session.id).stream()
+                .map(this::toEventView)
+                .toList();
+        return new PublicSharedSession(session.title, session.createdAt, session.updatedAt, messages, events);
+    }
+
+    private SessionEventRow requireChatEvent(long sessionId, long eventId) {
+        SessionEventRow row = sessionEventMapper.findByIdAndSession(eventId, sessionId)
+                .orElseThrow(() -> new NotFoundException("消息不存在"));
+        if (!"CHAT_MESSAGE".equals(row.type)) {
+            throw new IllegalArgumentException("只能操作聊天消息");
+        }
+        return row;
+    }
+
+    /** @成员 通知（站内通知中心）：只对 mentions 中的 user 提及且非发送人本人写入。 */
+    private void notifyMentions(List<ChatMention> mentions, long actorUserId, String senderName, long sessionId,
+            Long eventId, String content) {
+        if (mentions == null || mentions.isEmpty()) {
+            return;
+        }
+        java.util.Set<Long> notified = new LinkedHashSet<>();
+        for (ChatMention mention : mentions) {
+            if (mention == null || !"user".equalsIgnoreCase(mention.type()) || mention.id() == null) {
+                continue;
+            }
+            long target = mention.id();
+            if (target <= 0L || target == actorUserId || !notified.add(target)) {
+                continue;
+            }
+            String title = (senderName == null || senderName.isBlank() ? "有成员" : senderName) + " 在会话中提到了你";
+            notificationApi.notify(target, "mention", title,
+                    Texts.truncate(content == null ? "" : content.trim(), 200), sessionId, eventId, actorUserId);
+        }
     }
 
     @Override

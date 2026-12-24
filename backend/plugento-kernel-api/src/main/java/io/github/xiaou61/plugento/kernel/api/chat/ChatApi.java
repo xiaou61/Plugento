@@ -49,6 +49,12 @@ public interface ChatApi {
     SessionEventView sendChatMessage(long workspaceId, long userId, long sessionId, String content,
             List<ChatMention> mentions);
 
+    /** 编辑自己发送的聊天消息（CHAT_MESSAGE，Participant+；广播更新帧，不写审计）。 */
+    SessionEventView editChatMessage(long workspaceId, long userId, long sessionId, long eventId, String content);
+
+    /** 撤回聊天消息（发送人本人或 Editor+）：payload 标记 recalled 并替换内容，广播更新帧，不写审计。 */
+    SessionEventView recallChatMessage(long workspaceId, long userId, long sessionId, long eventId);
+
     /**
      * 订阅会话级事件流（Viewer+）：在同一把会话锁内回放 {@code id > afterId} 的持久化事件并接入实时广播，
      * 帧类型见 {@link SessionStreamEvent}；被移除成员或会话删除时服务端发送 closed 帧。
@@ -107,4 +113,16 @@ public interface ChatApi {
 
     /** 移除成员（仅 Owner）：取消其未终态 Run 并清理排队消息。 */
     void removeSessionMember(long workspaceId, long actorUserId, long sessionId, long targetUserId);
+
+    /** 创建免登录公开分享链接（仅 Owner；expiresInHours 为空表示永久有效）。 */
+    CreateShareLinkResult createShareLink(long workspaceId, long userId, long sessionId, Integer expiresInHours);
+
+    /** 列出会话当前有效的公开分享链接（仅 Owner）。 */
+    List<SessionShareLinkView> listShareLinks(long workspaceId, long userId, long sessionId);
+
+    /** 撤销公开分享链接（仅 Owner）。 */
+    void revokeShareLink(long workspaceId, long userId, long sessionId, long linkId);
+
+    /** 免登录读取公开分享的只读会话视图；无效/撤销/过期统一 404。 */
+    PublicSharedSession getPublicSharedSession(String token);
 }

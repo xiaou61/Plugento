@@ -141,3 +141,63 @@ describe('TimelineView', () => {
     expect(onRegenerate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('聊天消息编辑与撤回（rc.3）', () => {
+  it('本人聊天消息可编辑并保存新内容', () => {
+    const onEditChat = vi.fn();
+    render(
+      <TimelineView
+        items={[{ kind: 'chat', key: 'chat-1', eventId: 5, senderId: 1, senderName: '我', content: '原文' }]}
+        currentUserId={1}
+        canManageChat={false}
+        onEditChat={onEditChat}
+        onRecallChat={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /编\s*辑/ }));
+    const textarea = screen.getByLabelText('编辑消息');
+    fireEvent.change(textarea, { target: { value: '新内容' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    expect(onEditChat).toHaveBeenCalledWith(5, '新内容');
+  });
+
+  it('已撤回消息显示撤回文案且不再出现编辑/撤回操作', () => {
+    render(
+      <TimelineView
+        items={[
+          {
+            kind: 'chat',
+            key: 'chat-2',
+            eventId: 6,
+            senderId: 1,
+            senderName: '我',
+            content: '已撤回消息',
+            recalled: true,
+          },
+        ]}
+        currentUserId={1}
+        canManageChat
+        onEditChat={vi.fn()}
+        onRecallChat={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('该消息已撤回')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /编\s*辑/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /撤\s*回/ })).toBeNull();
+  });
+
+  it('Editor 可撤回他人聊天消息', () => {
+    const onRecallChat = vi.fn();
+    render(
+      <TimelineView
+        items={[{ kind: 'chat', key: 'chat-3', eventId: 7, senderId: 2, senderName: '他人', content: '内容' }]}
+        currentUserId={1}
+        canManageChat
+        onEditChat={vi.fn()}
+        onRecallChat={onRecallChat}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /编\s*辑/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /撤\s*回/ })).toBeTruthy();
+  });
+});

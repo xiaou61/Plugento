@@ -80,6 +80,11 @@
 - 管理端按作用域分 2 组展示（Agent 运行能力 / 平台基础设施）；仅 `options > 1` 的槽位可点击切换，单实现槽位只读；分组见 [frontend/ux.md](../frontend/ux.md#52-页面清单)。
 - 约束：同一时刻每个工作区每槽位仅一个 active 实现；`SlotRegistry` 保存全局默认实现与工作区覆盖，未单独绑定的工作区回落默认实现。绑定写入 `capability_bindings` 并在事务提交后切换内存绑定；启动时 `SlotBindingLoader` 回读恢复，重启不丢失工作区绑定。`GET /api/v1/slots` 与 `PUT /api/v1/slots/{slot}/binding` 均按当前管理员工作区解析，不再影响其他工作区。
 
+### 6.1 内置模块工具扩展与前端扩展点（rc.3）
+
+- **模块内置工具扩展**：`ModuleToolProvider` 可声明内置工具（`ToolDescriptor(..., extensionId)`），出现在 NATIVE Run 工具集中；rc.3 新增 `html_widget`（扩展 id `builtin-html-widget`，只读，不要求插件授权，ADR-0039）与 `tool_search`/`tool_describe`/`skill_read`（渐进披露，ADR-0035）。
+- **前端扩展点 2.0**：`@plugento/plugin-ui` 导出 `ExtensionRegistry`、`extensionRegistry`、`registerExtension`、`ExtensionSlot` 与 `ExtensionSlotName`（`message.action` / `composer.toolbar` / `session.sidebar` / `run.detail.tab` / `settings.section` / `file.previewer`）；扩展项 `{id, slot, title?, order?, component}`，同插槽按 `order` 升序、重复 `id` 忽略；`ExtensionSlot` 只透传宿主显式 props。工作台内置「聊天消息复制」通过该接口注册（`builtin.chat-message.copy`）。远程插件代码注入插槽尚未开放（ADR-0041）。
+
 ## 7. SDK 与开发工具
 
 | SDK/目录 | 语言 | 用途 |
@@ -101,3 +106,5 @@
 - 子进程环境变量按白名单构造（`StdioMcpHost.applySafeEnvironment`，2026-12-21）：默认只继承上列运行时变量 + `PLUGENTO_ARTIFACT_DIR` + `PLUGENTO_CONFIG_*`，宿主其他变量不泄漏；`PLUGENTO_PLUGIN_ENV_PASSTHROUGH` 可显式追加透传名单。
 - 第三方扩展默认 `community` 信任等级：所有工具需用户确认。
 - 渐进披露不构成权限边界：`tool_search`/`tool_describe` 仅返回已授权工具的描述，`skill_read` 仅能读取当前 Agent 绑定或本 Run 指定的技能，三者均只读不执行业务操作；模型未经 describe 直接调用已授权工具名仍按原策略与确认规则处理。
+- 交互式 HTML 产物（`html_widget`）只能经 `/api/v1/widgets/{id}/render` 以严格 CSP + `sandbox` iframe（无 same-origin）渲染，前端只接受 `event.source === iframe.contentWindow` 的 `widget:message` 文本并追加到输入框，不自动发送；`builtin-html-widget` 产物按会话成员鉴权（ADR-0039）。
+- 前端扩展点组件在宿主内运行，必须只使用宿主传入的受控 props，不得直接读取全局 Cookie/存储或发起网络请求（ADR-0041）。

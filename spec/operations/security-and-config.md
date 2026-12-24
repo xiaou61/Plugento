@@ -103,6 +103,12 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认等待秒数默认值（超时按拒绝处理）；管理端「系统设置」`wecom.confirmTimeoutSeconds` 可覆盖 |
 | `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒，部署级） |
 | `PLUGENTO_KNOWLEDGE_ENABLED` | `false` | 知识库与记忆运行时开关 `features.knowledge` 的默认值（模块 Bean 常驻）；管理端「系统设置」可覆盖 |
+| `PLUGENTO_CLUSTER_REDIS_URL` 🔒 | 空 | rc.3 可选集群：非空启用会话事件 Redis Pub/Sub 广播与分布式会话锁（`ClusterEventBus`/`ClusterLock`，ADR-0038）；留空为单实例零依赖 |
+| `PLUGENTO_CLUSTER_CHANNEL` | `plugento:session-events` | 集群会话事件 Pub/Sub 频道名 |
+| `PLUGENTO_KNOWLEDGE_VECTOR_INDEX_URL` | 空 | rc.3 知识库 Phase 3：外部向量索引 HTTP 服务地址；留空使用 MySQL 内置向量检索（ADR-0040） |
+| `PLUGENTO_KNOWLEDGE_VECTOR_INDEX_API_KEY` 🔒 | 空 | 外部向量索引服务 API Key |
+| `PLUGENTO_KNOWLEDGE_OCR_URL` | 空 | rc.3 外部 OCR 服务地址；留空关闭图片/扫描件 OCR |
+| `PLUGENTO_KNOWLEDGE_OCR_API_KEY` 🔒 | 空 | 外部 OCR 服务 API Key |
 | `PLUGENTO_TOOLS_PROGRESSIVE` | `false` | rc.3 工具渐进披露 `tools.progressive` 的默认值（仅 NATIVE Run）；管理端「系统设置」可覆盖 |
 | `PLUGENTO_SKILLS_PROGRESSIVE` | `false` | rc.3 技能渐进披露 `skills.progressive` 的默认值（仅 NATIVE Run）；管理端「系统设置」可覆盖 |
 | `PLUGENTO_KNOWLEDGE_DIR` | `data/knowledge` | 知识文档原文件存储目录（部署级） |
@@ -114,7 +120,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 
 其他 Spring 配置：`plugento.auth.cookie-name/cookie-secure/session-idle-ttl/session-max-ttl`、`plugento.web.allowed-origins`（默认本机 5173/5174）。旧版 `refresh_tokens` 表与 JWT 配置已废弃（`PLUGENTO_AUTH_SECRET` 不再使用）。测试/本地 profile 额外加载 `db/devdata` 种子数据（`application-dev.yml`、`application-test.yml`），生产不加载。
 
-平台运行设置（管理端「系统设置」/ `workspace_settings`，优先于上述默认值）包括：功能开关 `features.knowledge`、`features.wecom-channel`、`features.code-sandbox`；知识库与记忆 `knowledge.topK`、`knowledge.maxContextHits`、`knowledge.chunkMaxChars`、`knowledge.chunkOverlap`、`knowledge.maxDocMB`、`memory.summaryThreshold`、`memory.keepRecent`、`memory.maxInjected`、`memory.autoSummarize`；触发与渠道 `webhook.rateLimitPerMin`、`wecom.confirmTimeoutSeconds`；rc.3 渐进披露 `tools.progressive`、`skills.progressive`、`tools.catalogMaxTokens`。完整范围与默认值见 [api/api.md](../api/api.md)。
+平台运行设置（管理端「系统设置」/ `workspace_settings`，优先于上述默认值）包括：功能开关 `features.knowledge`、`features.wecom-channel`、`features.code-sandbox`；知识库与记忆 `knowledge.topK`、`knowledge.maxContextHits`、`knowledge.chunkMaxChars`、`knowledge.chunkOverlap`、`knowledge.maxDocMB`、`memory.summaryThreshold`、`memory.keepRecent`、`memory.maxInjected`、`memory.autoSummarize`；触发与渠道 `webhook.rateLimitPerMin`、`wecom.confirmTimeoutSeconds`；rc.3 渐进披露 `tools.progressive`、`skills.progressive`、`tools.catalogMaxTokens`；知识库 Phase 3 `knowledge.queryRewrite`（默认 false）、`knowledge.rerank`（默认 false）。完整范围与默认值见 [api/api.md](../api/api.md)。
 
 ### 5.2 运行追踪
 
@@ -202,11 +208,13 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_MCP_GATEWAY_HEALTH_INTERVAL_SECONDS` | `60` | 后台健康探测间隔（刷新启用 Server 的工具清单与 `lastError`，参与熔断状态）；`0` 关闭 |
 | `PLUGENTO_MCP_GATEWAY_REDIS_URL` 🔒 | 空 | 非空启用 Redis 共享状态（多实例）：Server 配置/workspace 凭据/OAuth 配置/调用日志、实时事件 Pub/Sub、限流/熔断、OAuth 令牌缓存与 `activeCalls` 均存 Redis；留空为单实例本地 SQLite + 进程内状态 |
 | `PLUGENTO_MCP_GATEWAY_REDIS_PREFIX` | `mgw:` | Redis key 与 Pub/Sub 频道前缀（多套网关共用同一 Redis 时隔离） |
+| `PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOW_PRIVATE` | `false` | rc.3 OpenAPI 源 SSRF 防护：默认拒绝回环/私网/链路本地文档地址；设为 `true` 允许访问内网 OpenAPI 文档（仅可信环境） |
+| `PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOWED_HOSTS` | 空 | 逗号分隔的 OpenAPI 文档主机白名单（精确或子域匹配），用于放行特定内网/私有主机 |
 | `PLUGENTO_MCP_GATEWAY_ENABLED`（Plugento 后端） | `false` | 为 `true` 时注册 `McpGatewayAdminProxyController` 与 `mcp-gateway` 能力，管理端显示「MCP 网关」菜单 |
 | `PLUGENTO_MCP_GATEWAY_URL`（Plugento 后端） | `http://127.0.0.1:9100` | Plugento 后端访问内网 MCP 网关管理 API 的基地址 |
 | `PLUGENTO_MCP_GATEWAY_TOKEN`（Plugento 后端）🔒 | 空 | 与 Go 网关的 `PLUGENTO_MCP_GATEWAY_TOKEN` 保持一致；仅 Java 后端代理注入，不下发前端 |
 
-- 安全约束：`secretHeaders`/`secretEnv`/OAuth `clientSecret` 只以 `enc:v1:` 密文落库（SQLite 或 Redis，密钥只来自 `PLUGENTO_MCP_GATEWAY_SECRET_KEY`），接口只回显 key 名称；Redis 需启用认证并只允许内网访问；stdio 子进程使用独立工作目录 + 环境变量白名单（仅允许基础变量与声明项）；调用日志不保存完整请求/响应正文；数据面与管理 API 只应监听回环/内网并由 Plugento 后端注入内部 Token；回调只接受携带内部 Token 的请求。Redis 故障时限流/熔断按放行处理并记录日志，配置/日志读写报错，不静默回退本地 SQLite。
+- 安全约束：`secretHeaders`/`secretEnv`/OAuth `clientSecret` 只以 `enc:v1:` 密文落库（SQLite 或 Redis，密钥只来自 `PLUGENTO_MCP_GATEWAY_SECRET_KEY`），接口只回显 key 名称；Redis 需启用认证并只允许内网访问；stdio 子进程使用独立工作目录 + 环境变量白名单（仅允许基础变量与声明项）；调用日志不保存完整请求/响应正文；数据面与管理 API 只应监听回环/内网并由 Plugento 后端注入内部 Token；回调只接受携带内部 Token 的请求。Redis 故障时限流/熔断按放行处理并记录日志，配置/日志读写报错，不静默回退本地 SQLite。rc.3 OpenAPI 源：`url` 经 SSRF 校验（默认拒绝内网，ADR-0042），只接收 JSON 文档；默认全部 operation 不暴露，需管理员逐项勾选白名单；调用转发复用既有密钥加密与脱敏策略。公开分享链接只存 token SHA-256、幂等撤销、过期即 404；交互式 HTML 产物响应头强 CSP + `sandbox` iframe（无同源），反向代理不得剥离 `Content-Security-Policy` 头；通知/分享链接/ACL 管理接口的审计与脱敏沿用 `WebAuditSupport`。
 
 ### 5.6 测试专用
 

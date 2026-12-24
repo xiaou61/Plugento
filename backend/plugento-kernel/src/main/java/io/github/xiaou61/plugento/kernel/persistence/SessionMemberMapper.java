@@ -50,10 +50,7 @@ public interface SessionMemberMapper {
     @Delete("DELETE FROM session_members WHERE session_id = #{sessionId}")
     int deleteBySession(@Param("sessionId") long sessionId);
 
-    /** 目标用户是本工作区 ACTIVE 成员时返回显示名，否则返回 null。 */
-    @Select("""
-            SELECT u.display_name FROM memberships m JOIN users u ON u.id = m.user_id
-            WHERE m.workspace_id = #{workspaceId} AND m.user_id = #{userId} AND u.status = 'ACTIVE'
-            """)
-    String findActiveMemberDisplayName(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
+    /** 目标用户是 ACTIVE 用户时返回显示名，否则返回 null（跨工作区协作：允许分享给任意工作区的有效用户）。 */
+    @Select("SELECT display_name FROM users WHERE id = #{userId} AND status = 'ACTIVE'")
+    String findActiveUserDisplayName(@Param("userId") long userId);
 }

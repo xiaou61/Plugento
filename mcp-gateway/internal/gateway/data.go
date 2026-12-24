@@ -171,14 +171,18 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 	timeoutCtx, cancel := context.WithTimeout(r.Context(), g.requestTimeout(server))
 	defer cancel()
 	callCtx := mcp.WithUserContext(timeoutCtx, mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken})
-	mc, err := g.clientFor(server, req.WorkspaceID)
-	if err != nil {
-		fail(http.StatusOK, err.Error(), "工具执行失败："+err.Error())
-		return
+	var result mcp.CallResult
+	if server.Transport == domain.TransportOpenAPI {
+		result, err = g.callOpenAPI(callCtx, server, req.WorkspaceID, req.Tool, req.Arguments)
+	} else {
+		var mc *managedClient
+		mc, err = g.clientFor(server, req.WorkspaceID)
+		if err == nil {
+			mc.mu.Lock()
+			result, err = mc.client.CallTool(callCtx, req.Tool, req.Arguments)
+			mc.mu.Unlock()
+		}
 	}
-	mc.mu.Lock()
-	result, err := mc.client.CallTool(callCtx, req.Tool, req.Arguments)
-	mc.mu.Unlock()
 	if err != nil {
 		g.recordFailure(server.ID, err.Error())
 		fail(http.StatusOK, err.Error(), "工具执行失败："+err.Error())

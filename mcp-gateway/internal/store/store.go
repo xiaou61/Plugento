@@ -99,7 +99,7 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + openapiSchema); err != nil {
 		_ = db.Close()
 		return nil, err
 	}

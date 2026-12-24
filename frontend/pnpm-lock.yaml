@@ -115,6 +115,9 @@ importers:
       '@plugento/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@plugento/plugin-ui':
+        specifier: workspace:*
+        version: link:../../packages/plugin-ui
       '@plugento/ui':
         specifier: workspace:*
         version: link:../../packages/ui

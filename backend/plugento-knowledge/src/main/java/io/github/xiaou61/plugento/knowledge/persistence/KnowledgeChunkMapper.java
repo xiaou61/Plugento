@@ -84,4 +84,15 @@ public interface KnowledgeChunkMapper {
             """)
     List<KnowledgeChunkRow> listWithEmbeddings(@Param("workspaceId") long workspaceId,
             @Param("kbIds") List<Long> kbIds, @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.token_count,
+                   c.anchor, c.content_hash, c.embedding_model, c.created_at, d.name AS documentName
+            FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
+            WHERE c.workspace_id = #{workspaceId} AND c.id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<KnowledgeChunkRow> findByIds(@Param("workspaceId") long workspaceId, @Param("ids") List<Long> ids);
 }

@@ -25,6 +25,10 @@ plugento:
     session-max-ttl: ${PLUGENTO_AUTH_SESSION_MAX_TTL:7d}
   security:
     secret-key: ${PLUGENTO_SECRET_KEY:}
+  cluster:
+    # 多实例部署（rc.3）：非空启用会话事件 Redis Pub/Sub 跨实例广播与分布式会话锁；留空为单实例模式
+    redis-url: ${PLUGENTO_CLUSTER_REDIS_URL:}
+    channel: ${PLUGENTO_CLUSTER_CHANNEL:plugento:session-events}
   audit-log:
     retention-days: ${PLUGENTO_AUDIT_LOG_RETENTION_DAYS:0}
     cleanup-interval-minutes: ${PLUGENTO_AUDIT_LOG_CLEANUP_INTERVAL_MINUTES:60}
@@ -74,6 +78,11 @@ plugento:
     # enabled 为默认值，管理端「系统设置」可覆盖；dir 为文档存储目录（部署级）
     enabled: ${PLUGENTO_KNOWLEDGE_ENABLED:false}
     dir: ${PLUGENTO_KNOWLEDGE_DIR:data/knowledge}
+    # rc.3 Phase 3：外部向量索引（留空用 MySQL 内置向量）、外部 OCR 服务（留空关闭图片/扫描件 OCR）
+    vector-index-url: ${PLUGENTO_KNOWLEDGE_VECTOR_INDEX_URL:}
+    vector-index-api-key: ${PLUGENTO_KNOWLEDGE_VECTOR_INDEX_API_KEY:}
+    ocr-url: ${PLUGENTO_KNOWLEDGE_OCR_URL:}
+    ocr-api-key: ${PLUGENTO_KNOWLEDGE_OCR_API_KEY:}
   code-sandbox:
     # enabled 为默认值，管理端「系统设置」features.code-sandbox 可覆盖
     enabled: ${PLUGENTO_CODE_SANDBOX_ENABLED:false}

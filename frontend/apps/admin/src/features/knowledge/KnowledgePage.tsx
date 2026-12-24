@@ -31,12 +31,14 @@ import type { KnowledgeBaseView } from '../../shared/types';
 import { ListPanel } from '../../shared/ui';
 import { knowledgeApi } from './api';
 import type {
+  EvalResult,
   EmbeddingConfigForm,
   EmbeddingConfigView,
   KnowledgeBaseForm,
   KnowledgeChunkView,
   KnowledgeDocumentView,
   KnowledgeSearchHit,
+  KnowledgeSourceView,
   MemoryForm,
   MemoryView,
 } from './types';
@@ -59,6 +61,13 @@ export default function KnowledgePage() {
   const [embeddingConfig, setEmbeddingConfig] = useState<EmbeddingConfigView | null>(null);
   const [embeddingModalOpen, setEmbeddingModalOpen] = useState(false);
   const [memories, setMemories] = useState<MemoryView[]>([]);
+  const [sources, setSources] = useState<KnowledgeSourceView[]>([]);
+  const [sourceName, setSourceName] = useState('');
+  const [sourceConfig, setSourceConfig] = useState('');
+  const [sourceCreating, setSourceCreating] = useState(false);
+  const [evalText, setEvalText] = useState('');
+  const [evalLoading, setEvalLoading] = useState(false);
+  const [evalResult, setEvalResult] = useState<EvalResult | null>(null);
 
   const reload = () => setReloadKey((key) => key + 1);
 
@@ -278,6 +287,113 @@ export default function KnowledgePage() {
     }
   }
 
+  useEffect(() => {
+    if (!knowledgeBaseKey) {
+      setSources([]);
+      return;
+    }
+    let cancelled = false;
+    knowledgeApi
+      .listSources(knowledgeBaseKey)
+      .then((list) => {
+        if (!cancelled) setSources(list);
+      })
+      .catch(() => {
+        if (!cancelled) setSources([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [knowledgeBaseKey, reloadKey]);
+
+  async function refreshSources() {
+    if (!knowledgeBaseKey) return;
+    try {
+      setSources(await knowledgeApi.listSources(knowledgeBaseKey));
+    } catch {
+      // 刷新来源列表失败时保留已有展示
+    }
+  }
+
+  async function createSource() {
+    if (!knowledgeBaseKey) return;
+    const config = sourceConfig.trim();
+    if (!sourceName.trim() || !config) {
+      message.warning('请填写来源名称与配置 JSON');
+      return;
+    }
+    try {
+      JSON.parse(config);
+    } catch {
+      message.warning('配置需为合法 JSON，例如 {"url":"https://docs.example.com/list.json"}');
+      return;
+    }
+    setSourceCreating(true);
+    try {
+      await knowledgeApi.createSource(knowledgeBaseKey, sourceName.trim(), config);
+      message.success('文档源已登记');
+      setSourceName('');
+      setSourceConfig('');
+      await refreshSources();
+    } catch (e) {
+      message.error(errorText(e, '登记文档源失败'));
+    } finally {
+      setSourceCreating(false);
+    }
+  }
+
+  async function syncSource(id: number) {
+    if (!knowledgeBaseKey) return;
+    try {
+      const result = await knowledgeApi.syncSource(knowledgeBaseKey, id);
+      if (result.status === 'FAILED') message.warning(`同步失败：${result.lastError ?? ''}`);
+      else message.success(`已同步 ${result.synced} 篇文档`);
+      await refreshSources();
+      reload();
+    } catch (e) {
+      message.error(errorText(e, '同步文档源失败'));
+    }
+  }
+
+  async function removeSource(id: number) {
+    if (!knowledgeBaseKey) return;
+    try {
+      await knowledgeApi.deleteSource(knowledgeBaseKey, id);
+      message.success('文档源已删除');
+      await refreshSources();
+    } catch (e) {
+      message.error(errorText(e, '删除文档源失败'));
+    }
+  }
+
+  async function runEvaluate() {
+    if (!knowledgeBaseKey) return;
+    const cases = evalText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const index = line.indexOf('=>');
+        if (index < 0) return null;
+        const query = line.slice(0, index).trim();
+        const expectedDocumentName = line.slice(index + 2).trim();
+        return query && expectedDocumentName ? { query, expectedDocumentName } : null;
+      })
+      .filter((item): item is { query: string; expectedDocumentName: string } => item !== null);
+    if (cases.length === 0) {
+      message.warning('请至少填写一条评测用例（格式：查询 => 期望文档名）');
+      return;
+    }
+    setEvalLoading(true);
+    try {
+      setEvalResult(await knowledgeApi.evaluate(knowledgeBaseKey, cases));
+    } catch (e) {
+      message.error(errorText(e, '召回评测失败'));
+    } finally {
+      setEvalLoading(false);
+    }
+  }
+
   return (
     <Flex vertical gap={16}>
       <ListPanel
@@ -432,6 +548,111 @@ export default function KnowledgePage() {
               )}
             />
           )}
+
+          <Flex vertical gap={12} style={{ marginTop: 20 }}>
+            <div>
+              <Typography.Text strong>文档源同步</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+                http-json：GET 配置的 url，读取 JSON 数组（或 documents 字段）中的 title/content 写入知识库
+              </Typography.Text>
+              <Flex gap={8} style={{ marginTop: 8 }} wrap>
+                <Input
+                  placeholder="来源名称"
+                  value={sourceName}
+                  onChange={(event) => setSourceName(event.target.value)}
+                  style={{ width: 180 }}
+                />
+                <Input
+                  placeholder='{"url":"https://docs.example.com/list.json"}'
+                  value={sourceConfig}
+                  onChange={(event) => setSourceConfig(event.target.value)}
+                  style={{ flex: 1, minWidth: 260 }}
+                />
+                <Button loading={sourceCreating} onClick={() => void createSource()}>
+                  登记来源
+                </Button>
+              </Flex>
+              {sources.length > 0 && (
+                <List
+                  size="small"
+                  bordered
+                  style={{ marginTop: 8 }}
+                  dataSource={sources}
+                  renderItem={(source) => (
+                    <List.Item
+                      actions={[
+                        <Button key="sync" size="small" type="link" onClick={() => void syncSource(source.id)}>
+                          同步
+                        </Button>,
+                        <Popconfirm key="del" title="确认删除该文档源？" onConfirm={() => void removeSource(source.id)}>
+                          <Button size="small" type="link" danger>
+                            删除
+                          </Button>
+                        </Popconfirm>,
+                      ]}
+                    >
+                      <Flex align="center" gap={8} wrap>
+                        <Typography.Text strong>{source.name}</Typography.Text>
+                        <Tag>{source.connectorType}</Tag>
+                        <Tag color={source.status === 'OK' ? 'green' : source.status === 'FAILED' ? 'red' : 'default'}>
+                          {source.status}
+                        </Tag>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          已同步 {source.lastSyncedCount} 篇
+                          {source.lastSyncAt ? ` · ${new Date(source.lastSyncAt).toLocaleString()}` : ' · 未同步'}
+                        </Typography.Text>
+                        {source.lastError && (
+                          <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                            {source.lastError}
+                          </Typography.Text>
+                        )}
+                      </Flex>
+                    </List.Item>
+                  )}
+                />
+              )}
+            </div>
+            <div>
+              <Typography.Text strong>召回质量评测</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+                每行一条：查询 =&gt; 期望命中文档名
+              </Typography.Text>
+              <Input.TextArea
+                rows={3}
+                value={evalText}
+                onChange={(event) => setEvalText(event.target.value)}
+                placeholder={'报销制度 => 财务报销制度.md\n差旅标准 => 差旅管理办法.md'}
+                style={{ marginTop: 8 }}
+              />
+              <Flex gap={8} style={{ marginTop: 8 }}>
+                <Button loading={evalLoading} onClick={() => void runEvaluate()}>
+                  运行评测
+                </Button>
+              </Flex>
+              {evalResult && (
+                <div style={{ marginTop: 8 }}>
+                  <Space wrap size={8}>
+                    <Tag color="blue">用例 {evalResult.total}</Tag>
+                    <Tag>Top1 {(evalResult.top1Accuracy * 100).toFixed(1)}%</Tag>
+                    <Tag>Recall {(evalResult.recall * 100).toFixed(1)}%</Tag>
+                    <Tag>MRR {evalResult.mrr.toFixed(3)}</Tag>
+                  </Space>
+                  <List
+                    size="small"
+                    dataSource={evalResult.cases}
+                    renderItem={(item) => (
+                      <List.Item style={{ padding: '4px 0' }}>
+                        <Typography.Text style={{ fontSize: 12 }}>
+                          {item.top1Hit ? '✓' : item.recallHit ? '△' : '✗'} {item.query} → {item.expectedDocumentName}
+                          {item.rank > 0 ? `（第 ${item.rank} 位）` : '（未命中）'}
+                        </Typography.Text>
+                      </List.Item>
+                    )}
+                  />
+                </div>
+              )}
+            </div>
+          </Flex>
         </ListPanel>
       )}
 

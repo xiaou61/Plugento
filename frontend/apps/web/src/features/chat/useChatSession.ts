@@ -3,6 +3,7 @@ import {
   streamSse,
   uploadForm,
   type ChatMention,
+  type HtmlWidget,
   type Message,
   type Session,
   type SessionDetail,
@@ -71,6 +72,7 @@ export function useChatSession({
   const [toolCards, setToolCards] = useState<ToolCard[]>([]);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [widgets, setWidgets] = useState<HtmlWidget[]>([]);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsByRun, setCitationsByRun] = useState<Record<number, Citation[]>>({});
   const [feedbackByRun, setFeedbackByRun] = useState<Record<number, 'UP' | 'DOWN'>>({});
@@ -132,6 +134,7 @@ export function useChatSession({
     setInput('');
     clearLive();
     setArtifacts([]);
+    setWidgets([]);
     setCitations([]);
     setCitationsByRun({});
     setFeedbackByRun({});
@@ -145,6 +148,15 @@ export function useChatSession({
     setError('');
   }
 
+  async function loadWidgets(activeToken: string, sessionId: number) {
+    try {
+      const list = await chatApi.widgets(activeToken, sessionId);
+      setWidgets(Array.isArray(list) ? list : []);
+    } catch {
+      // 交互产物列表加载失败不阻断时间线
+    }
+  }
+
   async function applyDetail(detail: SessionDetail, activeToken: string, viewToken: number) {
     if (viewTokenRef.current !== viewToken) return;
     setCurrentSession(detail.session);
@@ -155,6 +167,7 @@ export function useChatSession({
     lastEventIdRef.current = detailEvents.reduce((max, event) => Math.max(max, event.id), 0);
     setPresence(detail.presence ?? { count: 0, names: [] });
     setFeedbackByRun(detail.feedbackByRun ?? {});
+    void loadWidgets(activeToken, detail.session.id);
     if (detail.session.agentProfileId != null) {
       onSelectAgent(detail.session.agentProfileId);
     }
@@ -331,6 +344,7 @@ export function useChatSession({
                 afterId = Math.max(afterId, event.id);
                 lastEventIdRef.current = Math.max(lastEventIdRef.current, event.id);
                 setEvents((prev) => mergeEvent(prev, event));
+                if (event.type === 'HTML_WIDGET') void loadWidgets(activeToken, sessionId);
               }
             } else if (type === 'presence.updated') {
               const count = Number(data.count ?? 0);
@@ -378,6 +392,7 @@ export function useChatSession({
     setMentions([]);
     clearLive();
     setArtifacts([]);
+    setWidgets([]);
     setCitations([]);
     setCitationsByRun({});
     setFeedbackByRun({});
@@ -694,6 +709,26 @@ export function useChatSession({
     }
   }
 
+  async function editChatMessage(eventId: number, content: string) {
+    if (!token || !currentSessionId) return;
+    try {
+      const updated = await chatApi.editChatMessage(token, currentSessionId, eventId, content);
+      setEvents((prev) => mergeEvent(prev, updated));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '编辑消息失败');
+    }
+  }
+
+  async function recallChatMessage(eventId: number) {
+    if (!token || !currentSessionId) return;
+    try {
+      const updated = await chatApi.recallChatMessage(token, currentSessionId, eventId);
+      setEvents((prev) => mergeEvent(prev, updated));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '撤回消息失败');
+    }
+  }
+
   const queuedMessages: QueuedMessage[] = events
     .filter((event) => event.type === 'QUEUED_MESSAGE')
     .map((event) => {
@@ -724,6 +759,7 @@ export function useChatSession({
     toolCards,
     pendingConfirmation,
     artifacts,
+    widgets,
     citations,
     citationsByRun,
     feedbackByRun,
@@ -748,6 +784,8 @@ export function useChatSession({
     reloadCurrent,
     refreshSummary,
     submitMessage,
+    editChatMessage,
+    recallChatMessage,
     regenerateLast,
     setFeedback,
     resetContext,

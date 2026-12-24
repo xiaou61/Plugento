@@ -39,10 +39,12 @@ public class SessionAccess {
         return SessionRole.parse(stored);
     }
 
-    /** 要求当前用户至少为 minRole；非成员抛 404「会话不存在」，角色不足抛 403。 */
+    /**
+     * 要求当前用户至少为 minRole；非成员抛 404「会话不存在」，角色不足抛 403。
+     * 跨工作区协作（rc.3）：成员身份按 session_members/sessions.user_id 判定，不要求调用方工作区等于会话工作区。
+     */
     public Access require(long workspaceId, long userId, long sessionId, SessionRole minRole) {
         SessionRow session = sessionMapper.findById(sessionId)
-                .filter(row -> row.workspaceId != null && row.workspaceId == workspaceId)
                 .orElseThrow(() -> new NotFoundException("会话不存在"));
         SessionRole role = roleOf(session, userId);
         if (role == null) {
@@ -57,7 +59,6 @@ public class SessionAccess {
     /** 当前用户是会话成员（任意角色）时返回 true；不用于对外错误语义（调用方自行转 404 文案）。 */
     public boolean isMember(long workspaceId, long userId, long sessionId) {
         return sessionMapper.findById(sessionId)
-                .filter(row -> row.workspaceId != null && row.workspaceId == workspaceId)
                 .map(row -> roleOf(row, userId) != null)
                 .orElse(false);
     }

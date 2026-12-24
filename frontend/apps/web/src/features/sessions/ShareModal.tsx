@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { MemberDirectoryItem, SessionMembersView } from '@plugento/core';
-import { Button, Flex, Input, Modal, Select, Typography } from '@plugento/ui';
+import type { MemberDirectoryItem, SessionMembersView, SessionShareLink } from '@plugento/core';
+import { Button, Flex, Input, Modal, Select, Switch, Tag, Typography } from '@plugento/ui';
 import { sessionsApi } from './api';
 
 const ASSIGNABLE_ROLES = [
@@ -15,6 +15,13 @@ const ROLE_LABELS: Record<string, string> = {
   PARTICIPANT: '参与者',
   VIEWER: '查看者',
 };
+
+const EXPIRY_OPTIONS = [
+  { value: 1, label: '1 小时' },
+  { value: 24, label: '24 小时' },
+  { value: 168, label: '7 天' },
+  { value: 720, label: '30 天' },
+];
 
 /** 分享会话弹窗（仅 Owner 打开）：复制深链、搜索同工作区成员、改角色与移除（ADR-0034）。 */
 export function ShareModal({
@@ -37,11 +44,17 @@ export function ShareModal({
   const [candidates, setCandidates] = useState<MemberDirectoryItem[]>([]);
   const [addRoles, setAddRoles] = useState<Record<number, string>>({});
   const [copied, setCopied] = useState(false);
+  const [allScope, setAllScope] = useState(false);
+  const [links, setLinks] = useState<SessionShareLink[]>([]);
+  const [expiresHours, setExpiresHours] = useState(24);
+  const [createdUrl, setCreatedUrl] = useState('');
+  const [creating, setCreating] = useState(false);
   const link = `${window.location.origin}/chat/${sessionId}`;
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setCreatedUrl('');
     sessionsApi
       .members(token, sessionId)
       .then((view) => {
@@ -49,6 +62,14 @@ export function ShareModal({
       })
       .catch((e) => {
         if (!cancelled) onError(e instanceof Error ? e.message : '加载会话成员失败');
+      });
+    sessionsApi
+      .shareLinks(token, sessionId)
+      .then((list) => {
+        if (!cancelled) setLinks(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setLinks([]);
       });
     return () => {
       cancelled = true;
@@ -60,7 +81,7 @@ export function ShareModal({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       sessionsApi
-        .directory(token, query.trim())
+        .directory(token, query.trim(), allScope ? 'all' : 'workspace')
         .then((items) => {
           if (!cancelled) setCandidates(items);
         })
@@ -72,7 +93,7 @@ export function ShareModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, query, token]);
+  }, [open, query, token, allScope]);
 
   async function copyLink() {
     try {
@@ -104,6 +125,34 @@ export function ShareModal({
     }
   }
 
+  async function createShareLink() {
+    setCreating(true);
+    try {
+      const result = await sessionsApi.createShareLink(token, sessionId, expiresHours);
+      setLinks((prev) => [result.link, ...prev]);
+      const url = `${window.location.origin}${result.path}`;
+      setCreatedUrl(url);
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        // 剪贴板不可用时仍展示链接供手动复制
+      }
+    } catch (e) {
+      onError(e instanceof Error ? e.message : '创建公开分享链接失败');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function revokeShareLink(linkId: number) {
+    try {
+      await sessionsApi.revokeShareLink(token, sessionId, linkId);
+      setLinks((prev) => prev.filter((entry) => entry.id !== linkId));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : '撤销公开分享链接失败');
+    }
+  }
+
   async function removeMember(userId: number) {
     try {
       await sessionsApi.removeMember(token, sessionId, userId);
@@ -126,17 +175,25 @@ export function ShareModal({
           <Button onClick={() => void copyLink()}>{copied ? '已复制' : '复制链接'}</Button>
         </Flex>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          仅本工作区成员可访问；打开链接后需先登录，并被加入会话成员后才能查看。
+          打开链接后需先登录，并被加入会话成员后才能查看；成员在会话内实时看到同一条时间线。
         </Typography.Text>
 
         <div>
-          <Typography.Text strong>添加成员</Typography.Text>
+          <Flex align="center" justify="space-between">
+            <Typography.Text strong>添加成员</Typography.Text>
+            <Flex align="center" gap={6}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                跨工作区搜索
+              </Typography.Text>
+              <Switch size="small" checked={allScope} onChange={setAllScope} aria-label="跨工作区搜索" />
+            </Flex>
+          </Flex>
           <Input
             size="small"
             allowClear
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索本工作区成员…"
+            placeholder={allScope ? '搜索全部工作区成员…' : '搜索本工作区成员…'}
             style={{ marginTop: 6 }}
           />
           <Flex vertical gap={6} style={{ marginTop: 8 }}>
@@ -160,6 +217,49 @@ export function ShareModal({
             {query.trim() && addable.length === 0 && (
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 没有可添加的匹配成员
+              </Typography.Text>
+            )}
+          </Flex>
+        </div>
+
+        <div>
+          <Typography.Text strong>免登录公开分享（只读）</Typography.Text>
+          <Flex gap={8} align="center" style={{ marginTop: 6 }}>
+            <Select
+              size="small"
+              value={expiresHours}
+              options={EXPIRY_OPTIONS}
+              onChange={(value) => setExpiresHours(Number(value))}
+              style={{ width: 110 }}
+              aria-label="链接有效期"
+            />
+            <Button size="small" type="primary" loading={creating} onClick={() => void createShareLink()}>
+              生成分享链接
+            </Button>
+          </Flex>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            任何拿到链接的人无需登录即可只读查看会话时间线，可随时撤销。
+          </Typography.Text>
+          {createdUrl && (
+            <Flex gap={8} align="center" style={{ marginTop: 6 }}>
+              <Input size="small" readOnly value={createdUrl} aria-label="公开分享链接" />
+              <Tag color="green">已生成并复制</Tag>
+            </Flex>
+          )}
+          <Flex vertical gap={6} style={{ marginTop: 8 }}>
+            {links.map((entry) => (
+              <Flex key={entry.id} align="center" justify="space-between" gap={8}>
+                <Typography.Text style={{ fontSize: 12 }}>
+                  {entry.tokenPrefix}… · 到期 {new Date(entry.expiresAt).toLocaleString()}
+                </Typography.Text>
+                <Button size="small" type="text" danger onClick={() => void revokeShareLink(entry.id)}>
+                  撤销
+                </Button>
+              </Flex>
+            ))}
+            {links.length === 0 && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                暂无公开分享链接
               </Typography.Text>
             )}
           </Flex>

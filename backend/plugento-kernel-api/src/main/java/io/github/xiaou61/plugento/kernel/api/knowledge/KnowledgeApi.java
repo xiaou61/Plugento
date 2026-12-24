@@ -71,4 +71,28 @@ public interface KnowledgeApi {
     EmbeddingTestResult testEmbedding(long workspaceId, EmbeddingInput input);
 
     List<CitationView> listCitations(long workspaceId, long runId);
+
+    // ---------- rc.3 Phase 3：召回评测与文档源同步 ----------
+
+    record EvalCaseInput(String query, String expectedDocumentName) {}
+
+    record EvalCaseResult(String query, String expectedDocumentName, boolean top1Hit, boolean recallHit, int rank,
+            List<SearchHit> hits) {}
+
+    record EvalResult(int total, double top1Accuracy, double recall, double mrr, List<EvalCaseResult> cases) {}
+
+    record KnowledgeSourceView(long id, long kbId, String name, String connectorType, String configJson,
+            String status, String lastError, Instant lastSyncAt, int lastSyncedCount, Instant createdAt) {}
+
+    record SourceSyncResult(int synced, String status, String lastError) {}
+
+    EvalResult evaluate(long workspaceId, String kbKey, List<EvalCaseInput> cases, int topK);
+
+    List<KnowledgeSourceView> listSources(long workspaceId, String kbKey);
+
+    KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name, String config);
+
+    void deleteSource(long workspaceId, String kbKey, long sourceId);
+
+    SourceSyncResult syncSource(long workspaceId, long actorId, String kbKey, long sourceId);
 }

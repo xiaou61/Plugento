@@ -55,6 +55,9 @@ public interface SessionEventMapper {
     @Select("SELECT " + COLUMNS + " FROM session_events WHERE run_id = #{runId} AND type = #{type} ORDER BY id ASC LIMIT 1")
     Optional<SessionEventRow> findFirstByRunAndType(@Param("runId") long runId, @Param("type") String type);
 
+    @Update("UPDATE session_events SET payload_json = #{payloadJson} WHERE id = #{id}")
+    int updatePayload(@Param("id") long id, @Param("payloadJson") String payloadJson);
+
     @Update("UPDATE session_events SET payload_json = #{payloadJson} WHERE run_id = #{runId} AND type = #{type}")
     int updatePayloadByRun(@Param("runId") long runId, @Param("type") String type,
             @Param("payloadJson") String payloadJson);

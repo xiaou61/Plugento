@@ -34,6 +34,10 @@ public class KnowledgeController {
 
     public record SearchRequest(String query, Integer topK) {}
 
+    public record EvalRequest(List<KnowledgeApi.EvalCaseInput> cases, Integer topK) {}
+
+    public record SourceInput(String name, String config) {}
+
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ChatApi chatApi;
     private final PlatformSettingsApi settingsApi;
@@ -158,6 +162,58 @@ public class KnowledgeController {
             throw new IllegalArgumentException("请求体不能为空");
         }
         return api(user.workspaceId()).search(user.workspaceId(), kbKey, request.query(), request.topK() == null ? 5 : request.topK());
+    }
+
+    @AuditAction(action = "knowledge.evaluate", description = "知识库召回质量评测", targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/evaluate")
+    public KnowledgeApi.EvalResult evaluate(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @RequestBody(required = false) EvalRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).evaluate(user.workspaceId(), kbKey, request.cases(),
+                request.topK() == null ? 5 : request.topK());
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/sources")
+    public List<KnowledgeApi.KnowledgeSourceView> listSources(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey) {
+        return api(user.workspaceId()).listSources(user.workspaceId(), kbKey);
+    }
+
+    @AuditAction(action = "knowledge.source.create", description = "登记知识文档源", targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/sources")
+    public KnowledgeApi.KnowledgeSourceView createSource(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @RequestBody(required = false) SourceInput input) {
+        if (input == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).createSource(user.workspaceId(), user.userId(), kbKey, input.name(),
+                input.config());
+    }
+
+    @AuditAction(action = "knowledge.source.delete", description = "删除知识文档源", targetType = "knowledge-base")
+    @DeleteMapping("/admin/knowledge-bases/{kbKey}/sources/{id}")
+    public ResponseEntity<Void> deleteSource(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        api(user.workspaceId()).deleteSource(user.workspaceId(), kbKey, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @AuditAction(action = "knowledge.source.sync", description = "同步知识文档源", targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/sources/{id}/sync")
+    public KnowledgeApi.SourceSyncResult syncSource(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        return api(user.workspaceId()).syncSource(user.workspaceId(), user.userId(), kbKey, id);
     }
 
     @GetMapping("/admin/knowledge-embedding")

@@ -50,6 +50,19 @@ public interface MembershipMapper {
     List<MemberRow> searchDirectory(@Param("workspaceId") long workspaceId, @Param("keyword") String keyword,
             @Param("limit") int limit);
 
+    @Select("""
+            <script>
+            SELECT u.id AS userId, u.username AS username, u.display_name AS displayName, '' AS role
+            FROM users u
+            WHERE u.status = 'ACTIVE'
+            <if test="keyword != null and keyword != ''">
+              AND (LOCATE(#{keyword}, u.display_name) > 0 OR LOCATE(#{keyword}, u.username) > 0)
+            </if>
+            ORDER BY u.display_name ASC, u.id ASC LIMIT #{limit}
+            </script>
+            """)
+    List<MemberRow> searchAllActiveUsers(@Param("keyword") String keyword, @Param("limit") int limit);
+
     @Insert("""
             INSERT INTO memberships (workspace_id, user_id, role, created_at)
             VALUES (#{workspaceId}, #{userId}, #{role}, #{createdAt})

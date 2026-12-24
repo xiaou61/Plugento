@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
+import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AgentCatalogItem;
 import io.github.xiaou61.plugento.kernel.api.execution.AgentCatalogContributor;
@@ -18,10 +19,13 @@ public class AgentController {
 
     private final AgentProfileApi agentProfileApi;
     private final List<AgentCatalogContributor> catalogContributors;
+    private final AclApi aclApi;
 
-    public AgentController(AgentProfileApi agentProfileApi, List<AgentCatalogContributor> catalogContributors) {
+    public AgentController(AgentProfileApi agentProfileApi, List<AgentCatalogContributor> catalogContributors,
+            AclApi aclApi) {
         this.agentProfileApi = agentProfileApi;
         this.catalogContributors = catalogContributors;
+        this.aclApi = aclApi;
     }
 
     @GetMapping
@@ -29,6 +33,10 @@ public class AgentController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
         List<AgentCatalogItem> out = new ArrayList<>();
         for (AgentProfileApi.AgentProfileView view : agentProfileApi.listEnabled(user.workspaceId())) {
+            // 通用 ACL（rc.3）：资源无 ACL 条目时默认允许；有条目时仅命中的用户/角色可见可用
+            if (!aclApi.isAllowed(user.workspaceId(), "agent", view.id(), user.userId(), user.role(), "USE")) {
+                continue;
+            }
             String runtimeKind = view.runtimeKind();
             boolean nativeRuntime = "NATIVE".equals(runtimeKind);
             out.add(new AgentCatalogItem(view.id(), nativeRuntime ? "NATIVE" : "EXTERNAL", null, null,

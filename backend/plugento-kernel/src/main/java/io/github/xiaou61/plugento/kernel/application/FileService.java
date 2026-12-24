@@ -78,10 +78,14 @@ public class FileService implements FileApi {
 
     @Override
     public StoredFile download(long workspaceId, long userId, long fileId) {
-        FileRow row = fileMapper.findByIdAndWorkspace(fileId, workspaceId)
+        FileRow row = fileMapper.findById(fileId)
                 .orElseThrow(() -> new NotFoundException("文件不存在"));
-        // 绑定会话的文件要求请求者是会话成员（非成员 404 不泄露）；未绑定会话的上传件保持同工作区可下载
-        if (row.sessionId != null && !sessionAccess.isMember(workspaceId, userId, row.sessionId)) {
+        if (row.workspaceId == null || row.workspaceId != workspaceId) {
+            // 跨工作区协作：仅允许通过会话成员身份下载绑定该会话的文件（非成员 404 不泄露）
+            if (row.sessionId == null || !sessionAccess.isMember(row.workspaceId, userId, row.sessionId)) {
+                throw new NotFoundException("文件不存在");
+            }
+        } else if (row.sessionId != null && !sessionAccess.isMember(workspaceId, userId, row.sessionId)) {
             throw new NotFoundException("文件不存在");
         }
         try {
@@ -93,7 +97,7 @@ public class FileService implements FileApi {
                 }
                 content = Files.readAllBytes(resolved);
             } else {
-                content = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class, workspaceId).get(row.storageKey);
+                content = slotRegistry.get(SlotType.FILE_STORAGE, FileStorage.class, row.workspaceId).get(row.storageKey);
             }
             return new StoredFile(new FileView(row.id, row.name, row.mimeType, row.size), content);
         } catch (IOException e) {

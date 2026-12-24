@@ -1,6 +1,8 @@
 package io.github.xiaou61.plugento.kernel.event;
 
 import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
+import io.github.xiaou61.plugento.kernel.cluster.ClusterEnvelope;
+import io.github.xiaou61.plugento.kernel.cluster.ClusterEventBus;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionPresenceView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionSubscription;
@@ -67,6 +69,18 @@ public class SessionEventHub {
             }
             synchronized (lock) {
                 if (closing || closed || !seenEventIds.add(event.id())) {
+                    return;
+                }
+                pending.put(nextKey++, new Pending(new SessionStreamEvent(
+                        SessionStreamEvent.TYPE_EVENT, event.id(), event), false));
+            }
+            drain();
+        }
+
+        /** 编辑/撤回后的更新帧：同一事件 id 允许再次下发（订阅端按 id 覆盖）。 */
+        void enqueueEventUpdate(SessionEventView event) {
+            synchronized (lock) {
+                if (closing || closed) {
                     return;
                 }
                 pending.put(nextKey++, new Pending(new SessionStreamEvent(
@@ -163,6 +177,12 @@ public class SessionEventHub {
     }
 
     private final Map<Long, SessionState> sessions = new ConcurrentHashMap<>();
+    private final ClusterEventBus clusterEventBus;
+
+    public SessionEventHub(ClusterEventBus clusterEventBus) {
+        this.clusterEventBus = clusterEventBus;
+        clusterEventBus.setHandler(this::onClusterEnvelope);
+    }
 
     /**
      * 订阅会话事件流：在会话锁内加载回放并注册订阅者（与 {@link #publish} 串行），再开始投递；
@@ -188,8 +208,17 @@ public class SessionEventHub {
         return () -> unsubscribe(sessionId, state, subscriber);
     }
 
-    /** 已持久化事件广播（落库后调用）：仅投递给订阅者快照，不在会话锁内回调。 */
+    /** 已持久化事件广播（落库后调用）：本地投递 + 经集群总线路由到其他实例（多实例部署时）。 */
     public void publish(long sessionId, SessionEventView event) {
+        if (event == null || event.id() <= 0) {
+            return;
+        }
+        deliverLocal(sessionId, event, false);
+        clusterEventBus.publish(ClusterEnvelope.ofEvent(clusterEventBus.instanceId(), sessionId, "event", event));
+    }
+
+    /** 本地投递（快照订阅者，不在会话锁内回调）；update=true 时允许同 id 覆盖帧。 */
+    private void deliverLocal(long sessionId, SessionEventView event, boolean update) {
         if (event == null || event.id() <= 0) {
             return;
         }
@@ -205,8 +234,29 @@ public class SessionEventHub {
             targets = List.copyOf(state.subscribers);
         }
         for (Subscriber target : targets) {
-            target.enqueueEvent(event);
+            if (update) {
+                target.enqueueEventUpdate(event);
+            } else {
+                target.enqueueEvent(event);
+            }
         }
+    }
+
+    /** 集群总线收到的其他实例事件：只做本地投递，不再转发（避免回环）。 */
+    private void onClusterEnvelope(ClusterEnvelope envelope) {
+        if (envelope == null || envelope.eventId() == null) {
+            return;
+        }
+        deliverLocal(envelope.sessionId(), envelope.toEventView(), "update".equals(envelope.kind()));
+    }
+
+    /** 编辑/撤回已持久化事件后的更新广播（同一事件 id 可重复下发，不走去重集合；同样跨实例广播）。 */
+    public void publishUpdate(long sessionId, SessionEventView event) {
+        if (event == null || event.id() <= 0) {
+            return;
+        }
+        deliverLocal(sessionId, event, true);
+        clusterEventBus.publish(ClusterEnvelope.ofEvent(clusterEventBus.instanceId(), sessionId, "update", event));
     }
 
     /** 当前在场快照：连接数 + 前 5 个去重显示名。 */

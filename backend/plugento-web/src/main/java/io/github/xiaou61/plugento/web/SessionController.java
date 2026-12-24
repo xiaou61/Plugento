@@ -4,12 +4,14 @@ import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
+import io.github.xiaou61.plugento.kernel.api.chat.CreateShareLinkResult;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionMemberResult;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionMembersView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionShareLinkView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionView;
@@ -49,6 +51,10 @@ public class SessionController {
     public record MentionRequest(String type, Long id, String label) {}
 
     public record ChatMessageRequest(String content, List<MentionRequest> mentions) {}
+
+    public record EditChatMessageRequest(String content) {}
+
+    public record ShareLinkRequest(Integer expiresInHours) {}
 
     public record RewindRequest(Long eventId) {}
 
@@ -222,6 +228,57 @@ public class SessionController {
         return chatApi.sendChatMessage(user.workspaceId(), user.userId(), sessionId,
                 request == null ? null : request.content(),
                 mapMentions(request == null ? null : request.mentions()));
+    }
+
+    /** 编辑自己的聊天消息（纯展示写入，不记审计；ArchitectureGuardTest 白名单放行）。 */
+    @PatchMapping("/{sessionId}/chat-messages/{eventId}")
+    public SessionEventView editChatMessage(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @PathVariable long eventId,
+            @RequestBody(required = false) EditChatMessageRequest request) {
+        return chatApi.editChatMessage(user.workspaceId(), user.userId(), sessionId, eventId,
+                request == null ? null : request.content());
+    }
+
+    /** 撤回聊天消息（发送人本人或 Editor+；纯展示写入，不记审计）。 */
+    @DeleteMapping("/{sessionId}/chat-messages/{eventId}")
+    public SessionEventView recallChatMessage(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @PathVariable long eventId) {
+        return chatApi.recallChatMessage(user.workspaceId(), user.userId(), sessionId, eventId);
+    }
+
+    /** 创建免登录公开分享链接（仅 Owner；token 明文只在本次返回）。 */
+    @AuditAction(action = "session.share-link.create", description = "创建会话公开分享链接", targetType = "session")
+    @PostMapping("/{sessionId}/share-links")
+    public CreateShareLinkResult createShareLink(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) ShareLinkRequest request,
+            HttpServletRequest http) {
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        CreateShareLinkResult result = chatApi.createShareLink(user.workspaceId(), user.userId(), sessionId,
+                request == null ? null : request.expiresInHours());
+        return result;
+    }
+
+    @GetMapping("/{sessionId}/share-links")
+    public List<SessionShareLinkView> listShareLinks(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId) {
+        return chatApi.listShareLinks(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    @AuditAction(action = "session.share-link.revoke", description = "撤销会话公开分享链接", targetType = "session")
+    @DeleteMapping("/{sessionId}/share-links/{linkId}")
+    public ResponseEntity<Void> revokeShareLink(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @PathVariable long linkId,
+            HttpServletRequest http) {
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        chatApi.revokeShareLink(user.workspaceId(), user.userId(), sessionId, linkId);
+        return ResponseEntity.noContent().build();
     }
 
     /** 会话级 SSE（Phase B）：回放 id > afterId 的持久化事件 + 实时 session.event / presence.updated。 */

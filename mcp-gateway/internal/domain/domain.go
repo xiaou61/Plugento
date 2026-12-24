@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	TransportHTTP  = "http"
-	TransportStdio = "stdio"
+	TransportHTTP    = "http"
+	TransportStdio   = "stdio"
+	TransportOpenAPI = "openapi"
 )
 
 // Tool 是 MCP tools/list 归一化后的工具描述。
@@ -57,6 +58,7 @@ type ServerInput struct {
 	SecretEnv      map[string]string `json:"secretEnv"`
 	TimeoutSeconds *int              `json:"timeoutSeconds"`
 	Enabled        *bool             `json:"enabled"`
+	BaseURL        *string           `json:"baseUrl"`
 }
 
 // OAuthConfig 是 MCP Server 的上游 OAuth/OBO 令牌配置（clientSecret 单独加密存储）。

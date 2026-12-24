@@ -26,6 +26,8 @@ type Config struct {
 	HealthInterval          time.Duration
 	RedisURL                string
 	RedisPrefix             string
+	OpenAPIAllowPrivate     bool
+	OpenAPIAllowedHosts     []string
 }
 
 func Load() Config {
@@ -70,6 +72,14 @@ func Load() Config {
 	if callbackToken == "" {
 		callbackToken = token
 	}
+	openAPIAllowPrivateRaw := strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOW_PRIVATE"))
+	openAPIAllowPrivate := strings.EqualFold(openAPIAllowPrivateRaw, "true") || openAPIAllowPrivateRaw == "1"
+	openAPIAllowedHosts := make([]string, 0)
+	for _, item := range strings.Split(os.Getenv("PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOWED_HOSTS"), ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			openAPIAllowedHosts = append(openAPIAllowedHosts, trimmed)
+		}
+	}
 	return Config{
 		Addr:                    addr,
 		DataDir:                 dataDir,
@@ -88,6 +98,8 @@ func Load() Config {
 		HealthInterval:          time.Duration(healthIntervalSeconds) * time.Second,
 		RedisURL:                strings.TrimSpace(os.Getenv("PLUGENTO_MCP_GATEWAY_REDIS_URL")),
 		RedisPrefix:             redisPrefix,
+		OpenAPIAllowPrivate:     openAPIAllowPrivate,
+		OpenAPIAllowedHosts:     openAPIAllowedHosts,
 	}
 }
 

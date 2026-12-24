@@ -2,10 +2,14 @@ package io.github.xiaou61.plugento;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -253,6 +257,118 @@ class ExternalAgentIntegrationTest {
                 delete("/api/v1/agent-profiles/" + agentId, access);
             }
             delete("/api/v1/admin/external-agents/" + runtimeId, access);
+        }
+    }
+
+    @Test
+    @DisplayName("Phase C 回归：外部底座（ACP）会话共享给成员后，成员可查看、发起 Run、读 Run SSE，initiator 归属成员")
+    void sharedSessionExternalAgentFlow() throws Exception {
+        String admin = login();
+        String key = "fake-acp-share-" + System.nanoTime();
+        String script = Path.of("src/test/resources/fake_external_acp_agent.py").toAbsolutePath().toString();
+        Map<String, Object> runtimeInput = new LinkedHashMap<>();
+        runtimeInput.put("runtimeKey", key);
+        runtimeInput.put("name", "Fake ACP Share " + key);
+        runtimeInput.put("protocol", "ACP");
+        runtimeInput.put("command", List.of("python", script));
+        runtimeInput.put("sandboxMode", "LOCAL");
+        runtimeInput.put("permissionMode", "WORKSPACE_WRITE");
+        runtimeInput.put("enabled", true);
+        HttpResponse<String> createdRuntime = postJson("/api/v1/admin/external-agents", runtimeInput, admin);
+        assertThat(createdRuntime.statusCode()).as(createdRuntime.body()).isEqualTo(200);
+        long runtimeId = JSON.readTree(createdRuntime.body()).get("id").asLong();
+        long agentId = -1;
+        long sessionId = -1;
+        long memberId = -1;
+        String username = "acp_member_" + System.nanoTime();
+        String memberAccess = null;
+        try {
+            Map<String, Object> agentInput = new LinkedHashMap<>();
+            agentInput.put("name", "Fake 共享外部底座 Agent " + key);
+            agentInput.put("icon", "🧪");
+            agentInput.put("category", "测试");
+            agentInput.put("runtimeKind", key);
+            agentInput.put("enabled", true);
+            HttpResponse<String> createdAgent = postJson("/api/v1/agent-profiles", agentInput, admin);
+            assertThat(createdAgent.statusCode()).as(createdAgent.body()).isEqualTo(200);
+            agentId = JSON.readTree(createdAgent.body()).path("id").asLong();
+
+            HttpResponse<String> session = postJson("/api/v1/sessions",
+                    Map.of("title", "外部底座共享测试", "agentProfileId", agentId), admin);
+            assertThat(session.statusCode()).as(session.body()).isEqualTo(200);
+            sessionId = JSON.readTree(session.body()).path("id").asLong();
+
+            HttpResponse<String> createdMember = postJson("/api/v1/members", Map.of(
+                    "username", username, "password", "member-pass-123",
+                    "displayName", "外部分享成员", "role", "MEMBER"), admin);
+            assertThat(createdMember.statusCode()).as(createdMember.body()).isEqualTo(200);
+            memberId = JSON.readTree(createdMember.body()).path("id").asLong();
+            HttpResponse<String> loginMember = postJson("/api/v1/auth/login",
+                    Map.of("username", username, "password", "member-pass-123"), null);
+            assertThat(loginMember.statusCode()).isEqualTo(200);
+            memberAccess = loginMember.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+
+            // 非成员访问 404，加入为 Participant 后可见
+            assertThat(get("/api/v1/sessions/" + sessionId, memberAccess).statusCode()).isEqualTo(404);
+            HttpResponse<String> added = postJson("/api/v1/sessions/" + sessionId + "/members",
+                    Map.of("userId", memberId, "role", "PARTICIPANT"), admin);
+            assertThat(added.statusCode()).as(added.body()).isEqualTo(200);
+            HttpResponse<String> memberDetail = get("/api/v1/sessions/" + sessionId, memberAccess);
+            assertThat(memberDetail.statusCode()).as(memberDetail.body()).isEqualTo(200);
+            assertThat(JSON.readTree(memberDetail.body()).path("session").path("role").asText())
+                    .isEqualTo("PARTICIPANT");
+
+            // 成员对共享的外部底座会话发起 Run：委托身份为成员，ACP 会话绑定在该会话
+            HttpResponse<String> started = postJson("/api/v1/sessions/" + sessionId + "/runs",
+                    Map.of("content", "成员发起的外部底座问题"), memberAccess);
+            assertThat(started.statusCode()).as(started.body()).isEqualTo(200);
+            long runId = JSON.readTree(started.body()).get("id").asLong();
+            assertThat(awaitRun(memberAccess, runId)).as("成员发起的外部底座运行最终状态").isEqualTo("COMPLETED");
+
+            Long initiator = jdbcTemplate.queryForObject(
+                    "SELECT initiator_user_id FROM runs WHERE id = ?", Long.class, runId);
+            assertThat(initiator).isEqualTo(memberId);
+            String detailBody = get("/api/v1/sessions/" + sessionId, memberAccess).body();
+            assertThat(detailBody).contains("外部分享成员：成员发起的外部底座问题", "外部 ACP 收到", "ASSISTANT_MESSAGE");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT acp_session_id FROM external_agent_sessions WHERE session_id = ? AND runtime_key = ?",
+                    String.class, sessionId, key)).isNotBlank();
+
+            // Run SSE 放宽到会话成员
+            HttpResponse<String> runSse = get("/api/v1/runs/" + runId + "/events?afterSeq=0", memberAccess);
+            assertThat(runSse.statusCode()).as(runSse.body()).isEqualTo(200);
+            assertThat(runSse.body()).contains("message.delta", "run.finished");
+
+            // 成员可读取会话级 SSE 回放持久化事件（读到 USER_MESSAGE 即关闭连接）
+            HttpRequest sseRequest = HttpRequest.newBuilder(
+                            uri("/api/v1/sessions/" + sessionId + "/events/stream?afterId=0"))
+                    .timeout(Duration.ofSeconds(5)).header("Cookie", memberAccess).GET().build();
+            HttpResponse<InputStream> sessionSse = http.send(sseRequest, HttpResponse.BodyHandlers.ofInputStream());
+            assertThat(sessionSse.statusCode()).as("会话 SSE 状态").isEqualTo(200);
+            StringBuilder sseText = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(sessionSse.body(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    sseText.append(line).append('\n');
+                    if (sseText.indexOf("USER_MESSAGE") >= 0) {
+                        break;
+                    }
+                }
+            }
+            assertThat(sseText.toString()).contains("session.event", "USER_MESSAGE");
+        } finally {
+            if (sessionId > 0) {
+                jdbcTemplate.update("DELETE FROM external_agent_sessions WHERE session_id = ?", sessionId);
+                delete("/api/v1/sessions/" + sessionId, admin);
+            }
+            if (memberId > 0) {
+                delete("/api/v1/members/" + memberId, admin);
+            }
+            if (agentId > 0) {
+                delete("/api/v1/agent-profiles/" + agentId, admin);
+            }
+            delete("/api/v1/admin/external-agents/" + runtimeId, admin);
         }
     }
 

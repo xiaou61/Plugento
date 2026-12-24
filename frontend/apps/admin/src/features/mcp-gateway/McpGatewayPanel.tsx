@@ -46,12 +46,25 @@ type TryToolResult = {
 
 type TryToolForm = { arguments?: string; workspaceId?: number; userId?: number; userToken?: string };
 
+type OpenAPIOperation = {
+  name: string;
+  method: string;
+  path: string;
+  description: string;
+  readOnly: boolean;
+  destructive: boolean;
+  highRisk: boolean;
+  enabled: boolean;
+};
+
 type McpServerView = {
   id: number;
   ref: string;
   name: string;
-  transport: 'http' | 'stdio';
+  transport: 'http' | 'stdio' | 'openapi';
   url: string;
+  baseUrl?: string;
+  openapiOperations?: OpenAPIOperation[];
   headers: Record<string, string>;
   secretHeaderKeys: string[];
   command: string[];
@@ -131,8 +144,9 @@ function truncateFlow(value: string, max: number): string {
 type ServerFormValues = {
   ref: string;
   name: string;
-  transport: 'http' | 'stdio';
+  transport: 'http' | 'stdio' | 'openapi';
   url?: string;
+  baseUrl?: string;
   headers?: string;
   secretHeaders?: string;
   command?: string;
@@ -209,7 +223,10 @@ export function McpGatewayPanel({
   const [editing, setEditing] = useState<McpServerView | null>(null);
   const [saving, setSaving] = useState(false);
   const [refreshingRef, setRefreshingRef] = useState<string | null>(null);
-  const [transport, setTransport] = useState<'http' | 'stdio'>('stdio');
+  const [transport, setTransport] = useState<'http' | 'stdio' | 'openapi'>('stdio');
+  const [openApiOps, setOpenApiOps] = useState<OpenAPIOperation[] | null>(null);
+  const [openApiEnabled, setOpenApiEnabled] = useState<Record<string, boolean>>({});
+  const [savingOpenApiTools, setSavingOpenApiTools] = useState(false);
   const [credForm] = Form.useForm<WorkspaceCredentialForm>();
   const [credServer, setCredServer] = useState<McpServerView | null>(null);
   const [credSaving, setCredSaving] = useState(false);
@@ -383,6 +400,7 @@ export function McpGatewayPanel({
       name: server.name,
       transport: server.transport,
       url: server.url,
+      baseUrl: server.baseUrl ?? '',
       headers: JSON.stringify(server.headers ?? {}, null, 2),
       command: (server.command ?? []).join('\n'),
       cwd: server.cwd,
@@ -412,11 +430,12 @@ export function McpGatewayPanel({
         timeoutSeconds: Number(values.timeoutSeconds ?? 60),
         enabled: values.enabled !== false,
       };
-      if (values.transport === 'http') {
+      if (values.transport !== 'stdio') {
         payload.url = (values.url ?? '').trim();
         payload.headers = parseJsonObject(values.headers, '请求头') ?? {};
         const secretHeaders = parseJsonObject(values.secretHeaders, '密钥请求头');
         if (secretHeaders !== undefined) payload.secretHeaders = secretHeaders;
+        if (values.transport === 'openapi') payload.baseUrl = (values.baseUrl ?? '').trim();
       } else {
         payload.command = (values.command ?? '')
           .split(/\r?\n/)
@@ -457,11 +476,57 @@ export function McpGatewayPanel({
       await apiRequest(`/api/v1/admin/mcp-gateway/servers/${server.ref}/refresh`, token, { method: 'POST' });
       message.success(`已刷新「${server.name}」的工具清单`);
       loadServers();
+      if (server.transport === 'openapi') void loadOpenApiOps(server.ref);
     } catch (e) {
       message.error(e instanceof Error ? e.message : '刷新工具失败');
       loadServers();
     } finally {
       setRefreshingRef(null);
+    }
+  }
+
+  async function loadOpenApiOps(ref: string) {
+    if (!token) return;
+    try {
+      const data = await apiRequest<{ operations?: OpenAPIOperation[] }>(
+        `/api/v1/admin/mcp-gateway/servers/${ref}/tools`,
+        token,
+      );
+      const ops = data?.operations ?? [];
+      setOpenApiOps(ops);
+      const enabled: Record<string, boolean> = {};
+      ops.forEach((op) => {
+        enabled[op.name] = Boolean(op.enabled);
+      });
+      setOpenApiEnabled(enabled);
+    } catch (e) {
+      setOpenApiOps([]);
+      message.error(e instanceof Error ? e.message : '加载 OpenAPI 操作失败');
+    }
+  }
+
+  function openToolsDrawer(server: McpServerView) {
+    setToolsServerRef(server.ref);
+    setOpenApiOps(null);
+    if (server.transport === 'openapi') void loadOpenApiOps(server.ref);
+  }
+
+  async function saveOpenApiTools(server: McpServerView) {
+    if (!token) return;
+    setSavingOpenApiTools(true);
+    try {
+      const names = (openApiOps ?? []).filter((op) => openApiEnabled[op.name]).map((op) => op.name);
+      await apiRequest(`/api/v1/admin/mcp-gateway/servers/${server.ref}/tools`, token, {
+        method: 'PUT',
+        body: JSON.stringify({ tools: names }),
+      });
+      message.success('OpenAPI 工具白名单已保存');
+      await loadOpenApiOps(server.ref);
+      loadServers();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '保存白名单失败');
+    } finally {
+      setSavingOpenApiTools(false);
     }
   }
 
@@ -1008,9 +1073,15 @@ export function McpGatewayPanel({
                   }
                 >
                   <div className="plugento-market-body">
-                    <div className="plugento-market-desc" title={server.transport === 'http' ? server.url : server.command.join(' ')}>
-                      {server.transport === 'http' ? server.url : server.command.join(' ')}
+                    <div className="plugento-market-desc" title={server.transport === 'stdio' ? server.command.join(' ') : server.url}>
+                      {server.transport === 'stdio' ? server.command.join(' ') : server.url}
                     </div>
+                    {server.transport === 'openapi' && server.baseUrl && (
+                      <div className="plugento-market-meta">
+                        <span className="plugento-market-label">Base URL</span>
+                        <span>{server.baseUrl}</span>
+                      </div>
+                    )}
                     <div className="plugento-market-meta">
                       <span className="plugento-market-label">serverRef</span>
                       <Typography.Text code>{server.ref}</Typography.Text>
@@ -1048,7 +1119,7 @@ export function McpGatewayPanel({
                     )}
                     <div className="plugento-market-footer">
                       <Space size={4} wrap>
-                        <Button size="small" onClick={() => setToolsServerRef(server.ref)}>
+                        <Button size="small" onClick={() => openToolsDrawer(server)}>
                           查看工具{toolCountLabel(server)}
                         </Button>
                         <Button
@@ -1063,8 +1134,8 @@ export function McpGatewayPanel({
                         </Button>
                         <Button
                           size="small"
-                          disabled={server.transport !== 'http'}
-                          title={server.transport !== 'http' ? 'OAuth/OBO 仅支持 HTTP 传输的 MCP Server' : undefined}
+                          disabled={server.transport === 'stdio' || server.transport === 'openapi'}
+                          title={server.transport === 'stdio' || server.transport === 'openapi' ? 'OAuth/OBO 仅支持 HTTP 传输的 MCP Server' : undefined}
                           onClick={() => void openOAuth(server)}
                         >
                           OAuth/OBO
@@ -1325,6 +1396,7 @@ export function McpGatewayPanel({
                 options={[
                   { value: 'stdio', label: 'stdio（网关托管子进程）' },
                   { value: 'http', label: 'HTTP（远程 Streamable HTTP）' },
+                  { value: 'openapi', label: 'OpenAPI（REST 接口零改动接入）' },
                 ]}
               />
             </Form.Item>
@@ -1335,11 +1407,24 @@ export function McpGatewayPanel({
               <Switch />
             </Form.Item>
           </Flex>
-          {transport === 'http' ? (
+          {transport !== 'stdio' ? (
             <>
-              <Form.Item name="url" label="MCP 端点 URL" rules={[{ required: true, message: '请输入 http(s) URL' }]}>
-                <Input placeholder="https://example.com/mcp" />
+              <Form.Item
+                name="url"
+                label={transport === 'openapi' ? 'OpenAPI 文档 URL（JSON）' : 'MCP 端点 URL'}
+                rules={[{ required: true, message: '请输入 http(s) URL' }]}
+              >
+                <Input placeholder={transport === 'openapi' ? 'https://api.example.com/openapi.json' : 'https://example.com/mcp'} />
               </Form.Item>
+              {transport === 'openapi' && (
+                <Form.Item
+                  name="baseUrl"
+                  label="Base URL（可选）"
+                  extra="文档未声明 servers 或需覆盖调用地址时使用；留空取文档 servers[0]"
+                >
+                  <Input placeholder="https://api.example.com" />
+                </Form.Item>
+              )}
               <Form.Item name="headers" label="请求头（JSON 对象）">
                 <Input.TextArea rows={2} placeholder='{"X-Tenant": "demo"}' />
               </Form.Item>
@@ -1395,7 +1480,60 @@ export function McpGatewayPanel({
           ) : null
         }
       >
-        {toolsServer && (
+        {toolsServer && toolsServer.transport === 'openapi' ? (
+          <Flex vertical gap={12}>
+            <Alert
+              type="info"
+              showIcon
+              message="OpenAPI 源默认不暴露任何操作；勾选后才会出现在数据面 tools/list，写操作与高风险路径请谨慎开启。"
+            />
+            {openApiOps === null ? (
+              <Flex justify="center" style={{ padding: 24 }}>
+                <Spin />
+              </Flex>
+            ) : openApiOps.length === 0 ? (
+              <Empty description="尚未拉取到 OpenAPI 操作，请点击右上角「刷新工具」" />
+            ) : (
+              <>
+                <Flex vertical gap={8}>
+                  {openApiOps.map((op) => (
+                    <Card
+                      key={op.name}
+                      size="small"
+                      title={
+                        <Space size={6} wrap>
+                          <Typography.Text strong>{op.name}</Typography.Text>
+                          <Tag>{op.method}</Tag>
+                          <Typography.Text code>{op.path}</Typography.Text>
+                          {op.readOnly && <Tag color="blue">只读</Tag>}
+                          {op.destructive && <Tag color="gold">破坏性</Tag>}
+                          {op.highRisk && <Tag color="red">高风险路径</Tag>}
+                        </Space>
+                      }
+                      extra={
+                        <Switch
+                          size="small"
+                          checked={Boolean(openApiEnabled[op.name])}
+                          onChange={(checked) =>
+                            setOpenApiEnabled((prev) => ({ ...prev, [op.name]: checked }))
+                          }
+                          aria-label={`暴露 ${op.name}`}
+                        />
+                      }
+                    >
+                      <div className="plugento-market-desc">{op.description || '（无描述）'}</div>
+                    </Card>
+                  ))}
+                </Flex>
+                <Flex justify="flex-end">
+                  <Button type="primary" loading={savingOpenApiTools} onClick={() => void saveOpenApiTools(toolsServer)}>
+                    保存白名单
+                  </Button>
+                </Flex>
+              </>
+            )}
+          </Flex>
+        ) : toolsServer && (
           <>
             <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
               共 {toolsServer.toolCount} 个工具 · 最近刷新：{formatTime(toolsServer.toolsFetchedAt)}。点击「试调用」会走与 Agent 相同的网关链路（限流 / 熔断 / 凭据 / OAuth），并写入调用日志与实时流转图。

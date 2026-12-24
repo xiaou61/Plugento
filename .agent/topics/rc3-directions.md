@@ -1,6 +1,8 @@
 # 专题：0.0.1-rc.3 候选方向总表
 
-> 状态：方向构思 → **已拍板范围（2026-12-24）**：`rc.3 = 团队协作会话（Phase A→B，Phase C 按时间裁剪）+ 工具与文档渐进披露`。已新建 `rc3` 分支，拍板结论与落地契约见 `spec/` 与 [ADR-0034](../../spec/adr/ADR-0034-team-collaboration-sessions.md) / [ADR-0035](../../spec/adr/ADR-0035-progressive-tool-and-doc-disclosure.md)。
+> 状态更新（2026-12-24 补充）：用户要求原「明确不纳入 rc.3」项全部纳入 rc.3（站内通知、消息撤回/编辑、公开分享链接、跨工作区、通用 ACL、多实例 Redis Pub/Sub、交互式 HTML 产物、知识库 Phase 3、前端扩展点 2.0、MCP 网关 OpenAPI 源），已落 ADR-0037～0042 与对应 spec/代码/测试。以下为原始记录。
+>
+> 原状态：方向构思 → **已拍板范围（2026-12-24）**：`rc.3 = 团队协作会话（Phase A→B，Phase C 按时间裁剪）+ 工具与文档渐进披露`。已新建 `rc3` 分支，拍板结论与落地契约见 `spec/` 与 [ADR-0034](../../spec/adr/ADR-0034-team-collaboration-sessions.md) / [ADR-0035](../../spec/adr/ADR-0035-progressive-tool-and-doc-disclosure.md)。
 > 相关：[团队协作会话](team-collaboration.md)（主线）、[MCP 网关 OpenAPI 源](mcp-gateway-openapi-source.md)（并行候选）、[知识库与上下文](knowledge-and-context.md)、[Agent 运行沙箱扩展](agent-runtime-sandbox.md)（2026-12-24 追加讨论候选）、[ADR-0025](../../spec/adr/ADR-0025-knowledge-base-and-memory.md)、[ADR-0027](../../spec/adr/ADR-0027-frontend-modular-architecture.md)、[ADR-0030](../../spec/adr/ADR-0030-session-journal-and-context-lifecycle.md)
 >
 > 2026-12-24 追加讨论候选 R3-8「Agent 运行沙箱扩展」（见 [agent-runtime-sandbox.md](agent-runtime-sandbox.md)），不改变已拍板范围，待评审。

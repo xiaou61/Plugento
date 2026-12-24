@@ -156,6 +156,15 @@ public class LocalAccountService implements AccountApi {
     }
 
     @Override
+    public List<UserView> searchAllDirectory(String keyword, int limit) {
+        String q = keyword == null ? "" : keyword.trim();
+        int capped = limit <= 0 ? 20 : Math.min(limit, 50);
+        return membershipMapper.searchAllActiveUsers(q, capped).stream()
+                .map(row -> new UserView(row.userId, row.username, row.displayName, null, 0L))
+                .toList();
+    }
+
+    @Override
     public PageResult<UserView> listMembers(long workspaceId, PageQuery query) {
         long total = membershipMapper.countMembers(workspaceId);
         List<UserView> items = membershipMapper.listMembers(workspaceId, query.size(), query.offset()).stream()

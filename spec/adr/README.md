@@ -40,6 +40,12 @@
 | [ADR-0034](ADR-0034-team-collaboration-sessions.md) | 团队协作会话（角色共享、委托身份与 Chat mode） | Accepted | 2026-12-24 |
 | [ADR-0035](ADR-0035-progressive-tool-and-doc-disclosure.md) | 工具与文档渐进披露（命名空间发现 + 按需描述） | Accepted | 2026-12-24 |
 | [ADR-0036](ADR-0036-sandbox-backend-and-code-execution.md) | 沙箱后端可插拔与代码执行可选模块（A1/B1） | Accepted | 2026-12-24 |
+| [ADR-0037](ADR-0037-session-collaboration-enhancements.md) | 会话协作增强：站内通知、消息编辑/撤回、公开分享、跨工作区与通用 ACL | Accepted | 2026-12-24 |
+| [ADR-0038](ADR-0038-cluster-session-broadcast-and-lock.md) | 多实例会话广播（Redis Pub/Sub）与分布式会话锁 | Accepted | 2026-12-24 |
+| [ADR-0039](ADR-0039-interactive-sandbox-html-widget.md) | 交互式沙箱 HTML 产物（版本化 html_widget） | Accepted | 2026-12-24 |
+| [ADR-0040](ADR-0040-knowledge-phase3.md) | 知识库 Phase 3：查询改写/Rerank、外部 VectorIndex、OCR、文档源与召回评测 | Accepted | 2026-12-24 |
+| [ADR-0041](ADR-0041-frontend-extension-points-2.md) | 前端扩展点 2.0（受控插槽注册表） | Accepted | 2026-12-24 |
+| [ADR-0042](ADR-0042-mcp-gateway-openapi-source.md) | MCP 网关 OpenAPI 源（第三类 Server 源） | Accepted | 2026-12-24 |
 
 ## 模板
 

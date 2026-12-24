@@ -23,6 +23,7 @@ export {
   Modal,
   Pagination,
   Popconfirm,
+  Popover,
   Row,
   Segmented,
   Select,
@@ -42,11 +43,13 @@ export {
 export type { MenuProps, TableProps } from 'antd';
 export {
   ApiOutlined,
+  BellOutlined,
   AppstoreOutlined,
   BarChartOutlined,
   CheckOutlined,
   ClockCircleOutlined,
   CopyOutlined,
+  DeleteOutlined,
   DeploymentUnitOutlined,
   DownOutlined,
   DownloadOutlined,

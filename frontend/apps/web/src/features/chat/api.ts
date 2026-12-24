@@ -1,4 +1,4 @@
-import { apiRequest, type ChatMention, type SessionEvent } from '@plugento/core';
+import { apiRequest, type ChatMention, type HtmlWidget, type SessionEvent } from '@plugento/core';
 import type { Citation, SessionSummaryView } from '../../shared/types';
 
 export const chatApi = {
@@ -22,6 +22,22 @@ export const chatApi = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+  /** 编辑自己的聊天消息（仅改会话事件载荷，不进模型上下文） */
+  editChatMessage(token: string, sessionId: number, eventId: number, content: string): Promise<SessionEvent> {
+    return apiRequest<SessionEvent>(`/api/v1/sessions/${sessionId}/chat-messages/${eventId}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    });
+  },
+  /** 撤回聊天消息（发送人本人或 Editor+） */
+  recallChatMessage(token: string, sessionId: number, eventId: number): Promise<SessionEvent> {
+    return apiRequest<SessionEvent>(`/api/v1/sessions/${sessionId}/chat-messages/${eventId}`, token, {
+      method: 'DELETE',
+    });
+  },
+  widgets(token: string, sessionId: number): Promise<HtmlWidget[]> {
+    return apiRequest<HtmlWidget[]>(`/api/v1/sessions/${sessionId}/widgets`, token);
   },
   cancelRun(token: string, runId: number): Promise<void> {
     return apiRequest<void>(`/api/v1/runs/${runId}/cancel`, token, {

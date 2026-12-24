@@ -338,11 +338,11 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前开发版本：**`0.0.1-rc.3`**（`spec/` 规格先行编写中，`pom.xml` 与前端 `package.json` 暂保持已发布构件号）；最新已发布 Release：**`0.0.1-rc.2`**（[`v0.0.1-rc.2`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.2)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前开发版本：**`0.0.1-rc.3`**（rc.3 范围已全部落地，`pom.xml` 与前端 `package.json` 暂保持已发布构件号）；最新已发布 Release：**`0.0.1-rc.2`**（[`v0.0.1-rc.2`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.2)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调。
-- rc.3 规划（规格先行，代码待实现）：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场）+ **工具与文档渐进披露**（`tool_search`/`tool_describe` 按需展开工具 schema、`skill_read` 按章节读技能，默认关闭），见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)、[ADR-0035](spec/adr/ADR-0035-progressive-tool-and-doc-disclosure.md)。
+- rc.3 开发中（规格与实现同步）：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱** + **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播**，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、MCP 网关 OpenAPI 源、前端扩展点 2.0、跨工作区/远程插件市场与计费等。
 
 ## 贡献与许可
