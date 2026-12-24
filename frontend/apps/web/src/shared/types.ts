@@ -12,7 +12,13 @@ export type ToolCard = {
 
 export type PlanEntry = { content: string; priority?: string; status?: string };
 
-export type QueuedMessage = { eventId: number; runId: number | null; content: string };
+export type QueuedMessage = {
+  eventId: number;
+  runId: number | null;
+  content: string;
+  senderId?: number | null;
+  senderName?: string;
+};
 
 export type PendingConfirmation = {
   runId: number;

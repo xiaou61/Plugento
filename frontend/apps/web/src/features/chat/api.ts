@@ -1,13 +1,24 @@
-import { apiRequest } from '@plugento/core';
+import { apiRequest, type ChatMention, type SessionEvent } from '@plugento/core';
 import type { Citation, SessionSummaryView } from '../../shared/types';
 
 export const chatApi = {
   createRun(
     token: string,
     sessionId: number,
-    input: { content: string; attachmentIds: number[]; skillKey: string | null },
+    input: { content: string; attachmentIds: number[]; skillKey: string | null; mentions?: ChatMention[] },
   ): Promise<{ id: number; status?: string }> {
     return apiRequest<{ id: number; status?: string }>(`/api/v1/sessions/${sessionId}/runs`, token, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  /** Chat mode：发给成员的人类聊天消息（不建 Run、不写 messages） */
+  sendChatMessage(
+    token: string,
+    sessionId: number,
+    input: { content: string; mentions?: ChatMention[] },
+  ): Promise<SessionEvent> {
+    return apiRequest<SessionEvent>(`/api/v1/sessions/${sessionId}/chat-messages`, token, {
       method: 'POST',
       body: JSON.stringify(input),
     });

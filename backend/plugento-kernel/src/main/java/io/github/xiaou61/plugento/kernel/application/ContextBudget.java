@@ -85,7 +85,7 @@ public final class ContextBudget {
         return content + calls + 8;
     }
 
-    private static int estimateTools(List<ToolDescriptor> tools) {
+    public static int estimateTools(List<ToolDescriptor> tools) {
         if (tools == null || tools.isEmpty()) {
             return 0;
         }

@@ -30,6 +30,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     private static final String GROUP_FEATURES = "features";
     private static final String GROUP_KNOWLEDGE = "knowledge";
     private static final String GROUP_TRIGGERS = "triggers";
+    private static final String GROUP_DISCLOSURE = "disclosure";
 
     private enum Type {
         BOOL, INT
@@ -51,6 +52,9 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                 boolDef("features.wecom-channel", GROUP_FEATURES, "企业微信渠道",
                         "启用企业微信双向消息渠道、互动卡片确认与过期通知；关闭后回调与管理接口返回 404",
                         environment.getProperty("plugento.wecom-channel.enabled", Boolean.class, false)),
+                boolDef("features.code-sandbox", GROUP_FEATURES, "代码执行",
+                        "启用自建 Agent 的 Python 代码执行工具（python_run，按 Run 隔离的容器沙箱）；关闭后工具不可见且不可调用",
+                        environment.getProperty("plugento.code-sandbox.enabled", Boolean.class, false)),
                 intDef("knowledge.topK", GROUP_KNOWLEDGE, "检索 TopK",
                         "每次运行检索知识库时返回的候选片段数（1~20）", 5, 1, 20),
                 intDef("knowledge.maxContextHits", GROUP_KNOWLEDGE, "注入片段上限",
@@ -75,7 +79,16 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                 intDef("wecom.confirmTimeoutSeconds", GROUP_TRIGGERS, "企业微信确认超时（秒）",
                         "互动卡片/文本确认等待时长，超时自动按拒绝处理（60~540，受工具确认 10 分钟上限约束）",
                         environment.getProperty("plugento.wecom-channel.confirm-timeout-seconds", Integer.class, 540),
-                        60, 540));
+                        60, 540),
+                boolDef("tools.progressive", GROUP_DISCLOSURE, "工具渐进披露",
+                        "开启后自建 NATIVE Agent 初始只下发常驻工具与 tool_search/tool_describe，其余已授权工具按命名空间目录按需展开",
+                        environment.getProperty("plugento.tools.progressive", Boolean.class, false)),
+                boolDef("skills.progressive", GROUP_DISCLOSURE, "技能渐进披露",
+                        "开启后自建 NATIVE Agent 绑定但未点名的技能只注入大纲，提供 skill_read 按章节读取（仅影响自建 NATIVE Agent）",
+                        environment.getProperty("plugento.skills.progressive", Boolean.class, false)),
+                intDef("tools.catalogMaxTokens", GROUP_DISCLOSURE, "工具目录 Token 上限",
+                        "系统提示词【可用工具目录】段的估算 Token 上限（200~8000），超出按命名空间截断并注明总数",
+                        1500, 200, 8000));
         Map<String, Def> index = new LinkedHashMap<>();
         for (Def def : definitions) {
             index.put(def.key(), def);
@@ -356,6 +369,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_FEATURES -> "功能开关";
             case GROUP_KNOWLEDGE -> "知识库与记忆";
             case GROUP_TRIGGERS -> "触发与渠道";
+            case GROUP_DISCLOSURE -> "渐进披露";
             default -> group;
         };
     }
@@ -365,6 +379,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_FEATURES -> "控制可选模块是否启用；关闭只隐藏入口并停止处理，不删除已有数据";
             case GROUP_KNOWLEDGE -> "文档分块、检索注入与会话记忆摘要参数；分块参数在文档重建索引后生效";
             case GROUP_TRIGGERS -> "Webhook 限流与企业微信确认超时；修改后对后续请求与确认生效";
+            case GROUP_DISCLOSURE -> "工具与技能的按需展开；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             default -> "";
         };
     }

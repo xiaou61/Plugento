@@ -1,19 +1,20 @@
 # 03 · API 规格
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 > 基础前缀：`/api/v1`（OTLP 例外：`POST /v1/traces` 与 gRPC 4317）
 
 ## 1. 通用约定
 
 - **认证**：除公开端点（`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/sso/**`、`GET/POST /api/v1/channels/wecom/{channelKey}/callback`、`GET /api/v1/agent-icons/{fileName}`、`POST /v1/traces`、`POST /api/v1/triggers/webhook/{token}`）外，均需有效的 HttpOnly Cookie 会话 `plugento_session`（服务端 `auth_sessions` 哈希校验；可选兼容 Bearer 同一不透明会话令牌，非 JWT）。非 GET/HEAD 的 `/api/v1/**` 写请求校验 `Origin`/`Referer` 同源或 `Sec-Fetch-Site`（允许 `same-origin`/`none` 及 `plugento.web.allowed-origins` 开发源），跨站返回 403。
-- **管理员路径**：`/api/v1/extensions/**`、`/api/v1/slots/**`、`/api/v1/llm-profiles/**`、`/api/v1/agent-profiles/**`、`/api/v1/members/**`、`/api/v1/admin/**`；非 ADMIN 返回 403。
+- **管理员路径**：`/api/v1/extensions/**`、`/api/v1/slots/**`、`/api/v1/llm-profiles/**`、`/api/v1/agent-profiles/**`、`/api/v1/members/**`（注意 `GET /api/v1/member-directory` **不在**此列，普通成员可用）、`/api/v1/admin/**`；非 ADMIN 返回 403。
+- **会话成员权限（rc.3，ADR-0034）**：会话与 Run 相关接口从「仅所有者」改为按会话角色（`OWNER`/`EDITOR`/`PARTICIPANT`/`VIEWER`，下表「权限」列注明最低要求）；**非会话成员（含未被分享的 `ADMIN`）一律返回 404**（`会话不存在` / `Run 不存在` / `文件不存在`，不泄露存在性）；**已是成员但角色不足返回 403**（`AccessDeniedException`）。确认/取消额外允许 `Participant` 操作 `runs.initiator_user_id == 当前用户` 的本人 Run。
 - **统一分页**：查询参数 `page`（默认 1）、`size`（默认 10，最大 100）；响应：
   ```json
   { "items": [], "total": 0, "page": 1, "size": 10 }
   ```
 - **错误格式**：`{ "error": "中文错误信息" }`；400 参数/业务校验，401 未登录/令牌无效，403 无权限，404 资源不存在。
 - **审计**：带 `@AuditAction` 的写接口在请求结束后由 `AuditLogInterceptor` 写入 `audit_logs`，含脱敏 `request_json` 与服务层 before/after `changes_json`；登录/刷新/退出由 `AuthController` 手动记录。
-- **SSE**：`GET /api/v1/runs/{runId}/events?afterSeq=0`，`text/event-stream`，事件 `event:<type>` + `data:<json>`，收到 `run.finished` 结束。事件类型：`run.started`、`message.delta`、`message.done`、`thought.delta`（Agent 思考增量）、`plan.updated`（`entries[{content,priority,status}]`）、`tool.started`、`tool.finished`（含 `error` 与截断后的 `output`）、`notice`（`{kind,message}`：resume/reset/clear/compact/cancelled/interrupted/error 等）、`confirmation.required`、`artifact.created`、`error`、`run.finished`。历史回放与实时事件由 `RunEventHub` 按 `seq` 顺序串行投递（同一订阅不会并发回调、重复或乱序，`run.finished` 发送完成后结束响应）。同时这些过程事件会按会话持久化到 `session_events`（见下），前端打开/重载会话时从 `SessionDetail.events` 完整恢复时间线。
+- **SSE**：`GET /api/v1/runs/{runId}/events?afterSeq=0`，`text/event-stream`，事件 `event:<type>` + `data:<json>`，收到 `run.finished` 结束。事件类型：`run.started`、`message.delta`、`message.done`、`thought.delta`（Agent 思考增量）、`plan.updated`（`entries[{content,priority,status}]`）、`tool.started`、`tool.finished`（含 `error` 与截断后的 `output`）、`notice`（`{kind,message}`：resume/reset/clear/compact/cancelled/interrupted/error 等）、`confirmation.required`、`artifact.created`、`error`、`run.finished`。历史回放与实时事件由 `RunEventHub` 按 `seq` 顺序串行投递（同一订阅不会并发回调、重复或乱序，`run.finished` 发送完成后结束响应）。同时这些过程事件会按会话持久化到 `session_events`（见下），前端打开/重载会话时从 `SessionDetail.events` 完整恢复时间线。订阅权限为**会话成员（含 Viewer）**。rc.3 另增会话级 SSE `GET /api/v1/sessions/{sessionId}/events/stream?afterId=`（见 §3），用于广播 `CHAT_MESSAGE`、新持久化事件与在线在场变化，token 增量仍走 Run SSE。
 
 ## 2. 认证 `/api/v1/auth`
 
@@ -34,27 +35,27 @@
 | GET | `/api/v1/agents` | 登录 | Agent 目录：`AgentCatalogItem[]`（`id,kind(NATIVE/EXTERNAL),runtimeKind,name,description,systemPrompt,modelProfileId,isDefault,enabled,icon,category,skillKeys,…`）；`runtimeKind=NATIVE` 的 Agent 为 `kind=NATIVE`，选择外部运行底座的 Agent 为 `kind=EXTERNAL` 且携带 `runtimeKind`（如 `claude-code`） |
 | GET | `/api/v1/skills` | 登录 | 合并插件技能与已启用自定义技能（`SkillView(key,name,description)`） |
 | POST | `/api/v1/sessions` | 登录 | `{title?, agentProfileId?}` → `SessionView(…,agentProfileId,agentKind)`；缺省用默认 Agent；若所选 Agent 的 `runtimeKind` 非 `NATIVE`，对应运行底座未启用/不存在返回 400；`agentKind` 记录运行时底座 kind |
-| GET | `/api/v1/sessions?page=&size=` | 登录 | 当前用户会话分页 `PageResult<SessionView>`（按 updated_at desc） |
-| GET | `/api/v1/sessions/search?q=&page=&size=` | 登录 | 会话历史搜索（匹配标题、消息内容与事件载荷，`LOCATE` 子串匹配）：`PageResult<SessionView>` |
-| GET | `/api/v1/sessions/{sessionId}` | 登录/所有者 | `SessionDetail(session, messages[], events[], activeRunId)`；`events` 为 `SessionEventView(id, runId, seq, type, payload(JSON 字符串), createdAt)`，`type` 取 `USER_MESSAGE` / `ASSISTANT_MESSAGE`（含 `partial`）/ `THOUGHT` / `PLAN` / `TOOL_CALL` / `TOOL_RESULT` / `NOTICE` / `CONTEXT_BOUNDARY` / `QUEUED_MESSAGE`；`activeRunId` 为当前未终态 Run（RUNNING/PENDING/WAITING_CONFIRMATION/QUEUED 优先运行中），用于前端重连事件流；`feedbackByRun` 为当前用户在该会话各 Run 的反馈映射（`runId → UP/DOWN`，未反馈的 Run 不出现） |
-| DELETE | `/api/v1/sessions/{sessionId}` | 登录/所有者 | 204；取消未终态 Run，删除会话的消息、事件，并调用运行底座端口清理外部绑定与状态目录 |
-| POST | `/api/v1/sessions/{sessionId}/context/reset` | 登录/所有者 | 清空当前上下文（要求会话空闲，否则 400）：追加 `CONTEXT_BOUNDARY(reason=clear)` 事件、更新上下文边界、重置外部底座 ACP 绑定；历史事件与消息保留；返回 `SessionDetail`；审计 `session.context.reset` |
-| POST | `/api/v1/sessions/{sessionId}/compact` | 登录/所有者 | 压缩当前上下文（要求空闲）：当前上下文交给模型生成 ≤400 字摘要，追加 `CONTEXT_BOUNDARY(reason=compact, summary)`，写入一条 `【此前对话摘要】` 系统历史消息并重置外部底座绑定，后续上下文只带摘要与新消息；返回 `SessionDetail`；无模型/无可压缩内容返回 400；审计 `session.compact` |
-| POST | `/api/v1/sessions/{sessionId}/rewind` | 登录/所有者 | `{eventId}`：回退到指定事件（要求空闲），删除其后的事件与消息并按剩余最近边界恢复 `context_clear_message_id`，重置外部底座绑定；返回 `SessionDetail`；审计 `session.rewind` |
-| POST | `/api/v1/sessions/{sessionId}/fork` | 登录/所有者 | `{throughEventId?}`：复制会话（可只到指定事件）的消息与事件到新会话（标题追加 ` · 副本`，事件载荷中的 `messageId` 重映射），返回新 `SessionView`；审计 `session.fork` |
-| GET | `/api/v1/sessions/{sessionId}/summary` | 登录/所有者 | 会话纪要 `{sessionId,summary,coveredUntilMessageId,updatedAt}`（尚未生成时 summary 为 null；知识库模块关闭时 404） |
-| POST | `/api/v1/sessions/{sessionId}/summary/refresh` | 登录/所有者 | 手动刷新会话纪要：把较早消息（保留最近 `memory.keepRecent` 条）交给模型压缩并写入 `session_summaries`；消息不足返回 400；审计 `memory.summary.refresh` |
-| POST | `/api/v1/sessions/{sessionId}/runs` | 登录/所有者 | `{content, attachmentIds[], skillKey?}` → `RunView`；审计 `run.start`（targetId=runId）。非 NATIVE 运行底座的 Agent 忽略 `skillKey`：附件复制到会话工作区，在 Docker 云端沙箱中运行对应底座的 ACP 会话。同一会话同时只允许一个活跃 Run：已有未终态 Run 时新建 Run 状态为 `QUEUED`（落 `QUEUED_MESSAGE` 事件，待当前 Run 结束后自动按序执行）；无活跃 Run 时立即执行 |
-| POST | `/api/v1/sessions/{sessionId}/regenerate` | 登录/所有者 | 重新生成最后一条用户提问的回答（要求会话空闲，否则 400；无用户提问或内容为空 400）：清理该提问之后的助手/思考/工具/通知事件与消息并重置外部底座绑定，复用用户消息、原 Run 的 `skill_key` 与上传附件（`files.run_id` 转到新 Run）重新发起 Run，不新增 `USER_MESSAGE`；返回新 `RunView`；审计 `run.regenerate`（targetId=runId） |
-| GET | `/api/v1/runs/{runId}` | 登录/所有者 | Run 状态、tokens、错误、时间 |
-| POST | `/api/v1/runs/{runId}/confirm` | 登录/所有者 | `{stepId, approve}` 幂等；审计 `run.confirm` |
-| POST | `/api/v1/runs/{runId}/cancel` | 登录/所有者 | 取消运行；审计 `run.cancel` |
-| GET | `/api/v1/runs/{runId}/feedback` | 登录/所有者 | 当前用户对该 Run 的反馈 `{runId, rating(UP/DOWN 或 null), updatedAt}` |
-| PUT | `/api/v1/runs/{runId}/feedback` | 登录/所有者 | `{rating: UP\|DOWN}`（其它值 400）：按 `(run_id, user_id)` 幂等覆盖写入 `run_feedback`；返回反馈视图；审计 `run.feedback` |
-| DELETE | `/api/v1/runs/{runId}/feedback` | 登录/所有者 | 204；清除当前用户对该 Run 的反馈；审计 `run.feedback.clear` |
-| GET | `/api/v1/runs/{runId}/events?afterSeq=` | 登录/所有者 | SSE 事件流 |
+| GET | `/api/v1/sessions?page=&size=` | 登录 | 「我的 + 共享给我的」会话分页 `PageResult<SessionView>`（按 `updated_at DESC, id DESC`）；`SessionView` rc.3 增加 `ownerUserId`、`ownerName`、`role`（当前用户角色 `OWNER/EDITOR/PARTICIPANT/VIEWER`）、`memberCount`（含 Owner） |
+| GET | `/api/v1/sessions/search?q=&page=&size=` | 登录 | 会话历史搜索（范围 = 我的 + 共享给我的；匹配标题、消息内容与事件载荷，`LOCATE` 子串匹配，SQL `EXISTS` 去笛卡尔积）：`PageResult<SessionView>` |
+| GET | `/api/v1/sessions/{sessionId}` | 会话角色：Viewer+ | `SessionDetail(session, messages[], events[], activeRunId, feedbackByRun, presence?)`；`session.role` 为当前用户角色；`events` 为 `SessionEventView(id, runId, seq, type, payload(JSON 字符串), createdAt)`，`type` 取 `USER_MESSAGE`（rc.3 payload 增 `senderId/senderName`）/ `ASSISTANT_MESSAGE`（含 `partial`）/ `THOUGHT` / `PLAN` / `TOOL_CALL` / `TOOL_RESULT` / `NOTICE`（成员被移除取消记 `kind=cancelled, reason=member-removed`）/ `CONTEXT_BOUNDARY` / `QUEUED_MESSAGE`（增 `senderId/senderName`）/ `CHAT_MESSAGE`；`activeRunId` 为当前未终态 Run（RUNNING/PENDING/WAITING_CONFIRMATION/QUEUED 优先运行中），用于前端重连事件流；`feedbackByRun` 为当前用户在该会话各 Run 的反馈映射（`runId → UP/DOWN`）；`presence` 为 `{count, names}`（当前在线 SSE 连接数与去重后的前 5 个显示名，无连接时 `{count:0,names:[]}`） |
+| DELETE | `/api/v1/sessions/{sessionId}` | 会话角色：Owner | 204；取消未终态 Run，删除会话的消息、事件、`session_members` 成员行，关闭会话 SSE，并调用运行底座端口清理外部绑定与状态目录；审计 `session.delete` |
+| POST | `/api/v1/sessions/{sessionId}/context/reset` | 会话角色：Editor+ | 清空当前上下文（要求会话空闲，否则 400）：追加 `CONTEXT_BOUNDARY(reason=clear)` 事件、更新上下文边界、重置外部底座 ACP 绑定；历史事件与消息保留；返回 `SessionDetail`；审计 `session.context.reset` |
+| POST | `/api/v1/sessions/{sessionId}/compact` | 会话角色：Editor+ | 压缩当前上下文（要求空闲）：当前上下文交给模型生成 ≤400 字摘要，追加 `CONTEXT_BOUNDARY(reason=compact, summary)`，写入一条 `【此前对话摘要】` 系统历史消息并重置外部底座绑定，后续上下文只带摘要与新消息；返回 `SessionDetail`；无模型/无可压缩内容返回 400；审计 `session.compact` |
+| POST | `/api/v1/sessions/{sessionId}/rewind` | 会话角色：Editor+ | `{eventId}`：回退到指定事件（要求空闲），删除其后的事件与消息并按剩余最近边界恢复 `context_clear_message_id`，重置外部底座绑定；返回 `SessionDetail`；审计 `session.rewind` |
+| POST | `/api/v1/sessions/{sessionId}/fork` | 会话角色：Editor+ | `{throughEventId?}`：复制会话（可只到指定事件）的消息与事件到新会话（标题追加 ` · 副本`，事件载荷中的 `messageId` 重映射；含 `CHAT_MESSAGE` 事件但副本 `chat_heard_event_id` 取复制后最大聊天事件 id 视为已读），**新会话归执行分叉的当前用户（Owner）、不复制 `session_members`**；返回新 `SessionView`；审计 `session.fork` |
+| GET | `/api/v1/sessions/{sessionId}/summary` | 会话角色：Viewer+ | 会话纪要 `{sessionId,summary,coveredUntilMessageId,updatedAt}`（尚未生成时 summary 为 null；知识库模块关闭时 404）；通过 `ChatApi.getSession` 校验会话访问权，非成员 404 |
+| POST | `/api/v1/sessions/{sessionId}/summary/refresh` | 会话角色：Participant+ | 手动刷新会话纪要：把较早消息（保留最近 `memory.keepRecent` 条）交给模型压缩并写入 `session_summaries`；消息不足返回 400；审计 `memory.summary.refresh` |
+| POST | `/api/v1/sessions/{sessionId}/runs` | 会话角色：Participant+ | `{content, attachmentIds[], skillKey?, mentions?:[{type:"user"|"agent", id?, label}]}` → `RunView`（`runs.initiator_user_id` = 当前用户；「对 Agent」模式的 `@成员` 仅记入 `QUEUED_MESSAGE`/`USER_MESSAGE` 载荷 `mentions` 展示、不通知）；审计 `run.start`（targetId=runId，actor 为当前用户）。非 NATIVE 运行底座的 Agent 忽略 `skillKey`：附件复制到会话工作区，在 Docker 云端沙箱中运行对应底座的 ACP 会话。同一会话同时只允许一个活跃 Run：已有未终态 Run 时新建 Run 状态为 `QUEUED`（落 `QUEUED_MESSAGE` 事件，待当前 Run 结束后自动按序执行）；无活跃 Run 时立即执行。用户 Token 配额按当前用户（发起人）检查 |
+| POST | `/api/v1/sessions/{sessionId}/regenerate` | 会话角色：Editor+ | 重新生成最后一条用户提问的回答（要求会话空闲，否则 400；无用户提问或内容为空 400）：清理该提问之后的助手/思考/工具/通知事件与消息并重置外部底座绑定，复用用户消息（原提问人 `senderName` 前缀保留）、原 Run 的 `skill_key` 与上传附件（`files.run_id` 转到新 Run）重新发起 Run（新 Run `initiator_user_id` = 原提问发送人，配额按原提问发送人检查），不新增 `USER_MESSAGE`；返回新 `RunView`；审计 `run.regenerate`（targetId=runId） |
+| GET | `/api/v1/runs/{runId}` | 会话角色：Viewer+ | Run 状态、tokens、错误、时间（非会话成员 404 `Run 不存在`） |
+| POST | `/api/v1/runs/{runId}/confirm` | Participant（仅本人 `initiator_user_id` 发起的 Run）/ Editor+（任意 Run） | `{stepId, approve}` 幂等；不满足条件返回 403，非会话成员 404；审计 `run.confirm`（记录实际答复人） |
+| POST | `/api/v1/runs/{runId}/cancel` | Participant（仅本人发起的 Run）/ Editor+（任意 Run，含他人排队 Run） | 取消运行（排队中 Run 同样按此规则）；不满足条件 403、非会话成员 404；审计 `run.cancel` |
+| GET | `/api/v1/runs/{runId}/feedback` | 会话角色：Viewer+ | 当前用户对该 Run 的反馈 `{runId, rating(UP/DOWN 或 null), updatedAt}` |
+| PUT | `/api/v1/runs/{runId}/feedback` | 会话角色：Viewer+ | `{rating: UP\|DOWN}`（其它值 400）：按 `(run_id, user_id)` 幂等覆盖写入 `run_feedback`；返回反馈视图；审计 `run.feedback` |
+| DELETE | `/api/v1/runs/{runId}/feedback` | 会话角色：Viewer+ | 204；清除当前用户对该 Run 的反馈；审计 `run.feedback.clear` |
+| GET | `/api/v1/runs/{runId}/events?afterSeq=` | 会话角色：Viewer+ | SSE 事件流（rc.3 从「仅所有者」放宽为会话成员均可订阅 token/工具/确认流；非成员 404） |
 | POST | `/api/v1/files` | 登录 | multipart `file` 上传；审计 `file.upload`；返回 `FileView` |
-| GET | `/api/v1/files/{fileId}/content` | 登录/所有者 | 下载文件内容 |
+| GET | `/api/v1/files/{fileId}/content` | 登录（按文件所属会话鉴权） | 下载文件内容：文件 `session_id` 非空时要求当前用户为该会话成员（任意角色，非成员 404 `文件不存在`）；`session_id` 为空（未绑定会话上传件）时保持同工作区可下载。审计不新增 |
 
 ## 4. 管理端接口
 
@@ -96,6 +97,13 @@
 | GET | `/api/v1/admin/skills/templates` | 5 个技能模板及 installed 状态 |
 | POST | `/api/v1/admin/skills/templates/{key}/install` | 安装技能模板；审计 `skill.create` |
 | POST/PATCH/DELETE | `/api/v1/admin/skills`（`/{id}`） | 自定义技能 CRUD；审计 `skill.create/update/delete` |
+| GET | `/api/v1/member-directory?q=` | 登录 | 本工作区成员目录（rc.3）：`[{id, displayName}]`（只含 `ACTIVE` 成员，按 `displayName`/`username` 模糊匹配，最多返回 20 条，`q` 为空取前 20）；供分享弹窗与 `@` 选人。**注意路径不是 `/members/**`**，避免被 `AuthFilter` ADMIN 规则拦截；不返回 username/password/role |
+| GET | `/api/v1/sessions/{sessionId}/members` | 会话角色：Viewer+ | 会话成员视图 `{owner:{userId,displayName}, members:[{userId,displayName,role,invitedBy,createdAt}], myRole}`；非成员 404 |
+| POST | `/api/v1/sessions/{sessionId}/members` | 会话角色：Owner | 分享/添加成员 `{userId, role}` → `SessionMembersView`（`role` ∈ `EDITOR`/`PARTICIPANT`/`VIEWER`，不能授 `OWNER`；目标用户必须是当前工作区 `ACTIVE` 成员；若已存在该成员则按改角色处理记 `session.member.update`，否则新增）：写 `session_members` + `AuditChanges` before/after；新增审计 `session.member.add` |
+| PATCH | `/api/v1/sessions/{sessionId}/members/{userId}` | 会话角色：Owner | 改成员角色 `{role}`（`EDITOR`/`PARTICIPANT`/`VIEWER`）→ `SessionMembersView`；目标不是该会话成员返回 404；审计 `session.member.update` |
+| DELETE | `/api/v1/sessions/{sessionId}/members/{userId}` | 会话角色：Owner | 移除成员：删 `session_members` 行（目标不是成员 404）、取消该成员发起的全部未终态 Run（含 `QUEUED`，删 `QUEUED_MESSAGE`、写 `NOTICE(kind=cancelled, reason=member-removed)` 并拒绝其工具确认）、关闭其会话 SSE 连接（服务端 `closed` 帧断流并离开在场）；204；审计 `session.member.remove` |
+| GET | `/api/v1/sessions/{sessionId}/events/stream?afterId=` | 会话角色：Viewer+ | 会话级 SSE（`text/event-stream`）：订阅注册后先回放 `session_events` 中 `id > afterId` 的事件（`event: session.event`，`id: <sessionEventId>`，`data` 为 `SessionEventView` JSON），再接实时事件与 `event: presence.updated`（`data: {count, names}`，有连接建立/断开时广播；服务端每 15s 发 SSE comment `: ping` 防代理空闲断开）；被移除成员/会话删除时服务端以 `closed` 帧结束连接。连接关闭即离开在场，不落库 |
+| POST | `/api/v1/sessions/{sessionId}/chat-messages` | 会话角色：Participant+ | 发送人类聊天消息 `{content, mentions?:[{type:"user"|"agent", id?, label}]}`（`content` trim 非空、≤4000 字符；`mentions[].type` 仅 `user`/`agent`）：写 `session_events` 类型 `CHAT_MESSAGE`（`run_id=NULL`、`seq=0`，payload 含 `senderId/senderName/content/mentions`），广播 `session.event`，返回该 `SessionEventView`（200）；**不建 Run、不写 `messages`、不进入排队**、不写审计（纯展示写入） |
 | GET | `/api/v1/members?page=&size=` | 成员分页 |
 | POST | `/api/v1/members` | `{username,password(≥8),displayName,role}`；审计 `member.create` |
 | DELETE | `/api/v1/members/{userId}` | 移除成员；审计 `member.delete` |
@@ -129,7 +137,7 @@
 | GET | `/api/v1/admin/knowledge-embedding` | Embedding 配置（只回显 hasApiKey） |
 | PUT | `/api/v1/admin/knowledge-embedding` | 保存 Embedding 配置 `{name,baseUrl,model,dimensions?,apiKey?,enabled?}`；审计 `knowledge.embedding.update` |
 | POST | `/api/v1/admin/knowledge-embedding/test` | 测试 Embedding 连接（可传 `{baseUrl,model,apiKey?}` 覆盖，缺省用已保存配置）→ `{ok,message,latencyMs}`；审计 `knowledge.embedding.test` |
-| GET | `/api/v1/runs/{runId}/citations` | 登录用户查看自己 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,...}]` |
+| GET | `/api/v1/runs/{runId}/citations` | 会话成员（Viewer+）查看会话内任意 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,...}]`（经 `ChatApi.getRun` 按会话成员鉴权，非成员 404） |
 | GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/chunks` | 文档分块预览：`[{id,ordinal,anchor,text,tokenCount,hasEmbedding}]` |
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/reindex` | 重建该知识库全部文档索引（同步逐个重建）→ `{reindexed:n}`；审计 `knowledge.document.reindex` |
 | GET | `/api/v1/admin/wecom-channels` | 企业微信渠道列表（不返回回调 Token/EncodingAESKey，仅 has*；功能开关 `features.wecom-channel` 关闭时管理接口与回调统一 404） |
@@ -152,9 +160,13 @@
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
 | POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；原始请求体上限 1MB（超限/非 JSON 对象 400，在解析前按字节截断读取）；token 校验通过且 enabled 则经 `TriggerDispatchApi` 对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404；超限 429（每分钟上限优先取触发器 `rate_limit_per_minute` 覆盖，否则取平台设置 `webhook.rateLimitPerMin`，0 关闭）；成功/失败均尽力写 `webhook-trigger.fire` 审计（失败状态码按真实异常映射，审计写入失败不影响 Run） |
 
-**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
+**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`features.code-sandbox`（代码执行模块运行时开关，bool，默认 `false`）、`tools.progressive`（rc.3 工具渐进披露开关，bool，默认 `false`，仅影响 NATIVE Run）、`skills.progressive`（rc.3 技能大纲/按需读取开关，bool，默认 `false`，仅影响 NATIVE Run）、`tools.catalogMaxTokens`（rc.3 `【可用工具目录】`段 token 上限，int，200~8000，默认 1500，ADR-0035）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
 
-**知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，按当前 Agent 绑定的知识库检索并把引用写入 `run_knowledge_citations`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为当前用户个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
+**知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，按当前 Agent 绑定的知识库检索并把引用写入 `run_knowledge_citations`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为**当前 Run 发起人**的个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
+
+**代码执行模块内置工具**：`features.code-sandbox` 打开时 `code-sandbox` 模块向 `ToolRegistry` 注册 `python_run{code,timeoutSeconds?}`（无需 Agent pluginKeys 授权；`BUILTIN`、非只读，默认策略下每次调用需人工确认；经 `ToolGateway` 写 Trace 与事件；单次超时默认 10s、最大 60s，输出默认截断 20000 字符）；执行环境按 `(workspaceId, runId)` 隔离复用，Run 结束/超时销毁；关闭开关或外部底座运行时不向模型暴露，无新增 REST 接口（ADR-0036）。
+
+**渐进披露内置工具（rc.3，ADR-0035，内核注册 `ModuleToolProvider`，`requiresPluginGrant=false`，对模型工具名不加 `__` 前缀）**：`tool_search{query,namespace?,limit?}`（只读，`tools.progressive=true` 时可用，按当前 Agent `pluginKeys` 与工作区启停过滤检索，返回完整 `ToolDescriptor` 并登记进本 Run 已披露集）、`tool_describe{names[]}`（只读，`tools.progressive=true` 时可用，单次 ≤10 个，未授权/不存在统一提示不可见，登记进已披露集）由 `ToolDiscoveryToolProvider` 提供；`skill_read{skillKey,section?}`（只读，`skills.progressive=true` 时可用，只能读取当前 Agent `skillKeys` ∪ 本 Run `skill_key` 内的插件/自定义技能，返回大纲或指定二级标题章节，单次 ≤12000 字符）由内置技能读取提供者提供。三者 `trustLevel=builtin` 且 `readOnly=true`，默认策略下免确认；关闭对应开关或在外部底座运行时不对模型可见/调用返回工具不可用。普通插件工具调用链（`resolve` 启停 → `pluginKeys` `TOOL_NOT_ALLOWED` → `PolicyProvider` 确认 → `ConfirmationGate`）完全不变。
 
 ### 4.4 外部 Agent（可选模块，默认关闭）
 
@@ -256,7 +268,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`auth.login`、`auth.login.failed`、`auth.logout`、`extension.update`、`extension.install`、`extension.config.update`、`extension.rollback`、`extension.uninstall`、`slot.bind`、`llm.create`、`llm.update`、`llm.delete`、`llm.models.fetch`、`agent.create`、`agent.update`、`agent.delete`、`agent.icon.upload`、`member.create`、`member.delete`、`session.create`、`session.delete`、`run.start`、`run.regenerate`、`run.confirm`、`run.cancel`、`run.feedback`、`run.feedback.clear`、`file.upload`、`skill.create`、`skill.update`、`skill.delete`、`external.install`、`external.create`、`external.update`、`external.delete`、`gateway.config`、`mcp-gateway.config`、`mcp-gateway.artifact`、`scheduled-task.create`、`scheduled-task.update`、`scheduled-task.delete`、`webhook-trigger.create`、`webhook-trigger.update`、`webhook-trigger.delete`、`webhook-trigger.fire`、`auth.sso.login`、`auth.sso.login.failed`、`sso.create`、`sso.update`、`sso.delete`、`wecom-channel.create`、`wecom-channel.update`、`wecom-channel.delete`、`channel.wecom.inbound`、`channel.wecom.confirm`、`knowledge.create`、`knowledge.update`、`knowledge.delete`、`knowledge.document.upload`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.embedding.update`、`memory.create`、`memory.delete`、`settings.update`、`memory.summary.refresh`、`knowledge.embedding.test`。
+`agent.create`、`agent.delete`、`agent.icon.upload`、`agent.quota.user.delete`、`agent.quota.user.update`、`agent.update`、`auth.login`、`auth.login.failed`、`auth.logout`、`auth.sso.login`、`auth.sso.login.failed`、`channel.wecom.confirm`、`channel.wecom.inbound`、`extension.config.update`、`extension.install`、`extension.rollback`、`extension.runtime-isolation`、`extension.uninstall`、`extension.update`、`external.create`、`external.delete`、`external.install`、`external.update`、`file.upload`、`gateway.config`、`knowledge.create`、`knowledge.delete`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.document.upload`、`knowledge.embedding.test`、`knowledge.embedding.update`、`knowledge.update`、`llm.create`、`llm.delete`、`llm.models.fetch`、`llm.update`、`mcp-gateway.artifact`、`mcp-gateway.config`、`member.create`、`member.delete`、`memory.create`、`memory.delete`、`memory.summary.refresh`、`run.cancel`、`run.confirm`、`run.feedback`、`run.feedback.clear`、`run.regenerate`、`run.start`、`scheduled-task.create`、`scheduled-task.delete`、`scheduled-task.update`、`session.compact`、`session.context.reset`、`session.create`、`session.delete`、`session.fork`、`session.member.add`、`session.member.remove`、`session.member.update`、`session.rewind`、`settings.update`、`skill.create`、`skill.delete`、`skill.update`、`slot.bind`、`sso.create`、`sso.delete`、`sso.update`、`webhook-trigger.create`、`webhook-trigger.delete`、`webhook-trigger.fire`、`webhook-trigger.update`、`wecom-channel.create`、`wecom-channel.delete`、`wecom-channel.update`。
 
 ## 8. 错误与审计注意点
 

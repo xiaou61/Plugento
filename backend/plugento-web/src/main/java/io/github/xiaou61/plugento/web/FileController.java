@@ -40,7 +40,7 @@ public class FileController {
     @GetMapping("/{fileId}/content")
     public ResponseEntity<byte[]> download(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long fileId) {
-        StoredFile stored = fileApi.download(user.workspaceId(), fileId);
+        StoredFile stored = fileApi.download(user.workspaceId(), user.userId(), fileId);
         MediaType mediaType;
         try {
             mediaType = stored.file().mimeType() == null

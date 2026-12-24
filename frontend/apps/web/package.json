@@ -12,7 +12,8 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@plugento/core": "workspace:*",
-    "@plugento/ui": "workspace:*"
+    "@plugento/ui": "workspace:*",
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

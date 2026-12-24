@@ -59,8 +59,8 @@ public class AuditLogInterceptor implements HandlerInterceptor {
                     actor == null ? null : actor.username(),
                     actor == null ? null : actor.displayName(),
                     principal.role(),
-                    annotation.action(),
-                    annotation.description(),
+                    overrideOr(request, WebAuditSupport.ACTION_ATTRIBUTE, annotation.action()),
+                    overrideOr(request, WebAuditSupport.DESCRIPTION_ATTRIBUTE, annotation.description()),
                     request.getMethod(),
                     request.getRequestURI(),
                     annotation.targetType().isBlank() ? null : annotation.targetType(),
@@ -75,5 +75,10 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         } catch (RuntimeException e) {
             log.warn("记录操作日志失败：{}", Errors.message(e, 300));
         }
+    }
+
+    private static String overrideOr(HttpServletRequest request, String attribute, String fallback) {
+        Object value = request.getAttribute(attribute);
+        return value instanceof String text && !text.isBlank() ? text : fallback;
     }
 }

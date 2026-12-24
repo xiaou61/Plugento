@@ -1,6 +1,6 @@
 # 05 · 多 Agent、技能与市场
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 
 ## 1. 模型
 
@@ -29,7 +29,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `pluginKeys` | 可用插件 id 列表（`plugin_keys_json`）；`null` 兼容旧行为（可见工作区全部已启用插件工具），`[]` 不授予任何插件工具，数组仅允许所列插件；缺省创建/模板安装为 `null` |
 | `isDefault` / `enabled` | 默认 Agent 只能一个；停用后不出现在工作台 `/agents` |
 
-**Agent 级工具范围**：自建 Agent 的模型工具列表按 `pluginKeys` 过滤（`ChatService`）；`ToolGateway` 调用前再次校验目标工具所属插件是否在范围内，越权返回 `TOOL_NOT_ALLOWED`（不进入确认卡）。技能 `skillKeys` 仍只影响系统提示词，不限制工具。管理端 Agent 向导「能力配置」步骤提供「可用插件」多选（新建与旧数据默认全选当前已启用工具插件，显式清空即 `[]`），Agent 卡片展示可用插件标签；`null`（历史数据/模板安装）显示为「全部已启用插件」。
+**Agent 级工具范围**：自建 Agent 的模型工具列表按 `pluginKeys` 过滤（`ChatService`）；`ToolGateway` 调用前再次校验目标工具所属插件是否在范围内，越权返回 `TOOL_NOT_ALLOWED`（不进入确认卡）。技能 `skillKeys` 仍只影响系统提示词，不限制工具。**rc.3 渐进披露**：工作区开启 `tools.progressive` 时（ADR-0035），模型初始只看到常驻工具（模块内置工具 + 本次点名技能 `skills[].tools` 声明的工具 + `tool_search`/`tool_describe`），其余已授权工具按命名空间目录列出、按需 describe 后 pin 进本 Run 的工具集；`pluginKeys` 校验与 `ToolGateway` 权限规则不变。管理端 Agent 向导「能力配置」步骤提供「可用插件」多选（新建与旧数据默认全选当前已启用工具插件，显式清空即 `[]`），Agent 卡片展示可用插件标签；`null`（历史数据/模板安装）显示为「全部已启用插件」。
 
 ### 2.1 官方 Agent 模板（`AgentProfileService.TEMPLATES`）
 
@@ -61,6 +61,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 
 - `skillKey` 规则：`^[a-z0-9][a-z0-9-]*$`；不可与插件技能重复（列表合并时插件优先）。
 - 工作台 `GET /api/v1/skills` 返回合并后的启用技能（插件技能 + 已启用自定义技能），供输入区勾选（单选，可取消）。
+- **技能渐进披露（rc.3，ADR-0035，开关 `skills.progressive` 默认关闭）**：开启后 NATIVE Run 的系统提示词中，本次请求显式选中的 `skillKey` 仍全文注入；Agent 通过 `skillKeys` 绑定但本次未点名的技能只注入「技能大纲」一行（`- <skillKey>（<名称>）：<description>；章节：<Markdown 二级标题列表>`，无标题标「全文」），模型需要细节时调用只读内置工具 `skill_read{skillKey, section?}` 读取：`section` 为空返回大纲+正文（>12000 字符截断并提示按节读），`section` 为 `## 标题` 文本时精确/去空白匹配返回该节（含子节，≤12000 字符）。**授权范围**仅限当前 Agent 的 `skillKeys` ∪ 本 Run 的 `runs.skill_key`（提供者按 `ToolInvocationContext.runId` 查 `runs` 与 `agent_profiles` 得到），范围外统一返回「技能不存在或未绑定」；插件技能读 `ExtensionManager.findSkill` 内存文本，自定义技能读 `skills.prompt_md`（按当前 `workspaceId` + `enabled`），不开放任意路径读取。
 
 ### 3.1 官方技能模板（`SkillAdminService.TEMPLATES`）
 
@@ -80,9 +81,11 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 1. **创建会话**：`POST /sessions {title?, agentProfileId?}`；未传则取工作区默认启用 Agent；`sessions.agent_profile_id` 落库。
 2. **发起运行**：`POST /sessions/{id}/runs {content, attachmentIds, skillKey?}`。
    - 取会话绑定 Agent（若已删除/停用回退默认 Agent）；
-   - `buildSkillPrompt(workspaceId, agentProfile, skillKey)`：先合并 AgentProfile 的 `skillKeys`，再追加本次请求的 `skillKey`，去重后逐个解析提示词（插件技能→插件定义；自定义技能→`skills.prompt_md`），注入系统提示词；
+   - `buildSkillPrompt(workspaceId, agentProfile, skillKey)`：先合并 AgentProfile 的 `skillKeys`，再追加本次请求的 `skillKey`，去重后逐个解析提示词（插件技能→插件定义；自定义技能→`skills.prompt_md`），注入系统提示词（`skills.progressive=true` 时未点名绑定技能改为大纲 + `skill_read`，见 §3）；
    - 其余系统提示词 = Agent `systemPrompt` + 技能区块；附件登记为上传文件并在上下文引用；
-   - 运行记录写入 `runs`（含 `agent_profile_id`、`skill_key`），之后由 Harness 执行模型/工具循环。
+   - 运行记录写入 `runs`（含 `agent_profile_id`、`skill_key`、rc.3 的 `initiator_user_id`=本次触发成员 user_id）；**委托身份**：`ContextAugmenter.ContextRequest.userId`（个人记忆/个人知识上下文）与 `ToolGatewayImpl` 的 `ToolInvocationContext.userId` 均取发起人（历史 Run 为空回退 `sessions.user_id`），会话所有者不再被冒用；用户维度 Token 配额按发起人检查与汇总。
+   - **多人会话上下文**（ADR-0034）：`USER_MESSAGE`/`QUEUED_MESSAGE` 载荷记录 `senderId/senderName`；`ChatService` 组装 `ChatMessage` 历史时对 `USER` 消息加「发送人姓名：」前缀（`messages.content` 保持原文不变）；Run 真正开始执行时读取 `sessions.chat_heard_event_id` 之后的 `CHAT_MESSAGE`（≤100 条，超出取最近 100 条并注明省略条数）格式化为 `<chat>` 非指令参考块，拼在本轮用户提问之前（仅本次模型输入/外部底座 prompt，不写 `messages`），Run 进入 `RUNNING` 后原子推进水位，失败/取消不推进。
+   - **渐进披露上下文**（ADR-0035）：`tools.progressive=true` 时 `ContextProvider`/`ChatService` 在系统提示词追加 `【可用工具目录】`（按 `origin` 命名空间列出非常驻工具，总长受 `tools.catalogMaxTokens` 限制）；`HarnessRequest.tools` 仅含常驻工具与 `tool_search`/`tool_describe`，`DefaultHarnessEngine` 每步通过 `ToolGateway.disclosedTools(runId, workspaceId)` 合并本 Run 已披露工具；`ContextBudget` 的 `context.budget` Trace 事件新增 `toolsSchemaTokens`、`toolsTotalAvailable`、`toolsPinnedCount`、`toolsDisclosureMode` 字段，`llmRequestJson.contextBudget` 同步包含。
 3. **展示**：顶栏显示当前 Agent 名称/分类/绑定技能；技能标签点击后预填输入提示；运行详情与审计记录 Agent/技能上下文。
 
 ## 5. API 摘要
@@ -101,13 +104,18 @@ Agent 只有一种实体——`AgentProfile`；每个 Agent 通过 `runtime_kind
 - **创建/编辑 Agent**：管理端「Agent 市场」新建或编辑弹窗提供「运行底座」下拉：`自建（Plugento 内置 Harness）` + 当前工作区已启用的运行底座（内置 Claude Code / Codex / Pi）。选择外部底座时隐藏模型配置/技能组合/系统提示词（这些字段不生效），Agent 的图标/名称/分类/简介/默认/启停仍然有效；`AgentProfileService` 校验 `runtimeKind`（`NATIVE` 或 `^[a-z0-9][a-z0-9-]*$`），非 `NATIVE` 时允许 `systemPrompt` 为空。
 - **运行底座配置（`agent_runtimes`）**：`runtimeKey`、名称/图标/分类/简介、`protocol=ACP`、`command_json`（容器内启动命令）、`sandboxMode`（默认 `DOCKER`；`LOCAL` 仅供内部/测试）、`sandboxImage`（默认 `plugento-agent-runtime:latest`，镜像定义见 `docker/agent-runtime/`）、`permissionMode(READ_ONLY/WORKSPACE_WRITE/FULL_AUTO)`、`env`（非密钥）、`secretEnv`（AES-256-GCM 加密，只返回 `secretKeys`）、`enabled`。模块开启后首次访问自动为工作区补齐三个内置底座（默认启用、Docker 沙箱、默认镜像、`FULL_AUTO`）：`claude-code`（容器内命令 `plugento-claude-acp.sh`，镜像内 OpenClaude + `@zed-industries/claude-code-acp`，通过 `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/openclaude` 接入 OpenAI 兼容接口）、`codex`（`plugento-codex-acp.sh`，写 `~/.codex/config.toml` 走 Responses API）、`pi`（`plugento-pi-acp.sh`，写 `~/.pi/agent/models.json` 与 `settings.json`）。三者都读取 `OPENAI_BASE_URL` / `OPENAI_MODEL`（env）与 `OPENAI_API_KEY`（secretEnv），由管理员在「运行底座」页填写。
 - **会话与运行**：会话只绑定 `agentProfileId`；创建会话时若 Agent 的 `runtimeKind` 非 `NATIVE`，内核通过 `AgentExecutionPort.supports/isAvailable` 检查对应底座是否启用，未启用返回 400。`runs`/`sessions` 的 `agent_kind` 记录运行底座 kind（`NATIVE` 或 `claude-code` 等）。运行时 `ChatService` 注入 `List<AgentExecutionPort>`，按 `runtimeKind` 通用查找端口（`NATIVE` 走内置 Harness，其他交给外部模块）；每个 Run 在独立会话工作区复制上传附件，经 ACP stdio 与底座通信：首次运行 `session/new`，之后按 `external_agent_sessions` 映射（会话 + 运行底座 key）在底座声明 `agentCapabilities.loadSession` 时调用 `session/load` 恢复既有 ACP 会话（重放的历史 `session/update` 不映射到工作台），且只发送本轮用户消息；底座拒绝恢复（`ACP error`）或会话文件缺失时回退 `session/new`，由内核从会话事件流（`session_events`）按上下文预算重建降级 prompt（`AgentExecutionRequest.fallbackPrompt`），记录 `NOTICE(reset)`；恢复成功记录 `NOTICE(resume)`；新建/恢复得到的 ACP sessionId 都写回映射。`session/update` 文本映射为 `message.delta`/最终消息，`agent_thought_chunk` 映射为 `thought.delta`，`plan` 映射为 `plan.updated`，`tool_call`/`tool_call_update` 映射为 `tool.started`/`tool.finished`（含截断输出），并全部持久化为会话事件（`THOUGHT`/`PLAN`/`TOOL_CALL`/`TOOL_RESULT`）；`session/request_permission` 按权限档自动答复（`READ_ONLY` 仅读类，`WORKSPACE_WRITE` 允许读/改/删/移动，`FULL_AUTO` 全允许）。外部底座 Run 不使用工作台技能与工具确认卡，权限边界由权限档 + Docker 沙箱兜底。同一会话串行：已有未终态 Run 时新消息入队为 `QUEUED`，当前 Run 终态（含失败/取消）后自动拉起下一条；清空/压缩上下文与回退会调用 `AgentExecutionPort.resetSession` 丢弃 ACP 绑定，删除会话调用 `deleteSession` 清理映射与工作区/状态目录。见 [ADR-0028](../adr/ADR-0028-external-agent-acp-session-resume.md) 与 [ADR-0030](../adr/ADR-0030-session-journal-and-context-lifecycle.md)。
-- **Docker 云端沙箱**：目前外部底座统一通过服务端 Docker 执行（`docker run --rm -i`、挂载工作区到 `/workspace`、挂载每会话持久状态目录 `ws-<id>/agent-state/s-<sessionId>` 到容器 `/root` 以保留 `~/.claude`/`~/.codex`/`~/.pi` 会话文件（宿主目录 0700）、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、仅通过 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`）；取消/超时杀进程树并 `docker rm -f` 容器（超时先发 ACP `session/cancel` 给 1.5s 落盘宽限再销毁，终态事件在容器销毁后上报）；超时默认 1800 秒（`PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS` 可覆盖）。`LOCAL` 模式仅保留给内部测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供该选项。
+- **Docker 云端沙箱**：目前外部底座统一通过服务端 Docker 执行（`docker run --rm -i`、挂载工作区到 `/workspace`、挂载每会话持久状态目录 `ws-<id>/agent-state/s-<sessionId>` 到容器 `/root` 以保留 `~/.claude`/`~/.codex`/`~/.pi` 会话文件（宿主目录 0700）、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、仅通过 `-e KEY` 注入底座 env、网络由 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 控制默认 `bridge`）；取消/超时杀进程树并 `docker rm -f` 容器（超时先发 ACP `session/cancel` 给 1.5s 落盘宽限再销毁，终态事件在容器销毁后上报）；超时默认 1800 秒（`PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS` 可覆盖）。`LOCAL` 模式仅保留给内部测试（清空宿主环境 + 独立工作区 + 杀进程树），管理端不提供该选项。运行沙箱通过 `SandboxBackend` 契约分发（`LOCAL`/`DOCKER` 为内置实现，后续远程后端可按同一契约扩展；`/status.sandboxModes` 由已注册后端动态生成，默认路径仍保持 Docker 轻量实现）。
 - **工作台**：`/api/v1/agents` 返回 `AgentCatalogItem`（`runtimeKind=NATIVE` 时 `kind=NATIVE`，否则 `kind=EXTERNAL` 且带 `runtimeKind`）；外部底座的 Agent 在选择器和卡片显示「外部」标签，顶栏展示 `外部 Agent · 底座：<runtimeKind>`，隐藏技能选择并提示由 Docker 云端沙箱独立执行；消息、工具卡片、SSE、Run 记录与追踪沿用统一外壳。
 - **管理端**：「能力接入」分组下按开关显示「运行底座」页：运行底座分页（名称/Key、协议与沙箱、权限档、命令/镜像、状态、编辑/删除），可编辑 Docker 镜像、容器内启动命令、env/secretEnv、权限档与启停；审计动作 `external.install/create/update/delete`。
+
+### 6.1 代码执行工具（可选模块 `plugento-code-sandbox`，默认关闭，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）
+
+`features.code-sandbox` 打开时，`plugento-code-sandbox` 的 `ModuleToolProvider` 向 `ToolRegistry` 注册 `python_run{code,timeoutSeconds?}`（`BUILTIN`、非只读、`requiresPluginGrant=false`，无需 Agent pluginKeys 授权；默认策略下每次调用走确认卡，经 `ToolGateway` 写 Trace 与工具事件；不注入平台密钥与用户 token）。运行时由 `CodeSandboxRuntime`/`DockerCodeSandboxRuntime` 按 `(workspaceId, runId)` 懒启动一个本地 Docker Python 容器（`docker run --rm -i`、`--network none`、无宿主挂载、`--cap-drop ALL`、`no-new-privileges`、1 CPU/512m/128 pids、tmpfs `/tmp` 与 `/workspace` 各 64m、默认镜像 `python:3.12-slim`），容器内 Python 执行循环保留同 Run 内变量与导入；Run 结束、超时（默认 10s、最大 60s）或达到 30 分钟寿命后销毁容器，超时/异常后下次调用重建干净环境；stdout/stderr 各自截断默认 20000 字符（上限 200000）。`features.code-sandbox` 默认值来自 `PLUGENTO_CODE_SANDBOX_ENABLED=false`，管理端「系统设置」可覆盖；工具仅对 NATIVE Agent 生效，无新增数据表/接口；OpenSandbox Code Interpreter 等远程运行时作为后续可选后端。
 
 ## 7. 约束与后续方向
 
 - 不删除仍被会话/运行引用的 Agent 时，运行期回退默认 Agent，不阻断历史读取。
 - 模板为代码内置常量；后续“市场”扩展（远程仓库、安装来源签名、技能依赖工具校验）需另立 ADR。
 - 外部运行底座暂不写回工作区生成的产物文件到工作台 Artifacts 列表；多轮记忆通过 `external_agent_sessions` 映射 + `session/load` 恢复底座自身会话实现（见 [ADR-0028](../adr/ADR-0028-external-agent-acp-session-resume.md)），底座不支持或会话缺失时回退为事件流重建的降级 prompt；清空/压缩/回退/删除会话会清理 ACP 绑定，删除会话同时清理工作区与状态目录。
-- 技能只影响提示词，不授予工具权限；工具权限仍由插件信任等级 + PolicyProvider 决定。
+- 技能只影响提示词，不授予工具权限；工具权限仍由插件信任等级 + PolicyProvider 决定（`skills[].tools` 在 `tools.progressive` 开启时仅作为常驻下发提示，不改变 `pluginKeys` 与白名单）。
+- 渐进披露发现工具（`tool_search`/`tool_describe`/`skill_read`）仅返回工具描述与技能文本，不执行任何业务操作；所有业务工具调用仍经 `ToolGateway` 完整校验链。

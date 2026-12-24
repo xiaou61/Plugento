@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.account.api;
 
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import java.util.List;
 
 /** 账号与认证端口（Web 层只依赖这个接口）；浏览器会话使用服务端不透明会话 + HttpOnly Cookie。 */
 public interface AccountApi {
@@ -15,6 +16,12 @@ public interface AccountApi {
     AuthenticatedUser authenticate(String sessionToken);
 
     PageResult<UserView> listMembers(long workspaceId, PageQuery query);
+
+    /**
+     * 本工作区成员目录（rc.3，登录成员可用）：只含 ACTIVE 成员，keyword 匹配显示名/用户名（空取前 N），
+     * 默认上限 20、最大 50；调用方只对外暴露 id/displayName。
+     */
+    List<UserView> searchDirectory(long workspaceId, String keyword, int limit);
 
     UserView createMember(long workspaceId, String username, String password, String displayName, String role);
 

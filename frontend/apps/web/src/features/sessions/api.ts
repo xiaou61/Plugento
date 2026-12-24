@@ -1,4 +1,11 @@
-import { apiRequest, type PageResult, type Session, type SessionDetail } from '@plugento/core';
+import {
+  apiRequest,
+  type MemberDirectoryItem,
+  type PageResult,
+  type Session,
+  type SessionDetail,
+  type SessionMembersView,
+} from '@plugento/core';
 
 export const sessionsApi = {
   list(token: string): Promise<PageResult<Session>> {
@@ -40,5 +47,26 @@ export const sessionsApi = {
       method: 'POST',
       body: JSON.stringify({ throughEventId: throughEventId ?? null }),
     });
+  },
+  directory(token: string, query: string): Promise<MemberDirectoryItem[]> {
+    return apiRequest<MemberDirectoryItem[]>(`/api/v1/member-directory?q=${encodeURIComponent(query)}`, token);
+  },
+  members(token: string, sessionId: number): Promise<SessionMembersView> {
+    return apiRequest<SessionMembersView>(`/api/v1/sessions/${sessionId}/members`, token);
+  },
+  addMember(token: string, sessionId: number, userId: number, role: string): Promise<SessionMembersView> {
+    return apiRequest<SessionMembersView>(`/api/v1/sessions/${sessionId}/members`, token, {
+      method: 'POST',
+      body: JSON.stringify({ userId, role }),
+    });
+  },
+  updateMember(token: string, sessionId: number, userId: number, role: string): Promise<SessionMembersView> {
+    return apiRequest<SessionMembersView>(`/api/v1/sessions/${sessionId}/members/${userId}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
+  removeMember(token: string, sessionId: number, userId: number): Promise<void> {
+    return apiRequest<void>(`/api/v1/sessions/${sessionId}/members/${userId}`, token, { method: 'DELETE' });
   },
 };

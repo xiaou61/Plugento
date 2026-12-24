@@ -40,6 +40,7 @@ export function MessageList({
   toolCards,
   pendingConfirmation,
   onConfirm,
+  canConfirmRun,
   streamingText,
   thoughtText,
   planEntries,
@@ -58,6 +59,7 @@ export function MessageList({
   feedbackByRun,
   onFeedback,
   onRegenerate,
+  currentUserId,
 }: {
   messages: Message[];
   events: SessionEvent[];
@@ -66,6 +68,8 @@ export function MessageList({
   toolCards: ToolCard[];
   pendingConfirmation: PendingConfirmation | null;
   onConfirm: (approve: boolean) => void;
+  /** 当前用户能否答复该 Run 的确认（发起人 Participant 或 Editor+） */
+  canConfirmRun?: (runId: number) => boolean;
   streamingText: string;
   thoughtText: string;
   planEntries: PlanEntry[];
@@ -84,6 +88,8 @@ export function MessageList({
   feedbackByRun: Record<number, 'UP' | 'DOWN'>;
   onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
   onRegenerate?: () => void;
+  /** 当前登录用户（聊天消息左右/头像样式与发送人标识用） */
+  currentUserId?: number | null;
 }) {
   const { token: antdToken } = theme.useToken();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -192,6 +198,7 @@ export function MessageList({
               onFeedback={onFeedback}
               onRegenerate={onRegenerate}
               workMode={workMode}
+              currentUserId={currentUserId}
             />
             {pendingConfirmation && (
               <Card
@@ -217,12 +224,18 @@ export function MessageList({
                   ) : (
                     <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
                   )}
-                  <Space>
-                    <Button type="primary" icon={<CheckOutlined />} onClick={() => onConfirm(true)}>
-                      同意执行
-                    </Button>
-                    <Button onClick={() => onConfirm(false)}>拒绝</Button>
-                  </Space>
+                  {canConfirmRun && !canConfirmRun(pendingConfirmation.runId) ? (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      等待发起人或编辑者确认
+                    </Typography.Text>
+                  ) : (
+                    <Space>
+                      <Button type="primary" icon={<CheckOutlined />} onClick={() => onConfirm(true)}>
+                        同意执行
+                      </Button>
+                      <Button onClick={() => onConfirm(false)}>拒绝</Button>
+                    </Space>
+                  )}
                 </Flex>
               </Card>
             )}

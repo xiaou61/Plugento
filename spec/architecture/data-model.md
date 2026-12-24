@@ -1,10 +1,10 @@
 # 02 · 领域与数据模型
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 
-## 1. 数据表总览（41 张 MySQL + 6 张 Gateway SQLite）
+## 1. 数据表总览（rc.3 共 48 张 MySQL + 6 张模型路由 Gateway SQLite；当前代码已建 48 张）
 
-MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接。
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 26 张（§1.2 业务/扩展 22 张含 rc.3 新增 `session_members` + `audit_logs` 1 张 + `trace_*` 3 张）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-knowledge` 7 张、`plugento-code-sandbox` 无表。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
 ### 1.1 账号与工作区（`plugento-account`，9 张）
 
@@ -15,17 +15,17 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `memberships` | id, workspace_id, user_id, role(ADMIN/MEMBER), created_at | 成员关系与角色 |
 | `auth_sessions` | id, user_id, workspace_id, token_hash(唯一，SHA-256), created_at, last_seen_at, expires_at, revoked_at, ip, user_agent；索引 `(user_id)`、`(expires_at)` | 服务端不透明会话；Cookie 只保存随机令牌，库中只存哈希；`revoked_at` 即时吊销，`last_seen_at` 用于滑动空闲超时 |
 | `refresh_tokens` | id, user_id, token_hash(SHA-256), family_id, expires_at, revoked_at, created_at | 旧版 refresh token 哈希链（已废弃，不再读写；保留表兼容历史数据） |
-| `workspace_settings` | id, workspace_id, setting_key(≤64), value_json, updated_at；唯一键 `(workspace_id, setting_key)` | 平台运行设置：功能开关与知识库/记忆/Webhook/企微参数，`value_json` 存标量 JSON；管理端覆盖值优先于环境变量/代码默认值，修改即时生效并记审计 `settings.update` |
+| `workspace_settings` | id, workspace_id, setting_key(≤64), value_json, updated_at；唯一键 `(workspace_id, setting_key)` | 平台运行设置：功能开关、知识库/记忆、Webhook/企微与 rc.3 渐进披露参数（`tools.progressive`/`skills.progressive`/`tools.catalogMaxTokens`），`value_json` 存标量 JSON；管理端覆盖值优先于环境变量/代码默认值，修改即时生效并记审计 `settings.update` |
 | `sso_providers` | id, workspace_id, provider_key(唯一), kind(oidc/wecom), name, enabled, config_json, secret_enc, created_by, created_at, updated_at | 企业身份提供方（OIDC / 企业微信网页授权）；`secret_enc` 用 `SecretBox` 加密只写不回显 |
 | `external_identities` | id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at；唯一键 `(provider_kind, issuer, subject)` | 外部身份与本地用户映射（首次登录可按配置自动开通 MEMBER） |
 | `sso_login_states` | state_hash(PK), provider_id, return_to, redirect_uri, code_verifier, expires_at, created_at | SSO 登录一次性 state（10 分钟过期）与 PKCE verifier，回调校验后立即删除 |
 
-### 1.2 内核业务与扩展（`plugento-kernel`，16 张）
+### 1.2 内核业务与扩展（`plugento-kernel`，22 张，含 rc.3 新增 `session_members`；`audit_logs` 与 3 张 `trace_*` 另见 1.3/1.4）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
 | `llm_profiles` | id, workspace_id, name, provider_kind, base_url, model, context_window(默认 128000，范围 1024~10000000), api_key_enc, is_default, enabled, created_at, updated_at | 模型 Profile；API Key 用 `SecretBox` AES-256-GCM 加密（`enc:v1:`），接口只返回 `hasApiKey`；`context_window` 为上下文窗口 tokens（简单配置，高级模型路由走扩展插件） |
-| `usage_records` | id, workspace_id, run_id, model, prompt_tokens, completion_tokens, latency_ms, created_at | 每次模型调用用量；Agent 多窗口 Token 配额按 `run_id → runs.agent_profile_id` 与 `sessions.user_id` 在对应窗口汇总 `prompt_tokens + completion_tokens` |
+| `usage_records` | id, workspace_id, run_id, model, prompt_tokens, completion_tokens, latency_ms, created_at | 每次模型调用用量；Agent 多窗口 Token 配额按 `run_id → runs.agent_profile_id` 归属 Agent，用户维度按 `COALESCE(runs.initiator_user_id, sessions.user_id)` 归属发起人（ADR-0034）在对应窗口汇总 `prompt_tokens + completion_tokens` |
 | `files` | id, workspace_id, session_id, run_id, kind(UPLOAD/ARTIFACT), name, mime_type, size, storage_key, created_at | 上传文件与产出文件；`storage_key` 唯一路径 |
 | `extension_installations` | id, workspace_id, extension_id, kind, version, trust_level, enabled, runtime_state, installed_by, last_error, created_at, updated_at | 工作区扩展安装/启停状态 |
 | `extension_install_versions` | id, installation_id, version, manifest_json, package_path, active, installed_at | zip 安装版本归档与回滚（`package_path` 位于 `.versions` 下） |
@@ -38,10 +38,11 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `skills` | id, workspace_id, skill_key, name, description, prompt_md, enabled, created_at；唯一键 `(workspace_id, skill_key)` | 工作区自定义技能；与插件技能合并展示 |
 | `scheduled_tasks` | id, workspace_id, session_id, name, cron_expression, prompt, enabled, created_by, last_run_at, last_error, created_at, updated_at；索引 `(workspace_id, enabled)`、`(enabled)` | 定时触发器：按 cron（UTC）周期自动向 session 发起 Run；`last_run_at` 原子 claim 防多副本重复；Run 异步，终态后回写 last_run_at/last_error，会话不存在时停用任务 |
 | `webhook_triggers` | id, workspace_id, name, token_hash, token_prefix, session_id, prompt, rate_limit_per_minute, enabled, created_by, last_triggered_at, last_error, created_at, updated_at；唯一键 `(token_hash)` | Webhook 事件触发器：URL token（只存 SHA-256 哈希与 prefix）POST 触发生成会话 Run；`rate_limit_per_minute` 为单触发器限流覆盖（NULL=跟随平台设置 `webhook.rateLimitPerMin`，0=关闭限流，0~600） |
-| `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, context_clear_message_id(最近一次上下文清空/压缩的消息边界，NULL 表示不截断), created_at, updated_at | 会话；绑定 AgentProfile；`agent_kind` 记录创建时的运行底座；`context_clear_message_id` 之后的消息才进入原生模型历史；按 `updated_at DESC, id DESC` 排序 |
-| `messages` | id, session_id, role(USER/ASSISTANT/SYSTEM), content, run_id, created_at | 对话消息（模型历史与摘要用；失败/取消也保存已流出的部分回答） |
-| `session_events` | id, session_id, run_id, seq(单 Run 内递增，会话级事件为 0), type(USER_MESSAGE/ASSISTANT_MESSAGE/THOUGHT/PLAN/TOOL_CALL/TOOL_RESULT/NOTICE/CONTEXT_BOUNDARY/QUEUED_MESSAGE), payload_json, created_at；索引 `(session_id, id)`、`(run_id)` | 会话事件流（journal）：记录用户/助手消息（含 `messageId` 映射）、思考块、计划、工具调用/结果（含截断输出）、恢复/降级/取消/中断通知、上下文边界与排队消息；前端按 id 顺序恢复完整时间线，外部底座降级 prompt 按预算从此重建；删除会话时清理 |
-| `runs` | id, session_id, agent_profile_id, agent_kind, external_runtime_id(旧字段), status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at | Run 状态机与汇总（业务库强一致）；`agent_kind` 为运行底座 kind，非 NATIVE 时由外部 Agent 模块执行 |
+| `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, context_clear_message_id(最近一次上下文清空/压缩的消息边界，NULL 表示不截断), chat_heard_event_id(rc.3，Agent 已听到的最大 CHAT_MESSAGE 事件 id，NULL=0), created_at, updated_at | 会话；`user_id` 为所有者（Owner）；`agent_kind` 记录创建时的运行底座；`context_clear_message_id` 之后的消息才进入原生模型历史；`chat_heard_event_id` 见 ADR-0034；按 `updated_at DESC, id DESC` 排序 |
+| `session_members`（rc.3 新增） | id, session_id, user_id, role(VARCHAR(16)：EDITOR/PARTICIPANT/VIEWER), invited_by, created_at, updated_at；唯一键 `(session_id, user_id)`、索引 `(user_id, session_id)` | 会话共享成员（不含 Owner，Owner 由 `sessions.user_id` 表示）；仅限同工作区成员；被移除时取消其未终态/排队 Run 并记 `NOTICE(kind=cancelled, reason=member-removed)`；会话删除时级联清理（迁移 `V20261224100000__session_collaboration.sql`，ADR-0034） |
+| `messages` | id, session_id, role(USER/ASSISTANT/SYSTEM), content, run_id, created_at | 对话消息（模型历史与摘要用；失败/取消也保存已流出的部分回答）；rc.3 **不加 `sender_user_id`**，发送人由对应 `USER_MESSAGE` 事件或 `runs.initiator_user_id` 推导，模型历史拼装时给 `USER` 加「姓名：」前缀；`CHAT_MESSAGE` 不入本表 |
+| `session_events` | id, session_id, run_id(会话级事件与 `CHAT_MESSAGE` 为 NULL), seq(单 Run 内递增，会话级事件为 0), type(USER_MESSAGE/ASSISTANT_MESSAGE/THOUGHT/PLAN/TOOL_CALL/TOOL_RESULT/NOTICE/CONTEXT_BOUNDARY/QUEUED_MESSAGE，rc.3 新增 **CHAT_MESSAGE**), payload_json, created_at；索引 `(session_id, id)`、`(run_id)` | 会话事件流（journal）：前端按 id 顺序恢复完整时间线。rc.3 起 `USER_MESSAGE`/`QUEUED_MESSAGE` payload 增加 `senderId`、`senderName`；`CHAT_MESSAGE` payload 为 `{senderId,senderName,content,mentions?}`，只展示与未读摘要、不进模型 `messages`（ADR-0034） |
+| `runs` | id, session_id, agent_profile_id, agent_kind, external_runtime_id(旧字段), status, skill_key, initiator_user_id(rc.3，发起人 user_id；历史回填 `sessions.user_id`), error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at | Run 状态机与汇总（业务库强一致）；`initiator_user_id` 决定运行身份（个人记忆、工具上下文 `userId`、用户 Token 配额、确认/取消归属）；`agent_kind` 非 NATIVE 时由外部 Agent 模块执行 |
 | `run_steps` | id, run_id, seq, type, tool_name, request_json, response_json, status, error_message, started_at, finished_at | 旧步骤表（兼容历史数据；新 Run 步骤写入 Trace 库，管理端无 Trace 数据时回退读取） |
 | `run_feedback` | id, workspace_id, run_id, user_id, rating(UP/DOWN), created_at, updated_at；唯一键 `(run_id, user_id)`、索引 `(workspace_id, run_id)` | 运行反馈（点赞/点踩）：按用户与 Run 唯一，幂等覆盖、可删除；`SessionDetail.feedbackByRun` 回显当前用户各 Run 反馈；rewind / regenerate 删除被移除事件所属 Run 的反馈，删除会话时清理该会话 Run 的反馈；迁移 `V20261222210000__run_feedback.sql` |
 | `event_outbox` | id, event_type, payload_json, status, created_at, processed_at | 事件 outbox 预留表 |
@@ -58,7 +59,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `trace_spans` | id, workspace_id, run_id(可空，支持 OTLP), session_id, trace_id, span_id(唯一), parent_span_id, seq, type, name, status, model, tool_name, prompt_tokens, completion_tokens, started_at, finished_at, duration_ms, error_message, request_summary, response_summary, attributes_json, created_at；索引 `(run_id, seq)`、`(workspace_id, created_at)`、`(trace_id)` | 步骤/span；`request_summary/response_summary/attributes_json` 在 7 天后清空，行 30 天后删除 |
 | `trace_events` | id, event_id(唯一), workspace_id, run_id(可空), trace_id, span_id, seq, type, name, status, payload_json, created_at；索引 `(run_id, seq)`、`(workspace_id, created_at)` | 运行事件（run.started、confirmation.*、run.finished 等），7 天后删除 |
 
-### 1.5 外部 Agent（`plugento-external-agent`，1 张；模块默认关闭）
+### 1.5 外部 Agent（`plugento-external-agent`，2 张；模块默认关闭）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -84,7 +85,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `run_knowledge_citations` | id, workspace_id, run_id, session_id, kb_id, document_id, chunk_id, rank_no, score, document_name_snapshot, anchor_snapshot, snippet_snapshot, created_at | Run 知识引用快照（文档删除后仍可展示历史引用） |
 | `embedding_profiles` | id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, is_default, enabled, created_at, updated_at | 工作区 Embedding 配置（OpenAI 兼容 `/embeddings`，API Key 加密只写不回显） |
 | `session_summaries` | session_id(PK), workspace_id, summary, covered_until_message_id, created_at, updated_at | 滚动会话摘要：默认消息超过 10 条时异步把较早消息（保留最近 4 条）交给当前默认模型压缩，后续 Run 注入并只带摘要覆盖点之后消息；支持工作台查看与 `POST /api/v1/sessions/{id}/summary/refresh` 手动刷新；阈值/保留条数/自动摘要开关由平台设置 `memory.summaryThreshold`/`memory.keepRecent`/`memory.autoSummarize` 控制 |
-| `agent_memories` | id, workspace_id, agent_profile_id NULL, user_id NULL, title, content, status(ACTIVE/DELETED), source_session_id, created_by, created_at, updated_at | 长期记忆：`user_id NULL`=工作区共享（仅 ADMIN 可建/删），非空=个人；每轮按当前用户 + Agent 注入 ACTIVE 记忆（默认最多 10 条，由平台设置 `memory.maxInjected` 控制） |
+| `agent_memories` | id, workspace_id, agent_profile_id NULL, user_id NULL, title, content, status(ACTIVE/DELETED), source_session_id, created_by, created_at, updated_at | 长期记忆：`user_id NULL`=工作区共享（仅 ADMIN 可建/删），非空=个人；每轮按**当前 Run 发起人**（rc.3 `ContextRequest.userId` 取发起人）+ Agent 注入 ACTIVE 记忆（默认最多 10 条，由平台设置 `memory.maxInjected` 控制），共享会话下成员个人记忆互不可见 |
 
 ### 1.8 模型路由网关（`gateway/` 独立 SQLite，6 张）
 
@@ -107,7 +108,9 @@ agent_profiles 1 ── N sessions (agent_profile_id 可空→默认 Agent 回�
 agent_profiles.runtime_kind ──► agent_runtimes.runtime_key（非 NATIVE 时选择外部运行底座）
 agent_runtimes 1 ── N agent_profiles (runtime_kind=runtime_key)
 sessions 1 ── N messages
+sessions 1 ── N session_members N ── 1 users（rc.3 共享成员；Owner = sessions.user_id）
 sessions 1 ── N runs ── N run_steps (旧) / trace_spans / trace_events / usage_records
+runs.initiator_user_id ──► users.id（rc.3 Run 发起人，与 sessions.user_id 可不同）
 extension_installations 1 ── N extension_install_versions / extension_configs
 runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_logs(target_type='run')
 ```
@@ -116,7 +119,13 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 
 ### 3.1 Run 状态
 
-`PENDING → RUNNING → COMPLETED | FAILED | CANCELLED`；同一会话已有未终态 Run 时，新 Run 以 `QUEUED` 入队（`QUEUED → RUNNING`），当前 Run 终态后内核按 id 顺序自动拉起下一条排队 Run（同会话单写者）；工具需要确认时 `RUNNING → WAITING_CONFIRMATION → RUNNING`（同意）或继续流程；取消/超时 → `CANCELLED`。Run 终态后不可再变更；取消接口幂等。`COMPLETED` 只落最终文本；`FAILED`/`CANCELLED` 也会把已通过 `message.delta` 流出的部分回答作为 `ASSISTANT` 消息落库（`run_id` 指向该 Run），避免用户与下一轮上下文丢失。Run 的每个阶段同步追加 `session_events`（用户消息在 Run 真正开始时落库并从 `QUEUED_MESSAGE` 转为 `USER_MESSAGE`），`FAILED`/`CANCELLED` 记录对应 `NOTICE`；后端启动恢复时把遗留 `PENDING/RUNNING/WAITING_CONFIRMATION` 标为 `FAILED/INTERRUPTED` 并写 `NOTICE(interrupted)`，遗留 `QUEUED` 重新调度。
+`PENDING → RUNNING → COMPLETED | FAILED | CANCELLED`；同一会话已有未终态 Run 时，新 Run 以 `QUEUED` 入队（`QUEUED → RUNNING`），当前 Run 终态后内核按 id 顺序自动拉起下一条排队 Run（同会话单写者，多人同时发消息同样按到达顺序排队）；工具需要确认时 `RUNNING → WAITING_CONFIRMATION → RUNNING`（同意）或继续流程；取消/超时 → `CANCELLED`。Run 终态后不可再变更；取消接口幂等（rc.3 起 Participant 只能取消自己发起的 Run，Editor/Owner 可取消任意 Run；确认同理）。`COMPLETED` 只落最终文本；`FAILED`/`CANCELLED` 也会把已通过 `message.delta` 流出的部分回答作为 `ASSISTANT` 消息落库（`run_id` 指向该 Run），避免用户与下一轮上下文丢失。Run 的每个阶段同步追加 `session_events`（用户消息在 Run 真正开始时落库并从 `QUEUED_MESSAGE` 转为 `USER_MESSAGE`），`FAILED`/`CANCELLED` 记录对应 `NOTICE`；被移除会话成员发起的未终态 Run 会被取消并写 `NOTICE(kind=cancelled, reason=member-removed)`；后端启动恢复时把遗留 `PENDING/RUNNING/WAITING_CONFIRMATION` 标为 `FAILED/INTERRUPTED` 并写 `NOTICE(interrupted)`，遗留 `QUEUED` 重新调度（额度与发起人按 `initiator_user_id` 校验）。
+
+### 3.1.1 会话成员角色（rc.3，ADR-0034）
+
+- `OWNER`（`sessions.user_id`）→ `EDITOR` → `PARTICIPANT` → `VIEWER` 权限递减；判定收口在内核 `SessionAccess`。
+- 非成员（含未被分享的 `ADMIN`）访问会话/会话内 Run/会话 SSE/会话文件/成员列表/纪要/引用一律 404；成员角色不足执行某操作返回 403（`AccessDeniedException`）。
+- `CHAT_MESSAGE` 不进 Run 状态机；`POST /sessions/{id}/chat-messages` 直接写 `session_events` 并广播会话 SSE，不触发排队或模型调用。
 
 ### 3.2 步骤 / Span 状态
 
@@ -148,6 +157,8 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 | 清理调度 | 默认每 30 分钟执行一次（`cleanup-interval-minutes`） |
 | `audit_logs` | `PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=不清理）>0 时由 `AuditLogRetentionScheduler` 定时删除过期行 |
 | 业务 `runs/messages/files` 等 | 由业务删除接口或运维归档处理 |
+| `session_members` | 随会话删除一并清理（应用层删除，不加外键以保持现有 schema 风格）；移除成员时即时删行 |
+| `SessionEventHub` / `RunEventHub` / 工具已披露集 | 仅 JVM 内存态，进程重启清空；会话 SSE 断开时注销订阅；Run 终态/取消/删除/启动恢复时清理按 Run 暂存的内存（工具已披露集等） |
 
 ## 4. 迁移规则
 
@@ -177,5 +188,8 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   21. `V20261222190000__session_events.sql` — `session_events`、`sessions.context_clear_message_id`
   22. `V20261222210000__run_feedback.sql` — `run_feedback`
   23. `V20261223120000__extension_runtime_isolation.sql` — `extension_runtime_settings`、`extension_global_configs`
+  24. `V20261223150000__agent_token_quota.sql` — `agent_profiles.token_quota_m`（随后即被 ADR-0033 迁移 DROP）
+  25. `V20261223160000__agent_multi_window_token_quotas.sql` — `agent_token_quotas`，并 DROP `agent_profiles.token_quota_m`
+  26. `V20261224100000__session_collaboration.sql` — rc.3（ADR-0034，已落地）新建 `session_members`；`runs` 加 `initiator_user_id`（回填 `sessions.user_id`）并加索引 `(session_id, initiator_user_id)` 与 `(initiator_user_id)`；`sessions` 加 `chat_heard_event_id`（ADR-0034）。渐进披露（ADR-0035）只读写 `workspace_settings` 白名单与内存态，**不需要数据库迁移**。
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

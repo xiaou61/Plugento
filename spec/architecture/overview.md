@@ -1,6 +1,6 @@
 # 01 · 总体架构
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 
 ## 1. 架构图
 
@@ -12,7 +12,7 @@
 
 ![Plugento 业务架构](diagrams/plugento-business-architecture.svg)
 
-> 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`。
+> 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`；rc.3 会话协作与渐进披露时序见 [diagrams/session-collaboration-flow.svg](diagrams/session-collaboration-flow.svg)。
 
 ## 2. 后端 14 个 Maven 模块
 
@@ -22,22 +22,23 @@
 | --- | --- | --- | --- |
 | `plugento-common` | `Json`、`Digests`、`Texts`、`Errors`、`Numbers`、`AuditChanges` 等零业务工具 | 无 | 无 |
 | `plugento-kernel-api` | 槽位契约、DTO、错误、分页、`TraceRecorder`、扩展 manifest 类型、执行/模块端口（`AgentExecutionPort`/`AgentExecutionRequest`/`ModuleCatalog`/`PlatformModule`）与 `SecretCipher`；不依赖 Spring/MyBatis | `plugento-common` | 无 |
-| `plugento-kernel` | `SlotRegistry`、`ExtensionManager`、Run 编排与状态机、ToolGateway/Policy、ModelGateway、ContextBuilder、RunEventHub、ArtifactCollector、SecretBox、持久化、Trace 管线 | `common`、`kernel-api` | 18 张：14 业务/扩展/会话/运行 + `audit_logs` + 3 张 `trace_*` |
-| `plugento-account` | 用户、工作区、成员角色、服务端不透明会话 + HttpOnly Cookie 认证、`LocalIdentityProvider` | `common`、`kernel-api` | 6 张：`users/workspaces/memberships/auth_sessions/refresh_tokens(旧)/workspace_settings` |
+| `plugento-kernel` | `SlotRegistry`、`ExtensionManager`、Run 编排与状态机、ToolGateway/Policy、ModelGateway、ContextBuilder、RunEventHub、ArtifactCollector、SecretBox、持久化、Trace 管线；rc.3 增 `SessionAccess`（会话角色判定）、`SessionEventHub`（会话级 SSE/在场）、`ToolGateway.disclosedTools` 与渐进披露内置工具提供者（`tool_search`/`tool_describe`/`skill_read`） | `common`、`kernel-api` | 26 张：22 业务/扩展/会话/运行（含 rc.3 `session_members`）+ `audit_logs` + 3 张 `trace_*` |
+| `plugento-account` | 用户、工作区、成员角色、服务端不透明会话 + HttpOnly Cookie 认证、`LocalIdentityProvider`；rc.3 增本工作区成员目录查询（`searchDirectory`，供 `/api/v1/member-directory` 与分享选人，只回 `id/displayName`） | `common`、`kernel-api` | 9 张：`users/workspaces/memberships/auth_sessions/refresh_tokens(旧)/workspace_settings/sso_providers/external_identities/sso_login_states` |
 | `plugento-builtin-harness` | 默认 `HarnessEngine`（薄循环）、`AcpHarnessEngine` | `common`、`kernel-api` | 无 |
 | `plugento-builtin-mcp` | `StdioMcpHost`（官方 MCP Java SDK）、`McpToolProvider`、工具懒启动/缓存/重连、stderr 日志环形缓冲 | `common`、`kernel-api` | 无 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProvider`（流式 + tool_calls 归一化） | `common`、`kernel-api` | 无 |
 | `plugento-builtin-files` | `LocalFileStorage` | `common`、`kernel-api` | 无 |
 | `plugento-web` | REST/SSE 控制器、`AuthFilter`、`AuditLogInterceptor`、CORS、OTLP HTTP/gRPC、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
 | `plugento-extension-sdk-java` | Java 扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit | `common`、`kernel-api` | 无 |
-| `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、Docker 云端沙箱与测试用 LOCAL 沙箱、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 1 张：`agent_runtimes` |
+| `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、可插拔沙箱后端（`SandboxBackend`/`SandboxSession`/`SandboxProcess`，内置 Docker 云端沙箱与测试用 LOCAL 沙箱）、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 2 张：`agent_runtimes`、`external_agent_sessions` |
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
 | `plugento-knowledge` | 知识库与长期记忆模块（Bean 常驻，运行时开关 `features.knowledge` 默认关闭）：文档解析分块、关键词/向量混合检索、Embedding 配置、上下文增强（知识引用 + 会话纪要/长期记忆）、`KnowledgeApi`/`MemoryApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 7 张：`knowledge_bases`/`knowledge_documents`/`knowledge_chunks`/`run_knowledge_citations`/`embedding_profiles`/`session_summaries`/`agent_memories` |
+| `plugento-code-sandbox` | 代码执行可选模块（Bean 常驻，运行时开关 `features.code-sandbox` 默认关闭，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）：`ModuleToolProvider` 提供 `python_run`，按 Run 隔离的本地 Docker Python 容器执行（无网络、无宿主挂载、降权、超时/输出截断、Run 结束回收） | `common`、`kernel-api` | 无 |
 | `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移、`ModularityTest`、种子数据 | 全部模块 | 迁移脚本 |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
 
-- 允许方向：`app → 全部`；`web → kernel, account, kernel-api`；`account → kernel-api`；`kernel → kernel-api`；`builtin-* / extension-sdk-java / external-agent → kernel-api`；所有模块可依赖 `common`。
+- 允许方向：`app → 全部`；`web → kernel, account, kernel-api`；`account → kernel-api`；`kernel → kernel-api`；`builtin-* / extension-sdk-java / external-agent / code-sandbox → kernel-api`；所有模块可依赖 `common`。
 - 跨模块源码只能 import 对方的 `.api.` 包（`app` 仅装配豁免）。
 - 内核不得依赖任何 builtin 模块；依赖图不得有环。
 - 每张表单一归属，跨模块取数走端口，不跨模块直接查表。
@@ -72,13 +73,13 @@
 Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工具，**不占用 14 个槽位**，由独立可选模块 `plugento-external-agent` 提供：
 
 - **模块注册表与能力清单**：可选模块注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`、可选功能开关 `featureKey`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 按当前工作区的功能开关（`workspace_settings` 的 `features.*`）过滤后返回能力集合与模块列表（见 [ADR-0023](../adr/ADR-0023-platform-runtime-settings.md)）。前端只按能力清单渲染菜单/入口。
-- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
+- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
 - **平台运行设置**：`plugento-kernel-api` 定义 `PlatformSettingsApi`，内核 `PlatformSettingsService` 以白名单定义（key、类型、范围、默认值、分组、说明）读写 `workspace_settings.value_json`，读取按「管理端覆盖 > 环境变量默认 > 代码默认」直读数据库并通过 `/api/v1/admin/settings` 暴露；写入校验类型/范围/交叉字段并记录审计 `settings.update`；当前驱动知识库/记忆/Webhook/企微参数与运行时开关。
 - **运行底座（Agent 的一种属性，不是独立 Agent）**：新建/编辑 Agent 时在「运行底座」选项里选择 `自建（NATIVE）` 或某个外部底座（内置 `claude-code` / `codex` / `pi`，可自定义）；外部底座由可选模块 `plugento-external-agent` 在 Docker 云端沙箱中执行。模块开启时自动为工作区补齐 3 个内置底座（默认启用、`sandbox_mode=DOCKER`、默认镜像 `plugento-agent-runtime:latest`（定义见 `docker/agent-runtime/`，内置 OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）、`FULL_AUTO`，可在管理端「运行底座」页修改命令/镜像/权限档/env/secretEnv）。
 - **开关**：`plugento.external-agents.enabled`（默认 `false`）；关闭时不注册该模块 Bean/Mapper/PlatformModule，`/api/v1/admin/external-agents/**` 返回 404，能力清单不含 `external-agents`，管理端不显示「运行底座」菜单，Agent 的运行底座只能选 `NATIVE`；模块开启时注册 `PlatformModule`（id `external-agents`，能力 `external-agents`，管理菜单 `external`）。
 - **泛化执行端口**：`kernel-api` 定义 `AgentExecutionPort`（`supports(kind)`、`isAvailable(workspaceId, kind)`、`start(AgentExecutionRequest, HarnessEventSink)`）与 `AgentCatalogContributor`（预留的目录贡献端口，当前外部模块不贡献独立 Agent）。`AgentProfile.runtime_kind` 决定运行底座：`NATIVE` 走内核默认 Harness 链路，其他值（如 `claude-code` / `codex` / `pi` 或自定义底座 key）由 `ChatService` 通用查找支持该 kind 的 `AgentExecutionPort` 启动；内核不引用任何具体可选模块类型。`AgentController` 返回 `AgentCatalogItem`（`kind=NATIVE/EXTERNAL`、`runtimeKind`），并聚合可选 `AgentCatalogContributor`。外部模块仍提供 `ExternalAgentAdminApi` 给管理端。
 - **协议**：首选 ACP v1（JSON-RPC 2.0 over stdio）：`initialize` → `session/new` → `session/prompt`，`session/update` 归一化为 `HarnessEvent`（文本增量、工具调用、完成/失败），`session/request_permission` 按权限档自动答复，`session/cancel` 取消。模板：`claude-code`（`npx -y @zed-industries/claude-code-acp`）、`codex`（`npx -y @agentclientprotocol/codex-acp`）、`pi`（`npx -y pi-acp`）。
-- **沙箱**：`SandboxLauncher` 支持 `LOCAL`（受信任本机进程：独立会话工作区、清理宿主环境仅保留 PATH/HOME/LANG + 连接器 env、取消时杀进程树）与 `DOCKER`（`docker run --rm -i`：只挂载会话工作区、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、仅通过 `-e KEY` 注入连接器 env、可配置网络）。
+- **沙箱**：`SandboxLauncher` 按 `sandbox_mode` 从已注册的 `SandboxBackend` 中选后端（新增后端只需实现 `SandboxBackend`/`SandboxSession`/`SandboxProcess`，`/status.sandboxModes` 动态生成）。内置 `LOCAL`（受信任本机进程：独立会话工作区、清理宿主环境仅保留 PATH/HOME/LANG + 连接器 env、取消时杀进程树）与 `DOCKER`（`docker run --rm -i`：只挂载会话工作区与状态目录、`--cap-drop ALL`、`no-new-privileges`、CPU/内存/PID 限制、仅通过 `-e KEY` 注入连接器 env、可配置网络）；OpenSandbox 远程后端作为后续可选实现。
 - **状态与追踪**：`sessions`/`runs` 增加 `agent_kind`、`external_runtime_id`；外部 Run 复用 `runs`/`messages`/SSE/RunEventHub/Trace 与审计，不写 `run_steps`。
 
 ### 3.2 模型路由网关（独立 Go 服务 `gateway/`，MVP）
@@ -106,20 +107,32 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 
 - **ContextAugmenter SPI**：`kernel-api` 定义 `ContextAugmenter`，`ChatService` 对 NATIVE Run 收集所有增强器（知识库检索、会话纪要与长期记忆），传入 `contextWindow`，结果拼入 system prompt 并写 Trace `context.augmented`；知识/记忆分别受 `min(3000,25%)`、`min(1000,10%)` token 预算限制。
 - **ContextBudget**：`ContextBudget.fitHistory` 按 `llm_profiles.context_window`（Agent 绑定优先，否则默认/128000）的 80% 裁剪历史，保留 system 与最新用户消息，结果写 Trace `context.budget` 与 `llm_request_json.contextBudget`；`HarnessRequest.contextWindow` 让 `DefaultHarnessEngine` 每步模型调用前再次裁剪完整消息列表（含工具结果，保留最新 assistant 工具调用对）并限制单个工具结果长度；外部运行底座不套用该窗口。
-- **模块内置工具**：`ModuleToolProvider`（`extensionId/trustLevel/available(workspaceId)/requiresPluginGrant`）由 `BuiltinExtensionsConfiguration` 注册进 `ToolRegistry`；`knowledge` 模块提供 `knowledge_search`（只读）与 `memory_save`（写个人记忆，走确认卡与 `memory.create` 审计），随 `features.knowledge` 开关动态可见，不写内核 if 分支。
+- **模块内置工具**：`ModuleToolProvider`（`extensionId/trustLevel/available(workspaceId)/requiresPluginGrant`）由 `BuiltinExtensionsConfiguration` 注册进 `ToolRegistry`；`knowledge` 模块提供 `knowledge_search`（只读）与 `memory_save`（写个人记忆，走确认卡与 `memory.create` 审计），随 `features.knowledge` 开关动态可见；`code-sandbox` 模块提供 `python_run`（BUILTIN 非只读、`requiresPluginGrant=false`，默认确认卡，按 Run 隔离的本地 Docker Python 容器），随 `features.code-sandbox` 开关动态可见；均不写内核 if 分支。
 - **触发统一**：`TriggerDispatchApi` 统一 Webhook、定时任务、企业微信渠道发起 Run 的入口；公开 Webhook 入口在解析前限制 1MB 请求体。
+
+### 3.5 团队协作会话与渐进披露（rc.3，[ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md) / [ADR-0035](../adr/ADR-0035-progressive-tool-and-doc-disclosure.md)）
+
+- **会话角色与访问收口**：`SessionAccess`（内核 `kernel.application`）按 `(workspaceId, userId, sessionId)` 解析角色——`OWNER` 取 `sessions.user_id`，其余取 `session_members.role`（`EDITOR`/`PARTICIPANT`/`VIEWER` 单调权限）；`ChatService`、`FileService`、`ChatApi.requireSessionAccess/requireRunAccess`（供 `plugento-knowledge` 纪要/引用与 `plugento-web` 文件下载使用）统一经它校验；非成员 404，成员角色不足 403。`ADMIN` 不自动可见任何会话。成员目录走 `plugento-account` 的 `AccountApi.searchDirectory`（只回 `id/displayName`，接口 `GET /api/v1/member-directory`，不走 `/api/v1/members/**`）。
+- **委托身份（发起人）**：`runs.initiator_user_id` 记录触发者（历史回填 `sessions.user_id`）；`doExecuteRun` 的 `ContextAugmenter.ContextRequest.userId`、`ToolGatewayImpl` 的 `ToolInvocationContext.userId`、`ensureAgentQuota` 与 `UsageRecordMapper` 用户用量汇总全部改按 `COALESCE(runs.initiator_user_id, sessions.user_id)`。`TriggerDispatchApi`（Webhook/定时/企微）沿用现有 `userId` 参数作为发起人。
+- **Chat mode 与 `CHAT_MESSAGE`（rc.3 已落地）**：`POST /api/v1/sessions/{id}/chat-messages` 只写 `session_events(CHAT_MESSAGE)` 并广播会话 SSE，不建 Run、不进 `messages`；Run 启动时读取 `sessions.chat_heard_event_id` 之后的未读聊天（≤100 条）拼为 `<chat>` 上下文块放在本轮用户提问之前，Run 进入执行后原子推进水位；`USER_MESSAGE`/`QUEUED_MESSAGE` 载荷记录 `senderId/senderName`，模型历史拼装时对 `USER` 消息加「姓名：」前缀（`messages` 不加列）。
+- **会话级实时与在场（rc.3 已落地）**：`SessionEventHub`（内核内存态，按 `sessionId` 订阅）与 `GET /api/v1/sessions/{id}/events/stream?afterId=`：回放 `id > afterId` 的持久化事件 + 实时 `session.event` + `presence.updated`（`{count, names}`）；在场只由连接存在表示、不落库；Run SSE 放宽为会话成员（Viewer+）。移除成员时内核取消其未终态 Run 并 `SessionEventHub.evictUser` 断开其连接。`SessionEventHub`、`RunEventHub`、会话锁均为 JVM 内存态，**会话协作以单后端实例为部署前提**。
+- **工具与文档渐进披露（默认关闭）**：平台设置 `tools.progressive=true` 时，NATIVE Run 的 `HarnessRequest.tools` 只下发常驻工具（模块内置工具 + 点名技能 `skills[].tools` 匹配工具 + `tool_search`/`tool_describe` 发现工具），其余可用工具折叠进 `【可用工具目录】`（按 `ToolDescriptor.origin()` 命名空间，受 `tools.catalogMaxTokens` 限制）；模型调用 `tool_search`/`tool_describe` 后返回的 `ToolDescriptor` 由 `ToolDisclosureRegistry` 按 `runId` 登记，`ToolGateway.disclosedTools(runId, workspaceId)` 每步返回给 `DefaultHarnessEngine` 合并进 `ModelRequest.tools`；`ToolGatewayImpl` 的 `resolve`/`pluginKeys`/`PolicyProvider`/`ConfirmationGate` 调用链保持不变。`skills.progressive=true` 时未点名的绑定技能只注入大纲（标题列表+描述），并由只读 `skill_read` 按章节读取（仅限当前 Agent 绑定 ∪ 本 Run 指定技能）。`context.budget` Trace 事件新增 `toolsSchemaTokens`/`toolsTotalAvailable`/`toolsPinnedCount`/`toolsDisclosureMode`。
 
 ## 4. 核心运行时链路
 
 ```
 浏览器(工作台/管理端)
-   │ REST/SSE  HttpOnly Cookie 会话
+   │ REST/SSE  HttpOnly Cookie 会话（/chat/:sessionId 深链）
    ▼
 AuthFilter ──► Controller ──► AuditLogInterceptor(@AuditAction, afterCompletion)
    │                              │
    ▼                              ▼
-ChatService ──► Session/Run 状态机（runs 业务 MySQL 同步）
-   │  1. 解析 AgentProfile + 技能组合
+SessionAccess（会话角色 OWNER/EDITOR/PARTICIPANT/VIEWER；非成员 404）
+   ▼
+ChatService ──► Session/Run 状态机（runs 业务 MySQL 同步；runs.initiator_user_id = 发起人）
+   │  1. 解析 AgentProfile + 技能组合（rc.3 技能大纲/常驻工具 + 工具目录；未读 <chat> 注入）
+   │  ├─► SessionEventHub ─► 会话 SSE / 在场
+   │  └─► ToolGateway.disclosedTools(runId) ─► DefaultHarnessEngine 每步合并按需展开工具
    │  2. ContextProvider 组装系统提示词/技能/附件/历史
    │  3. 写 TraceRecorder（run.started / LLM span / events 异步入队）
    ▼
@@ -144,7 +157,7 @@ pnpm workspace（`frontend/`）：
 
 | 包 | 职责 |
 | --- | --- |
-| `apps/web` | 工作台 SPA：登录、Agent 选择、分页会话、消息流/SSE、技能/附件、确认卡、产物面板 |
+| `apps/web` | 工作台 SPA：登录、Agent 选择、分页会话（我的 + 共享给我的）、消息流/SSE、技能/附件、确认卡、产物面板；rc.3 引入 `react-router-dom` 路由 `/` 与 `/chat/:sessionId`、会话成员/分享、Chat mode 与 `@` 提及、会话级 SSE/在场 |
 | `apps/admin` | 管理端 SPA：分组导航 + 9 个页面、统一 `PagedTable`、抽屉/Modal 管理 |
 | `packages/gateway-admin` | 模型路由网关管理组件共享包（流转图、Provider/Key、模型路由、客户端 Key、请求日志、`GatewayClient` 上下文） |
 | `apps/gateway` | 网关独立管理 SPA（开发/可选）：复用 `@plugento/gateway-admin`；构建产物输出到 `gateway/internal/web/dist` 供 Go embed |
@@ -152,7 +165,7 @@ pnpm workspace（`frontend/`）：
 | `packages/ui` | 组件库封装：Ant Design 6 + Ant Design X 2 + ProComponents 3、白蓝主题 token、`PagedTable`、`AgentIcon`、全局 base.css |
 | `packages/plugin-ui` | 插件 iframe UI 宿主 `PluginFrame`，实现 `plugin-ui/v1` postMessage 桥与安全校验 |
 
-前端约定：业务应用只从 `@plugento/ui` 导入组件；颜色/圆角/阴影/CSS 变量集中在 `packages/ui/src/theme.tsx` 与 `packages/ui/styles/base.css`。
+前端约定：业务应用只从 `@plugento/ui` 导入组件；颜色/圆角/阴影/CSS 变量集中在 `packages/ui/src/theme.tsx` 与 `packages/ui/styles/base.css`。工作台路由化后生产 nginx 需把 `/chat/*` 回退到 `apps/web` 的 `index.html`（同 `/admin/*`）。
 
 ## 6. 数据与部署拓扑（逻辑）
 
@@ -170,7 +183,7 @@ pnpm workspace（`frontend/`）：
                                       ├── SQLite mcp-gateway.db（单实例）或 Redis（多实例共享配置/日志/事件/限流/熔断/令牌缓存）
                                       └── 上游 MCP Server（Streamable HTTP/SSE）或本机托管 stdio 子进程
 [OTLP gRPC Client] ──4317──► backend
-[backend] ──► MySQL（业务库 + trace 表，业务连接池 + Trace 独立连接池）
+[backend]（rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态） ──► MySQL（业务库 + trace 表，业务连接池 + Trace 独立连接池）
           ──► Redis/Valkey（Trace Streams 消费组）
           ──► 插件子进程（python/其他 MCP stdio）与数据目录 data/{files,artifacts,extensions}
           ──► LLM Provider（OpenAI 兼容，可经代理或 plugento-gateway）
@@ -193,3 +206,6 @@ pnpm workspace（`frontend/`）：
 - 服务端不透明会话 + HttpOnly Cookie 认证（取代 JWT localStorage）：[ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md)
 - 扩展配置环境变量注入：[ADR-0008](../adr/ADR-0008-extension-config-env-injection.md)
 - Spec 元仓库：[ADR-0009](../adr/ADR-0009-spec-meta-repo.md)
+- 团队协作会话（角色共享、委托身份、Chat mode）：[ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md)
+- 工具与文档渐进披露：[ADR-0035](../adr/ADR-0035-progressive-tool-and-doc-disclosure.md)
+- 沙箱后端可插拔与代码执行可选模块（A1/B1）：[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)

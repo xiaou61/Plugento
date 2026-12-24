@@ -97,6 +97,9 @@ class ArchitectureGuardTest {
                 if (!fullPath.startsWith("/api/v1")) {
                     continue; // 非管理 API（如 OTLP /v1/traces）
                 }
+                if (fullPath.endsWith("/chat-messages")) {
+                    continue; // ADR-0034：纯展示写入不写审计（成员/角色变更已审计）
+                }
                 boolean audited = false;
                 int from = Math.max(0, i - 3);
                 int to = Math.min(lines.length - 1, i + 2);

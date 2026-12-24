@@ -16,6 +16,9 @@ import org.springframework.web.util.ContentCachingRequestWrapper;
 final class WebAuditSupport {
 
     static final String TARGET_ID_ATTRIBUTE = "plugento.audit.targetId";
+    /** 同一接口按业务分支改写审计动作/描述（如会话成员添加时已存在则记 update）。 */
+    static final String ACTION_ATTRIBUTE = "plugento.audit.action";
+    static final String DESCRIPTION_ATTRIBUTE = "plugento.audit.description";
 
     private static final int MAX_STRING_LENGTH = 400;
     private static final int MAX_JSON_LENGTH = 4000;

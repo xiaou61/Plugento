@@ -11,6 +11,8 @@ public class RunRow {
     public Long harnessExtensionId;
     public String status;
     public String skillKey;
+    /** rc.3：Run 发起人 user_id（个人记忆/工具上下文/用户配额按发起人；历史为空回退会话所有者）。 */
+    public Long initiatorUserId;
     public String errorCode;
     public String errorMessage;
     public Integer promptTokens;

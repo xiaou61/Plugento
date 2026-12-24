@@ -42,6 +42,42 @@ vi.mock('@plugento/ui', async () => {
           ),
         );
       }
+      if (name === 'Segmented') {
+        const options = (props.options as Array<{ label: string; value: string }> | undefined) ?? [];
+        return React.createElement(
+          'div',
+          null,
+          options.map((option) =>
+            React.createElement(
+              'button',
+              {
+                key: option.value,
+                type: 'button',
+                'data-active': props.value === option.value ? 'true' : 'false',
+                onClick: () => (props.onChange as (value: string) => void)?.(option.value),
+              },
+              option.label,
+            ),
+          ),
+        );
+      }
+      if (name === 'Select') {
+        const options = (props.options as Array<{ value: string; label: string }> | undefined) ?? [];
+        return React.createElement(
+          'select',
+          {
+            value: String(props.value ?? ''),
+            onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
+              (props.onChange as (value: string) => void)?.(event.target.value),
+          },
+          options.map((option) =>
+            React.createElement('option', { key: option.value, value: option.value }, option.label),
+          ),
+        );
+      }
+      if (name === 'Empty') {
+        return React.createElement('div', null, props.description as React.ReactNode);
+      }
       if (name === 'Drawer' && !props.open) {
         return null;
       }
@@ -125,6 +161,7 @@ vi.mock('@plugento/ui', async () => {
     LikeOutlined: make('LikeOutlined'),
     LockOutlined: make('LockOutlined'),
     LoginShell: make('LoginShell'),
+    Modal: make('Modal'),
     SsoLoginButtons: make('SsoLoginButtons'),
     LogoutOutlined: make('LogoutOutlined'),
     PaperClipOutlined: make('PaperClipOutlined'),
@@ -132,6 +169,7 @@ vi.mock('@plugento/ui', async () => {
     Popconfirm: make('Popconfirm'),
     RightOutlined: make('RightOutlined'),
     RobotOutlined: make('RobotOutlined'),
+    Select: make('Select'),
     Sender: make('Sender'),
     Space: make('Space'),
     Switch: make('Switch'),
@@ -194,6 +232,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState({}, '', '/');
   vi.clearAllMocks();
 });
 
@@ -203,7 +242,13 @@ describe('App 会话切换', () => {
     let handler: ((event: string, data: Record<string, unknown>) => void) | null = null;
     let signal: AbortSignal | undefined;
     streamSseMock.mockImplementation(
-      (_path: string, _token: string, onEvent: typeof handler, sseSignal?: AbortSignal) => {
+      (path: string, _token: string, onEvent: typeof handler, sseSignal?: AbortSignal) => {
+        if (path.startsWith('/api/v1/sessions/')) {
+          // 会话级 SSE 保持挂起，只捕获 Run 级事件流
+          return new Promise<void>((_resolve, reject) => {
+            sseSignal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          });
+        }
         handler = onEvent;
         signal = sseSignal;
         return new Promise<void>((_resolve, reject) => {
@@ -367,5 +412,386 @@ describe('App 会话事件时间线', () => {
     expect(screen.getByText('看完了')).toBeTruthy();
     expect(screen.getByText('已恢复上次会话上下文')).toBeTruthy();
     expect(screen.getByText(/排队的问题/)).toBeTruthy();
+  });
+});
+
+describe('App 路由与深链', () => {
+  it('深链 /chat/2 直接打开对应会话', async () => {
+    window.history.replaceState({}, '', '/chat/2');
+    mockApi();
+    render(<App />);
+    expect(await screen.findByText('开始一次 Agent 任务')).toBeTruthy();
+  });
+
+  it('/chat/:id 无权访问时显示统一空态且不暴露输入区', async () => {
+    window.history.replaceState({}, '', '/chat/9');
+    mockApi();
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      if (path === '/api/v1/sessions/9') {
+        throw Object.assign(new Error('会话不存在'), { status: 404 });
+      }
+      return base(path, token, init);
+    });
+    render(<App />);
+    expect(await screen.findByText('会话不存在或无权访问')).toBeTruthy();
+    expect(screen.queryByLabelText('message')).toBeNull();
+  });
+});
+
+describe('App 会话角色与共享', () => {
+  const sharedViewer = {
+    ...sessionA,
+    id: 3,
+    title: '共享会话',
+    role: 'VIEWER',
+    ownerUserId: 2,
+    ownerName: '张三',
+    memberCount: 2,
+  };
+  const sharedParticipant = {
+    ...sessionA,
+    id: 4,
+    title: '协作会话',
+    role: 'PARTICIPANT',
+    ownerUserId: 2,
+    ownerName: '张三',
+    memberCount: 2,
+  };
+
+  function mockSharedWorkspace(extra: Record<string, unknown> = {}) {
+    mockApi();
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      if (path in extra) return extra[path];
+      if (path === '/api/v1/sessions?page=1&size=100') {
+        return { items: [sessionA, sharedViewer, sharedParticipant], total: 3, page: 1, size: 100 };
+      }
+      if (path === '/api/v1/sessions/3') return { session: sharedViewer, messages: [], events: [] };
+      if (path === '/api/v1/sessions/4') return { session: sharedParticipant, messages: [], events: [] };
+      if (path.endsWith('/summary')) {
+        return { sessionId: 3, summary: null, coveredUntilMessageId: null, updatedAt: null };
+      }
+      if (path.startsWith('/api/v1/sessions/search')) {
+        return { items: [sharedViewer], total: 1, page: 1, size: 50 };
+      }
+      return base(path, token, init);
+    });
+  }
+
+  it('侧栏区分共享给我的会话并显示角色与所有者', async () => {
+    window.history.replaceState({}, '', '/chat/3');
+    mockSharedWorkspace();
+    render(<App />);
+    expect(await screen.findByText('共享给我的')).toBeTruthy();
+    expect(await screen.findByText('查看者 · 张三')).toBeTruthy();
+    expect(screen.getByText('参与者 · 张三')).toBeTruthy();
+  });
+
+  it('Viewer 隐藏输入区与上下文操作', async () => {
+    window.history.replaceState({}, '', '/chat/3');
+    mockSharedWorkspace();
+    render(<App />);
+    await waitFor(() => expect(screen.queryByLabelText('message')).toBeNull());
+    expect(screen.queryByText('清空上下文')).toBeNull();
+    expect(screen.queryByText('分享')).toBeNull();
+  });
+
+  it('Participant 隐藏上下文操作但保留输入区', async () => {
+    window.history.replaceState({}, '', '/chat/4');
+    mockSharedWorkspace();
+    render(<App />);
+    await waitFor(() => expect(screen.queryByText('清空上下文')).toBeNull());
+    expect(screen.getByLabelText('message')).toBeTruthy();
+    expect(screen.queryByText('分享')).toBeNull();
+  });
+
+  it('Owner 显示上下文操作与分享入口', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    render(<App />);
+    expect(await screen.findByText('清空上下文')).toBeTruthy();
+    expect(screen.getByText('分享')).toBeTruthy();
+  });
+
+  it('Owner 分享弹窗：搜索成员、改角色、添加与移除', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    const ownerView = {
+      owner: { userId: 1, displayName: '管理员' },
+      members: [{ userId: 2, displayName: '李四', role: 'VIEWER', invitedBy: 1, createdAt: now }],
+      myRole: 'OWNER',
+    };
+    const afterRole = {
+      ...ownerView,
+      members: [{ userId: 2, displayName: '李四', role: 'EDITOR', invitedBy: 1, createdAt: now }],
+    };
+    const afterAdd = {
+      ...afterRole,
+      members: [
+        ...afterRole.members,
+        { userId: 3, displayName: '王五', role: 'PARTICIPANT', invitedBy: 1, createdAt: now },
+      ],
+    };
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (path === '/api/v1/sessions/1/members' && method === 'GET') return ownerView;
+      if (path === '/api/v1/sessions/1/members' && method === 'POST') {
+        calls.push({ path, method, body: String(init?.body) });
+        return afterAdd;
+      }
+      if (path === '/api/v1/sessions/1/members/2' && method === 'PATCH') {
+        calls.push({ path, method, body: String(init?.body) });
+        return afterRole;
+      }
+      if (path === '/api/v1/sessions/1/members/2' && method === 'DELETE') {
+        calls.push({ path, method });
+        return undefined;
+      }
+      if (path.startsWith('/api/v1/member-directory')) return [{ id: 3, displayName: '王五' }];
+      return base(path, token, init);
+    });
+
+    render(<App />);
+    await screen.findByText('开始一次 Agent 任务');
+    fireEvent.click(await screen.findByText('分享'));
+    expect(await screen.findByText('李四')).toBeTruthy();
+    expect(await screen.findByText('王五')).toBeTruthy();
+
+    const memberSelect = (screen.getAllByRole('combobox') as HTMLSelectElement[]).find(
+      (select) => select.value === 'VIEWER',
+    );
+    expect(memberSelect).toBeTruthy();
+    fireEvent.change(memberSelect!, { target: { value: 'EDITOR' } });
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'PATCH' && c.body?.includes('"role":"EDITOR"'))).toBe(true),
+    );
+
+    fireEvent.click(screen.getByText('添加'));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === 'POST' && c.body?.includes('"userId":3') && c.body?.includes('"PARTICIPANT"')),
+      ).toBe(true),
+    );
+
+    fireEvent.click(screen.getAllByText('移除')[0]);
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/members/2'))).toBe(true));
+  });
+
+  it('Participant 对他人发起的 Run 不显示同意/拒绝按钮', async () => {
+    window.history.replaceState({}, '', '/chat/4');
+    let sseHandler: ((event: string, data: Record<string, unknown>) => void) | null = null;
+    streamSseMock.mockImplementation((_path: string, _token: string, onEvent: typeof sseHandler) => {
+      sseHandler = onEvent;
+      return new Promise<void>(() => undefined);
+    });
+    mockSharedWorkspace({
+      '/api/v1/auth/me': { id: 2, username: 'member', displayName: '张三', role: 'MEMBER', workspaceId: 1 },
+      '/api/v1/sessions/4': {
+        session: sharedParticipant,
+        messages: [],
+        events: [
+          {
+            id: 1,
+            runId: 10,
+            seq: 1,
+            type: 'USER_MESSAGE',
+            payload: JSON.stringify({ content: '他人发起的提问', senderId: 1, senderName: '管理员' }),
+            createdAt: now,
+          },
+        ],
+      },
+      '/api/v1/sessions/4/runs': { id: 10, status: 'PENDING' },
+    });
+    render(<App />);
+    await screen.findByText('开始一次 Agent 任务');
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() => expect(sseHandler).not.toBeNull());
+    act(() => sseHandler?.('confirmation.required', { stepId: 7, toolName: 'excel__write', argumentsJson: '{}' }));
+    expect(await screen.findByText('等待发起人或编辑者确认')).toBeTruthy();
+    expect(screen.queryByText('同意执行')).toBeNull();
+  });
+});
+
+describe('App Chat mode、提及与会话 SSE', () => {
+  it('对成员发送聊天消息不建 Run；@Agent 唤起 Run；发送目标按用户×会话记忆', async () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (path === '/api/v1/sessions/1/chat-messages' && method === 'POST') {
+        calls.push({ path, method, body: String(init?.body) });
+        return {
+          id: 5,
+          runId: null,
+          seq: 0,
+          type: 'CHAT_MESSAGE',
+          payload: JSON.stringify({ senderId: 1, senderName: '管理员', content: '大家好' }),
+          createdAt: now,
+        };
+      }
+      if (path === '/api/v1/sessions/1/runs' && method === 'POST') {
+        calls.push({ path, method, body: String(init?.body) });
+        return { id: 10 };
+      }
+      return base(path, token, init);
+    });
+
+    render(<App />);
+    await screen.findByText('开始一次 Agent 任务');
+    fireEvent.click(screen.getByText('对成员'));
+    expect(window.localStorage.getItem('plugento.chatTarget.1.1')).toBe('member');
+
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '大家好' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === '/api/v1/sessions/1/chat-messages' && c.body?.includes('大家好'))).toBe(true),
+    );
+    expect(calls.some((c) => c.path === '/api/v1/sessions/1/runs')).toBe(false);
+    expect((await screen.findAllByText('大家好')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('聊天')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '@Agent 帮我看下' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === '/api/v1/sessions/1/runs' && c.body?.includes('@Agent 帮我看下'))).toBe(true),
+    );
+    window.localStorage.clear();
+  });
+
+  it('@ 提及面板插入 @成员 并随 Run 发送 mentions', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    const runBodies: string[] = [];
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      if (path.startsWith('/api/v1/member-directory')) return [{ id: 3, displayName: '王五' }];
+      if (path === '/api/v1/sessions/1/runs' && (init?.method ?? 'GET') === 'POST') {
+        runBodies.push(String(init?.body));
+        return { id: 10 };
+      }
+      return base(path, token, init);
+    });
+    render(<App />);
+    await screen.findByText('开始一次 Agent 任务');
+    fireEvent.click(screen.getByText('@'));
+    fireEvent.click(await screen.findByText('@王五'));
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toContain('@王五 ');
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() => expect(runBodies.length).toBe(1));
+    expect(runBodies[0]).toContain('"mentions":[{"type":"user","id":3,"label":"王五"}]');
+  });
+
+  it('会话 SSE：回放/实时事件按 id 去重合并，presence.updated 更新在场', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    let sessionHandler: ((event: string, data: Record<string, unknown>) => void) | null = null;
+    streamSseMock.mockImplementation((path: string, _token: string, onEvent: typeof sessionHandler) => {
+      if (path.startsWith('/api/v1/sessions/1/events/stream')) {
+        sessionHandler = onEvent;
+        return new Promise<void>(() => undefined);
+      }
+      return new Promise<void>(() => undefined);
+    });
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    const chatEvent = {
+      id: 7,
+      runId: null,
+      seq: 0,
+      type: 'CHAT_MESSAGE',
+      payload: JSON.stringify({ senderId: 1, senderName: '管理员', content: '第一条聊天' }),
+      createdAt: now,
+    };
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      if (path === '/api/v1/sessions/1') {
+        return {
+          session: sessionA,
+          messages: [],
+          events: [
+            {
+              id: 5,
+              runId: 10,
+              seq: 0,
+              type: 'USER_MESSAGE',
+              payload: JSON.stringify({ content: '你好', senderId: 1, senderName: '管理员' }),
+              createdAt: now,
+            },
+            chatEvent,
+          ],
+          presence: { count: 1, names: ['管理员'] },
+        };
+      }
+      if (path.endsWith('/summary')) {
+        return { sessionId: 1, summary: null, coveredUntilMessageId: null, updatedAt: null };
+      }
+      return base(path, token, init);
+    });
+
+    render(<App />);
+    expect(await screen.findByText('第一条聊天')).toBeTruthy();
+    expect(screen.getByText('聊天')).toBeTruthy();
+    expect(await screen.findByText('在线 1')).toBeTruthy();
+    expect(screen.getAllByText('管理员').length).toBeGreaterThanOrEqual(2);
+    await waitFor(() =>
+      expect(streamSseMock).toHaveBeenCalledWith(
+        '/api/v1/sessions/1/events/stream?afterId=7',
+        'session',
+        expect.any(Function),
+        expect.any(AbortSignal),
+      ),
+    );
+
+    // 重复事件 id 不重复渲染
+    act(() => sessionHandler?.('session.event', chatEvent as unknown as Record<string, unknown>));
+    expect(screen.getAllByText('第一条聊天').length).toBe(1);
+
+    // 在场更新
+    act(() => sessionHandler?.('presence.updated', { count: 2, names: ['管理员', '张三'] }));
+    expect(await screen.findByText('在线 2')).toBeTruthy();
+
+    // 新聊天实时并入时间线并高亮 @ 提及
+    act(() =>
+      sessionHandler?.('session.event', {
+        id: 9,
+        runId: null,
+        seq: 0,
+        type: 'CHAT_MESSAGE',
+        payload: JSON.stringify({ senderId: 2, senderName: '张三', content: '@Agent 帮忙@李四 看看' }),
+        createdAt: now,
+      }),
+    );
+    expect(await screen.findByText('张三')).toBeTruthy();
+    expect(screen.getByText('@Agent')).toBeTruthy();
+    expect(screen.getByText('@李四')).toBeTruthy();
   });
 });

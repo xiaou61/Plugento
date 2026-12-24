@@ -62,23 +62,24 @@ class SettingsIntegrationTest {
         HttpResponse<String> initial = send("GET", "/api/v1/admin/settings", null, adminToken);
         assertThat(initial.statusCode()).isEqualTo(200);
         assertThat(initial.body())
-                .contains("features.knowledge", "features.wecom-channel", "knowledge.topK",
+                .contains("features.knowledge", "features.wecom-channel", "features.code-sandbox", "knowledge.topK",
                         "memory.summaryThreshold", "webhook.rateLimitPerMin", "wecom.confirmTimeoutSeconds")
                 .contains("功能开关", "知识库与记忆", "触发与渠道")
                 .contains("\"defaultValue\":5");
         JsonNode initialView = JSON.readTree(initial.body());
         assertThat(item(initialView, "knowledge.topK").path("value").asInt()).isEqualTo(5);
         assertThat(item(initialView, "features.knowledge").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "features.code-sandbox").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "knowledge.topK").path("overridden").asBoolean()).isFalse();
 
         // 默认关闭：能力清单不含模块，对应接口 404
         assertThat(send("GET", "/api/v1/capabilities", null, adminToken).body())
-                .doesNotContain("\"knowledge\"").doesNotContain("\"wecom-channel\"");
+                .doesNotContain("\"knowledge\"").doesNotContain("\"wecom-channel\"").doesNotContain("\"code-sandbox\"");
         assertThat(send("GET", "/api/v1/admin/knowledge-bases", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/admin/wecom-channels", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(toolRegistry.listDescriptors(1L, null)).extracting(ToolDescriptor::name)
-                .doesNotContain("knowledge_search", "memory_save");
+                .doesNotContain("knowledge_search", "memory_save", "python_run");
 
         // 校验：范围、未知 key、交叉字段，且失败不产生部分写入
         assertThat(send("PUT", "/api/v1/admin/settings",
@@ -98,6 +99,7 @@ class SettingsIntegrationTest {
         Map<String, Object> update = new LinkedHashMap<>();
         update.put("features.knowledge", true);
         update.put("features.wecom-channel", true);
+        update.put("features.code-sandbox", true);
         update.put("knowledge.topK", 3);
         HttpResponse<String> updated = send("PUT", "/api/v1/admin/settings", Map.of("values", update), adminToken);
         assertThat(updated.statusCode()).isEqualTo(200);
@@ -108,14 +110,14 @@ class SettingsIntegrationTest {
         assertThat(item(updatedView, "knowledge.topK").path("overridden").asBoolean()).isTrue();
 
         HttpResponse<String> caps = send("GET", "/api/v1/capabilities", null, adminToken);
-        assertThat(caps.body()).contains("\"knowledge\"").contains("\"wecom-channel\"");
+        assertThat(caps.body()).contains("\"knowledge\"").contains("\"wecom-channel\"").contains("\"code-sandbox\"");
         assertThat(send("GET", "/api/v1/admin/knowledge-bases", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/admin/wecom-channels", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(toolRegistry.listDescriptors(1L, null)).extracting(ToolDescriptor::name)
-                .contains("knowledge_search", "memory_save");
+                .contains("knowledge_search", "memory_save", "python_run");
         assertThat(toolRegistry.listDescriptors(1L, List.of())).extracting(ToolDescriptor::name)
-                .contains("knowledge_search", "memory_save");
+                .contains("knowledge_search", "memory_save", "python_run");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM audit_logs WHERE action = 'settings.update' AND success = 1 "
                         + "AND changes_json LIKE '%knowledge.topK%'", Long.class)).isPositive();
@@ -128,9 +130,7 @@ class SettingsIntegrationTest {
         assertThat(send("GET", "/api/v1/admin/knowledge-bases", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(toolRegistry.listDescriptors(1L, null)).extracting(ToolDescriptor::name)
-                .doesNotContain("knowledge_search", "memory_save");
-
-        // 恢复默认：指定 keys 回到默认值并删除覆盖行
+                .doesNotContain("knowledge_search", "memory_save").contains("python_run");
         HttpResponse<String> reset = send("POST", "/api/v1/admin/settings/reset",
                 Map.of("keys", List.of("knowledge.topK", "features.wecom-channel")), adminToken);
         assertThat(reset.statusCode()).isEqualTo(200);

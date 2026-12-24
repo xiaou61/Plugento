@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-22
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.1-rc.2`（架构、POC 与核心闭环已完成，持续按 rc.N 迭代）
+- 当前阶段：`0.0.1-rc.3` 规格先行开发中（`rc.1`/`rc.2` 已发布，持续按 rc.N 迭代）
 
 ## 2. 目标用户与角色
 
@@ -19,7 +19,7 @@
 | 插件开发者 | 按 SDK 写 MCP 工具插件或自定义槽位实现，配置进插件进程 | `plugins/`、`sdk/`、`docs/plugin-development.md` |
 | 运维/实施 | 部署后端+MySQL+Redis，配置环境变量、模型代理与 OTLP 接入 | 环境变量与部署文档 |
 
-权限边界：`AuthFilter` 对 `/api/v1/extensions`、`/api/v1/slots`、`/api/v1/llm-profiles`、`/api/v1/agent-profiles`、`/api/v1/members`、`/api/v1/admin/**` 要求 ADMIN；工作台接口仅要求登录且按用户/工作区隔离数据。
+权限边界：`AuthFilter` 对 `/api/v1/extensions`、`/api/v1/slots`、`/api/v1/llm-profiles`、`/api/v1/agent-profiles`、`/api/v1/members`、`/api/v1/admin/**` 要求 ADMIN；工作台接口仅要求登录且按用户/工作区隔离数据（rc.3 起会话支持按角色共享给同工作区成员，见 §3.2 与 [ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md)）。
 
 ## 3. rc.1 已实现范围
 
@@ -47,19 +47,26 @@
 4. **知识库与引用**：可选模块 `plugento-knowledge` 提供知识库/文档/分块/引用/Embedding 配置；支持 md/txt/csv/json/html/pdf/docx/xlsx 解析与边界限制、结构化分块、全文 ngram + 向量余弦 RRF 融合、异步上传索引（PENDING/PARSING/EMBEDDING/READY_LEXICAL/READY/FAILED）、分块预览、批量重建、Embedding 测试连接；Run 自动注入「参考知识（非指令）」并落引用快照，工作台展示引用标签与「引用来源」抽屉。
 5. **上下文预算**：`ContextBudget` 按 `llm_profiles.context_window` 的 80% 统一裁剪历史（知识/记忆注入各有上限），`DefaultHarnessEngine` 每步模型调用前重新裁剪含工具结果的完整消息；Trace 记录 `context.budget`。
 6. **会话摘要与长期记忆**：消息超阈值异步摘要写入 `session_summaries`，工作台展示会话纪要并可手动刷新；`agent_memories` 支持共享/个人记忆、管理端与工作台维护、软删除；内置 `memory_save`（需确认卡，写个人记忆）与 `knowledge_search`（只读检索并落引用）工具。
-7. **平台运行设置**：管理端「系统设置」白名单配置功能开关（知识库与记忆、企微渠道）与知识库/记忆/Webhook/企微运行参数，值存 `workspace_settings`，管理端覆盖优先于环境变量/代码默认，修改即时生效并审计 `settings.update`；Agent 级 `knowledgeBaseKeys` 绑定与 Webhook 单触发器限流覆盖。
+7. **平台运行设置**：管理端「系统设置」白名单配置功能开关（知识库与记忆、企微渠道、代码执行）与知识库/记忆/Webhook/企微运行参数，值存 `workspace_settings`，管理端覆盖优先于环境变量/代码默认，修改即时生效并审计 `settings.update`；Agent 级 `knowledgeBaseKeys` 绑定与 Webhook 单触发器限流覆盖。
 8. **外部 Agent ACP 会话恢复（ADR-0028）**：`external_agent_sessions` 持久化会话映射；每会话沙箱状态目录挂载 `/root` 保留底座会话文件；`session/load` 恢复（忽略重放 update、只发本轮新消息），失败自动回退 `session/new`；运行超时默认 1800s。
 9. **会话事件流、排队与上下文生命周期（ADR-0030）**：`session_events` 作为时间线与恢复真源；同会话单写者 `QUEUED` 排队与自动拉起、应用启动恢复；`reset / compact / rewind / fork / search`；工作台按事件恢复思考/计划/工具/通知/边界并支持回退、分叉、排队取消。
 10. **前端模块化架构（ADR-0027）**：React Router 路由化与 admin/web feature 垂直切片；`@plugento/app-kit`（AuthProvider、CapabilitiesProvider、AppProviders）与 `@plugento/core` 统一 ApiClient；`@plugento/ui` 受控导出与样式分层；ESLint/Prettier/Vitest + Testing Library、bundle 体积预算与 CI 工程化门槛。
 11. **Agent 输出 Markdown 渲染与消息操作（ADR-0029）**：`@plugento/ui/markdown` 的 `MarkdownContent` 支持流式增量解析/半截语法补全/淡入尾光标、CJK 强调、代码高亮与复制、表格滚动、KaTeX 公式与 Mermaid（懒加载 + 围栏闭合门控 + 失败回退）、链接/图片/HTML 安全默认值、行内引用 `[n]`、查看原文；工作台消息悬停操作含复制、从此分叉、最后一条助手消息「重新生成」（复用最后一条用户提问与附件/技能重跑）以及「有帮助 / 没帮助」反馈（`run_feedback` 落库并随会话回显）。
 12. **文档与发布形态**：按「企业接入与触发 / 知识与上下文 / 会话与前端体验」主线同步 `spec/`、ADR-0023～0030 与双 VitePress 文档站（ADR-0022）。
 
+### 3.2 rc.3 规划范围（规格先行，代码实现随规格同步推进）
+
+1. **团队协作会话（主线，[ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md)）**：会话从「一人私有」扩展为「同工作区成员按角色共享」——Viewer / Participant / Editor / Owner 四档角色量表；`session_members` 分享（仅限同工作区已登录成员，`ADMIN` 不自动可见、非成员 404 不泄露）；委托身份地基 `runs.initiator_user_id`（个人记忆、工具上下文、确认/取消与多窗口用户 Token 配额均按 Run 发起人计算）；深链 `/chat/:sessionId` 与分享弹窗；Chat mode（`CHAT_MESSAGE` 人类消息不建 Run，显式 `@Agent` 唤起 Agent，未读聊天以 `<chat>` 摘要附给下一次输入）；会话级 SSE 与在线在场；Phase A 共享地基与 Phase B 多人对话、会话级 SSE/在场已落地，Phase C 按时间裁剪。
+2. **工具与文档渐进披露（并行主线，[ADR-0035](../adr/ADR-0035-progressive-tool-and-doc-disclosure.md)）**：可选平台设置 `tools.progressive`（默认关闭）开启后 NATIVE Run 初始只下发常驻工具（模块内置工具 + 点名技能声明工具 + `tool_search`/`tool_describe` 发现工具），其余工具以命名空间目录列出、按需 describe 展开 schema 并 pin 到本 Run；`skills.progressive`（默认关闭）开启后未点名绑定技能只注入大纲，通过只读 `skill_read` 按章节读取；Trace `context.budget` 记录工具 schema token 占比。
+3. **代码执行可选模块与沙箱后端可插拔（B1/A1，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）**：可选模块 `plugento-code-sandbox`（运行时开关 `features.code-sandbox` 默认关闭）为 NATIVE Agent 提供 `python_run` 工具（默认每次调用走确认卡），在按 Run 隔离的本地 Docker Python 容器中执行（无网络、无宿主挂载、降权，超时/输出截断，Run 结束回收）；外部 Agent 沙箱抽为 `SandboxBackend` 契约（内置 LOCAL/DOCKER 行为不变），OpenSandbox 远程后端 / Code Interpreter 作为后续可选实现。
+4. **明确不纳入 rc.3 范围**：MCP 网关 OpenAPI 源、前端扩展点 2.0、交互式沙箱 HTML 产物、知识库 Phase 3（Rerank/OCR/外部向量库等）、免登录分享链接、跨工作区协作、通用 ACL 引擎、消息撤回/编辑、站内通知中心、多实例 Redis Pub/Sub 会话广播。
+
 ## 4. 明确不在 rc.1 范围 / 后续候选
 
 - 真实外部 ACP agent（如 goose）生产联调（已有 fake ACP agent 测试与适配说明）
 - 跨用户/远程 Agent & 插件市场下载、计费、组织多租户隔离
 - ClickHouse 追踪存储替换（TraceStore 接口已预留；当前只用 MySQL）
-- 通道与事件触发器/执行器的深度第三方实现（企业微信/钉钉/飞书、Webhook 事件触发、容器沙箱执行器）
+- 通道与事件触发器/执行器的深度第三方实现（企业微信/钉钉/飞书、Webhook 事件触发、第三方远程容器沙箱执行器如 OpenSandbox 等）
 - 正式压测基线、SLO 拍板与前端 Playwright E2E（k6 smoke 脚本已入库）
 - 管理端可视化配置采样率（当前用环境变量）
 - 扩展配置注入后动态重启已有插件进程（保存配置后懒重连已实现，运行中的长连接需下次调用生效）
@@ -74,5 +81,5 @@
 
 ## 6. 版本策略
 
-- 当前版本：`0.0.1-rc.2`；后续按 `0.0.1-rc.N` 迭代。
+- 当前开发版本：`0.0.1-rc.3`（`spec/` 规格先行）；最新已发布 Release：`0.0.1-rc.2`；后续按 `0.0.1-rc.N` 迭代。
 - 文档/代码/部署保持同一提交口径；不自行发版，提交推送由用户决定发布。

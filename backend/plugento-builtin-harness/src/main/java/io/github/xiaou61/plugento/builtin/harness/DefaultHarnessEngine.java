@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.builtin.harness;
 import io.github.xiaou61.plugento.common.util.TokenEstimates;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
+import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEngine;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEvent;
@@ -13,7 +14,9 @@ import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -70,12 +73,17 @@ public class DefaultHarnessEngine implements HarnessEngine {
             List<ChatMessage> allMessages = new ArrayList<>(baseMessages);
             allMessages.addAll(loopMessages);
             allMessages = fitMessages(allMessages, request.contextWindow());
+            // 渐进披露（ADR-0035）：每步把 tool_search/tool_describe 已展开的工具合并进本次模型请求（按 name 去重，先出现者优先）
+            List<ToolDescriptor> stepTools = mergeTools(request.tools(),
+                    request.toolGateway() == null
+                            ? List.of()
+                            : request.toolGateway().disclosedTools(request.runId(), request.workspaceId()));
             ModelRequest modelRequest = new ModelRequest(
                     request.modelProfileId(),
                     request.workspaceId(),
                     request.runId(),
                     allMessages,
-                    request.tools());
+                    stepTools);
 
             StringBuilder stepText = new StringBuilder();
             List<ToolCall> toolCalls = new ArrayList<>();
@@ -133,6 +141,25 @@ public class DefaultHarnessEngine implements HarnessEngine {
             }
         }
         sink.emit(new HarnessEvent.RunFailed("超过最大步数 " + MAX_STEPS));
+    }
+
+    private static List<ToolDescriptor> mergeTools(List<ToolDescriptor> base, List<ToolDescriptor> disclosed) {
+        if (disclosed == null || disclosed.isEmpty()) {
+            return base;
+        }
+        List<ToolDescriptor> merged = new ArrayList<>(base == null ? List.of() : base);
+        Set<String> names = new HashSet<>();
+        for (ToolDescriptor tool : merged) {
+            if (tool != null && tool.name() != null) {
+                names.add(tool.name());
+            }
+        }
+        for (ToolDescriptor tool : disclosed) {
+            if (tool != null && tool.name() != null && names.add(tool.name())) {
+                merged.add(tool);
+            }
+        }
+        return merged;
     }
 
     /**

@@ -39,6 +39,15 @@ public class ContextBuilder implements ContextProvider {
     }
 
     public List<ChatMessage> toChatMessages(List<MessageRow> rows) {
+        return toChatMessages(rows, null);
+    }
+
+    /**
+     * 历史消息拼装；senderName 非空时给 USER 消息加「姓名：」前缀（ADR-0034 多人会话发言归属，
+     * messages 表本身不加列、不改原文）。
+     */
+    public List<ChatMessage> toChatMessages(List<MessageRow> rows,
+            java.util.function.Function<MessageRow, String> senderName) {
         List<ChatMessage> out = new ArrayList<>(rows.size());
         for (MessageRow row : rows) {
             String role = switch (row.role == null ? "" : row.role.toUpperCase(java.util.Locale.ROOT)) {
@@ -47,7 +56,14 @@ public class ContextBuilder implements ContextProvider {
                 case "SYSTEM" -> "system";
                 default -> "user";
             };
-            out.add(new ChatMessage(role, row.content == null ? "" : row.content));
+            String content = row.content == null ? "" : row.content;
+            if ("user".equals(role) && senderName != null) {
+                String name = senderName.apply(row);
+                if (name != null && !name.isBlank()) {
+                    content = name + "：" + content;
+                }
+            }
+            out.add(new ChatMessage(role, content));
         }
         return out;
     }

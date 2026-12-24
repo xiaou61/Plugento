@@ -61,6 +61,10 @@
       <groupId>io.github.xiaou61</groupId>
       <artifactId>plugento-knowledge</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.github.xiaou61</groupId>
+      <artifactId>plugento-code-sandbox</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

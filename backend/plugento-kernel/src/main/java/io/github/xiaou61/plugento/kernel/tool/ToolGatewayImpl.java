@@ -5,6 +5,7 @@ import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.common.util.Numbers;
 import io.github.xiaou61.plugento.kernel.api.core.ArtifactRef;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
+import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
@@ -24,6 +25,7 @@ import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.trace.TraceIds;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final TraceRecorder traceRecorder;
     private final AgentProfileMapper agentProfileMapper;
     private final SessionMapper sessionMapper;
+    private final ToolDisclosureRegistry disclosureRegistry;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -57,7 +60,8 @@ public class ToolGatewayImpl implements ToolGateway {
             SlotRegistry slotRegistry,
             TraceRecorder traceRecorder,
             AgentProfileMapper agentProfileMapper,
-            SessionMapper sessionMapper) {
+            SessionMapper sessionMapper,
+            ToolDisclosureRegistry disclosureRegistry) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -67,6 +71,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.traceRecorder = traceRecorder;
         this.agentProfileMapper = agentProfileMapper;
         this.sessionMapper = sessionMapper;
+        this.disclosureRegistry = disclosureRegistry;
     }
 
     @Override
@@ -176,6 +181,9 @@ public class ToolGatewayImpl implements ToolGateway {
                 artifacts = artifactCollector.collect(workspaceId, run.sessionId, runId, artifacts);
             }
             result = new ToolResult(call.id(), raw.content(), raw.error(), artifacts);
+            if (!result.error()) {
+                registerDisclosedTools(runIdText, call.name(), result.content());
+            }
         } catch (RuntimeException e) {
             result = new ToolResult(call.id(), "工具执行失败：" + Errors.message(e), true, List.of());
         }
@@ -192,7 +200,49 @@ public class ToolGatewayImpl implements ToolGateway {
         return result;
     }
 
+    /** 工具上下文 userId 取 Run 发起人（ADR-0034），历史 Run 为空回退会话所有者。 */
+    @Override
+    public List<ToolDescriptor> disclosedTools(String runId, String workspaceId) {
+        return disclosureRegistry.descriptors(runId);
+    }
+
+    /**
+     * 渐进披露（ADR-0035）：tool_search / tool_describe 成功返回的完整 ToolDescriptor 登记进本 Run 已披露集，
+     * 后续模型步骤即可直接调用；命名空间索引（无 inputSchemaJson）不登记。
+     */
+    private void registerDisclosedTools(String runId, String toolName, String content) {
+        if (!ToolDiscoveryToolProvider.RESERVED_NAMES.contains(toolName) || content == null || content.isBlank()) {
+            return;
+        }
+        try {
+            JsonNode root = Json.mapper().readTree(content);
+            JsonNode array = root == null ? null : root.isArray() ? root : root.path("tools");
+            if (array == null || !array.isArray()) {
+                return;
+            }
+            List<ToolDescriptor> tools = new ArrayList<>();
+            for (JsonNode node : array) {
+                if (node == null || !node.isObject() || !node.hasNonNull("name") || !node.has("inputSchemaJson")) {
+                    continue;
+                }
+                tools.add(new ToolDescriptor(
+                        node.path("name").asText(""),
+                        node.path("description").asText(""),
+                        node.path("inputSchemaJson").asText(""),
+                        node.path("readOnly").asBoolean(false),
+                        node.path("destructive").asBoolean(false),
+                        node.hasNonNull("origin") ? node.path("origin").asText(null) : null));
+            }
+            disclosureRegistry.register(runId, tools);
+        } catch (RuntimeException e) {
+            // 解析发现结果失败不影响工具调用本身
+        }
+    }
+
     private Long userId(RunRow run) {
+        if (run.initiatorUserId != null) {
+            return run.initiatorUserId;
+        }
         if (run.sessionId == null) {
             return null;
         }

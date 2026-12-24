@@ -1,5 +1,7 @@
 import { useEffect, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
+import type { SessionRole } from '@plugento/core';
 import { isExternalAgent } from './shared/agent';
 import {
   LEFT_PANE_DEFAULT,
@@ -29,11 +31,28 @@ import { useKnowledgeEnabled } from './features/knowledge/useKnowledgeEnabled';
 import { MemoryDrawer } from './features/memory/MemoryDrawer';
 import { sessionsApi } from './features/sessions/api';
 import { SessionSidebar } from './features/sessions/SessionSidebar';
+import { ShareModal } from './features/sessions/ShareModal';
 import { useWorkspaceSessions } from './features/sessions/useWorkspaceSessions';
 import './layout/workbench.css';
 
 export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Workbench />} />
+        <Route path="/chat/:sessionId" element={<Workbench />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+function Workbench() {
   const { token: antdToken } = theme.useToken();
+  const { sessionId: sessionParam } = useParams();
+  const navigate = useNavigate();
+  const routeSessionId = sessionParam != null && /^\d+$/.test(sessionParam) ? Number(sessionParam) : null;
+  const routeInvalid = sessionParam != null && routeSessionId == null;
   const auth = useWebAuth();
   const workspace = useWorkspaceSessions();
   const knowledgeEnabled = useKnowledgeEnabled(auth.token);
@@ -41,8 +60,11 @@ export default function App() {
     token: auth.token,
     onSelectAgent: workspace.setSelectedAgentId,
     reloadSessions: workspace.loadSessions,
+    onNavigateSession: (sessionId) => navigate(`/chat/${sessionId}`),
   });
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sendTarget, setSendTarget] = useState<'agent' | 'member'>('agent');
   const [leftPaneWidth, setLeftPaneWidth] = useState(() =>
     readPaneWidth(LEFT_PANE_WIDTH_KEY, LEFT_PANE_DEFAULT, LEFT_PANE_MIN, LEFT_PANE_MAX),
   );
@@ -69,6 +91,39 @@ export default function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.restore]);
+
+  // 深链 /chat/:sessionId：登录后按路由参数加载会话（未登录时先停在登录页，登录后仍在原地址）
+  useEffect(() => {
+    if (auth.checking || !auth.token || routeSessionId == null) return;
+    if (routeSessionId !== chat.currentSessionId) {
+      void chat.openSession(routeSessionId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth.checking, auth.token, routeSessionId]);
+
+  // Composer 发送目标按「用户 × 会话」记忆（localStorage key: plugento.chatTarget.<userId>.<sessionId>）
+  useEffect(() => {
+    if (!auth.user || chat.currentSessionId == null) {
+      setSendTarget('agent');
+      return;
+    }
+    try {
+      const stored = window.localStorage.getItem(`plugento.chatTarget.${auth.user.id}.${chat.currentSessionId}`);
+      setSendTarget(stored === 'member' ? 'member' : 'agent');
+    } catch {
+      setSendTarget('agent');
+    }
+  }, [auth.user, chat.currentSessionId]);
+
+  function changeSendTarget(next: 'agent' | 'member') {
+    setSendTarget(next);
+    if (!auth.user || chat.currentSessionId == null) return;
+    try {
+      window.localStorage.setItem(`plugento.chatTarget.${auth.user.id}.${chat.currentSessionId}`, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   useEffect(() => {
     try {
@@ -126,8 +181,9 @@ export default function App() {
           workspace.loadAgents(activeToken),
         ]);
         workspace.setSelectedAgentId(agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null);
-        if (page.items.length > 0) {
-          await chat.openSession(page.items[0].id, activeToken);
+        // 深链访问保持原地址，由路由副作用加载；否则落地最近会话
+        if (routeSessionId == null && page.items.length > 0) {
+          navigate(`/chat/${page.items[0].id}`, { replace: true });
         }
       } catch {
         // 登录后首次加载失败不阻断进入工作台
@@ -140,7 +196,9 @@ export default function App() {
       workspace.reset();
       chat.reset();
       setMemoryOpen(false);
+      setShareOpen(false);
     });
+    navigate('/', { replace: true });
   }
 
   async function createSession(agentId: number | null = workspace.selectedAgentId) {
@@ -152,7 +210,7 @@ export default function App() {
         workspace.setCollapsedAgents((prev) => ({ ...prev, [agentId]: false }));
       }
       await workspace.loadSessions(auth.token);
-      await chat.openSession(created.id, auth.token);
+      navigate(`/chat/${created.id}`);
     } catch (e) {
       chat.setError(e instanceof Error ? e.message : '创建会话失败');
     }
@@ -208,6 +266,10 @@ export default function App() {
     window.addEventListener('pointercancel', stop);
   }
 
+  if (routeInvalid) {
+    return <Navigate to="/" replace />;
+  }
+
   if (auth.checking) {
     return (
       <Flex align="center" justify="center" style={{ height: '100%', color: antdToken.colorTextSecondary }}>
@@ -220,13 +282,39 @@ export default function App() {
     return <LoginPage error={auth.error} loggingIn={auth.loggingIn} onLogin={(values) => void handleLogin(values)} />;
   }
 
-  const currentSession = workspace.sessions.find((session) => session.id === chat.currentSessionId);
+  const activeToken = auth.token;
+  const currentSession =
+    chat.currentSession ?? workspace.sessions.find((session) => session.id === chat.currentSessionId);
   const selectedAgent = workspace.agents.find((agent) => agent.id === workspace.selectedAgentId);
   const currentAgent = workspace.agents.find(
     (agent) => agent.id === (currentSession?.agentProfileId ?? workspace.selectedAgentId),
   );
   const currentAgentIsExternal = isExternalAgent(currentAgent);
   const skillName = (key: string) => workspace.skills.find((skill) => skill.key === key)?.name ?? key;
+  // 角色裁剪（ADR-0034）：Viewer 只读；Participant 可发言与自己 Run 的确认/取消；Editor+ 可管理上下文与任意 Run；Owner 另有分享
+  const role: SessionRole = currentSession?.role ?? 'OWNER';
+  const canEdit = role === 'OWNER' || role === 'EDITOR';
+  const canParticipate = role !== 'VIEWER';
+
+  function runInitiatorId(runId: number): number | null {
+    for (const event of chat.events) {
+      if (event.runId !== runId) continue;
+      if (event.type !== 'USER_MESSAGE' && event.type !== 'QUEUED_MESSAGE') continue;
+      try {
+        const payload = JSON.parse(event.payload || '{}') as { senderId?: unknown };
+        if (typeof payload.senderId === 'number') return payload.senderId;
+      } catch {
+        // 损坏的事件载荷按无发送人处理
+      }
+      return currentSession?.ownerUserId ?? null;
+    }
+    return currentSession?.ownerUserId ?? null;
+  }
+
+  function canActOnRun(runId: number): boolean {
+    if (canEdit) return true;
+    return role === 'PARTICIPANT' && runInitiatorId(runId) === auth.user?.id;
+  }
 
   return (
     <Layout className="plugento-web-shell">
@@ -241,7 +329,7 @@ export default function App() {
           collapsedAgents={workspace.collapsedAgents}
           onSelectAgent={workspace.setSelectedAgentId}
           onCreateSession={(agentId) => void createSession(agentId)}
-          onOpenSession={(sessionId) => void chat.openSession(sessionId)}
+          onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
           onToggleAgentCollapsed={(agentId) =>
             workspace.setCollapsedAgents((prev) => ({ ...prev, [agentId]: !prev[agentId] }))
           }
@@ -287,6 +375,9 @@ export default function App() {
             skillName={skillName}
             knowledgeEnabled={knowledgeEnabled}
             currentSessionId={chat.currentSessionId}
+            role={role}
+            memberCount={currentSession?.memberCount ?? 1}
+            presence={chat.presence}
             summaryRefreshing={chat.summaryRefreshing}
             busy={chat.busy}
             contextBusy={chat.contextBusy}
@@ -297,6 +388,7 @@ export default function App() {
             onResetContext={() => void chat.resetContext()}
             onCompactContext={() => void chat.compactContext()}
             onForkSession={() => void chat.forkSession()}
+            onShare={() => setShareOpen(true)}
           />
         </Layout.Header>
 
@@ -314,51 +406,68 @@ export default function App() {
                 <Typography.Text strong>松开鼠标，上传附件</Typography.Text>
               </div>
             )}
-            <MessageList
-              messages={chat.messages}
-              events={chat.events}
-              citationsByRun={chat.citationsByRun}
-              onOpenCitation={chat.openCitation}
-              toolCards={chat.toolCards}
-              pendingConfirmation={chat.pendingConfirmation}
-              onConfirm={(approve) => void chat.decideConfirmation(approve)}
-              streamingText={chat.streamingText}
-              thoughtText={chat.thoughtText}
-              planEntries={chat.planEntries}
-              liveNotices={chat.liveNotices}
-              liveRunId={chat.liveRunId}
-              error={chat.error}
-              knowledgeEnabled={knowledgeEnabled}
-              summary={chat.summary}
-              summaryRefreshing={chat.summaryRefreshing}
-              onRefreshSummary={() => void chat.refreshSummary()}
-              currentAgentIsExternal={currentAgentIsExternal}
-              workMode={workMode}
-              actionsDisabled={chat.busy || chat.sending || chat.contextBusy}
-              onRewind={(eventId) => void chat.rewindToEvent(eventId)}
-              onFork={(eventId) => void chat.forkSession(eventId)}
-              feedbackByRun={chat.feedbackByRun}
-              onFeedback={(runId, rating) => void chat.setFeedback(runId, rating)}
-              onRegenerate={() => void chat.regenerateLast()}
-            />
-            <Composer
-              skills={workspace.skills}
-              selectedSkillKey={chat.selectedSkillKey}
-              onToggleSkill={chat.toggleSkill}
-              attachments={chat.attachments}
-              uploading={chat.uploading}
-              onRemoveAttachment={chat.removeAttachment}
-              onUploadFile={(file) => void chat.uploadFile(file)}
-              input={chat.input}
-              onInputChange={chat.setInput}
-              onSend={(value) => void chat.submitMessage(value, currentAgentIsExternal)}
-              queuedMessages={chat.queuedMessages}
-              onCancelQueued={(runId) => void chat.cancelQueuedRun(runId)}
-              busy={chat.busy}
-              sending={chat.sending}
-              currentSessionId={chat.currentSessionId}
-              currentAgentIsExternal={currentAgentIsExternal}
-            />
+            {chat.sessionMissing ? (
+              <Flex align="center" justify="center" style={{ flex: 1, minHeight: 240 }}>
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="会话不存在或无权访问" />
+              </Flex>
+            ) : (
+              <>
+                <MessageList
+                  messages={chat.messages}
+                  events={chat.events}
+                  citationsByRun={chat.citationsByRun}
+                  onOpenCitation={chat.openCitation}
+                  toolCards={chat.toolCards}
+                  pendingConfirmation={chat.pendingConfirmation}
+                  onConfirm={(approve) => void chat.decideConfirmation(approve)}
+                  canConfirmRun={canActOnRun}
+                  streamingText={chat.streamingText}
+                  thoughtText={chat.thoughtText}
+                  planEntries={chat.planEntries}
+                  liveNotices={chat.liveNotices}
+                  liveRunId={chat.liveRunId}
+                  error={chat.error}
+                  knowledgeEnabled={knowledgeEnabled}
+                  summary={chat.summary}
+                  summaryRefreshing={chat.summaryRefreshing}
+                  onRefreshSummary={() => void chat.refreshSummary()}
+                  currentAgentIsExternal={currentAgentIsExternal}
+                  workMode={workMode}
+                  actionsDisabled={chat.busy || chat.sending || chat.contextBusy}
+                  onRewind={canEdit ? (eventId) => void chat.rewindToEvent(eventId) : undefined}
+                  onFork={canEdit ? (eventId) => void chat.forkSession(eventId) : undefined}
+                  feedbackByRun={chat.feedbackByRun}
+                  onFeedback={(runId, rating) => void chat.setFeedback(runId, rating)}
+                  onRegenerate={canEdit ? () => void chat.regenerateLast() : undefined}
+                  currentUserId={auth.user.id}
+                />
+                {canParticipate && (
+                  <Composer
+                    skills={workspace.skills}
+                    selectedSkillKey={chat.selectedSkillKey}
+                    onToggleSkill={chat.toggleSkill}
+                    attachments={chat.attachments}
+                    uploading={chat.uploading}
+                    onRemoveAttachment={chat.removeAttachment}
+                    onUploadFile={(file) => void chat.uploadFile(file)}
+                    input={chat.input}
+                    onInputChange={chat.setInput}
+                    onSend={(value) => void chat.submitMessage(value, currentAgentIsExternal, sendTarget)}
+                    queuedMessages={chat.queuedMessages}
+                    onCancelQueued={(runId) => void chat.cancelQueuedRun(runId)}
+                    canCancelQueued={(runId) => canActOnRun(runId)}
+                    busy={chat.busy}
+                    sending={chat.sending}
+                    currentSessionId={chat.currentSessionId}
+                    currentAgentIsExternal={currentAgentIsExternal}
+                    sendTarget={sendTarget}
+                    onSendTargetChange={changeSendTarget}
+                    searchMembers={(query) => sessionsApi.directory(activeToken, query)}
+                    onMention={chat.addMention}
+                  />
+                )}
+              </>
+            )}
           </div>
 
           <div
@@ -412,6 +521,20 @@ export default function App() {
         onClose={() => setMemoryOpen(false)}
         onError={chat.setError}
       />
+
+      {shareOpen && chat.currentSessionId != null && (
+        <ShareModal
+          open={shareOpen}
+          token={activeToken}
+          sessionId={chat.currentSessionId}
+          onClose={() => setShareOpen(false)}
+          onError={chat.setError}
+          onChanged={() => {
+            void workspace.loadSessions(activeToken);
+            void chat.reloadCurrent();
+          }}
+        />
+      )}
     </Layout>
   );
 }

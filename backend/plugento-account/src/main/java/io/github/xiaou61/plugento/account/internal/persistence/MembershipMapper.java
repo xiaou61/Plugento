@@ -36,6 +36,20 @@ public interface MembershipMapper {
     List<MemberRow> listMembers(@Param("workspaceId") long workspaceId,
             @Param("limit") int limit, @Param("offset") long offset);
 
+    @Select("""
+            <script>
+            SELECT m.user_id AS userId, u.username AS username, u.display_name AS displayName, m.role AS role
+            FROM memberships m JOIN users u ON u.id = m.user_id
+            WHERE m.workspace_id = #{workspaceId} AND u.status = 'ACTIVE'
+            <if test="keyword != null and keyword != ''">
+              AND (LOCATE(#{keyword}, u.display_name) > 0 OR LOCATE(#{keyword}, u.username) > 0)
+            </if>
+            ORDER BY u.display_name ASC, m.user_id ASC LIMIT #{limit}
+            </script>
+            """)
+    List<MemberRow> searchDirectory(@Param("workspaceId") long workspaceId, @Param("keyword") String keyword,
+            @Param("limit") int limit);
+
     @Insert("""
             INSERT INTO memberships (workspace_id, user_id, role, created_at)
             VALUES (#{workspaceId}, #{userId}, #{role}, #{createdAt})

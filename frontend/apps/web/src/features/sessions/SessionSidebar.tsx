@@ -1,4 +1,4 @@
-import type { Agent, Session, User } from '@plugento/core';
+import type { Agent, Session, SessionRole, User } from '@plugento/core';
 import {
   AgentIcon,
   Avatar,
@@ -17,6 +17,13 @@ import {
 import { isExternalAgent } from '../../shared/agent';
 import './sessions.css';
 import { formatRelativeTime, sortByUpdatedDesc } from '../../shared/format';
+
+const ROLE_LABELS: Record<SessionRole, string> = {
+  OWNER: '所有者',
+  EDITOR: '编辑者',
+  PARTICIPANT: '参与者',
+  VIEWER: '查看者',
+};
 
 export function SessionSidebar({
   user,
@@ -53,8 +60,13 @@ export function SessionSidebar({
   searchResults: Session[] | null;
   searching: boolean;
 }) {
+  // 我的会话按 Agent 分组；共享给我的会话单独成组并显示所有者与我的角色（ADR-0034）
+  const mySessions = sessions.filter((session) => !session.role || session.role === 'OWNER');
+  const sharedSessions = sortByUpdatedDesc(
+    sessions.filter((session) => session.role != null && session.role !== 'OWNER'),
+  );
   const sessionsByAgent = new Map<number, Session[]>();
-  for (const session of sessions) {
+  for (const session of mySessions) {
     if (session.agentProfileId != null) {
       sessionsByAgent.set(session.agentProfileId, [...(sessionsByAgent.get(session.agentProfileId) ?? []), session]);
     }
@@ -65,21 +77,31 @@ export function SessionSidebar({
   }));
   const knownAgentIds = new Set(agents.map((agent) => agent.id));
   const orphanSessions = sortByUpdatedDesc(
-    sessions.filter((session) => session.agentProfileId == null || !knownAgentIds.has(session.agentProfileId)),
+    mySessions.filter((session) => session.agentProfileId == null || !knownAgentIds.has(session.agentProfileId)),
   );
 
-  const renderSessionRow = (session: Session) => (
-    <button
-      key={session.id}
-      type="button"
-      className={`plugento-session-item${currentSessionId === session.id ? ' is-active' : ''}`}
-      onClick={() => onOpenSession(session.id)}
-    >
-      <span className="plugento-session-dot" />
-      <span className="plugento-session-title">{session.title || '新会话'}</span>
-      <span className="plugento-session-time">{formatRelativeTime(session.updatedAt)}</span>
-    </button>
-  );
+  const renderSessionRow = (session: Session) => {
+    const shared = session.role != null && session.role !== 'OWNER';
+    return (
+      <button
+        key={session.id}
+        type="button"
+        className={`plugento-session-item${currentSessionId === session.id ? ' is-active' : ''}`}
+        title={shared ? `所有者：${session.ownerName ?? '未知'}` : undefined}
+        onClick={() => onOpenSession(session.id)}
+      >
+        <span className="plugento-session-dot" />
+        <span className="plugento-session-title">{session.title || '新会话'}</span>
+        {shared && (
+          <span className="plugento-session-role">
+            {ROLE_LABELS[session.role as SessionRole]}
+            {session.ownerName ? ` · ${session.ownerName}` : ''}
+          </span>
+        )}
+        <span className="plugento-session-time">{formatRelativeTime(session.updatedAt)}</span>
+      </button>
+    );
+  };
 
   return (
     <Flex vertical gap={10} style={{ height: '100%', padding: '14px 12px' }}>
@@ -133,7 +155,7 @@ export function SessionSidebar({
               <div className="plugento-session-empty">{searching ? '' : '没有匹配的会话'}</div>
             )}
           </div>
-        ) : agentGroups.length === 0 && orphanSessions.length === 0 ? (
+        ) : agentGroups.length === 0 && orphanSessions.length === 0 && sharedSessions.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有可用的 Agent" />
         ) : (
           <>
@@ -214,6 +236,20 @@ export function SessionSidebar({
                   </div>
                 </div>
                 <div className="plugento-agent-sessions">{orphanSessions.map(renderSessionRow)}</div>
+              </div>
+            )}
+            {sharedSessions.length > 0 && (
+              <div className="plugento-agent-group plugento-shared-group">
+                <div className="plugento-agent-card is-static">
+                  <AgentIcon icon="👥" size={34} />
+                  <div className="plugento-agent-meta">
+                    <span className="plugento-agent-name">
+                      <span className="plugento-agent-name-text">共享给我的</span>
+                    </span>
+                    <span className="plugento-agent-count">{sharedSessions.length} 个对话</span>
+                  </div>
+                </div>
+                <div className="plugento-agent-sessions">{sharedSessions.map(renderSessionRow)}</div>
               </div>
             )}
           </>

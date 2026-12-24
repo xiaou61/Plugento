@@ -33,8 +33,28 @@ public interface ChatApi {
     /** 可用技能（来自已装插件贡献的技能文件）。 */
     List<SkillView> listSkills(long workspaceId);
 
+    default RunView startRun(long workspaceId, long userId, long sessionId, String content,
+            List<Long> attachmentIds, String skillKey) {
+        return startRun(workspaceId, userId, sessionId, content, attachmentIds, skillKey, List.of());
+    }
+
+    /** 发起 Run；mentions 为「对 Agent」模式下记录的 @成员 提及（只存事件载荷，不通知）。 */
     RunView startRun(long workspaceId, long userId, long sessionId, String content,
-            List<Long> attachmentIds, String skillKey);
+            List<Long> attachmentIds, String skillKey, List<ChatMention> mentions);
+
+    /**
+     * 发送人类聊天消息（Phase B，Participant+）：只写 session_events(CHAT_MESSAGE) 并广播会话 SSE，
+     * 不建 Run、不写 messages、不进入排队；content trim 非空且 ≤4000 字符。
+     */
+    SessionEventView sendChatMessage(long workspaceId, long userId, long sessionId, String content,
+            List<ChatMention> mentions);
+
+    /**
+     * 订阅会话级事件流（Viewer+）：在同一把会话锁内回放 {@code id > afterId} 的持久化事件并接入实时广播，
+     * 帧类型见 {@link SessionStreamEvent}；被移除成员或会话删除时服务端发送 closed 帧。
+     */
+    SessionSubscription subscribeSessionEvents(long workspaceId, long userId, long sessionId, long afterId,
+            Consumer<SessionStreamEvent> listener);
 
     /**
      * 重新生成会话最后一条用户提问的回答：清理该提问之后的助手/思考/工具/通知事件与消息（保留用户消息、
@@ -64,4 +84,27 @@ public interface ChatApi {
      */
     RunSubscription subscribeRun(long workspaceId, long userId, long runId, long afterSeq,
             Consumer<RunStreamEvent> listener);
+
+    /**
+     * 校验当前用户对会话的最低角色权限（ADR-0034）：非成员/不存在抛 {@code NotFoundException("会话不存在")}，
+     * 成员角色不足抛 {@code AccessDeniedException}；返回当前用户角色。
+     */
+    SessionRole requireSessionAccess(long workspaceId, long userId, long sessionId, SessionRole minRole);
+
+    /** 校验当前用户对 Run 的操作权限：非会话成员 404 {@code Run 不存在}，角色不足 403。 */
+    void requireRunAccess(long workspaceId, long userId, long runId, RunOperation operation);
+
+    /** 会话成员视图（Viewer+）：所有者、共享成员与当前用户角色。 */
+    SessionMembersView getSessionMembers(long workspaceId, long userId, long sessionId);
+
+    /** 分享/添加成员（仅 Owner）：角色为 EDITOR/PARTICIPANT/VIEWER；已存在则按改角色处理。 */
+    SessionMemberResult addSessionMember(long workspaceId, long actorUserId, long sessionId,
+            long targetUserId, String role);
+
+    /** 修改成员角色（仅 Owner）。 */
+    SessionMembersView updateSessionMemberRole(long workspaceId, long actorUserId, long sessionId,
+            long targetUserId, String role);
+
+    /** 移除成员（仅 Owner）：取消其未终态 Run 并清理排队消息。 */
+    void removeSessionMember(long workspaceId, long actorUserId, long sessionId, long targetUserId);
 }

@@ -129,7 +129,8 @@ class SessionJournalIntegrationTest {
             for (JsonNode message : detail.path("messages")) {
                 messageContents.add(message.path("content").asText());
             }
-            assertThat(messageContents).containsExactly("第一问", "回答：第一问", "第二问", "回答：第二问");
+            // rc.3 Phase B：模型输入里的用户消息带「发送人姓名：」前缀（ADR-0034）
+            assertThat(messageContents).containsExactly("第一问", "回答：管理员：第一问", "第二问", "回答：管理员：第二问");
 
             // 排队中取消：QUEUED_MESSAGE 被移除并记录取消通知
             long thirdRunId = JSON.readTree(postJson("/api/v1/sessions/" + sessionId + "/runs",
@@ -166,7 +167,7 @@ class SessionJournalIntegrationTest {
             long run1 = startAndAwait(access, sessionId, "第一轮内容关键字");
             JsonNode detail1 = JSON.readTree(get("/api/v1/sessions/" + sessionId, access).body());
             assertThat(detail1.path("events").toString())
-                    .contains("USER_MESSAGE", "ASSISTANT_MESSAGE", "第一轮内容关键字", "回答：第一轮内容关键字");
+                    .contains("USER_MESSAGE", "ASSISTANT_MESSAGE", "第一轮内容关键字", "回答：管理员：第一轮内容关键字");
 
             // 会话历史搜索（按消息内容 / 标题）
             HttpResponse<String> search = get("/api/v1/sessions/search?q=" +
@@ -231,7 +232,7 @@ class SessionJournalIntegrationTest {
             long thirdAssistantEventId = -1;
             for (JsonNode event : beforeRewind.path("events")) {
                 if ("ASSISTANT_MESSAGE".equals(event.path("type").asText())
-                        && event.path("payload").asText().contains("回答：第三轮")) {
+                        && event.path("payload").asText().contains("回答：管理员：第三轮")) {
                     thirdAssistantEventId = event.path("id").asLong();
                 }
             }

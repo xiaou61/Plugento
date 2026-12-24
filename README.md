@@ -54,7 +54,7 @@
 
 | 站点 | 地址 | 内容 |
 | --- | --- | --- |
-| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0033（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
+| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0035（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
 
 本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建两个站点）。
@@ -168,11 +168,11 @@
               └────┬─────┴────┬─────┘
        MySQL 8（业务）    Trace 存储（MySQL + Redis Streams）
        + 可选外部模块：plugento-external-agent（ACP + Docker 沙箱）
-       + 可选业务模块：plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆）
+       + 可选业务模块：plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆） / plugento-code-sandbox（代码执行）
        + 可选 Go 服务：gateway（模型路由） / mcp-gateway（MCP 代理）
 ```
 
-- 后端 14 个 Maven 模块：`plugento-common`、`plugento-kernel-api`（不依赖 Spring）、`plugento-kernel`、`plugento-account`、`plugento-builtin-*`（harness / mcp / llm / files）、`plugento-web`、`plugento-extension-sdk-java`、`plugento-external-agent`、`plugento-channel-wecom`、`plugento-knowledge`、`plugento-app`。
+- 后端 15 个 Maven 模块：`plugento-common`、`plugento-kernel-api`（不依赖 Spring）、`plugento-kernel`、`plugento-account`、`plugento-builtin-*`（harness / mcp / llm / files）、`plugento-web`、`plugento-extension-sdk-java`、`plugento-external-agent`、`plugento-channel-wecom`、`plugento-knowledge`、`plugento-code-sandbox`、`plugento-app`。
 - 模块边界：跨模块只允许 import 对方 `.api.` 包（`plugento-app` 装配豁免）；`ModularityTest`、`ArchitectureGuardTest`、`ModuleRegistryTest` 守卫架构约束。
 - 数据与接口细节见 [`spec/architecture/overview.md`](spec/architecture/overview.md)、[`spec/architecture/data-model.md`](spec/architecture/data-model.md)、[`spec/api/api.md`](spec/api/api.md)。
 
@@ -303,6 +303,7 @@ backend/                   Java 25 + Spring Boot 4.1.1，Maven 14 模块
   plugento-external-agent/ 可选外部 Agent 模块（ACP + Docker 沙箱，默认关闭）
   plugento-channel-wecom/  可选企业微信双向渠道模块（默认关闭，平台设置可开）
   plugento-knowledge/      可选知识库与长期记忆模块（默认关闭，平台设置可开）
+  plugento-code-sandbox/   可选代码执行模块（python_run，本地 Docker Python 容器，默认关闭）
   plugento-app/            启动、Flyway、守卫测试、集成测试
 frontend/                  pnpm workspace
   apps/web/                工作台（React 19 + @plugento/ui）
@@ -323,7 +324,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0033）。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0035）。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
@@ -337,11 +338,12 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.2`**（已发布，Release 见 [`v0.0.1-rc.2`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.2)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前开发版本：**`0.0.1-rc.3`**（`spec/` 规格先行编写中，`pom.xml` 与前端 `package.json` 暂保持已发布构件号）；最新已发布 Release：**`0.0.1-rc.2`**（[`v0.0.1-rc.2`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.2)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调。
-- 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费等。
+- rc.3 规划（规格先行，代码待实现）：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场）+ **工具与文档渐进披露**（`tool_search`/`tool_describe` 按需展开工具 schema、`skill_read` 按章节读技能，默认关闭），见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)、[ADR-0035](spec/adr/ADR-0035-progressive-tool-and-doc-disclosure.md)。
+- 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、MCP 网关 OpenAPI 源、前端扩展点 2.0、跨工作区/远程插件市场与计费等。
 
 ## 贡献与许可
 

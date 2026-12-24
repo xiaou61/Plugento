@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 最后更新：2026-12-23
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行编写中；最新已发布 Release 为 `0.0.1-rc.2`） · 最后更新：2026-12-24
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -30,7 +30,7 @@ spec/
 │   └── testing-and-delivery.md       测试矩阵、CI、构建、部署与发布
 └── adr/
     ├── README.md                     ADR 索引与模板
-    └── ADR-0001 … ADR-0033           架构决策记录
+    └── ADR-0001 … ADR-0035           架构决策记录
 ```
 
 ## 2. 文档导航
@@ -50,7 +50,7 @@ spec/
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0033 |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0035 |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 
@@ -88,4 +88,4 @@ spec/
 
 3. **ADR**：影响架构、数据模型、接口契约、安全边界、UI 体系、部署方式的决策，在 `adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [adr/README.md](adr/README.md)）；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
-5. **版本口径**：当前 `0.0.1-rc.2`，后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持一致；不自行发版、不打 tag。
+5. **版本口径**：当前开发 `0.0.1-rc.3`（`spec/` 先行，已发布最新 Release 为 `0.0.1-rc.2`），后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 版本号在 rc.3 实现期再统一切换，不提前改动已发布构件号；不自行发版、不打 tag。

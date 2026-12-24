@@ -10,6 +10,8 @@ import io.github.xiaou61.plugento.external.persistence.ExternalAgentRow;
 import io.github.xiaou61.plugento.external.persistence.ExternalAgentSessionMapper;
 import io.github.xiaou61.plugento.external.persistence.ExternalAgentSessionRow;
 import io.github.xiaou61.plugento.external.sandbox.SandboxLauncher;
+import io.github.xiaou61.plugento.external.sandbox.SandboxProcess;
+import io.github.xiaou61.plugento.external.sandbox.SandboxSession;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
@@ -26,7 +28,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,7 +53,6 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
 
     private static final Logger log = LoggerFactory.getLogger(ExternalAgentService.class);
     private static final Pattern KEY_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]*$");
-    private static final List<String> SANDBOX_MODES = List.of("LOCAL", "DOCKER");
     private static final List<String> PERMISSION_MODES = List.of("READ_ONLY", "WORKSPACE_WRITE", "FULL_AUTO");
     private static final ScheduledExecutorService TIMEOUTS = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "external-agent-timeouts");
@@ -94,7 +94,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
 
     @Override
     public Status status() {
-        return new Status(true, SANDBOX_MODES, PERMISSION_MODES,
+        return new Status(true, sandboxLauncher.modes(), PERMISSION_MODES,
                 properties.defaultSandboxMode(), properties.dockerNetwork());
     }
 
@@ -279,22 +279,23 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
         ExternalAgentRow row = mapper.findByRuntimeKey(request.workspaceId(), key)
                 .filter(item -> Boolean.TRUE.equals(item.enabled))
                 .orElseThrow(() -> new IllegalArgumentException("运行底座不存在或未启用：" + request.kind()));
-        Path workspace = sandboxLauncher.workspaceDir(request.workspaceId(), request.sessionId());
-        Path stateDir = sandboxLauncher.stateDir(request.workspaceId(), request.sessionId());
+        List<String> command = parseList(row.commandJson);
+        if (command.isEmpty()) {
+            throw new IllegalArgumentException("外部 Agent 启动命令为空");
+        }
+        SandboxSession sandbox = sandboxLauncher.open(row, request.workspaceId(), request.sessionId(), request.runId());
         List<String> attachmentNames = new ArrayList<>();
         for (AgentExecutionRequest.Attachment attachment : request.attachments()) {
-            copyAttachment(workspace, attachment);
+            copyAttachment(sandbox, attachment);
             attachmentNames.add(attachment.name());
         }
         Map<String, String> env = new LinkedHashMap<>(parseMap(row.envJson));
         env.putAll(decryptSecretEnv(row.secretEnvEnc));
-        List<String> command = parseList(row.commandJson);
-        SandboxLauncher.Launched launched = sandboxLauncher.launch(row, command, workspace, stateDir,
-                request.runId(), env);
+        SandboxProcess process = sandbox.start(command, env);
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicBoolean timedOut = new AtomicBoolean(false);
         StringBuilder stderrTail = new StringBuilder();
-        startStderrReader(launched.process(), request.runId(), stderrTail);
+        startStderrReader(process, request.runId(), stderrTail);
         String prompt = request.fallbackPrompt() != null
                 ? request.fallbackPrompt()
                 : AcpExternalClient.buildPrompt(request.history(), attachmentNames);
@@ -316,8 +317,8 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-                if (launched.process().isAlive()) {
-                    launched.destroy();
+                if (process.alive()) {
+                    process.destroy();
                 }
             });
         }, properties.runTimeoutSeconds(), TimeUnit.SECONDS);
@@ -332,8 +333,8 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
             };
             try {
                 AcpExternalClient client = new AcpExternalClient(
-                        launched.process().getInputStream(), launched.process().getOutputStream(),
-                        launched.agentCwd(), row.permissionMode, prompt, resumeSessionId, resumePrompt,
+                        process.stdout(), process.stdin(),
+                        process.cwd(), row.permissionMode, prompt, resumeSessionId, resumePrompt,
                         acpSessionId -> saveAcpSession(request.workspaceId(), request.sessionId(), key, acpSessionId),
                         forward, cancelled, timedOut);
                 clientRef.set(client);
@@ -350,7 +351,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                 }
             } finally {
                 timeout.cancel(false);
-                launched.destroy();
+                process.destroy();
             }
             // 先销毁容器再上报终态，避免下一条排队 Run 与旧容器竞争同一状态目录
             HarnessEvent terminal = terminalEvent.get();
@@ -371,7 +372,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                 if (activeClient != null) {
                     activeClient.abortTurn();
                 }
-                launched.destroy();
+                process.destroy();
             }
         };
     }
@@ -384,7 +385,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
     @Override
     public void deleteSession(long workspaceId, long sessionId) {
         sessionMapper.delete(sessionId, workspaceId);
-        sandboxLauncher.deleteSessionDirs(workspaceId, sessionId);
+        sandboxLauncher.deleteSessionData(workspaceId, sessionId);
     }
 
     // ---------- internals ----------
@@ -405,10 +406,10 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
         }
     }
 
-    private void startStderrReader(Process process, long runId, StringBuilder stderrTail) {
+    private void startStderrReader(SandboxProcess process, long runId, StringBuilder stderrTail) {
         Thread.ofVirtual().name("external-stderr-" + runId).start(() -> {
             try (BufferedReader err = new BufferedReader(
-                    new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
+                    new InputStreamReader(process.stderr(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = err.readLine()) != null) {
                     log.debug("[external:{}] {}", runId, line);
@@ -432,7 +433,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
         }
     }
 
-    private static void copyAttachment(Path workspace, AgentExecutionRequest.Attachment attachment) {
+    private static void copyAttachment(SandboxSession sandbox, AgentExecutionRequest.Attachment attachment) {
         if (attachment == null || attachment.path() == null || attachment.path().isBlank()) {
             return;
         }
@@ -446,9 +447,8 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                 name = source.getFileName().toString();
             }
             String fileName = Path.of(name).getFileName().toString();
-            Path target = workspace.resolve(fileName).normalize();
-            if (!fileName.isEmpty() && target.startsWith(workspace)) {
-                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            if (!fileName.isEmpty()) {
+                sandbox.writeFile(fileName, Files.readAllBytes(source));
             }
         } catch (RuntimeException | IOException e) {
             log.warn("复制外部 Agent 附件失败：{}", e.getMessage());
@@ -588,8 +588,8 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
 
     private String normalizeSandboxMode(String raw) {
         String mode = raw == null || raw.isBlank() ? properties.defaultSandboxMode() : raw.trim().toUpperCase(Locale.ROOT);
-        if (!SANDBOX_MODES.contains(mode)) {
-            throw new IllegalArgumentException("沙箱模式只支持 LOCAL 或 DOCKER");
+        if (!sandboxLauncher.supportsMode(mode)) {
+            throw new IllegalArgumentException("沙箱模式只支持 " + String.join(" 或 ", sandboxLauncher.modes()));
         }
         return mode;
     }

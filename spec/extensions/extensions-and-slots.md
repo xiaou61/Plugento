@@ -1,6 +1,6 @@
 # 06 · 扩展、槽位与 SDK
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-21
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 > 后续形态（设计已拍板，P0 网关与 P1 接入包适配已实现）：MCP 网关接入下的插件接入包规范见 [mcp-gateway-plugin-spec.md](mcp-gateway-plugin-spec.md)（[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)，Accepted）；§8 Agent 级工具范围（`pluginKeys` 过滤与调用前校验）、P0 MCP 网关与 P1 插件接入包适配已于 2026-12-21 实现，P2 治理待实现。
 
 ## 1. 扩展类型
@@ -49,7 +49,8 @@
 
 - 默认 `POLICY` 槽位实现 `builtin-policy-trust` 即按上述规则判定；`builtin-policy-strict` 要求所有工具都确认，可在槽位绑定切换。
 - 需要确认时 Run 进入 `WAITING_CONFIRMATION`，工作台出现确认卡，`POST /runs/{runId}/confirm {stepId, approve}` 后继续或拒绝（步骤状态 `DENIED`）。
-- 工具名对外统一 `{pluginId}__{toolName}`。
+- 工具名对外统一 `{pluginId}__{toolName}`（模块内置工具与 rc.3 发现工具 `tool_search`/`tool_describe`/`skill_read` 无 `__` 前缀，由 `ModuleToolProvider` 提供、`requiresPluginGrant=false`）。
+- **工具命名空间与渐进披露（rc.3，ADR-0035）**：命名空间 = `ToolDescriptor.origin()`（为空回退所属 `extensionId`）；工作区开启 `tools.progressive`（默认关闭）后 NATIVE Run 只向模型下发常驻工具（模块内置工具 + 点名技能 `skills[].tools` 声明并匹配到授权工具集的项 + 发现工具），其余已授权工具以命名空间目录写进系统提示词，由 `tool_search`/`tool_describe` 按需返回完整 `ToolDescriptor` 并由 `ToolGateway.disclosedTools(runId, workspaceId)` 合并进后续模型步骤；**工具名与 `inputSchemaJson` 原样保留、不改名不截断**；`resolve` 启停、`pluginKeys`、`PolicyProvider`、`ConfirmationGate` 校验链不变。发现工具返回结果受当前工作区启停与 Agent `pluginKeys` 过滤，未授权与不存在统一提示。
 - 仓库内两个示例插件：`plugins/excel`（`verified`，4 个工具 + 技能 `excel-reconcile`）、`plugins/text-tools`（`community`，带 config schema 示例含 secret 字段）；模板 `plugins/_template`。
 
 ## 4. 插件运行时
@@ -99,3 +100,4 @@
 - 插件配置的 secret 只加密存储、不回显、不写日志/审计（审计中脱敏为 `******`）；不得把真实密钥写入仓库的 `plugin.json` 或文档。
 - 子进程环境变量按白名单构造（`StdioMcpHost.applySafeEnvironment`，2026-12-21）：默认只继承上列运行时变量 + `PLUGENTO_ARTIFACT_DIR` + `PLUGENTO_CONFIG_*`，宿主其他变量不泄漏；`PLUGENTO_PLUGIN_ENV_PASSTHROUGH` 可显式追加透传名单。
 - 第三方扩展默认 `community` 信任等级：所有工具需用户确认。
+- 渐进披露不构成权限边界：`tool_search`/`tool_describe` 仅返回已授权工具的描述，`skill_read` 仅能读取当前 Agent 绑定或本 Run 指定的技能，三者均只读不执行业务操作；模型未经 describe 直接调用已授权工具名仍按原策略与确认规则处理。

@@ -28,6 +28,27 @@ public interface SessionEventMapper {
     @Select("SELECT " + COLUMNS + " FROM session_events WHERE session_id = #{sessionId} AND id > #{afterId} ORDER BY id ASC")
     List<SessionEventRow> listBySessionAfter(@Param("sessionId") long sessionId, @Param("afterId") long afterId);
 
+    @Select("SELECT COALESCE(MAX(id), 0) FROM session_events WHERE session_id = #{sessionId}")
+    long maxIdBySession(@Param("sessionId") long sessionId);
+
+    @Select("SELECT COALESCE(MAX(id), 0) FROM session_events WHERE session_id = #{sessionId} "
+            + "AND type = 'CHAT_MESSAGE' AND id <= #{upToId}")
+    long maxChatIdUpTo(@Param("sessionId") long sessionId, @Param("upToId") long upToId);
+
+    @Select("SELECT " + COLUMNS + " FROM session_events WHERE session_id = #{sessionId} AND type = #{type} "
+            + "ORDER BY id ASC")
+    List<SessionEventRow> listBySessionAndType(@Param("sessionId") long sessionId, @Param("type") String type);
+
+    @Select("SELECT COUNT(*) FROM session_events WHERE session_id = #{sessionId} AND type = 'CHAT_MESSAGE' "
+            + "AND id > #{afterId} AND id <= #{upToId}")
+    long countChatAfterUpTo(@Param("sessionId") long sessionId, @Param("afterId") long afterId,
+            @Param("upToId") long upToId);
+
+    @Select("SELECT " + COLUMNS + " FROM session_events WHERE session_id = #{sessionId} AND type = 'CHAT_MESSAGE' "
+            + "AND id > #{afterId} AND id <= #{upToId} ORDER BY id DESC LIMIT #{limit}")
+    List<SessionEventRow> listChatAfterUpToDesc(@Param("sessionId") long sessionId, @Param("afterId") long afterId,
+            @Param("upToId") long upToId, @Param("limit") int limit);
+
     @Select("SELECT " + COLUMNS + " FROM session_events WHERE id = #{id} AND session_id = #{sessionId}")
     Optional<SessionEventRow> findByIdAndSession(@Param("id") long id, @Param("sessionId") long sessionId);
 

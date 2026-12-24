@@ -1,7 +1,9 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
+import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
 import io.github.xiaou61.plugento.kernel.api.knowledge.MemoryApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.util.List;
@@ -25,10 +27,13 @@ public class MemoryController {
 
     private final ObjectProvider<MemoryApi> memoryApi;
     private final PlatformSettingsApi settingsApi;
+    private final ChatApi chatApi;
 
-    public MemoryController(ObjectProvider<MemoryApi> memoryApi, PlatformSettingsApi settingsApi) {
+    public MemoryController(ObjectProvider<MemoryApi> memoryApi, PlatformSettingsApi settingsApi,
+            ChatApi chatApi) {
         this.memoryApi = memoryApi;
         this.settingsApi = settingsApi;
+        this.chatApi = chatApi;
     }
 
     @GetMapping("/memory")
@@ -70,6 +75,7 @@ public class MemoryController {
     public MemoryApi.SessionSummaryView refreshSessionSummary(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long sessionId) {
+        chatApi.requireSessionAccess(user.workspaceId(), user.userId(), sessionId, SessionRole.PARTICIPANT);
         return api(user.workspaceId()).refreshSessionSummary(user.workspaceId(), user.userId(), sessionId);
     }
 

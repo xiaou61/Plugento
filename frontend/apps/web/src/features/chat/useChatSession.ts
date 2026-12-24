@@ -1,5 +1,15 @@
-import { useRef, useState } from 'react';
-import { streamSse, uploadForm, type Message, type SessionDetail, type SessionEvent, type Skill } from '@plugento/core';
+import { useEffect, useRef, useState } from 'react';
+import {
+  streamSse,
+  uploadForm,
+  type ChatMention,
+  type Message,
+  type Session,
+  type SessionDetail,
+  type SessionEvent,
+  type SessionPresence,
+  type Skill,
+} from '@plugento/core';
 import type {
   Artifact,
   Citation,
@@ -24,17 +34,29 @@ function parsePayload(payload: string): Record<string, unknown> {
   }
 }
 
+function mergeEvent(events: SessionEvent[], incoming: SessionEvent): SessionEvent[] {
+  if (events.some((event) => event.id === incoming.id)) {
+    return events.map((event) => (event.id === incoming.id ? incoming : event));
+  }
+  return [...events, incoming].sort((a, b) => a.id - b.id);
+}
+
 /** 当前会话的聊天状态：事件时间线、流式运行、排队、确认、引用、纪要、附件与输入框。 */
 export function useChatSession({
   token,
   onSelectAgent,
   reloadSessions,
+  onNavigateSession,
 }: {
   token: string | null;
   onSelectAgent: (agentId: number) => void;
   reloadSessions: (activeToken: string) => Promise<unknown>;
+  onNavigateSession?: (sessionId: number) => void;
 }) {
   const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
+  const [currentSession, setCurrentSession] = useState<Session | null>(null);
+  // 深链指向不存在或无权的会话时显示统一空态，不暴露会话是否存在
+  const [sessionMissing, setSessionMissing] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const [selectedSkillKey, setSelectedSkillKey] = useState<string | null>(null);
@@ -60,11 +82,25 @@ export function useChatSession({
   const [sending, setSending] = useState(false);
   const [contextBusy, setContextBusy] = useState(false);
   const [error, setError] = useState('');
+  const [presence, setPresence] = useState<SessionPresence>({ count: 0, names: [] });
+  const [mentions, setMentions] = useState<ChatMention[]>([]);
   const sseAbortRef = useRef<AbortController | null>(null);
+  const sessionSseAbortRef = useRef<AbortController | null>(null);
+  const lastEventIdRef = useRef(0);
   // 每次切换/新建会话递增，旧会话尚未返回的请求与 SSE 回调据此丢弃
   const viewTokenRef = useRef(0);
 
   const uploading = uploadingCount > 0;
+
+  // 组件卸载（登出/关闭）时中止全部 SSE 订阅与重连循环
+  useEffect(
+    () => () => {
+      viewTokenRef.current += 1;
+      sseAbortRef.current?.abort();
+      sessionSseAbortRef.current?.abort();
+    },
+    [],
+  );
 
   function clearLive() {
     setStreamingText('');
@@ -79,10 +115,17 @@ export function useChatSession({
   function reset() {
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
+    sessionSseAbortRef.current?.abort();
+    sessionSseAbortRef.current = null;
     viewTokenRef.current += 1;
+    lastEventIdRef.current = 0;
     setCurrentSessionId(null);
+    setCurrentSession(null);
+    setSessionMissing(false);
     setMessages([]);
     setEvents([]);
+    setPresence({ count: 0, names: [] });
+    setMentions([]);
     setSelectedSkillKey(null);
     setAttachments([]);
     setUploadingCount(0);
@@ -104,8 +147,13 @@ export function useChatSession({
 
   async function applyDetail(detail: SessionDetail, activeToken: string, viewToken: number) {
     if (viewTokenRef.current !== viewToken) return;
+    setCurrentSession(detail.session);
+    setSessionMissing(false);
     setMessages(detail.messages ?? []);
-    setEvents(detail.events ?? []);
+    const detailEvents = detail.events ?? [];
+    setEvents(detailEvents);
+    lastEventIdRef.current = detailEvents.reduce((max, event) => Math.max(max, event.id), 0);
+    setPresence(detail.presence ?? { count: 0, names: [] });
     setFeedbackByRun(detail.feedbackByRun ?? {});
     if (detail.session.agentProfileId != null) {
       onSelectAgent(detail.session.agentProfileId);
@@ -264,15 +312,70 @@ export function useChatSession({
     }
   }
 
+  /** 会话级 SSE（Phase B）：回放/实时持久化事件（按 id 去重）与在线在场；断流重连，403/404 停止并显示无权空态。 */
+  async function streamSessionEvents(sessionId: number, activeToken: string, viewToken: number) {
+    let afterId = lastEventIdRef.current;
+    for (;;) {
+      if (viewTokenRef.current !== viewToken) return;
+      const controller = new AbortController();
+      sessionSseAbortRef.current = controller;
+      try {
+        await streamSse(
+          `/api/v1/sessions/${sessionId}/events/stream?afterId=${afterId}`,
+          activeToken,
+          (type, data) => {
+            if (viewTokenRef.current !== viewToken) return;
+            if (type === 'session.event') {
+              const event = data as unknown as SessionEvent;
+              if (typeof event?.id === 'number') {
+                afterId = Math.max(afterId, event.id);
+                lastEventIdRef.current = Math.max(lastEventIdRef.current, event.id);
+                setEvents((prev) => mergeEvent(prev, event));
+              }
+            } else if (type === 'presence.updated') {
+              const count = Number(data.count ?? 0);
+              const names = Array.isArray(data.names) ? data.names.map(String) : [];
+              setPresence({ count, names });
+            }
+          },
+          controller.signal,
+        );
+      } catch (e) {
+        if (viewTokenRef.current !== viewToken) return;
+        const message = e instanceof Error ? e.message : '';
+        const httpStatus = Number(/HTTP (\d{3})/.exec(message)?.[1] ?? 0);
+        if (httpStatus === 403 || httpStatus === 404) {
+          // 被移除成员或会话已删除：停止重连并显示统一无权空态
+          setCurrentSessionId(null);
+          setSessionMissing(true);
+          setError('会话不存在或无权访问');
+          return;
+        }
+      }
+      if (sessionSseAbortRef.current === controller) {
+        sessionSseAbortRef.current = null;
+      }
+      if (viewTokenRef.current !== viewToken) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+  }
+
   async function openSession(sessionId: number, activeToken = token) {
     if (!activeToken || sessionId === currentSessionId) return;
     const viewToken = ++viewTokenRef.current;
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
+    sessionSseAbortRef.current?.abort();
+    sessionSseAbortRef.current = null;
+    lastEventIdRef.current = 0;
     setBusy(false);
     setCurrentSessionId(sessionId);
+    setCurrentSession(null);
+    setSessionMissing(false);
     setMessages([]);
     setEvents([]);
+    setPresence({ count: 0, names: [] });
+    setMentions([]);
     clearLive();
     setArtifacts([]);
     setCitations([]);
@@ -287,6 +390,7 @@ export function useChatSession({
       if (viewTokenRef.current !== viewToken) return;
       await applyDetail(detail, activeToken, viewToken);
       if (viewTokenRef.current !== viewToken) return;
+      void streamSessionEvents(sessionId, activeToken, viewToken);
       if (detail.activeRunId != null) {
         const controller = new AbortController();
         sseAbortRef.current = controller;
@@ -294,9 +398,28 @@ export function useChatSession({
         void streamRun(detail.activeRunId, sessionId, activeToken, viewToken, controller);
       }
     } catch (e) {
-      if (viewTokenRef.current === viewToken) {
+      if (viewTokenRef.current !== viewToken) return;
+      const status =
+        typeof (e as { status?: unknown } | null)?.status === 'number' ? (e as { status: number }).status : 0;
+      if (status === 404 || status === 403) {
+        setCurrentSessionId(null);
+        setSessionMissing(true);
+        setError('会话不存在或无权访问');
+      } else {
         setError(e instanceof Error ? e.message : '加载会话失败');
       }
+    }
+  }
+
+  async function reloadCurrent() {
+    if (!token || !currentSessionId) return;
+    const viewToken = viewTokenRef.current;
+    try {
+      const detail = await sessionsApi.detail(token, currentSessionId);
+      if (viewTokenRef.current !== viewToken) return;
+      await applyDetail(detail, token, viewToken);
+    } catch {
+      // 刷新失败保留当前界面
     }
   }
 
@@ -342,19 +465,43 @@ export function useChatSession({
     setAttachments((prev) => prev.filter((item) => item.id !== id));
   }
 
-  async function submitMessage(message: string, currentAgentIsExternal: boolean) {
+  function addMention(mention: ChatMention) {
+    setMentions((prev) =>
+      prev.some((item) => item.type === mention.type && item.label === mention.label) ? prev : [...prev, mention],
+    );
+  }
+
+  async function submitMessage(message: string, currentAgentIsExternal: boolean, target: 'agent' | 'member' = 'agent') {
     if (!token || !currentSessionId || sending || !message.trim()) return;
     const sessionId = currentSessionId;
     const viewToken = viewTokenRef.current;
     const content = message.trim();
     const attachmentIds = attachments.map((item) => item.id);
     const skillKey = currentAgentIsExternal ? null : selectedSkillKey;
+    const activeMentions = mentions.filter((mention) => content.includes(`@${mention.label}`));
     setInput('');
     setAttachments([]);
+    setMentions([]);
     setError('');
     setSending(true);
     try {
-      const run = await chatApi.createRun(token, sessionId, { content, attachmentIds, skillKey });
+      // Chat mode：发给成员的人类消息不建 Run；含显式 @Agent 才转为发起 Run（保留原文）
+      if (target === 'member' && !content.includes('@Agent')) {
+        const created = await chatApi.sendChatMessage(token, sessionId, {
+          content,
+          mentions: activeMentions,
+        });
+        if (viewTokenRef.current !== viewToken) return;
+        setEvents((prev) => mergeEvent(prev, created));
+        await reloadSessions(token);
+        return;
+      }
+      const run = await chatApi.createRun(token, sessionId, {
+        content,
+        attachmentIds,
+        skillKey,
+        mentions: activeMentions,
+      });
       if (viewTokenRef.current !== viewToken) return;
       const detail = await sessionsApi.detail(token, sessionId);
       if (viewTokenRef.current !== viewToken) return;
@@ -494,6 +641,7 @@ export function useChatSession({
       if (viewTokenRef.current !== viewToken) return;
       await reloadSessions(token);
       await openSession(created.id, token);
+      onNavigateSession?.(created.id);
     } catch (e) {
       if (viewTokenRef.current === viewToken) setError(e instanceof Error ? e.message : '分叉会话失败');
     } finally {
@@ -548,14 +696,24 @@ export function useChatSession({
 
   const queuedMessages: QueuedMessage[] = events
     .filter((event) => event.type === 'QUEUED_MESSAGE')
-    .map((event) => ({
-      eventId: event.id,
-      runId: event.runId,
-      content: String(parsePayload(event.payload).content ?? ''),
-    }));
+    .map((event) => {
+      const payload = parsePayload(event.payload);
+      return {
+        eventId: event.id,
+        runId: event.runId,
+        content: String(payload.content ?? ''),
+        senderId: typeof payload.senderId === 'number' ? payload.senderId : null,
+        senderName: typeof payload.senderName === 'string' ? payload.senderName : undefined,
+      };
+    });
 
   return {
     currentSessionId,
+    currentSession,
+    sessionMissing,
+    presence,
+    mentions,
+    addMention,
     messages,
     events,
     streamingText,
@@ -587,6 +745,7 @@ export function useChatSession({
     toggleSkill,
     removeAttachment,
     openSession,
+    reloadCurrent,
     refreshSummary,
     submitMessage,
     regenerateLast,

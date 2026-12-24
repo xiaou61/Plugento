@@ -37,6 +37,9 @@
 | [ADR-0031](ADR-0031-plugin-runtime-isolation-and-workspace-slots.md) | 插件运行隔离可配置与槽位绑定按工作区生效 | Accepted | 2026-12-23 |
 | [ADR-0032](ADR-0032-agent-monthly-token-quota.md) | 每 Agent 月 Token 限额（单位 M） | Superseded by ADR-0033 | 2026-12-23 |
 | [ADR-0033](ADR-0033-multi-window-shared-user-token-quotas.md) | 每 Agent 多窗口共享/用户 Token 配额与单用户覆盖 | Accepted | 2026-12-23 |
+| [ADR-0034](ADR-0034-team-collaboration-sessions.md) | 团队协作会话（角色共享、委托身份与 Chat mode） | Accepted | 2026-12-24 |
+| [ADR-0035](ADR-0035-progressive-tool-and-doc-disclosure.md) | 工具与文档渐进披露（命名空间发现 + 按需描述） | Accepted | 2026-12-24 |
+| [ADR-0036](ADR-0036-sandbox-backend-and-code-execution.md) | 沙箱后端可插拔与代码执行可选模块（A1/B1） | Accepted | 2026-12-24 |
 
 ## 模板
 

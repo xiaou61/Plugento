@@ -47,7 +47,7 @@ public interface UsageRecordMapper {
             JOIN sessions s ON s.id = r.session_id
             WHERE s.workspace_id = #{workspaceId}
               AND r.agent_profile_id = #{agentProfileId}
-              AND s.user_id = #{userId}
+              AND COALESCE(r.initiator_user_id, s.user_id) = #{userId}
               AND u.created_at >= #{from} AND u.created_at < #{to}
             """)
     long sumTokensByAgentAndUserAndRange(@Param("workspaceId") long workspaceId,

@@ -8,12 +8,12 @@ import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.common.RateLimitExceededException;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
-import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WebhookTriggerMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WebhookTriggerRow;
 import java.security.SecureRandom;
@@ -35,17 +35,17 @@ public class WebhookTriggerService implements WebhookTriggerApi {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final WebhookTriggerMapper mapper;
-    private final SessionMapper sessionMapper;
+    private final SessionAccess sessionAccess;
     private final TriggerDispatchApi triggerDispatch;
     private final AuditLogApi auditLogApi;
     private final WebhookRateLimiter rateLimiter;
     private final PlatformSettingsApi settingsApi;
 
-    public WebhookTriggerService(WebhookTriggerMapper mapper, SessionMapper sessionMapper,
+    public WebhookTriggerService(WebhookTriggerMapper mapper, SessionAccess sessionAccess,
             TriggerDispatchApi triggerDispatch, AuditLogApi auditLogApi, WebhookRateLimiter rateLimiter,
             PlatformSettingsApi settingsApi) {
         this.mapper = mapper;
-        this.sessionMapper = sessionMapper;
+        this.sessionAccess = sessionAccess;
         this.triggerDispatch = triggerDispatch;
         this.auditLogApi = auditLogApi;
         this.rateLimiter = rateLimiter;
@@ -70,9 +70,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         if (sessionId == null) {
             throw new IllegalArgumentException("sessionId 不能为空");
         }
-        if (sessionMapper.findOwned(sessionId, workspaceId, userId).isEmpty()) {
-            throw new NotFoundException("会话不存在：" + sessionId);
-        }
+        sessionAccess.require(workspaceId, userId, sessionId, SessionRole.PARTICIPANT);
         String token = newToken();
         Instant now = Instant.now();
         WebhookTriggerRow row = new WebhookTriggerRow();
@@ -111,9 +109,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
             row.prompt = requireText(input.prompt(), "prompt", 10000);
         }
         if (input.sessionId() != null) {
-            if (sessionMapper.findOwned(input.sessionId(), workspaceId, row.createdBy).isEmpty()) {
-                throw new NotFoundException("会话不存在：" + input.sessionId());
-            }
+            sessionAccess.require(workspaceId, row.createdBy, input.sessionId(), SessionRole.PARTICIPANT);
             row.sessionId = input.sessionId();
         }
         if (Boolean.TRUE.equals(input.usePlatformRateLimit())) {

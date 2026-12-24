@@ -15,7 +15,23 @@ import org.apache.ibatis.annotations.Update;
 public interface SessionMapper {
 
     String COLUMNS = "id, workspace_id, user_id, agent_profile_id, agent_kind, external_runtime_id, title, "
-            + "context_clear_message_id, created_at, updated_at";
+            + "context_clear_message_id, chat_heard_event_id, created_at, updated_at";
+
+    /** 「我的 + 共享给我的」可见会话条件（ADR-0034）。 */
+    String VISIBLE = "s.workspace_id = #{workspaceId} AND (s.user_id = #{userId} OR EXISTS "
+            + "(SELECT 1 FROM session_members sm WHERE sm.session_id = s.id AND sm.user_id = #{userId}))";
+
+    String SEARCH_MATCH = "(LOCATE(#{q}, s.title) > 0 "
+            + "OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND LOCATE(#{q}, m.content) > 0) "
+            + "OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id AND LOCATE(#{q}, e.payload_json) > 0))";
+
+    /** 会话视图附带列：所有者显示名、成员总数（含 Owner）、当前请求者角色。 */
+    String VIEW_COLUMNS = "s.id, s.workspace_id, s.user_id, s.agent_profile_id, s.agent_kind, s.external_runtime_id, "
+            + "s.title, s.context_clear_message_id, s.chat_heard_event_id, s.created_at, s.updated_at, "
+            + "u.display_name AS owner_name, "
+            + "(SELECT COUNT(*) FROM session_members sc WHERE sc.session_id = s.id) + 1 AS member_count, "
+            + "CASE WHEN s.user_id = #{userId} THEN 'OWNER' ELSE "
+            + "(SELECT sr.role FROM session_members sr WHERE sr.session_id = s.id AND sr.user_id = #{userId} LIMIT 1) END AS my_role";
 
     @Insert("""
             INSERT INTO sessions (workspace_id, user_id, agent_profile_id, agent_kind, external_runtime_id,
@@ -26,43 +42,28 @@ public interface SessionMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(SessionRow row);
 
-    @Select("SELECT " + COLUMNS + " FROM sessions WHERE id = #{id} AND workspace_id = #{workspaceId} AND user_id = #{userId}")
-    Optional<SessionRow> findOwned(@Param("id") long id,
-            @Param("workspaceId") long workspaceId, @Param("userId") long userId);
-
     @Select("SELECT " + COLUMNS + " FROM sessions WHERE id = #{id}")
     Optional<SessionRow> findById(@Param("id") long id);
-
-    @Select("SELECT COUNT(*) FROM sessions WHERE workspace_id = #{workspaceId} AND user_id = #{userId}")
-    long countOwned(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
 
     @Select("SELECT user_id FROM sessions WHERE id = #{id}")
     Long findUserIdById(@Param("id") long id);
 
-    @Select("SELECT " + COLUMNS + " FROM sessions WHERE workspace_id = #{workspaceId} AND user_id = #{userId} "
-            + "ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}")
-    List<SessionRow> listOwnedPage(@Param("workspaceId") long workspaceId, @Param("userId") long userId,
+    @Select("SELECT display_name FROM users WHERE id = #{id}")
+    String findUserDisplayName(@Param("id") long id);
+
+    @Select("SELECT COUNT(*) FROM sessions s WHERE " + VISIBLE)
+    long countVisible(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
+
+    @Select("SELECT " + VIEW_COLUMNS + " FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE " + VISIBLE
+            + " ORDER BY s.updated_at DESC, s.id DESC LIMIT #{limit} OFFSET #{offset}")
+    List<SessionRow> listVisiblePage(@Param("workspaceId") long workspaceId, @Param("userId") long userId,
             @Param("limit") int limit, @Param("offset") long offset);
 
-    @Select("""
-            SELECT COUNT(*) FROM sessions s
-            WHERE s.workspace_id = #{workspaceId} AND s.user_id = #{userId}
-              AND (LOCATE(#{q}, s.title) > 0
-                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND LOCATE(#{q}, m.content) > 0)
-                   OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id AND LOCATE(#{q}, e.payload_json) > 0))
-            """)
+    @Select("SELECT COUNT(*) FROM sessions s WHERE " + VISIBLE + " AND " + SEARCH_MATCH)
     long countSearch(@Param("workspaceId") long workspaceId, @Param("userId") long userId, @Param("q") String q);
 
-    @Select("""
-            SELECT s.id, s.workspace_id, s.user_id, s.agent_profile_id, s.agent_kind, s.external_runtime_id,
-                   s.title, s.context_clear_message_id, s.created_at, s.updated_at
-            FROM sessions s
-            WHERE s.workspace_id = #{workspaceId} AND s.user_id = #{userId}
-              AND (LOCATE(#{q}, s.title) > 0
-                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND LOCATE(#{q}, m.content) > 0)
-                   OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id AND LOCATE(#{q}, e.payload_json) > 0))
-            ORDER BY s.updated_at DESC, s.id DESC LIMIT #{limit} OFFSET #{offset}
-            """)
+    @Select("SELECT " + VIEW_COLUMNS + " FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE " + VISIBLE
+            + " AND " + SEARCH_MATCH + " ORDER BY s.updated_at DESC, s.id DESC LIMIT #{limit} OFFSET #{offset}")
     List<SessionRow> searchPage(@Param("workspaceId") long workspaceId, @Param("userId") long userId,
             @Param("q") String q, @Param("limit") int limit, @Param("offset") long offset);
 
@@ -71,6 +72,15 @@ public interface SessionMapper {
 
     @Update("UPDATE sessions SET context_clear_message_id = #{messageId, jdbcType=BIGINT} WHERE id = #{sessionId}")
     int updateContextClear(@Param("sessionId") long sessionId, @Param("messageId") Long messageId);
+
+    /** 直接设置 Agent 已听聊天水位（reset/compact/rewind/fork 使用）。 */
+    @Update("UPDATE sessions SET chat_heard_event_id = #{eventId, jdbcType=BIGINT} WHERE id = #{id}")
+    int updateChatHeard(@Param("id") long id, @Param("eventId") Long eventId);
+
+    /** Run 进入执行后原子前推水位：只增不减（ADR-0034）。 */
+    @Update("UPDATE sessions SET chat_heard_event_id = #{eventId} WHERE id = #{id} "
+            + "AND (chat_heard_event_id IS NULL OR chat_heard_event_id < #{eventId})")
+    int advanceChatHeard(@Param("id") long id, @Param("eventId") long eventId);
 
     @Delete("DELETE FROM sessions WHERE id = #{id} AND workspace_id = #{workspaceId} AND user_id = #{userId}")
     int deleteOwned(@Param("id") long id, @Param("workspaceId") long workspaceId, @Param("userId") long userId);

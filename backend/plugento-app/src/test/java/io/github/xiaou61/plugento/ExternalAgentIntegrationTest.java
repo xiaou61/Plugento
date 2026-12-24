@@ -135,7 +135,8 @@ class ExternalAgentIntegrationTest {
             HttpResponse<String> detail = get("/api/v1/sessions/" + sessionId, access);
             assertThat(detail.statusCode()).isEqualTo(200);
             String messages = JSON.readTree(detail.body()).path("messages").toString();
-            assertThat(messages).contains("外部 ACP 收到：请检查工作区", "（已授权）");
+            // rc.3 Phase B：外部底座 prompt 的用户消息带「发送人姓名：」前缀（ADR-0034）
+            assertThat(messages).contains("外部 ACP 收到：管理员：请检查工作区", "（已授权）");
             String events = JSON.readTree(detail.body()).path("events").toString();
             assertThat(events).contains("USER_MESSAGE", "THOUGHT", "PLAN", "TOOL_CALL", "TOOL_RESULT",
                     "ASSISTANT_MESSAGE", "正在分析请求", "检查工作区", "读取结果 OK");
@@ -154,7 +155,7 @@ class ExternalAgentIntegrationTest {
                 }
             }
             assertThat(secondAssistant).as("第二轮应恢复既有 ACP 会话").isNotNull()
-                    .contains("（已恢复）外部 ACP 收到：第二轮问题")
+                    .contains("（已恢复）外部 ACP 收到：管理员：第二轮问题")
                     .doesNotContain("请检查工作区")
                     .doesNotContain("历史回放");
             assertThat(jdbcTemplate.queryForObject(
@@ -240,7 +241,7 @@ class ExternalAgentIntegrationTest {
                 }
             }
             assertThat(secondAssistant).as("回退后应把历史拼进新会话 prompt").isNotNull()
-                    .contains("用户：第一轮问题")
+                    .contains("用户：管理员：第一轮问题")
                     .contains("第二轮问题")
                     .doesNotContain("（已恢复）");
         } finally {

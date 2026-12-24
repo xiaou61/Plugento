@@ -27,6 +27,7 @@ public class ToolRegistry {
 
     private final List<Registration> registrations = new CopyOnWriteArrayList<>();
     private final ExtensionInstallationMapper installationMapper;
+    private final java.util.Set<String> warnedReservedNames = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public ToolRegistry(ExtensionInstallationMapper installationMapper) {
         this.installationMapper = installationMapper;
@@ -97,10 +98,18 @@ public class ToolRegistry {
         return out;
     }
 
-    private static List<ToolDescriptor> descriptorsOf(Registration registration, Long workspaceId) {
+    private List<ToolDescriptor> descriptorsOf(Registration registration, Long workspaceId) {
         List<ToolDescriptor> out = new ArrayList<>();
         try {
             for (ToolDescriptor descriptor : registration.provider().listTools(workspaceId)) {
+                if (ToolDiscoveryToolProvider.RESERVED_NAMES.contains(descriptor.name())
+                        && !(registration.provider() instanceof ToolDiscoveryToolProvider)) {
+                    if (warnedReservedNames.add(registration.extensionId() + ":" + descriptor.name())) {
+                        log.warn("插件 {} 注册了保留的发现工具名 {}，已忽略（内核发现工具优先，ADR-0035）",
+                                registration.extensionId(), descriptor.name());
+                    }
+                    continue;
+                }
                 out.add(new ToolDescriptor(
                         descriptor.name(),
                         descriptor.description(),
@@ -111,6 +120,26 @@ public class ToolRegistry {
             }
         } catch (RuntimeException e) {
             log.warn("读取插件工具失败：extension={}，原因={}", registration.extensionId(), e.getMessage());
+        }
+        return out;
+    }
+
+    /** 当前工作区可用且属于当前 Agent 授权范围的模块内置工具（ModuleToolProvider 提供，ADR-0035 渐进披露常驻工具）。 */
+    public List<ToolDescriptor> listModuleTools(long workspaceId, List<String> allowedPlugins) {
+        List<ToolDescriptor> out = new ArrayList<>();
+        Map<String, Boolean> enabled = enabledByWorkspace(workspaceId);
+        for (Registration registration : registrations) {
+            if (!(registration.provider() instanceof ModuleToolProvider)) {
+                continue;
+            }
+            if (!isEnabled(registration.extensionId(), enabled) || !isAvailable(registration, workspaceId)) {
+                continue;
+            }
+            if (requiresPluginGrant(registration) && allowedPlugins != null
+                    && !allowedPlugins.contains(registration.extensionId())) {
+                continue;
+            }
+            out.addAll(descriptorsOf(registration, workspaceId));
         }
         return out;
     }
@@ -164,7 +193,12 @@ public class ToolRegistry {
         if (toolName == null) {
             return Optional.empty();
         }
+        boolean reserved = ToolDiscoveryToolProvider.RESERVED_NAMES.contains(toolName);
         for (Registration registration : registrations) {
+            if (reserved && !(registration.provider() instanceof ToolDiscoveryToolProvider)) {
+                // 保留的发现工具名：内核发现工具优先（ADR-0035）
+                continue;
+            }
             if (workspaceId != null && !isAvailable(registration, workspaceId)) {
                 continue;
             }

@@ -1,16 +1,33 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
+import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
+import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionMemberResult;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionMembersView;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionStreamEvent;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -18,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/v1/sessions")
@@ -25,16 +43,36 @@ public class SessionController {
 
     public record CreateSessionRequest(String title, Long agentProfileId) {}
 
-    public record StartRunRequest(String content, java.util.List<Long> attachmentIds, String skillKey) {}
+    public record StartRunRequest(String content, java.util.List<Long> attachmentIds, String skillKey,
+            List<MentionRequest> mentions) {}
+
+    public record MentionRequest(String type, Long id, String label) {}
+
+    public record ChatMessageRequest(String content, List<MentionRequest> mentions) {}
 
     public record RewindRequest(Long eventId) {}
 
     public record ForkRequest(Long throughEventId) {}
 
+    public record AddMemberRequest(Long userId, String role) {}
+
+    public record UpdateMemberRequest(String role) {}
+
     private final ChatApi chatApi;
+    /** 会话 SSE 心跳（每 15s 发 comment `: ping` 防代理空闲断开）；daemon 线程，单实例内存态。 */
+    private final ScheduledExecutorService pingScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "session-sse-ping");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public SessionController(ChatApi chatApi) {
         this.chatApi = chatApi;
+    }
+
+    @PreDestroy
+    void shutdownPingScheduler() {
+        pingScheduler.shutdownNow();
     }
 
     @AuditAction(action = "session.create", description = "新建会话", targetType = "session")
@@ -118,9 +156,140 @@ public class SessionController {
         RunView run = chatApi.startRun(user.workspaceId(), user.userId(), sessionId,
                 request == null ? null : request.content(),
                 request == null ? null : request.attachmentIds(),
-                request == null ? null : request.skillKey());
+                request == null ? null : request.skillKey(),
+                mapMentions(request == null ? null : request.mentions()));
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(run.id()));
         return run;
+    }
+
+    @GetMapping("/{sessionId}/members")
+    public SessionMembersView members(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId) {
+        return chatApi.getSessionMembers(user.workspaceId(), user.userId(), sessionId);
+    }
+
+    @AuditAction(action = "session.member.add", description = "添加会话成员", targetType = "session")
+    @PostMapping("/{sessionId}/members")
+    public SessionMembersView addMember(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) AddMemberRequest request,
+            HttpServletRequest http) {
+        if (request == null || request.userId() == null) {
+            throw new IllegalArgumentException("缺少 userId");
+        }
+        SessionMemberResult result = chatApi.addSessionMember(user.workspaceId(), user.userId(), sessionId,
+                request.userId(), request.role());
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        if (!result.created()) {
+            // 已存在该成员时按改角色处理（ADR-0034）
+            http.setAttribute(WebAuditSupport.ACTION_ATTRIBUTE, "session.member.update");
+            http.setAttribute(WebAuditSupport.DESCRIPTION_ATTRIBUTE, "修改会话成员角色");
+        }
+        return result.members();
+    }
+
+    @AuditAction(action = "session.member.update", description = "修改会话成员角色", targetType = "session")
+    @PatchMapping("/{sessionId}/members/{userId}")
+    public SessionMembersView updateMember(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @PathVariable long userId,
+            @RequestBody(required = false) UpdateMemberRequest request,
+            HttpServletRequest http) {
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        return chatApi.updateSessionMemberRole(user.workspaceId(), user.userId(), sessionId, userId,
+                request == null ? null : request.role());
+    }
+
+    @AuditAction(action = "session.member.remove", description = "移除会话成员", targetType = "session")
+    @DeleteMapping("/{sessionId}/members/{userId}")
+    public ResponseEntity<Void> removeMember(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @PathVariable long userId,
+            HttpServletRequest http) {
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        chatApi.removeSessionMember(user.workspaceId(), user.userId(), sessionId, userId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 发送人类聊天消息（Phase B，Participant+）：只写 session_events(CHAT_MESSAGE) 并广播会话 SSE，
+     * 不建 Run、不写 messages、不记审计（纯展示写入，ADR-0034；ArchitectureGuardTest 白名单放行）。
+     */
+    @PostMapping("/{sessionId}/chat-messages")
+    public SessionEventView sendChatMessage(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) ChatMessageRequest request) {
+        return chatApi.sendChatMessage(user.workspaceId(), user.userId(), sessionId,
+                request == null ? null : request.content(),
+                mapMentions(request == null ? null : request.mentions()));
+    }
+
+    /** 会话级 SSE（Phase B）：回放 id > afterId 的持久化事件 + 实时 session.event / presence.updated。 */
+    @GetMapping(value = "/{sessionId}/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter sessionEvents(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestParam(defaultValue = "0") long afterId) {
+        // 先校验成员身份（Viewer+），非成员 404、角色不足 403；不存在时由统一异常处理转 404
+        chatApi.requireSessionAccess(user.workspaceId(), user.userId(), sessionId, SessionRole.VIEWER);
+        SseEmitter emitter = new SseEmitter(0L);
+        ScheduledFuture<?>[] pinger = new ScheduledFuture<?>[1];
+        java.util.concurrent.atomic.AtomicReference<Runnable> cleanupRef = new java.util.concurrent.atomic.AtomicReference<>();
+        SessionSubscription subscription = chatApi.subscribeSessionEvents(user.workspaceId(), user.userId(), sessionId,
+                afterId, event -> sendSessionEvent(emitter, event));
+        Runnable cleanup = () -> {
+            if (pinger[0] != null) {
+                pinger[0].cancel(false);
+            }
+            subscription.close();
+        };
+        cleanupRef.set(cleanup);
+        pinger[0] = pingScheduler.scheduleAtFixedRate(() -> {
+            try {
+                emitter.send(SseEmitter.event().comment("ping"));
+            } catch (IOException | RuntimeException e) {
+                // 心跳写入失败说明连接已断开：取消心跳并注销订阅（离开在场）
+                Runnable close = cleanupRef.get();
+                if (close != null) {
+                    close.run();
+                }
+            }
+        }, 15, 15, TimeUnit.SECONDS);
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(cleanup);
+        emitter.onError(error -> cleanup.run());
+        return emitter;
+    }
+
+    private static List<ChatMention> mapMentions(List<MentionRequest> mentions) {
+        if (mentions == null || mentions.isEmpty()) {
+            return List.of();
+        }
+        return mentions.stream()
+                .filter(item -> item != null)
+                .map(item -> new ChatMention(item.type(), item.id(), item.label()))
+                .toList();
+    }
+
+    private static void sendSessionEvent(SseEmitter emitter, SessionStreamEvent event) {
+        try {
+            if (SessionStreamEvent.TYPE_CLOSED.equals(event.type())) {
+                emitter.complete();
+                return;
+            }
+            SseEmitter.SseEventBuilder builder = SseEmitter.event()
+                    .name(event.type())
+                    .data(Json.stringify(event.data()));
+            if (event.id() != null) {
+                builder.id(String.valueOf(event.id()));
+            }
+            emitter.send(builder);
+        } catch (IOException | RuntimeException e) {
+            try {
+                emitter.completeWithError(e);
+            } catch (RuntimeException ignored) {
+                // 连接已经被关闭
+            }
+        }
     }
 
     @AuditAction(action = "run.regenerate", description = "重新生成回答", targetType = "run")

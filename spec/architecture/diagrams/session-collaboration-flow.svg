@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="820" viewBox="0 0 920 820" role="img">
+  <title>团队协作会话与渐进披露流程（0.0.1-rc.3）</title>
+  <desc>同一工作区成员按会话角色访问共享会话：Chat mode 的聊天消息只写会话事件并广播会话 SSE 不建 Run；给 Agent 发消息发起 Run 并记录发起人，个人记忆/工具上下文/用户配额按发起人计算，未读聊天以 chat 块注入；开启工具渐进披露时初始只下发常驻工具与目录，按需 tool_search/tool_describe 展开 schema 并经同一 ToolGateway 校验链执行。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#534AB7"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b6d11"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif; }
+    .title { font-size: 18px; font-weight: 600; fill: #0f172a; }
+    .subtitle { font-size: 12px; fill: #64748b; }
+    .th { font-size: 14px; font-weight: 500; }
+    .ts { font-size: 12px; }
+    .tc { font-size: 13px; font-weight: 500; }
+    .arr { stroke: #475569; stroke-width: 1; fill: none; }
+    .arr-purple { stroke: #534ab7; stroke-width: 1; fill: none; }
+    .arr-green { stroke: #3b6d11; stroke-width: 1; fill: none; }
+    .note rect { fill: #f8fafc; stroke: #94a3b8; stroke-width: 0.8; stroke-dasharray: 4 3; }
+    .note .ts { fill: #475569; }
+    .c-blue rect { fill: #e6f1fb; stroke: #185fa5; stroke-width: 0.8; }
+    .c-blue .th, .c-blue .tc { fill: #0c447c; }
+    .c-blue .ts { fill: #185fa5; }
+    .c-purple rect { fill: #eeedfe; stroke: #534ab7; stroke-width: 0.8; }
+    .c-purple .th, .c-purple .tc { fill: #3c3489; }
+    .c-purple .ts { fill: #534ab7; }
+    .c-amber rect { fill: #faeeda; stroke: #854f0b; stroke-width: 0.8; }
+    .c-amber .th, .c-amber .tc { fill: #633806; }
+    .c-amber .ts { fill: #854f0b; }
+    .c-green rect { fill: #eaf3de; stroke: #3b6d11; stroke-width: 0.8; }
+    .c-green .th, .c-green .tc { fill: #27500a; }
+    .c-green .ts { fill: #3b6d11; }
+    .legend { font-size: 11px; fill: #475569; }
+  </style>
+
+  <text class="title" x="24" y="32">团队协作会话与渐进披露流程</text>
+  <text class="subtitle" x="24" y="52">0.0.1-rc.3 · 角色访问 → Chat mode / 发起人委托 → Run 执行与工具渐进披露</text>
+
+  <g class="note">
+    <rect x="24" y="66" width="872" height="36" rx="8"/>
+    <text class="ts" x="460" y="88" text-anchor="middle" dominant-baseline="central">访问判定统一经 SessionAccess：OWNER / EDITOR / PARTICIPANT / VIEWER；非成员（含未被分享的 ADMIN）404，成员角色不足 403</text>
+  </g>
+
+  <!-- 入口 -->
+  <g class="c-blue">
+    <rect x="24" y="122" width="200" height="58" rx="8"/>
+    <text class="th" x="124" y="142" text-anchor="middle" dominant-baseline="central">成员 A（Owner）</text>
+    <text class="ts" x="124" y="162" text-anchor="middle" dominant-baseline="central">/chat/:sessionId 深链 · 分享 · 改角色</text>
+  </g>
+  <g class="c-blue">
+    <rect x="248" y="122" width="200" height="58" rx="8"/>
+    <text class="th" x="348" y="142" text-anchor="middle" dominant-baseline="central">成员 B（Participant）</text>
+    <text class="ts" x="348" y="162" text-anchor="middle" dominant-baseline="central">看时间线 · 聊天 · 给 Agent 发消息</text>
+  </g>
+
+  <line class="arr" x1="124" y1="180" x2="124" y2="204" marker-end="url(#arrow)"/>
+  <line class="arr" x1="348" y1="180" x2="348" y2="204" marker-end="url(#arrow)"/>
+
+  <g class="c-purple">
+    <rect x="24" y="206" width="424" height="52" rx="8"/>
+    <text class="th" x="236" y="224" text-anchor="middle" dominant-baseline="central">SessionAccess（内核统一判定）</text>
+    <text class="ts" x="236" y="243" text-anchor="middle" dominant-baseline="central">sessions.user_id = OWNER；session_members = EDITOR / PARTICIPANT / VIEWER</text>
+  </g>
+
+  <!-- 分叉箭头 -->
+  <line class="arr" x1="150" y1="258" x2="150" y2="286" marker-end="url(#arrow)"/>
+  <text class="ts" x="158" y="276" fill="#185fa5">① Chat mode · 对成员</text>
+
+  <path class="arr-green" d="M 448 232 H 688 V 286" marker-end="url(#arrow-green)"/>
+  <text class="ts" x="700" y="276" fill="#3b6d11">② 对 Agent</text>
+
+  <!-- Lane 1: chat -->
+  <g class="c-blue">
+    <rect x="24" y="288" width="424" height="58" rx="8"/>
+    <text class="th" x="236" y="308" text-anchor="middle" dominant-baseline="central">POST /sessions/{id}/chat-messages（Participant+）</text>
+    <text class="ts" x="236" y="328" text-anchor="middle" dominant-baseline="central">写 session_events：CHAT_MESSAGE（run_id=NULL）· 不建 Run · 不进 messages</text>
+  </g>
+  <line class="arr" x1="236" y1="346" x2="236" y2="370" marker-end="url(#arrow)"/>
+  <g class="c-purple">
+    <rect x="24" y="372" width="424" height="58" rx="8"/>
+    <text class="th" x="236" y="392" text-anchor="middle" dominant-baseline="central">SessionEventHub → 会话 SSE / 在场（内存态 · 单实例）</text>
+    <text class="ts" x="236" y="412" text-anchor="middle" dominant-baseline="central">GET /sessions/{id}/events/stream?afterId= · session.event + presence.updated</text>
+  </g>
+  <line class="arr" x1="448" y1="401" x2="478" y2="401" marker-end="url(#arrow)"/>
+  <text class="ts" x="455" y="392" fill="#534ab7">广播</text>
+
+  <!-- Lane 2: agent run -->
+  <g class="c-green">
+    <rect x="480" y="288" width="416" height="58" rx="8"/>
+    <text class="th" x="688" y="308" text-anchor="middle" dominant-baseline="central">POST /sessions/{id}/runs（Participant+）</text>
+    <text class="ts" x="688" y="328" text-anchor="middle" dominant-baseline="central">runs.initiator_user_id = 当前用户 · 同会话单写者排队 QUEUED</text>
+  </g>
+  <line class="arr-green" x1="688" y1="346" x2="688" y2="370" marker-end="url(#arrow-green)"/>
+  <g class="c-amber">
+    <rect x="480" y="372" width="416" height="72" rx="8"/>
+    <text class="th" x="688" y="392" text-anchor="middle" dominant-baseline="central">ChatService.doExecuteRun：按发起人构造上下文</text>
+    <text class="ts" x="688" y="410" text-anchor="middle" dominant-baseline="central">个人记忆 ContextAugmenter.userId · ToolInvocationContext.userId · 用户配额</text>
+    <text class="ts" x="688" y="427" text-anchor="middle" dominant-baseline="central">未读 CHAT_MESSAGE（&gt; chat_heard_event_id，≤100 条）→ &lt;chat&gt; 块拼在本轮提问前</text>
+  </g>
+  <line class="arr" x1="688" y1="444" x2="688" y2="472" marker-end="url(#arrow)"/>
+  <text class="ts" x="696" y="461" fill="#854f0b">进入 RUNNING 后推进水位</text>
+
+  <!-- Progressive disclosure -->
+  <g class="c-blue">
+    <rect x="480" y="474" width="416" height="72" rx="8"/>
+    <text class="th" x="688" y="494" text-anchor="middle" dominant-baseline="central">HarnessRequest.tools（tools.progressive 默认关闭）</text>
+    <text class="ts" x="688" y="512" text-anchor="middle" dominant-baseline="central">开启：常驻工具（模块内置 + 点名技能 skills[].tools）+ tool_search / tool_describe</text>
+    <text class="ts" x="688" y="529" text-anchor="middle" dominant-baseline="central">其余已授权工具 → 【可用工具目录】（按 origin 命名空间，受 catalogMaxTokens 限制）</text>
+  </g>
+  <line class="arr" x1="688" y1="546" x2="688" y2="570" marker-end="url(#arrow)"/>
+  <g class="c-purple">
+    <rect x="480" y="572" width="416" height="66" rx="8"/>
+    <text class="th" x="688" y="592" text-anchor="middle" dominant-baseline="central">tool_search / tool_describe → 已披露集（按 runId）</text>
+    <text class="ts" x="688" y="610" text-anchor="middle" dominant-baseline="central">结果受工作区启停 ∩ Agent pluginKeys 过滤；未授权与不存在同提示</text>
+    <text class="ts" x="688" y="626" text-anchor="middle" dominant-baseline="central">ToolGateway.disclosedTools(runId, workspaceId) 每步合并进 ModelRequest.tools</text>
+  </g>
+  <line class="arr" x1="896" y1="605" x2="910" y2="605" marker-end="url(#arrow)"/>
+  <line class="arr" x1="910" y1="605" x2="910" y2="644" marker-end="url(#arrow)"/>
+  <line class="arr" x1="910" y1="644" x2="896" y2="644" marker-end="url(#arrow)"/>
+
+  <g class="c-green">
+    <rect x="480" y="646" width="416" height="64" rx="8"/>
+    <text class="th" x="688" y="666" text-anchor="middle" dominant-baseline="central">真实工具调用：ToolGatewayImpl 校验链不变</text>
+    <text class="ts" x="688" y="686" text-anchor="middle" dominant-baseline="central">resolve 启停 → pluginKeys（TOOL_NOT_ALLOWED）→ PolicyProvider → ConfirmationGate</text>
+    <text class="ts" x="688" y="701" text-anchor="middle" dominant-baseline="central">Participant 只能确认/取消本人发起 Run；Editor/Owner 可操作任意 Run</text>
+  </g>
+
+  <g class="note">
+    <rect x="24" y="454" width="424" height="64" rx="8"/>
+    <text class="tc" x="40" y="476" fill="#475569">渐进披露补充（ADR-0035）</text>
+    <text class="ts" x="40" y="496">skills.progressive：未点名绑定技能只注入大纲；skill_read 仅能读当前 Agent</text>
+    <text class="ts" x="40" y="511">绑定 ∪ 本 Run 指定技能（按 ## 章节返回，不开放任意路径读取）。</text>
+  </g>
+
+  <g class="note">
+    <rect x="24" y="540" width="424" height="70" rx="8"/>
+    <text class="tc" x="40" y="562" fill="#475569">Trace · context.budget（ADR-0035）</text>
+    <text class="ts" x="40" y="582">新增 toolsSchemaTokens / toolsTotalAvailable / toolsPinnedCount /</text>
+    <text class="ts" x="40" y="597">toolsDisclosureMode（full / progressive），观察工具 schema token 占比。</text>
+  </g>
+
+  <g class="note">
+    <rect x="24" y="626" width="424" height="84" rx="8"/>
+    <text class="tc" x="40" y="648" fill="#475569">移除成员（Owner）</text>
+    <text class="ts" x="40" y="668">删 session_members → 取消其未终态/排队 Run（NOTICE member-removed）→</text>
+    <text class="ts" x="40" y="684">拒绝其工具确认 → SessionEventHub 断开其 SSE → 后续请求 404。</text>
+    <text class="ts" x="40" y="700">审计：session.member.add / update / remove；无免登录分享链接。</text>
+  </g>
+
+  <line x1="24" y1="744" x2="896" y2="744" stroke="#e2e8f0" stroke-width="1"/>
+  <rect x="24" y="756" width="12" height="12" rx="3" fill="#e6f1fb" stroke="#185fa5" stroke-width="0.8"/>
+  <text class="legend" x="42" y="766">前端 / HTTP 接口</text>
+  <rect x="166" y="756" width="12" height="12" rx="3" fill="#eeedfe" stroke="#534ab7" stroke-width="0.8"/>
+  <text class="legend" x="184" y="766">内核判定 / 实时与发现</text>
+  <rect x="322" y="756" width="12" height="12" rx="3" fill="#faeeda" stroke="#854f0b" stroke-width="0.8"/>
+  <text class="legend" x="340" y="766">Run 上下文构造</text>
+  <rect x="462" y="756" width="12" height="12" rx="3" fill="#eaf3de" stroke="#3b6d11" stroke-width="0.8"/>
+  <text class="legend" x="480" y="766">Run / 工具执行与校验</text>
+  <text class="legend" x="24" y="792">单实例前提：会话锁、RunEventHub、SessionEventHub 与工具已披露集均为 JVM 内存态；多实例前需 Redis Pub/Sub 与分布式锁。</text>
+</svg>

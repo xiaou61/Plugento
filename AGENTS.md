@@ -32,7 +32,7 @@
 3. **有取舍就写 ADR**：架构、数据模型、技术选型、协议、UI 方向、安全边界、保留/采样策略等决策，在 `spec/adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [spec/adr/README.md](spec/adr/README.md)）并更新索引；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **图随架构更新**：架构、数据流、追踪流程变化时同步更新 `spec/architecture/diagrams/` 下对应 SVG。
 5. **公开仓库脱敏（红线）**：任何被 Git 跟踪的文件（源码、配置、文档、`spec/`、`.agent/`、提交信息、PR/Issue 正文、截图）一律不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串。只允许写**环境变量名**与占位符/示例值；真实值只放服务器本机或被 `.gitignore` 忽略的本地文件（`.env.local`、`application-local.yml`、`.secrets/`、`backend/config/test-db.local.env` 等）。提交前扫描 `git diff --cached`。
-6. **版本口径**：当前 `0.0.1-rc.2`，按 `0.0.1-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
+6. **版本口径**：当前开发 `0.0.1-rc.3`（`spec/` 先行编写中），已发布最新 Release 为 `0.0.1-rc.2`；按 `0.0.1-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
 
 ### 1.2 工作流
 

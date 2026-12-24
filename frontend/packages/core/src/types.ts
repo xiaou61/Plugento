@@ -11,6 +11,8 @@ export type LoginResult = {
   user: User;
 };
 
+export type SessionRole = 'OWNER' | 'EDITOR' | 'PARTICIPANT' | 'VIEWER';
+
 export type Session = {
   id: number;
   title: string;
@@ -19,6 +21,28 @@ export type Session = {
   agentProfileId: number | null;
   agentKind?: string;
   externalRuntimeId?: number | null;
+  /** rc.3 会话所有者、当前用户角色与成员数（含 Owner） */
+  ownerUserId?: number | null;
+  ownerName?: string | null;
+  role?: SessionRole;
+  memberCount?: number;
+};
+
+/** 本工作区成员目录项（GET /api/v1/member-directory），只含 id 与显示名。 */
+export type MemberDirectoryItem = { id: number; displayName: string };
+
+export type SessionMember = {
+  userId: number;
+  displayName: string | null;
+  role: Exclude<SessionRole, 'OWNER'>;
+  invitedBy: number | null;
+  createdAt: string;
+};
+
+export type SessionMembersView = {
+  owner: { userId: number; displayName: string | null };
+  members: SessionMember[];
+  myRole: SessionRole;
 };
 
 export type Message = {
@@ -38,6 +62,11 @@ export type SessionEvent = {
   createdAt: string;
 };
 
+export type SessionPresence = { count: number; names: string[] };
+
+/** 消息中的 @ 提及：type 为 agent 或 user；label 为展示文本（Agent 或成员显示名）。 */
+export type ChatMention = { type: 'user' | 'agent'; id?: number | null; label: string };
+
 export type SessionDetail = {
   session: Session;
   messages: Message[];
@@ -45,6 +74,8 @@ export type SessionDetail = {
   activeRunId: number | null;
   /** 当前用户对各 Run 的反馈（runId → UP/DOWN），由内核按会话回填 */
   feedbackByRun?: Record<number, 'UP' | 'DOWN'>;
+  /** 在线在场（持有会话 SSE 连接即在场）；names 最多前 5 个显示名 */
+  presence?: SessionPresence;
 };
 
 export type Skill = {

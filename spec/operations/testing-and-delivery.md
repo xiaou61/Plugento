@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.2` · 更新：2026-12-19
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
 
 ## 1. 测试分层
 
@@ -17,8 +17,10 @@
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |
 | `plugento-builtin-mcp` | `McpToolProviderTest` | MCP 工具发现、调用、错误处理 |
 | `plugento-extension-sdk-java` | `ExtensionManifestBuilderTest` | Java 扩展 SDK manifest 构建与校验 |
+| `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
+| `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，共 21 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 24 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -35,7 +37,7 @@
 | `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `WebhookTriggerIntegrationTest` | 2 | Webhook 触发器 CRUD、token 一次性返回、公开入口、停用 404、审计；会话删除后 404 与审计真实状态码/lastError；`WebhookRateLimiterTest` 覆盖按触发器限流与关闭 |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
-| `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐、审计与恢复默认 |
+| `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐（含 `features.code-sandbox` 与 `python_run`）、审计与恢复默认 |
 | `WeComChannelIntegrationTest` | 1 | 企业微信双向渠道：回调验签解密、MsgId 去重、消息触发 Run、互动卡片按钮确认、越权拒绝、文本确认、超时自动拒绝、停用 404 与审计 |
 | `SsoIntegrationTest` | 1 | 企业身份联合：OIDC 与企业微信登录跳转、state/PKCE、回调签发会话、自动开通 MEMBER、二次登录复用、停用拒绝与审计 |
 | `ExternalAgentIntegrationTest` | 2 | 外部运行底座：模块能力清单、内置底座补齐、底座 CRUD/密钥不回显、创建 Agent 选择 `runtimeKind`、`/agents` 目录、会话绑定 AgentProfile、ACP 运行（文本/思考/计划/工具与输出/权限请求）、SSE 与 `session_events` 持久化、多轮 `session/load` 恢复与回放忽略、恢复被拒时回退历史 prompt、审计、底座停用后创建会话 400 与清理 |
@@ -44,12 +46,14 @@
 | `McpGatewayAdminProxyIntegrationTest` | 1 | MCP 网关管理代理与插件从网关接入（能力清单、工具列表、安装/校验/卸载） |
 | `SessionAuthIntegrationTest` | 1 | 服务端会话：HttpOnly/SameSite Cookie、库内只存哈希、空闲超时后 401 并吊销会话 |
 | `ArchitectureGuardTest` | 4 | 固定架构检查：kernel-api 框架无关、Controller 不直连持久化层、`/api/v1` 写接口必须有 `@AuditAction`（`AuthController` 手动审计白名单）、前端业务应用只通过 `@plugento/ui` 引用组件库 |
+| `SessionCollaborationIntegrationTest`（**rc.3 Phase A+B 已落地**，4 个用例） | 4 | 会话角色与委托身份：Owner 分享 Viewer/Participant/Editor；非成员访问会话/成员/Run/文件/会话 SSE 一律 404、角色不足 403；成员目录 `/api/v1/member-directory` 仅回 id/displayName；Participant 发 Run 记 `initiator_user_id` 且工具上下文 userId 取发起人、事件带 `senderId/senderName`、只能确认/取消本人 Run；Editor 可确认/取消任意 Run、`regenerate`（新 Run 发起人取原提问发送人）/`fork`（新会话归分叉者且不复制成员）；Owner 增改成员与移除成员（取消其未终态/排队 Run、写 `NOTICE(member-removed)`、后续 404）；绑定会话文件仅成员可下载、未绑定上传件同工作区可下载；审计 `session.member.add/update/remove`；`CHAT_MESSAGE` 只写事件不建 Run/不写 `messages`（Viewer 403、空/超长/非法提及 400）；未读聊天以 `<chat>` 块拼在本轮提问前（最多 100 条）、进执行后原子推进 `chat_heard_event_id`、下一轮不重复；模型历史 USER 消息带「姓名：」前缀且 `messages` 原文不变；`reset`/`rewind`/`fork` 的水位规则（含副本视为已读不重播）；会话 SSE 回放+实时+`session.event` 帧与 `presence.updated` 在场（连接/断开）、移除成员与删除会话断流；`GET /sessions/{id}` 带 `presence` |
+| `ProgressiveDisclosureIntegrationTest`（**rc.3 已落地**，5 个用例） | 5 | 渐进披露（ADR-0035）：`tools.progressive` 默认关闭时全量下发、无发现工具与工具目录、`context.budget` 记 `full`；开启后初始 `HarnessRequest.tools` 仅含常驻模块内置工具（`tool_search`/`tool_describe`）+ 点名技能声明工具，其余已授权工具折叠进系统提示词 `【可用工具目录】`（按 `origin` 命名空间，受 `tools.catalogMaxTokens` 限制，未授权插件不出现）；`tool_search`（关键词/命名空间索引）与 `tool_describe` 结果受 `pluginKeys` 过滤、未授权与不存在统一 `{"error":"工具不存在或未授权"}`、返回的完整 `ToolDescriptor` 在下一步进入 `ModelRequest.tools`（`ToolGateway.disclosedTools`）且 Run 终态清理、命名空间索引不登记；未 describe 直接调用已授权只读工具照常执行、未授权工具仍被 `TOOL_NOT_ALLOWED` 拒绝；`skills.progressive` 开启后未点名绑定技能只注入一行大纲、点名的技能（含 `runs.skill_key`）全文注入，`skill_read` 返回大纲+正文或按 `##` 二级标题读章节（含子节）、不在绑定范围统一 `{"error":"技能不存在或未绑定"}`；`context.budget` 含 `toolsSchemaTokens/toolsTotalAvailable/toolsPinnedCount/toolsDisclosureMode` 且写入 `llmRequestJson.contextBudget`；平台设置 `disclosure` 分组默认值/范围/类型校验与审计 `settings.update`。**未覆盖**：`skills[].tools` 声明的插件技能常驻 pin、超长目录真实截断断言 |
 
 ### 1.3 前端与 SDK 检查
 
 - `cd frontend && pnpm -r build`：`@plugento/core`、`@plugento/ui`、`@plugento/app-kit`、`@plugento/plugin-ui`、`@plugento/gateway-admin`、`apps/web`、`apps/admin`、`apps/gateway` 类型检查与构建（`apps/gateway` 产物输出到 `gateway/internal/web/dist` 并由 Go embed 打包）。
 - `cd frontend && pnpm lint`：ESLint flat config（禁止业务/共享包直接依赖 antd 系列、`@plugento/core` 不依赖 React、`react-hooks` 规则）。
-- `cd frontend && pnpm test`：Vitest + Testing Library（`@plugento/core` HTTP 客户端、`@plugento/app-kit` Auth/Capabilities Provider、`@plugento/ui` AgentIcon、管理端路由注册表、工作台会话切换/会话纪要/知识引用；jsdom 环境，RTL 每例自动 cleanup）。
+- `cd frontend && pnpm test`：Vitest + Testing Library（`@plugento/core` HTTP 客户端、`@plugento/app-kit` Auth/Capabilities Provider、`@plugento/ui` AgentIcon、管理端路由注册表、工作台会话切换/会话纪要/知识引用；jsdom 环境，RTL 每例自动 cleanup）。**rc.3 Phase A+B 已落地**：工作台 `/chat/:sessionId` 深链解析与无权空态、侧栏「共享给我的」分组与角色/所有者角标、角色裁剪（Viewer 隐藏输入区与上下文操作、Participant 隐藏上下文操作且对他人发起的 Run 不显示同意/拒绝）、Owner 分享弹窗（成员搜索/改角色/添加/移除）、Composer 发送目标切换（对成员发送不建 Run、`@Agent` 唤起 Run、按用户×会话记入 localStorage）、`@` 提及面板（成员目录搜索并随 Run 发送 `mentions`）、`CHAT_MESSAGE` 时间线与用户消息发送人标签、会话 SSE 按 id 去重合并与 `presence.updated` 在场展示。
 - `cd frontend && pnpm -r typecheck`：各应用/包 TypeScript 类型检查（含 `packages/ui`）；`pnpm format:check` 检查管理端、工作台、`packages/ui`、`app-kit`、`core` 源码与 `scripts/*.mjs`、工具链配置的 Prettier 格式（管理端 `McpGatewayPanel.tsx` 迁移自旧文件暂列 `.prettierignore`）。
 - `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏/合计 ≤950 KB、单 chunk ≤420 KB；工作台：首屏 ≤480 KB、单 chunk ≤480 KB、含懒加载合计 ≤1600 KB），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
@@ -62,7 +66,7 @@
 
 ### 1.4 手工/浏览器自测（部署后）
 
-- 工作台：登录、切换 Agent、新建会话、发送消息、SSE 流式、工具确认卡、产物下载、会话分页。
+- 工作台：登录、切换 Agent、新建会话、发送消息、SSE 流式、工具确认卡、产物下载、会话分页。（rc.3）`/chat/:sessionId` 刷新/直达/后退、复制分享链接给第二成员打开、Viewer 只读裁剪、两人同时在线看到在场与聊天消息、`@Agent` 排队带发送人、Agent 回答参考未读聊天摘要、确认卡按发起人/角色判定、移除成员后其页面立即断流且后续请求 404、刷新后水位不重播旧聊天；管理端「系统设置」开启 `tools.progressive`/`skills.progressive` 后以多工具 Agent 验证首轮工具列表收敛、`tool_search`/`tool_describe` 展开并在 Trace `context.budget` 看到 `toolsSchemaTokens` 与 `toolsDisclosureMode`。
 - 管理端：9 个页面、分页（10/20/50/跳页）、Agent 模板/图标上传、技能模板、槽位切换（仅多实现槽位可切换，单实现只读）、插件管理页仅展示工具插件卡片 + 上传 zip 安装、配置、日志、版本回滚，运行详情三 Tabs、审计详情与互链。
 - 对外 OTLP：`POST /v1/traces`（JSON/Protobuf）正确/错误 key、采样行为；gRPC 4317 端口监听与鉴权（公网可达性取决于防火墙放行）。
 - 外部运行底座（模块开启时）：管理端「运行底座」查看/编辑内置底座；「Agent 市场」新建 Agent 选择运行底座（Claude Code / Codex / Pi）；工作台选择该 Agent → 新建会话 → 流式文本与工具卡片；运行记录/审计可见。
@@ -135,14 +139,14 @@ cd backend && mvn -B -DskipTests package
 3. **打包**：`mvn -B -DskipTests package` 确认成功且 jar 大小合理（避免锁文件/半成品包）；前端 `pnpm -r build` 产出 `apps/web/dist`、`apps/admin/dist` 与内嵌到 Go 的 `gateway/internal/web/dist`；如部署网关，再交叉编译 Linux `plugento-gateway` 二进制。
 4. **部署**：仅部署到运维指定的当前服务器（quick-server；旧服务器已停用不再同步）。上传 jar 与前端 dist → 替换产物 → 重启 `plugento.service` → 查看服务状态与健康检查；网关为可选服务（独立 systemd unit + 数据目录 + 600 权限 `EnvironmentFile`），重启/升级时替换二进制并检查 `/healthz`。
 5. **生产配置**：服务器 `EnvironmentFile`（600）配置业务库、`PLUGENTO_SECRET_KEY`、`PLUGENTO_AUTH_COOKIE_SECURE`/会话 TTL（HTTPS 后设 `cookie-secure=true`）、模型 Key、Trace 相关变量；网关注入 `PLUGENTO_GATEWAY_SECRET_KEY`、`PLUGENTO_GATEWAY_ADMIN_TOKEN`、`PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY=true`；Plugento 后端注入 `PLUGENTO_GATEWAY_ENABLED=true`、`PLUGENTO_GATEWAY_URL=http://127.0.0.1:9000` 与相同值的 `PLUGENTO_GATEWAY_ADMIN_TOKEN`；Redis 使用独立 DB 编号避免与同机其他业务冲突；OTLP API Key 单独文件保管。
-6. **反向代理**：nginx 同源提供 `/`（web）、`/admin/`（admin）、`/api/`、`/v1/traces`、`/actuator/health`；`/v1/traces` 需单独 location 反代到后端；生产启用 HTTPS 监听并设置 `PLUGENTO_AUTH_COOKIE_SECURE=true`（HTTP 端口 308 跳转 HTTPS，`/api/` 传 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端配置 `server.forward-headers-strategy=framework`）；证书可用 `acme.sh` 通过 DNS-01 向 Let's Encrypt 签发（免费动态域名即可，域名/Token/证书仅存服务器不入库），`--install-cert` 带 nginx reload 并配置定时 `--cron` 续期；网关单独一个 nginx 端口只反代 `/v1/` 与 `/healthz` 到网关回环地址（其余路径 404；关闭 `proxy_buffering`、`proxy_read_timeout` ≥ 600s 以支持 SSE/长流），管理页经 Plugento 管理端 `/api/` 代理访问。
+6. **反向代理**：nginx 同源提供 `/`（web，rc.3 起需把 `/chat/*` 回退到 `apps/web/index.html`，如 `location / { try_files $uri $uri/ /index.html; }` 或单独 `location /chat/ { try_files $uri /index.html; }`）、`/admin/`（admin，`/admin/*` 回退 `admin/index.html`）、`/api/`（SSE 需关闭 `proxy_buffering`、延长 `proxy_read_timeout` 以支持 Run SSE 与会话级 SSE）、`/v1/traces`、`/actuator/health`；`/v1/traces` 需单独 location 反代到后端；生产启用 HTTPS 监听并设置 `PLUGENTO_AUTH_COOKIE_SECURE=true`（HTTP 端口 308 跳转 HTTPS，`/api/` 传 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端配置 `server.forward-headers-strategy=framework`）；证书可用 `acme.sh` 通过 DNS-01 向 Let's Encrypt 签发（免费动态域名即可，域名/Token/证书仅存服务器不入库），`--install-cert` 带 nginx reload 并配置定时 `--cron` 续期；网关单独一个 nginx 端口只反代 `/v1/` 与 `/healthz` 到网关回环地址（其余路径 404；关闭 `proxy_buffering`、`proxy_read_timeout` ≥ 600s 以支持 SSE/长流），管理页经 Plugento 管理端 `/api/` 代理访问。
 7. **部署后验证**：健康检查、工作台/管理端冒烟、关键 API、OTLP smoke（正确/错误 key、采样）、日志无异常；gRPC 端口需云安全组/防火墙放行才可从公网直连。
 8. **提交与推送**：代码 + `spec/` 更新 + `.agent/` 必要记录一起提交；提交信息说明变更；按需 `git push`（需用户授权）。
 9. **回滚**：保留上一版 jar 与前端产物；数据库迁移只增不回滚，回滚应用前确认旧版本兼容新表结构。
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前 `0.0.1-rc.2`）。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前开发 `0.0.1-rc.3`，已发布最新 Release `0.0.1-rc.2`）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 
@@ -162,6 +166,7 @@ cd backend && mvn -B -DskipTests package
 - 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→创建会话→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke，`playwright.config.ts` + README）；仍以构建检查 + 部署后浏览器自测为主。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
+- rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。
 
 ## 8. 固定架构检查（防 AI 生成代码跑偏）
 

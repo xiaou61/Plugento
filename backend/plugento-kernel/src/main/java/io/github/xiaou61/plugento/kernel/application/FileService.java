@@ -30,13 +30,16 @@ public class FileService implements FileApi {
 
     private final SlotRegistry slotRegistry;
     private final FileMapper fileMapper;
+    private final SessionAccess sessionAccess;
     private final Path artifactsRoot;
 
     public FileService(SlotRegistry slotRegistry,
             FileMapper fileMapper,
+            SessionAccess sessionAccess,
             @Value("${plugento.files.artifacts-dir:data/artifacts}") String artifactsDir) {
         this.slotRegistry = slotRegistry;
         this.fileMapper = fileMapper;
+        this.sessionAccess = sessionAccess;
         this.artifactsRoot = Path.of(artifactsDir).toAbsolutePath().normalize();
     }
 
@@ -74,9 +77,13 @@ public class FileService implements FileApi {
     }
 
     @Override
-    public StoredFile download(long workspaceId, long fileId) {
+    public StoredFile download(long workspaceId, long userId, long fileId) {
         FileRow row = fileMapper.findByIdAndWorkspace(fileId, workspaceId)
                 .orElseThrow(() -> new NotFoundException("文件不存在"));
+        // 绑定会话的文件要求请求者是会话成员（非成员 404 不泄露）；未绑定会话的上传件保持同工作区可下载
+        if (row.sessionId != null && !sessionAccess.isMember(workspaceId, userId, row.sessionId)) {
+            throw new NotFoundException("文件不存在");
+        }
         try {
             byte[] content;
             if ("ARTIFACT".equals(row.kind)) {

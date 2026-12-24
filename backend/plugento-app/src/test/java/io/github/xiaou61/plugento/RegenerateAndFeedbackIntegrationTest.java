@@ -106,14 +106,15 @@ class RegenerateAndFeedbackIntegrationTest {
             for (JsonNode message : after.path("messages")) {
                 messageContents.add(message.path("content").asText());
             }
-            assertThat(messageContents).containsExactly("第一问", "回答：第一问");
+            // rc.3 Phase B：单人会话的用户消息在模型输入中同样带「发送人姓名：」前缀（ADR-0034）
+            assertThat(messageContents).containsExactly("第一问", "回答：管理员：第一问");
             assertThat(after.path("events").get(0).path("runId").asLong()).isEqualTo(firstRunId);
             assertThat(after.path("events").get(1).path("runId").asLong()).isEqualTo(newRunId);
             // 重新生成清理旧回答后，旧 Run 的反馈一并清除，管理端统计不残留
             assertThat(after.path("feedbackByRun").size()).isZero();
             assertThat(JSON.readTree(get("/api/v1/admin/runs/feedback-summary", access).body()).path("up").asLong())
                     .isEqualTo(baseUp);
-            assertThat(lastUserContent(captured.get(captured.size() - 1))).isEqualTo("第一问");
+            assertThat(lastUserContent(captured.get(captured.size() - 1))).isEqualTo("管理员：第一问");
         } finally {
             delete("/api/v1/sessions/" + sessionId, access);
         }

@@ -1,5 +1,5 @@
-import type { Agent } from '@plugento/core';
-import { AgentIcon, Badge, Button, Popconfirm, Segmented, Space, Typography } from '@plugento/ui';
+import type { Agent, SessionPresence, SessionRole } from '@plugento/core';
+import { AgentIcon, Badge, Button, Popconfirm, Segmented, Space, Tooltip, Typography } from '@plugento/ui';
 import type { WorkMode } from '../../shared/workMode';
 
 export function ChatHeader({
@@ -9,6 +9,9 @@ export function ChatHeader({
   skillName,
   knowledgeEnabled,
   currentSessionId,
+  role,
+  memberCount,
+  presence,
   summaryRefreshing,
   busy,
   contextBusy,
@@ -19,6 +22,7 @@ export function ChatHeader({
   onResetContext,
   onCompactContext,
   onForkSession,
+  onShare,
 }: {
   sessionTitle?: string;
   currentAgent?: Agent;
@@ -26,6 +30,9 @@ export function ChatHeader({
   skillName: (key: string) => string;
   knowledgeEnabled: boolean;
   currentSessionId: number | null;
+  role: SessionRole;
+  memberCount: number;
+  presence: SessionPresence;
   summaryRefreshing: boolean;
   busy: boolean;
   contextBusy: boolean;
@@ -36,8 +43,12 @@ export function ChatHeader({
   onResetContext: () => void;
   onCompactContext: () => void;
   onForkSession: () => void;
+  onShare: () => void;
 }) {
   const contextDisabled = busy || contextBusy;
+  // 角色裁剪（ADR-0034）：上下文生命周期操作 Editor+；刷新纪要 Participant+；分享仅 Owner
+  const canEdit = role === 'OWNER' || role === 'EDITOR';
+  const canParticipate = role !== 'VIEWER';
   return (
     <>
       <div>
@@ -65,7 +76,7 @@ export function ChatHeader({
         </div>
       </div>
       <Space size={8}>
-        {currentSessionId && (
+        {currentSessionId && canEdit && (
           <>
             <Popconfirm
               title="确认清空当前上下文？历史记录会保留"
@@ -90,12 +101,29 @@ export function ChatHeader({
             </Button>
           </>
         )}
+        {currentSessionId && (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            成员 {memberCount}
+          </Typography.Text>
+        )}
+        {currentSessionId && presence.count > 0 && (
+          <Tooltip title={presence.names.join('、')}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {`在线 ${presence.count}`}
+            </Typography.Text>
+          </Tooltip>
+        )}
+        {currentSessionId && role === 'OWNER' && (
+          <Button size="small" type="text" onClick={onShare}>
+            分享
+          </Button>
+        )}
         {knowledgeEnabled && (
           <>
             <Button size="small" type="text" onClick={onOpenMemory}>
               记忆
             </Button>
-            {currentSessionId && (
+            {currentSessionId && canParticipate && (
               <Button size="small" type="text" loading={summaryRefreshing} onClick={onRefreshSummary}>
                 刷新纪要
               </Button>

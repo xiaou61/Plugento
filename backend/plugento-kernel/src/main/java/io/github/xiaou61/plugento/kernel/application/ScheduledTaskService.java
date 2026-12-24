@@ -3,11 +3,11 @@ package io.github.xiaou61.plugento.kernel.application;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.kernel.api.admin.ScheduledTaskApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
-import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import java.time.Instant;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -25,13 +25,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class ScheduledTaskService implements ScheduledTaskApi {
 
     private final ScheduledTaskMapper taskMapper;
-    private final SessionMapper sessionMapper;
+    private final SessionAccess sessionAccess;
     private final long pollIntervalMs;
 
-    public ScheduledTaskService(ScheduledTaskMapper taskMapper, SessionMapper sessionMapper,
+    public ScheduledTaskService(ScheduledTaskMapper taskMapper, SessionAccess sessionAccess,
             @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
-        this.sessionMapper = sessionMapper;
+        this.sessionAccess = sessionAccess;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -54,9 +54,7 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         if (sessionId == null) {
             throw new IllegalArgumentException("sessionId 不能为空");
         }
-        if (sessionMapper.findOwned(sessionId, workspaceId, userId).isEmpty()) {
-            throw new NotFoundException("会话不存在：" + sessionId);
-        }
+        sessionAccess.require(workspaceId, userId, sessionId, SessionRole.PARTICIPANT);
         Instant now = Instant.now();
         ScheduledTaskRow row = new ScheduledTaskRow();
         row.workspaceId = workspaceId;
@@ -96,9 +94,7 @@ public class ScheduledTaskService implements ScheduledTaskApi {
             row.cronExpression = requireCron(input.cronExpression());
         }
         if (input.sessionId() != null) {
-            if (sessionMapper.findOwned(input.sessionId(), workspaceId, row.createdBy).isEmpty()) {
-                throw new NotFoundException("会话不存在：" + input.sessionId());
-            }
+            sessionAccess.require(workspaceId, row.createdBy, input.sessionId(), SessionRole.PARTICIPANT);
             row.sessionId = input.sessionId();
         }
         if (input.enabled() != null) {

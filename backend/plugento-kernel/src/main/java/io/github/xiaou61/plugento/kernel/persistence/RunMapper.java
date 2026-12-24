@@ -14,16 +14,17 @@ import org.apache.ibatis.annotations.Update;
 public interface RunMapper {
 
     String COLUMNS = "id, session_id, agent_profile_id, agent_kind, external_runtime_id, harness_extension_id, "
-            + "status, skill_key, error_code, error_message, prompt_tokens, completion_tokens, started_at, finished_at";
+            + "status, skill_key, initiator_user_id, error_code, error_message, prompt_tokens, completion_tokens, "
+            + "started_at, finished_at";
     String OPEN = "('QUEUED','PENDING','RUNNING','WAITING_CONFIRMATION')";
     String RUNNING = "('PENDING','RUNNING','WAITING_CONFIRMATION')";
 
     @Insert("""
             INSERT INTO runs (session_id, agent_profile_id, agent_kind, external_runtime_id,
-                              harness_extension_id, status, skill_key,
+                              harness_extension_id, status, skill_key, initiator_user_id,
                               prompt_tokens, completion_tokens, started_at)
             VALUES (#{sessionId}, #{agentProfileId}, #{agentKind}, #{externalRuntimeId},
-                    #{harnessExtensionId}, #{status}, #{skillKey},
+                    #{harnessExtensionId}, #{status}, #{skillKey}, #{initiatorUserId},
                     #{promptTokens}, #{completionTokens}, #{startedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -34,7 +35,7 @@ public interface RunMapper {
 
     @Select("""
             SELECT r.id, r.session_id, r.agent_profile_id, r.agent_kind, r.external_runtime_id, r.harness_extension_id, r.status, r.skill_key,
-                   r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,
+                   r.initiator_user_id, r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,
                    r.started_at, r.finished_at,
                    (SELECT f.rating FROM run_feedback f WHERE f.run_id = r.id ORDER BY f.updated_at DESC LIMIT 1) AS feedback
             FROM runs r JOIN sessions s ON s.id = r.session_id
@@ -98,7 +99,7 @@ public interface RunMapper {
     @Select("""
             <script>
             SELECT r.id, r.session_id, r.agent_profile_id, r.agent_kind, r.external_runtime_id, r.harness_extension_id, r.status, r.skill_key,
-                   r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,
+                   r.initiator_user_id, r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,
                    r.started_at, r.finished_at,
                    (SELECT f.rating FROM run_feedback f WHERE f.run_id = r.id ORDER BY f.updated_at DESC LIMIT 1) AS feedback
             FROM runs r JOIN sessions s ON s.id = r.session_id

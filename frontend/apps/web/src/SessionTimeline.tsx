@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState } from 'react';
 import type { SessionEvent } from '@plugento/core';
 import {
   Alert,
+  Avatar,
   Bubble,
   Button,
   Card,
@@ -46,7 +47,15 @@ function CopyMessageButton({ text }: { text: string }) {
 }
 
 export type TimelineItem =
-  | { kind: 'user'; key: string; eventId?: number; content: string }
+  | { kind: 'user'; key: string; eventId?: number; content: string; senderName?: string }
+  | {
+      kind: 'chat';
+      key: string;
+      eventId?: number;
+      senderId?: number | null;
+      senderName: string;
+      content: string;
+    }
   | {
       kind: 'assistant';
       key: string;
@@ -72,6 +81,7 @@ export type TimelineItem =
   | { kind: 'boundary'; key: string; eventId?: number; reason: string; summary?: string };
 
 type UserItem = Extract<TimelineItem, { kind: 'user' }>;
+type ChatItem = Extract<TimelineItem, { kind: 'chat' }>;
 type AssistantItem = Extract<TimelineItem, { kind: 'assistant' }>;
 type ThoughtItem = Extract<TimelineItem, { kind: 'thought' }>;
 type PlanItem = Extract<TimelineItem, { kind: 'plan' }>;
@@ -117,6 +127,17 @@ export function buildTimeline(events: SessionEvent[]): TimelineItem[] {
           kind: 'user',
           key: `event-${event.id}`,
           eventId: event.id,
+          content: String(payload.content ?? ''),
+          senderName: typeof payload.senderName === 'string' ? payload.senderName : undefined,
+        });
+        break;
+      case 'CHAT_MESSAGE':
+        items.push({
+          kind: 'chat',
+          key: `event-${event.id}`,
+          eventId: event.id,
+          senderId: typeof payload.senderId === 'number' ? payload.senderId : null,
+          senderName: typeof payload.senderName === 'string' && payload.senderName ? payload.senderName : '成员',
           content: String(payload.content ?? ''),
         });
         break;
@@ -235,6 +256,7 @@ const UserRow = memo(function UserRow({
   const showRegenerate = Boolean(isUnansweredLastUser) && common.canRegenerate;
   return (
     <div className="plugento-msg-item">
+      {item.senderName && <div className="plugento-msg-sender">{item.senderName}</div>}
       <Bubble placement="end" content={item.content} variant="filled" shape="corner" />
       {(showRewind || showRegenerate) && (
         <div className="plugento-msg-actions">
@@ -261,6 +283,36 @@ const UserRow = memo(function UserRow({
           )}
         </div>
       )}
+    </div>
+  );
+});
+
+const MENTION_PATTERN = /(@[^\s@，。,.!?！？:：;；]+)/g;
+
+function renderMentionText(text: string) {
+  return text.split(MENTION_PATTERN).map((part, index) =>
+    part.startsWith('@') && part.length > 1 ? (
+      <span key={index} className="plugento-mention">
+        {part}
+      </span>
+    ) : (
+      <span key={index}>{part}</span>
+    ),
+  );
+}
+
+const ChatRow = memo(function ChatRow({ item, currentUserId }: { item: ChatItem; currentUserId?: number | null }) {
+  const mine = currentUserId != null && item.senderId === currentUserId;
+  return (
+    <div className={`plugento-chat-row${mine ? ' is-mine' : ''}`}>
+      <div className="plugento-chat-meta">
+        <Avatar size={20}>{item.senderName.slice(0, 1)}</Avatar>
+        <Typography.Text strong style={{ fontSize: 12 }}>
+          {item.senderName}
+        </Typography.Text>
+        <Tag className="plugento-chat-badge">聊天</Tag>
+      </div>
+      <div className="plugento-chat-bubble">{renderMentionText(item.content)}</div>
     </div>
   );
 });
@@ -477,6 +529,7 @@ export type TimelineViewProps = {
   onFeedback?: (runId: number, rating: 'UP' | 'DOWN' | null) => void;
   onRegenerate?: () => void;
   workMode?: WorkMode;
+  currentUserId?: number | null;
 };
 
 export function TimelineView({
@@ -490,6 +543,7 @@ export function TimelineView({
   onFeedback,
   onRegenerate,
   workMode = 'office',
+  currentUserId,
 }: TimelineViewProps) {
   // 回调经 ref 读取最新值，行组件的 props 才能保持稳定（长会话流式时历史行不重渲染）
   const liveHandlers = useRef({ onRewind, onFork, onOpenCitation, onFeedback, onRegenerate });
@@ -556,6 +610,9 @@ export function TimelineView({
                 isUnansweredLastUser={unansweredLastUser && item.key === lastUserKey}
               />
             );
+            break;
+          case 'chat':
+            row = <ChatRow item={item} currentUserId={currentUserId} />;
             break;
           case 'assistant': {
             const citations = item.runId != null && citationsByRun ? citationsByRun[item.runId] : undefined;
