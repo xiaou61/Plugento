@@ -5,7 +5,15 @@ import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { ListPanel } from '../../shared/ui';
 import { settingsApi } from './api';
-import { draftFromSettings, type SettingGroupView, type SettingsView } from './types';
+import {
+  draftFromSettings,
+  formatSettingDefault,
+  isGroupDirty,
+  type SettingGroupView,
+  type SettingsView,
+} from './types';
+
+type SavingState = { groupKey: string; action: 'save' | 'reset' } | null;
 
 export default function SettingsPage() {
   const { message } = AntApp.useApp();
@@ -13,7 +21,7 @@ export default function SettingsPage() {
   const refreshToken = useAdminRefreshToken();
   const [settingsView, setSettingsView] = useState<SettingsView | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<Record<string, boolean | number>>({});
-  const [settingsSavingKey, setSettingsSavingKey] = useState<string | null>(null);
+  const [saving, setSaving] = useState<SavingState>(null);
 
   useEffect(() => {
     let active = true;
@@ -33,7 +41,7 @@ export default function SettingsPage() {
   }, [refreshToken, message]);
 
   async function saveSettingsGroup(group: SettingGroupView) {
-    setSettingsSavingKey(group.key);
+    setSaving({ groupKey: group.key, action: 'save' });
     try {
       const values: Record<string, boolean | number> = {};
       group.items.forEach((item) => {
@@ -47,12 +55,12 @@ export default function SettingsPage() {
     } catch (e) {
       message.error(errorText(e, '保存系统设置失败'));
     } finally {
-      setSettingsSavingKey(null);
+      setSaving(null);
     }
   }
 
   async function resetSettingsGroup(group: SettingGroupView) {
-    setSettingsSavingKey(group.key);
+    setSaving({ groupKey: group.key, action: 'reset' });
     try {
       const view = await settingsApi.reset(group.items.map((item) => item.key));
       setSettingsView(view);
@@ -62,7 +70,7 @@ export default function SettingsPage() {
     } catch (e) {
       message.error(errorText(e, '恢复默认失败'));
     } finally {
-      setSettingsSavingKey(null);
+      setSaving(null);
     }
   }
 
@@ -70,90 +78,94 @@ export default function SettingsPage() {
     <Flex vertical gap={16}>
       {!settingsView && (
         <ListPanel title="平台设置" hint="加载中…">
-          <div style={{ padding: 24 }}>
+          <Flex align="center" justify="center" style={{ padding: 32 }}>
             <Spin />
-          </div>
-        </ListPanel>
-      )}
-      {settingsView?.groups.map((group) => (
-        <ListPanel
-          key={group.key}
-          title={group.title}
-          hint={group.description}
-          extra={
-            <Space>
-              <Button loading={settingsSavingKey === group.key} onClick={() => void resetSettingsGroup(group)}>
-                恢复默认
-              </Button>
-              <Button
-                type="primary"
-                loading={settingsSavingKey === group.key}
-                onClick={() => void saveSettingsGroup(group)}
-              >
-                保存本组
-              </Button>
-            </Space>
-          }
-        >
-          <Flex vertical>
-            {group.items.map((item) => (
-              <div
-                key={item.key}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 24,
-                  padding: '14px 0',
-                  borderBottom: '1px solid #f0f0f0',
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <Space size={8} wrap>
-                    <Typography.Text strong>{item.label}</Typography.Text>
-                    <Tag color={item.overridden ? 'blue' : 'default'}>{item.overridden ? '管理端覆盖' : '默认值'}</Tag>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      默认 {String(item.defaultValue)}
-                    </Typography.Text>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }} code>
-                      {item.key}
-                    </Typography.Text>
-                  </Space>
-                  <div>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {item.description}
-                    </Typography.Text>
-                  </div>
-                </div>
-                <div style={{ flexShrink: 0 }}>
-                  {item.type === 'bool' ? (
-                    <Switch
-                      checked={Boolean(settingsDraft[item.key])}
-                      onChange={(checked) => setSettingsDraft((prev) => ({ ...prev, [item.key]: checked }))}
-                    />
-                  ) : (
-                    <InputNumber
-                      min={item.min ?? undefined}
-                      max={item.max ?? undefined}
-                      value={
-                        typeof settingsDraft[item.key] === 'number'
-                          ? (settingsDraft[item.key] as number)
-                          : Number(settingsDraft[item.key])
-                      }
-                      onChange={(value) => {
-                        if (typeof value === 'number') {
-                          setSettingsDraft((prev) => ({ ...prev, [item.key]: value }));
-                        }
-                      }}
-                      style={{ width: 140 }}
-                    />
-                  )}
-                </div>
-              </div>
-            ))}
           </Flex>
         </ListPanel>
-      ))}
+      )}
+      {settingsView?.groups.map((group) => {
+        const busy = saving?.groupKey === group.key;
+        const dirty = isGroupDirty(group, settingsDraft);
+        const hasOverride = group.items.some((item) => item.overridden);
+        return (
+          <ListPanel
+            key={group.key}
+            title={group.title}
+            hint={group.description}
+            extra={
+              <Space size={8}>
+                {dirty && <Tag color="orange">有未保存修改</Tag>}
+                <Button
+                  loading={busy && saving?.action === 'reset'}
+                  disabled={busy || !hasOverride}
+                  onClick={() => void resetSettingsGroup(group)}
+                >
+                  恢复默认
+                </Button>
+                <Button
+                  type="primary"
+                  loading={busy && saving?.action === 'save'}
+                  disabled={busy || !dirty}
+                  onClick={() => void saveSettingsGroup(group)}
+                >
+                  保存本组
+                </Button>
+              </Space>
+            }
+          >
+            <div className="plugento-settings-list">
+              {group.items.map((item, index) => (
+                <div
+                  key={item.key}
+                  className={`plugento-settings-row${index === group.items.length - 1 ? ' is-last' : ''}`}
+                >
+                  <div className="plugento-settings-main">
+                    <div className="plugento-settings-titleline">
+                      <span className="plugento-settings-label">{item.label}</span>
+                      <Tag color={item.overridden ? 'blue' : 'default'}>
+                        {item.overridden ? '管理端覆盖' : '默认值'}
+                      </Tag>
+                      {item.overridden && (
+                        <span className="plugento-settings-default">
+                          默认 {formatSettingDefault(item.defaultValue)}
+                        </span>
+                      )}
+                      <Typography.Text code className="plugento-settings-key">
+                        {item.key}
+                      </Typography.Text>
+                    </div>
+                    <div className="plugento-settings-desc">{item.description}</div>
+                  </div>
+                  <div className="plugento-settings-control">
+                    {item.type === 'bool' ? (
+                      <Switch
+                        checked={Boolean(settingsDraft[item.key])}
+                        onChange={(checked) => setSettingsDraft((prev) => ({ ...prev, [item.key]: checked }))}
+                      />
+                    ) : (
+                      <InputNumber
+                        min={item.min ?? undefined}
+                        max={item.max ?? undefined}
+                        value={
+                          typeof settingsDraft[item.key] === 'number'
+                            ? (settingsDraft[item.key] as number)
+                            : Number(settingsDraft[item.key])
+                        }
+                        onChange={(value) => {
+                          if (typeof value === 'number') {
+                            setSettingsDraft((prev) => ({ ...prev, [item.key]: value }));
+                          }
+                        }}
+                        style={{ width: '100%' }}
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </ListPanel>
+        );
+      })}
     </Flex>
   );
 }

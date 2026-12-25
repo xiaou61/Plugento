@@ -28,3 +28,11 @@ export function draftFromSettings(view: SettingsView | null): Record<string, boo
   );
   return out;
 }
+
+export function formatSettingDefault(value: boolean | number): string {
+  return typeof value === 'boolean' ? (value ? '开启' : '关闭') : String(value);
+}
+
+export function isGroupDirty(group: SettingGroupView, draft: Record<string, boolean | number>): boolean {
+  return group.items.some((item) => (item.key in draft ? draft[item.key] : item.value) !== item.value);
+}
