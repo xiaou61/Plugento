@@ -118,6 +118,16 @@ class Rc3ExtrasIntegrationTest {
             assertThat(postJson("/api/v1/notifications/" + mention.path("id").asLong() + "/read", Map.of(), m1.token)
                     .statusCode()).isEqualTo(404);
 
+            // BUG-01 回归：@ 非会话成员 / 不存在的用户 id 不产生通知（非成员访问会话仍 404）
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/chat-messages",
+                    Map.of("content", "@" + m3.displayName + " 越权通知",
+                            "mentions", List.of(Map.of("type", "user", "id", m3.id, "label", m3.displayName),
+                                    Map.of("type", "user", "id", 987654321, "label", "ghost"))),
+                    m1.token).statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(get("/api/v1/notifications?page=1&size=10", m3.token).body())
+                    .path("total").asLong()).isZero();
+            assertThat(get("/api/v1/sessions/" + sessionId, m3.token).statusCode()).isEqualTo(404);
+
             // 分享给新成员：被分享人收到 session.shared 通知
             assertThat(postJson("/api/v1/sessions/" + sessionId + "/members",
                     Map.of("userId", m3.id, "role", "VIEWER"), admin).statusCode()).isEqualTo(200);
@@ -385,6 +395,19 @@ class Rc3ExtrasIntegrationTest {
                     "/api/v1/admin/knowledge-bases/" + kbKey + "/sources/" + sourceId + "/sync", Map.of(), admin);
             assertThat(sync.statusCode()).as(sync.body()).isEqualTo(200);
             assertThat(JSON.readTree(sync.body()).path("synced").asInt()).isEqualTo(1);
+            // BUG-02 回归：重复同步内容未变时幂等，同名文档保持 1 份
+            HttpResponse<String> syncAgain = postJson(
+                    "/api/v1/admin/knowledge-bases/" + kbKey + "/sources/" + sourceId + "/sync", Map.of(), admin);
+            assertThat(syncAgain.statusCode()).as(syncAgain.body()).isEqualTo(200);
+            assertThat(JSON.readTree(syncAgain.body()).path("synced").asInt()).isEqualTo(1);
+            int sourceDocCount = 0;
+            for (JsonNode doc : JSON.readTree(get("/api/v1/admin/knowledge-bases/" + kbKey
+                    + "/documents?page=1&size=50", admin).body()).path("items")) {
+                if ("源文档一.md".equals(doc.path("name").asText())) {
+                    sourceDocCount++;
+                }
+            }
+            assertThat(sourceDocCount).as("重复同步后同名文档数量").isEqualTo(1);
             // 同步得到的文档可被检索
             awaitSearchHit(admin, kbKey, "蓝鲸口径", "源文档一");
             assertThat(get("/api/v1/admin/knowledge-bases/" + kbKey + "/sources", admin).statusCode()).isEqualTo(200);

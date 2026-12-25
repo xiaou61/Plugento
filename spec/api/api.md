@@ -58,7 +58,7 @@
 | GET | `/api/v1/files/{fileId}/content` | 登录（按文件所属会话鉴权） | 下载文件内容：文件 `session_id` 非空时要求当前用户为该会话成员（任意角色，非成员 404 `文件不存在`，跨工作区成员同样放行）；`session_id` 为空（未绑定会话上传件）时保持同工作区可下载。审计不新增 |
 | PATCH | `/api/v1/sessions/{sessionId}/chat-messages/{eventId}` | 发送人本人（Participant+） | `{content}` 编辑自己的聊天消息：仅原地更新 `CHAT_MESSAGE` 事件 payload（`editedAt`/`content`），已撤回或非本人 400/403，非法/空内容 400；返回更新后的 `SessionEventView` 并经会话 SSE 广播更新；不写审计 |
 | DELETE | `/api/v1/sessions/{sessionId}/chat-messages/{eventId}` | 发送人本人或 Editor+ | 撤回聊天消息：payload 写 `recalled:true`、`recalledBy`、`recalledAt`，`content` 置「已撤回消息」；已撤回重复撤回幂等/400；返回更新后的 `SessionEventView` 并广播；不写审计 |
-| POST | `/api/v1/sessions/{sessionId}/share-links` | 会话角色：Owner | `{expiresInHours?}`（1~8760，默认 24）→ `CreateShareLinkResult{link:{id,tokenPrefix,expiresAt,createdAt}, token, path:"/share/{token}"}`；token 32 随机字节 Base64url 明文只返回一次、库内只存 SHA-256；审计 `session.share-link.create` |
+| POST | `/api/v1/sessions/{sessionId}/share-links` | 会话角色：Owner | `{expiresInHours?}`（1~8760 小时；不传/留空表示永久有效，`expiresAt=null`）→ `CreateShareLinkResult{link:{id,tokenPrefix,expiresAt,createdAt}, token, path:"/share/{token}"}`；token 32 随机字节 Base64url 明文只返回一次、库内只存 SHA-256；审计 `session.share-link.create` |
 | GET | `/api/v1/sessions/{sessionId}/share-links` | 会话角色：Owner | 返回 `SessionShareLinkView[]`（仅前缀与到期时间） |
 | DELETE | `/api/v1/sessions/{sessionId}/share-links/{linkId}` | 会话角色：Owner | 204；撤销链接；审计 `session.share-link.revoke` |
 | GET | `/api/v1/public/shares/{token}` | 公开（免登录） | 只读会话视图 `PublicSharedSession{title,createdAt,updatedAt,messages[],events[]}`（不含成员/归属/内部配置）；无效/撤销/过期统一 404 |

@@ -142,6 +142,9 @@ export default function KnowledgePage() {
             onClick={() => {
               setKnowledgeBaseKey(record.key);
               setKnowledgeSearchHits([]);
+              setEvalResult(null);
+              setSourceName('');
+              setSourceConfig('');
             }}
           >
             管理文档

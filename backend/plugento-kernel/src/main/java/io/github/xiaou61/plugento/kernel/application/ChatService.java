@@ -2376,6 +2376,10 @@ public class ChatService implements ChatApi {
             if (target <= 0L || target == actorUserId || !notified.add(target)) {
                 continue;
             }
+            // 仅通知会话成员（Owner 或 session_members），防止向非成员/不存在的用户注入通知（BUG-01）
+            if (!sessionAccess.isMember(0L, target, sessionId)) {
+                continue;
+            }
             String title = (senderName == null || senderName.isBlank() ? "有成员" : senderName) + " 在会话中提到了你";
             notificationApi.notify(target, "mention", title,
                     Texts.truncate(content == null ? "" : content.trim(), 200), sessionId, eventId, actorUserId);

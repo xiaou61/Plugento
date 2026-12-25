@@ -862,8 +862,18 @@ public class KnowledgeService implements KnowledgeApi {
             int synced = 0;
             for (DocumentSourceConnector.SourceDoc doc : docs) {
                 String fileName = sanitizeFileName(doc.title()) + ".md";
-                uploadDocument(workspaceId, actorId, kbKey, fileName, "text/markdown",
-                        doc.content().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                byte[] bytes = doc.content().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                // 同名文档按内容校验去重：内容未变跳过，变更或存在重复则替换（BUG-02）
+                java.util.List<KnowledgeDocumentRow> existing = documentMapper.listByName(workspaceId, base.id, fileName);
+                if (existing.size() == 1 && Digests.sha256Hex(bytes).equals(existing.get(0).checksumSha256)
+                        && !"FAILED".equals(existing.get(0).status)) {
+                    synced++;
+                    continue;
+                }
+                for (KnowledgeDocumentRow old : existing) {
+                    deleteDocument(workspaceId, kbKey, old.id);
+                }
+                uploadDocument(workspaceId, actorId, kbKey, fileName, "text/markdown", bytes);
                 synced++;
             }
             sourceMapper.updateSyncResult(row.id, "SYNCED", null, now, synced, now);

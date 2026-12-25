@@ -48,6 +48,7 @@ export function ShareModal({
   const [links, setLinks] = useState<SessionShareLink[]>([]);
   const [expiresHours, setExpiresHours] = useState(24);
   const [createdUrl, setCreatedUrl] = useState('');
+  const [createdCopied, setCreatedCopied] = useState(false);
   const [creating, setCreating] = useState(false);
   const link = `${window.location.origin}/chat/${sessionId}`;
 
@@ -55,6 +56,7 @@ export function ShareModal({
     if (!open) return;
     let cancelled = false;
     setCreatedUrl('');
+    setCreatedCopied(false);
     sessionsApi
       .members(token, sessionId)
       .then((view) => {
@@ -132,11 +134,14 @@ export function ShareModal({
       setLinks((prev) => [result.link, ...prev]);
       const url = `${window.location.origin}${result.path}`;
       setCreatedUrl(url);
+      let copied = false;
       try {
         await navigator.clipboard.writeText(url);
+        copied = true;
       } catch {
         // 剪贴板不可用时仍展示链接供手动复制
       }
+      setCreatedCopied(copied);
     } catch (e) {
       onError(e instanceof Error ? e.message : '创建公开分享链接失败');
     } finally {
@@ -243,7 +248,7 @@ export function ShareModal({
           {createdUrl && (
             <Flex gap={8} align="center" style={{ marginTop: 6 }}>
               <Input size="small" readOnly value={createdUrl} aria-label="公开分享链接" />
-              <Tag color="green">已生成并复制</Tag>
+              <Tag color="green">{createdCopied ? '已生成并复制' : '已生成，请手动复制'}</Tag>
             </Flex>
           )}
           <Flex vertical gap={6} style={{ marginTop: 8 }}>
