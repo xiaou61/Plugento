@@ -67,6 +67,7 @@ export {
   ReloadOutlined,
   RightOutlined,
   RobotOutlined,
+  SearchOutlined,
   SettingOutlined,
   StarOutlined,
   TeamOutlined,

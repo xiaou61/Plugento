@@ -33,6 +33,10 @@ export function formatSettingDefault(value: boolean | number): string {
   return typeof value === 'boolean' ? (value ? '开启' : '关闭') : String(value);
 }
 
+export function isItemDirty(item: SettingItemView, draft: Record<string, boolean | number>): boolean {
+  return (item.key in draft ? draft[item.key] : item.value) !== item.value;
+}
+
 export function isGroupDirty(group: SettingGroupView, draft: Record<string, boolean | number>): boolean {
-  return group.items.some((item) => (item.key in draft ? draft[item.key] : item.value) !== item.value);
+  return group.items.some((item) => isItemDirty(item, draft));
 }

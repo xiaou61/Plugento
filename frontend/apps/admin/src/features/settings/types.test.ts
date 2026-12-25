@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSettingDefault, isGroupDirty, type SettingGroupView } from './types';
+import { formatSettingDefault, isGroupDirty, isItemDirty, type SettingGroupView } from './types';
 
 const group: SettingGroupView = {
   key: 'disclosure',
@@ -42,5 +42,7 @@ describe('系统设置辅助函数', () => {
     expect(isGroupDirty(group, { 'tools.progressive': false, 'tools.catalogMaxTokens': 1500 })).toBe(false);
     expect(isGroupDirty(group, { 'tools.progressive': true, 'tools.catalogMaxTokens': 1500 })).toBe(true);
     expect(isGroupDirty(group, { 'tools.progressive': false, 'tools.catalogMaxTokens': 2000 })).toBe(true);
+    expect(isItemDirty(group.items[0], { 'tools.progressive': true })).toBe(true);
+    expect(isItemDirty(group.items[1], { 'tools.progressive': true })).toBe(false);
   });
 });
