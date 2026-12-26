@@ -46,6 +46,7 @@
 | [ADR-0040](ADR-0040-knowledge-phase3.md) | 知识库 Phase 3：查询改写/Rerank、外部 VectorIndex、OCR、文档源与召回评测 | Accepted | 2026-12-24 |
 | [ADR-0041](ADR-0041-frontend-extension-points-2.md) | 前端扩展点 2.0（受控插槽注册表） | Accepted | 2026-12-24 |
 | [ADR-0042](ADR-0042-mcp-gateway-openapi-source.md) | MCP 网关 OpenAPI 源（第三类 Server 源） | Accepted | 2026-12-24 |
+| [ADR-0043](ADR-0043-intent-signal-and-clarification.md) | 意图与澄清信号层（候选方向，未定版本：可选模块 `plugento-intent` + 软澄清） | Accepted | 2026-12-25 |
 
 ## 模板
 

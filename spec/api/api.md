@@ -1,6 +1,6 @@
 # 03 · API 规格
 
-> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
+> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-25
 > 基础前缀：`/api/v1`（OTLP 例外：`POST /v1/traces` 与 gRPC 4317）
 
 ## 1. 通用约定
@@ -184,11 +184,13 @@
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
 | POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；原始请求体上限 1MB（超限/非 JSON 对象 400，在解析前按字节截断读取）；token 校验通过且 enabled 则经 `TriggerDispatchApi` 对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404；超限 429（每分钟上限优先取触发器 `rate_limit_per_minute` 覆盖，否则取平台设置 `webhook.rateLimitPerMin`，0 关闭）；成功/失败均尽力写 `webhook-trigger.fire` 审计（失败状态码按真实异常映射，审计写入失败不影响 Run） |
 
-**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`features.code-sandbox`（代码执行模块运行时开关，bool，默认 `false`）、`tools.progressive`（rc.3 工具渐进披露开关，bool，默认 `false`，仅影响 NATIVE Run）、`skills.progressive`（rc.3 技能大纲/按需读取开关，bool，默认 `false`，仅影响 NATIVE Run）、`tools.catalogMaxTokens`（rc.3 `【可用工具目录】`段 token 上限，int，200~8000，默认 1500，ADR-0035）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
+**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`features.code-sandbox`（代码执行模块运行时开关，bool，默认 `false`）、`tools.progressive`（rc.3 工具渐进披露开关，bool，默认 `false`，仅影响 NATIVE Run）、`skills.progressive`（rc.3 技能大纲/按需读取开关，bool，默认 `false`，仅影响 NATIVE Run）、`tools.catalogMaxTokens`（rc.3 `【可用工具目录】`段 token 上限，int，200~8000，默认 1500，ADR-0035）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）；候选方向（未定版本）意图与澄清 `features.intent`（意图与澄清模块运行时开关，bool，默认 `false`，ADR-0043）、`intent.clarify`（软澄清提示开关，bool，默认 `false`；关闭时为影子模式，仅记 Trace）、`intent.minConfidence`（0~100 默认 60）、`intent.maxClarifyQuestions`（1~3 默认 1）。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
 
 **知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，按当前 Agent 绑定的知识库检索并把引用写入 `run_knowledge_citations`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为**当前 Run 发起人**的个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
 
 **代码执行模块内置工具**：`features.code-sandbox` 打开时 `code-sandbox` 模块向 `ToolRegistry` 注册 `python_run{code,timeoutSeconds?}`（无需 Agent pluginKeys 授权；`BUILTIN`、非只读，默认策略下每次调用需人工确认；经 `ToolGateway` 写 Trace 与事件；单次超时默认 10s、最大 60s，输出默认截断 20000 字符）；执行环境按 `(workspaceId, runId)` 隔离复用，Run 结束/超时销毁；关闭开关或外部底座运行时不向模型暴露，无新增 REST 接口（ADR-0036）。
+
+**意图与澄清（候选方向，未定版本，ADR-0043）**：可选模块 `plugento-intent` 不新增 REST/SSE 接口与数据表；`features.intent` 开启后，NATIVE Run 在 system prompt 组装阶段由 `ContextAugmenter`（name=`intent`）识别任务意图/歧义并写 Trace `context.augmented`（属性见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md)）；`intent.clarify=true` 且 `ambiguous` 或 `confidence < intent.minConfidence` 时在 system prompt 追加澄清策略（软澄清，复用现有消息与 Run 接口；不改变确认接口与 Run 状态）；`features.intent` 关闭时能力清单不含 `intent`，无行为变化。
 
 **渐进披露内置工具（rc.3，ADR-0035，内核注册 `ModuleToolProvider`，`requiresPluginGrant=false`，对模型工具名不加 `__` 前缀）**：`tool_search{query,namespace?,limit?}`（只读，`tools.progressive=true` 时可用，按当前 Agent `pluginKeys` 与工作区启停过滤检索，返回完整 `ToolDescriptor` 并登记进本 Run 已披露集）、`tool_describe{names[]}`（只读，`tools.progressive=true` 时可用，单次 ≤10 个，未授权/不存在统一提示不可见，登记进已披露集）由 `ToolDiscoveryToolProvider` 提供；`skill_read{skillKey,section?}`（只读，`skills.progressive=true` 时可用，只能读取当前 Agent `skillKeys` ∪ 本 Run `skill_key` 内的插件/自定义技能，返回大纲或指定二级标题章节，单次 ≤12000 字符）由内置技能读取提供者提供。三者 `trustLevel=builtin` 且 `readOnly=true`，默认策略下免确认；关闭对应开关或在外部底座运行时不对模型可见/调用返回工具不可用。普通插件工具调用链（`resolve` 启停 → `pluginKeys` `TOOL_NOT_ALLOWED` → `PolicyProvider` 确认 → `ConfirmationGate`）完全不变。
 

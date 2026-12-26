@@ -34,3 +34,5 @@
 | 元仓库 | Meta-Repo / Spec Warehouse | `spec/` 目录，作为长期维护的设计/契约/决策/实现过程真源 |
 | ADR | Architecture Decision Record | `spec/adr/` 下的一次架构决策记录 |
 | 渐进披露 | Progressive Disclosure | rc.3 可选能力（默认关闭）：`tools.progressive` 让 NATIVE Run 初始只下发常驻工具 + 工具目录，按需 `tool_search`/`tool_describe` 展开 schema；`skills.progressive` 让未点名绑定技能只注入大纲、按需 `skill_read` 读章节（ADR-0035） |
+| 意图与澄清 | Intent & Clarification（`plugento-intent`） | 候选方向（未定版本，规格先行）：可选模块通过 `ContextAugmenter`（name=`intent`）为 NATIVE Run 识别任务意图与歧义并写 Trace `context.augmented`；`intent.clarify=true` 且低置信/歧义时向 system prompt 追加澄清策略（软澄清）；默认关闭，无数据表/新接口（ADR-0043） |
+| 软澄清 | Soft Clarification | 候选方向（未定版本）的澄清形态：模型在普通 assistant 回复中提出澄清问题并正常结束本轮 Run，用户回答作为下一条 user 消息创建新 Run，复用现有会话/渠道；与写操作确认（`ConfirmationGate`/`confirmation.required`）无关，不新增 Run 状态 |
