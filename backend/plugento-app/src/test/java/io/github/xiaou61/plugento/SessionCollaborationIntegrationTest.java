@@ -388,6 +388,131 @@ class SessionCollaborationIntegrationTest {
     }
 
     @Test
+    @DisplayName("所有者转移与成员主动退出：权限、角色变化、通知/审计与 SSE 帧")
+    void ownerTransferAndMemberLeave() throws Exception {
+        String admin = login("admin", "plugento-dev");
+        long adminId = JSON.readTree(get("/api/v1/auth/me", admin).body()).path("id").asLong();
+        Member m1 = createMember(admin, "转让甲");
+        Member m2 = createMember(admin, "转让乙");
+        Member outsider = createMember(admin, "转让外人");
+        long agentId = createAgent(admin, List.of());
+        long sessionId = createSession(admin, agentId);
+        try {
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/members",
+                    Map.of("userId", m1.id, "role", "EDITOR"), admin).statusCode()).isEqualTo(200);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/members",
+                    Map.of("userId", m2.id, "role", "PARTICIPANT"), admin).statusCode()).isEqualTo(200);
+
+            // 非 Owner 不能转移：成员 403，非成员 404；目标是当前所有者 400；目标非成员 404；缺 userId 400
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/owner",
+                    Map.of("userId", m2.id), m1.token).statusCode()).isEqualTo(403);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/owner",
+                    Map.of("userId", m1.id), outsider.token).statusCode()).isEqualTo(404);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/owner",
+                    Map.of("userId", adminId), admin).statusCode()).isEqualTo(400);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/owner",
+                    Map.of("userId", outsider.id), admin).statusCode()).isEqualTo(404);
+            assertThat(sendJson("/api/v1/sessions/" + sessionId + "/owner", Map.of(), admin, "POST").statusCode())
+                    .isEqualTo(400);
+
+            SseClient m2Sse = new SseClient(m2.token, sessionId, 0);
+            m2Sse.awaitFrame(frame -> frame.contains("presence.updated"), 5000);
+
+            // 转移给已有成员 m1
+            HttpResponse<String> transferred = postJson("/api/v1/sessions/" + sessionId + "/owner",
+                    Map.of("userId", m1.id), admin);
+            assertThat(transferred.statusCode()).as(transferred.body()).isEqualTo(200);
+            JsonNode view = JSON.readTree(transferred.body());
+            assertThat(view.path("owner").path("userId").asLong()).isEqualTo(m1.id);
+            assertThat(view.path("owner").path("displayName").asText()).isEqualTo(m1.displayName);
+            assertThat(view.path("myRole").asText()).isEqualTo("EDITOR");
+            boolean adminIsEditor = false;
+            for (JsonNode member : view.path("members")) {
+                assertThat(member.path("userId").asLong()).isNotEqualTo(m1.id);
+                if (member.path("userId").asLong() == adminId) {
+                    adminIsEditor = "EDITOR".equals(member.path("role").asText());
+                }
+            }
+            assertThat(adminIsEditor).isTrue();
+            assertThat(jdbcTemplate.queryForObject("SELECT user_id FROM sessions WHERE id = ?", Long.class, sessionId))
+                    .isEqualTo(m1.id);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM session_members WHERE session_id = ? AND user_id = ?", Integer.class,
+                    sessionId, m1.id)).isZero();
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT role FROM session_members WHERE session_id = ? AND user_id = ?", String.class,
+                    sessionId, adminId)).isEqualTo("EDITOR");
+
+            // 在线成员收到 session.event 帧（现有 NOTICE 事件 owner-transferred）
+            assertThat(m2Sse.awaitFrame(frame -> frame.contains("session.event") && frame.contains("owner-transferred"),
+                    5000)).contains("owner-transferred");
+            m2Sse.close();
+
+            // 新所有者收到站内通知；写审计
+            JsonNode m1Notes = JSON.readTree(get("/api/v1/notifications?page=1&size=10", m1.token).body());
+            assertThat(m1Notes.path("items").get(0).path("type").asText()).isEqualTo("session.owner");
+            assertThat(m1Notes.path("items").get(0).path("title").asText()).contains("所有者");
+            assertThat(m1Notes.path("items").get(0).path("sessionId").asLong()).isEqualTo(sessionId);
+            assertThat(JSON.readTree(get("/api/v1/admin/audit-logs?page=1&size=10&action=session.owner.transfer", admin)
+                    .body()).path("items").toString()).contains("session.owner.transfer")
+                    .contains("ownerUserId");
+
+            // 原所有者降为 Editor：仍可操作（清空上下文）但不能管理成员或删除会话
+            JsonNode adminDetail = JSON.readTree(get("/api/v1/sessions/" + sessionId, admin).body());
+            assertThat(adminDetail.path("session").path("role").asText()).isEqualTo("EDITOR");
+            assertThat(adminDetail.path("session").path("ownerUserId").asLong()).isEqualTo(m1.id);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/context/reset", Map.of(), admin).statusCode())
+                    .isEqualTo(200);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/members",
+                    Map.of("userId", outsider.id, "role", "VIEWER"), admin).statusCode()).isEqualTo(403);
+            assertThat(delete("/api/v1/sessions/" + sessionId, admin).statusCode()).isEqualTo(403);
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/owner",
+                    Map.of("userId", m2.id), admin).statusCode()).isEqualTo(403);
+
+            // 新所有者可管理成员
+            assertThat(sendJson("/api/v1/sessions/" + sessionId + "/members/" + m2.id,
+                    Map.of("role", "EDITOR"), m1.token, "PATCH").statusCode()).isEqualTo(200);
+
+            // 主动退出：Owner 拒绝（400），非成员 404
+            assertThat(delete("/api/v1/sessions/" + sessionId + "/members/me", m1.token).statusCode()).isEqualTo(400);
+            assertThat(delete("/api/v1/sessions/" + sessionId + "/members/me", outsider.token).statusCode())
+                    .isEqualTo(404);
+
+            // 成员退出：断流、立即失去访问、写审计
+            SseClient m2LeaveSse = new SseClient(m2.token, sessionId, 0);
+            m2LeaveSse.awaitFrame(frame -> frame.contains("presence.updated"), 5000);
+            assertThat(delete("/api/v1/sessions/" + sessionId + "/members/me", m2.token).statusCode()).isEqualTo(204);
+            assertThat(m2LeaveSse.awaitEnded(5000)).isTrue();
+            m2LeaveSse.close();
+            assertThat(get("/api/v1/sessions/" + sessionId, m2.token).statusCode()).isEqualTo(404);
+            assertThat(get("/api/v1/sessions/" + sessionId + "/members", m2.token).statusCode()).isEqualTo(404);
+            assertThat(get("/api/v1/sessions/" + sessionId + "/events/stream?afterId=0", m2.token).statusCode())
+                    .isEqualTo(404);
+            assertThat(JSON.readTree(get("/api/v1/admin/audit-logs?page=1&size=10&action=session.member.leave", admin)
+                    .body()).path("items").toString()).contains("session.member.leave")
+                    .contains("userId\\\":" + m2.id);
+
+            // 退出后可被再次分享加入
+            assertThat(postJson("/api/v1/sessions/" + sessionId + "/members",
+                    Map.of("userId", m2.id, "role", "VIEWER"), m1.token).statusCode()).isEqualTo(200);
+            HttpResponse<String> rejoined = get("/api/v1/sessions/" + sessionId, m2.token);
+            assertThat(rejoined.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(rejoined.body()).path("session").path("role").asText()).isEqualTo("VIEWER");
+
+            // 新所有者可删除会话
+            assertThat(delete("/api/v1/sessions/" + sessionId, m1.token).statusCode()).isEqualTo(204);
+            assertThat(get("/api/v1/sessions/" + sessionId, admin).statusCode()).isEqualTo(404);
+        } finally {
+            delete("/api/v1/sessions/" + sessionId, m1.token);
+            delete("/api/v1/sessions/" + sessionId, admin);
+            delete("/api/v1/agent-profiles/" + agentId, admin);
+            deleteMember(admin, m1.id);
+            deleteMember(admin, m2.id);
+            deleteMember(admin, outsider.id);
+        }
+    }
+
+    @Test
     @DisplayName("确认规则：只有发起人（Participant+）或 Editor+ 能答复工具确认")
     void confirmPermissionRules() throws Exception {
         String admin = login("admin", "plugento-dev");

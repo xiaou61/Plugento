@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@plugento/core', () => ({
@@ -84,9 +84,28 @@ vi.mock('@plugento/ui', async () => {
       if (name === 'Button') {
         return React.createElement(
           'button',
-          { type: 'button', onClick: props.onClick as () => void, disabled: Boolean(props.disabled) },
+          {
+            type: 'button',
+            onClick: props.onClick as () => void,
+            disabled: Boolean(props.disabled),
+            'aria-label': props['aria-label'] as string | undefined,
+            title: props.title as string | undefined,
+          },
           props.children as React.ReactNode,
           props.icon as React.ReactNode,
+        );
+      }
+      if (name === 'Popconfirm') {
+        return React.createElement(
+          'div',
+          null,
+          props.title as React.ReactNode,
+          React.createElement(
+            'button',
+            { type: 'button', onClick: props.onConfirm as () => void },
+            'popconfirm-ok',
+          ),
+          props.children as React.ReactNode,
         );
       }
       return React.createElement(
@@ -595,6 +614,86 @@ describe('App 会话角色与共享', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/members/2'))).toBe(true));
   });
 
+  it('Owner 分享弹窗：可将成员设为所有者（确认后调用转移接口并关闭弹窗）', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    const ownerView = {
+      owner: { userId: 1, displayName: '管理员' },
+      members: [{ userId: 2, displayName: '李四', role: 'EDITOR', invitedBy: 1, createdAt: now }],
+      myRole: 'OWNER',
+    };
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (path === '/api/v1/sessions/1/members' && method === 'GET') return ownerView;
+      if (path === '/api/v1/sessions/1/owner' && method === 'POST') {
+        calls.push({ path, method, body: String(init?.body) });
+        return {
+          owner: { userId: 2, displayName: '李四' },
+          members: [{ userId: 1, displayName: '管理员', role: 'EDITOR', invitedBy: 2, createdAt: now }],
+          myRole: 'EDITOR',
+        };
+      }
+      if (path === '/api/v1/sessions/1/share-links') return [];
+      if (path.startsWith('/api/v1/member-directory')) return [];
+      return base(path, token, init);
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByText('分享'));
+    expect(await screen.findByText('李四')).toBeTruthy();
+    expect(screen.getByText('管理员')).toBeTruthy();
+    const popconfirm = screen.getByText('设为所有者').parentElement!;
+    fireEvent.click(within(popconfirm).getByText('popconfirm-ok'));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) => c.method === 'POST' && c.path === '/api/v1/sessions/1/owner' && c.body?.includes('"userId":2'),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(screen.queryByText('设为所有者')).toBeNull());
+  });
+
+  it('共享成员可在侧栏退出会话：确认后调用退出接口并离开会话', async () => {
+    window.history.replaceState({}, '', '/chat/4');
+    mockSharedWorkspace();
+    const calls: Array<{ path: string; method: string }> = [];
+    let left = false;
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (path === '/api/v1/sessions/4/members/me' && method === 'DELETE') {
+        calls.push({ path, method });
+        left = true;
+        return undefined;
+      }
+      if (left && path === '/api/v1/sessions?page=1&size=100') {
+        return { items: [sessionA, sharedViewer], total: 2, page: 1, size: 100 };
+      }
+      return base(path, token, init);
+    });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText('message')).toBeTruthy());
+    const row = screen.getByText('参与者 · 张三').closest('.plugento-session-row')! as HTMLElement;
+    fireEvent.click(within(row).getByText('popconfirm-ok'));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/v1/sessions/4/members/me')).toBe(true),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    await waitFor(() => expect(screen.queryByText('参与者 · 张三')).toBeNull());
+  });
+
   it('Participant 对他人发起的 Run 不显示同意/拒绝按钮', async () => {
     window.history.replaceState({}, '', '/chat/4');
     let sseHandler: ((event: string, data: Record<string, unknown>) => void) | null = null;
@@ -798,5 +897,72 @@ describe('App Chat mode、提及与会话 SSE', () => {
     expect(await screen.findByText('张三')).toBeTruthy();
     expect(screen.getByText('@Agent')).toBeTruthy();
     expect(screen.getByText('@李四')).toBeTruthy();
+  });
+
+  it('会话 SSE 收到所有者转移事件后刷新角色（新所有者出现分享入口）', async () => {
+    window.history.replaceState({}, '', '/chat/4');
+    const sharedParticipant = {
+      ...sessionA,
+      id: 4,
+      title: '协作会话',
+      role: 'PARTICIPANT',
+      ownerUserId: 2,
+      ownerName: '张三',
+      memberCount: 2,
+    };
+    const newOwnerSession = {
+      ...sharedParticipant,
+      role: 'OWNER',
+      ownerUserId: 1,
+      ownerName: '管理员',
+      memberCount: 2,
+    };
+    mockApi();
+    let sessionHandler: ((event: string, data: Record<string, unknown>) => void) | null = null;
+    streamSseMock.mockImplementation((path: string, _token: string, onEvent: typeof sessionHandler) => {
+      if (path.startsWith('/api/v1/sessions/4/events/stream')) {
+        sessionHandler = onEvent;
+      }
+      return new Promise<void>(() => undefined);
+    });
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    let detailCalls = 0;
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      if (path === '/api/v1/sessions/4') {
+        detailCalls += 1;
+        return {
+          session: detailCalls === 1 ? sharedParticipant : newOwnerSession,
+          messages: [],
+          events: [],
+        };
+      }
+      if (path === '/api/v1/sessions?page=1&size=100') {
+        return { items: [sessionA, newOwnerSession], total: 2, page: 1, size: 100 };
+      }
+      if (path.endsWith('/summary')) {
+        return { sessionId: 4, summary: null, coveredUntilMessageId: null, updatedAt: null };
+      }
+      return base(path, token, init);
+    });
+
+    render(<App />);
+    await waitFor(() => expect(sessionHandler).not.toBeNull());
+    expect(screen.queryByText('分享')).toBeNull();
+    act(() =>
+      sessionHandler?.('session.event', {
+        id: 12,
+        runId: null,
+        seq: 0,
+        type: 'NOTICE',
+        payload: JSON.stringify({ kind: 'owner-transferred', message: '会话所有者已转让给 管理员' }),
+        createdAt: now,
+      }),
+    );
+    expect(await screen.findByText('分享')).toBeTruthy();
+    expect(detailCalls).toBeGreaterThanOrEqual(2);
   });
 });

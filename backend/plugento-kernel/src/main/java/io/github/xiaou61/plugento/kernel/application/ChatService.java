@@ -2114,28 +2114,87 @@ public class ChatService implements ChatApi {
         SessionAccess.Access access = sessionAccess.require(workspaceId, actorUserId, sessionId, SessionRole.OWNER);
         SessionMemberRow existing = sessionMemberMapper.findBySessionAndUser(sessionId, targetUserId)
                 .orElseThrow(() -> new NotFoundException("会话成员不存在"));
-        sessionMemberMapper.deleteBySessionAndUser(sessionId, targetUserId);
+        detachSessionMember(access.session(), targetUserId, "成员已被移除", "member-removed");
         AuditChanges.record(Map.of("userId", targetUserId, "role", existing.role), null);
-        // 移除即时生效：先取消其排队中的 Run，再取消运行中的 Run，避免收尾调度把被移除成员的排队项拉起
-        List<RunRow> open = runMapper.listOpenBySession(sessionId);
+    }
+
+    @Override
+    public SessionMembersView transferSessionOwner(long workspaceId, long actorUserId, long sessionId,
+            long targetUserId) {
+        SessionAccess.Access access = sessionAccess.require(workspaceId, actorUserId, sessionId, SessionRole.OWNER);
+        SessionRow session = access.session();
+        if (session.userId != null && session.userId == targetUserId) {
+            throw new IllegalArgumentException("目标已是会话所有者");
+        }
+        sessionMemberMapper.findBySessionAndUser(sessionId, targetUserId)
+                .orElseThrow(() -> new NotFoundException("目标用户不是会话成员"));
+        Instant now = Instant.now();
+        // 原所有者先降为编辑者并留在会话成员中
+        SessionMemberRow oldOwner = sessionMemberMapper.findBySessionAndUser(sessionId, actorUserId).orElse(null);
+        if (oldOwner == null) {
+            SessionMemberRow row = new SessionMemberRow();
+            row.sessionId = sessionId;
+            row.userId = actorUserId;
+            row.role = SessionRole.EDITOR.name();
+            row.invitedBy = targetUserId;
+            row.createdAt = now;
+            row.updatedAt = now;
+            sessionMemberMapper.insert(row);
+        } else {
+            sessionMemberMapper.updateRole(sessionId, actorUserId, SessionRole.EDITOR.name(), now);
+        }
+        sessionMapper.updateOwner(sessionId, targetUserId, now);
+        // Owner 不入 session_members：移除新所有者的成员行
+        sessionMemberMapper.deleteBySessionAndUser(sessionId, targetUserId);
+        AuditChanges.record(Map.of("ownerUserId", actorUserId), Map.of("ownerUserId", targetUserId));
+        String actorName = sessionMapper.findUserDisplayName(actorUserId);
+        notificationApi.notify(targetUserId, "session.owner",
+                (actorName == null || actorName.isBlank() ? "有成员" : actorName) + " 将会话所有者转让给你",
+                session.title == null ? "" : session.title, sessionId, null, actorUserId);
+        // 复用现有 NOTICE 事件 + session.event 帧通知在线成员刷新角色与成员信息
+        String targetName = sessionMapper.findUserDisplayName(targetUserId);
+        String notice = "会话所有者已转让给 " + (targetName == null || targetName.isBlank() ? "新所有者" : targetName);
+        appendEvent(sessionId, null, 0, "NOTICE",
+                Map.of("kind", "owner-transferred", "message", notice), now);
+        SessionRow updated = sessionMapper.findById(sessionId).orElseThrow(() -> new NotFoundException("会话不存在"));
+        return toMembersView(updated, SessionRole.EDITOR);
+    }
+
+    @Override
+    public void leaveSession(long workspaceId, long userId, long sessionId) {
+        SessionAccess.Access access = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.VIEWER);
+        if (access.role() == SessionRole.OWNER) {
+            throw new IllegalArgumentException("所有者不能退出会话，请先转让所有者");
+        }
+        SessionMemberRow existing = sessionMemberMapper.findBySessionAndUser(sessionId, userId)
+                .orElseThrow(() -> new NotFoundException("会话不存在"));
+        detachSessionMember(access.session(), userId, "成员已退出会话", "member-left");
+        AuditChanges.record(Map.of("userId", userId, "role", existing.role), null);
+    }
+
+    /** 移除成员身份立即生效：删成员行、取消其未终态 Run、关闭其会话 SSE。 */
+    private void detachSessionMember(SessionRow session, long targetUserId, String cancelLabel, String cancelReason) {
+        sessionMemberMapper.deleteBySessionAndUser(session.id, targetUserId);
+        // 先取消其排队中的 Run，再取消运行中的 Run，避免收尾调度把被移除成员的排队项拉起
+        List<RunRow> open = runMapper.listOpenBySession(session.id);
         for (RunRow run : open) {
-            if (!"QUEUED".equals(run.status) || effectiveUserId(run, access.session()) != targetUserId) {
+            if (!"QUEUED".equals(run.status) || effectiveUserId(run, session) != targetUserId) {
                 continue;
             }
             confirmationGate.rejectAllForRun(run.id);
-            finishCancelledFromDb(run.id, "成员已被移除，排队消息已取消", "member-removed");
+            finishCancelledFromDb(run.id, cancelLabel + "，排队消息已取消", cancelReason);
         }
         for (RunRow run : open) {
-            if ("QUEUED".equals(run.status) || effectiveUserId(run, access.session()) != targetUserId) {
+            if ("QUEUED".equals(run.status) || effectiveUserId(run, session) != targetUserId) {
                 continue;
             }
-            cancelRunForRemovedMember(run.id);
+            cancelRunForRemovedMember(run.id, cancelLabel + "，运行已取消", cancelReason);
         }
-        // 关闭被移除成员的会话 SSE 连接（断开即离开在场）
-        sessionEventHub.evictUser(sessionId, targetUserId);
+        // 关闭其会话 SSE 连接（断开即离开在场）
+        sessionEventHub.evictUser(session.id, targetUserId);
     }
 
-    private void cancelRunForRemovedMember(long runId) {
+    private void cancelRunForRemovedMember(long runId, String reasonMessage, String reason) {
         ActiveRun active = activeRuns.remove(runId);
         confirmationGate.rejectAllForRun(runId);
         if (active != null) {
@@ -2154,9 +2213,9 @@ public class ChatService implements ChatApi {
                     // 取消是尽力而为
                 }
             }
-            finishCancelled(runId, active, "成员已被移除，运行已取消", "member-removed");
+            finishCancelled(runId, active, reasonMessage, reason);
         } else {
-            finishCancelledFromDb(runId, "成员已被移除，运行已取消", "member-removed");
+            finishCancelledFromDb(runId, reasonMessage, reason);
         }
     }
 

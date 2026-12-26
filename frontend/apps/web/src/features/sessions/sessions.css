@@ -168,6 +168,22 @@
   padding: 6px 2px 2px 8px;
 }
 
+.plugento-session-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.plugento-session-row .plugento-session-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.plugento-session-leave {
+  flex: 0 0 auto;
+  color: #94a3b8 !important;
+}
+
 .plugento-session-item {
   display: flex;
   align-items: center;

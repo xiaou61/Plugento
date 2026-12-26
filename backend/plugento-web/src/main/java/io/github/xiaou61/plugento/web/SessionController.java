@@ -64,6 +64,8 @@ public class SessionController {
 
     public record UpdateMemberRequest(String role) {}
 
+    public record TransferOwnerRequest(Long userId) {}
+
     private final ChatApi chatApi;
     /** 会话 SSE 心跳（每 15s 发 comment `: ping` 防代理空闲断开）；daemon 线程，单实例内存态。 */
     private final ScheduledExecutorService pingScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -214,6 +216,31 @@ public class SessionController {
             HttpServletRequest http) {
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
         chatApi.removeSessionMember(user.workspaceId(), user.userId(), sessionId, userId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 转移会话所有者（仅 Owner，目标须已是成员；原所有者降为编辑者）。 */
+    @AuditAction(action = "session.owner.transfer", description = "转移会话所有者", targetType = "session")
+    @PostMapping("/{sessionId}/owner")
+    public SessionMembersView transferOwner(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) TransferOwnerRequest request,
+            HttpServletRequest http) {
+        if (request == null || request.userId() == null) {
+            throw new IllegalArgumentException("缺少 userId");
+        }
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        return chatApi.transferSessionOwner(user.workspaceId(), user.userId(), sessionId, request.userId());
+    }
+
+    /** 成员主动退出会话（非 Owner；Owner 需先转让）。 */
+    @AuditAction(action = "session.member.leave", description = "退出会话", targetType = "session")
+    @DeleteMapping("/{sessionId}/members/me")
+    public ResponseEntity<Void> leaveSession(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            HttpServletRequest http) {
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(sessionId));
+        chatApi.leaveSession(user.workspaceId(), user.userId(), sessionId);
         return ResponseEntity.noContent().build();
     }
 

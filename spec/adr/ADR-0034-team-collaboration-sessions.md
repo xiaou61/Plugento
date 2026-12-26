@@ -58,7 +58,7 @@
 - **成员目录**：`AccountApi` 增加 `searchDirectory(long workspaceId, String keyword, int limit)`，返回 `List<UserView>`（仅 `ACTIVE` 成员，keyword 匹配 `display_name`/`username` 前缀或子串，默认上限 20、最大 50）；新接口 `GET /api/v1/member-directory?q=` 登录即可访问。**不放 `/api/v1/members/**` 下**，因为 `AuthFilter` 把整个 `/api/v1/members` 前缀锁给 ADMIN。返回字段只含 `id/displayName`（接口 DTO `MemberDirectoryItem(long id, String displayName)`，不暴露 username/role/邮箱）。
 - **分享与移除**：仅 Owner 可增删改成员（不能把自己降为成员或用成员接口改 Owner；重复添加同一成员为更新角色）；写 `AuditChanges` before/after 并标 `@AuditAction`：`session.member.add`、`session.member.update`、`session.member.remove`。
 - **移除成员即时生效**：删除成员行、取消该成员发起的所有未终态 Run（含 `QUEUED`，记 `NOTICE(kind=cancelled, reason=member-removed)`，其余未确认的工具确认一并拒绝）、关闭其会话 SSE 连接；后续请求一律 404。已写入历史的 `CHAT_MESSAGE` 与 `USER_MESSAGE` 保留（署名仍在）。
-- **不支持**所有者转移、成员主动退出（第一版）、跨工作区成员、免登录分享链接。
+- **所有者转移与成员主动退出**（后续补充，见 [ADR-0037](ADR-0037-session-collaboration-enhancements.md)）：仅 Owner 可把所有者转让给已是成员的用户（`POST /api/v1/sessions/{sessionId}/owner` `{userId}`；非成员 404、目标是当前所有者 400、非 Owner 403；原 Owner 降为 `EDITOR` 留在 `session_members`，新 Owner 成员行移除；写 `NOTICE(kind=owner-transferred)` 广播 `session.event` 帧、给新 Owner 写 `session.owner` 站内通知、审计 `session.owner.transfer`）；非 Owner 成员可通过 `DELETE /api/v1/sessions/{sessionId}/members/me` 主动退出（Owner 调用 400 需先转让；立即失去访问 404、取消未终态 Run 记 `NOTICE(kind=cancelled, reason=member-left)`、关闭会话 SSE；审计 `session.member.leave`；退出后可被再次分享加入）。跨工作区成员与免登录分享链接见 [ADR-0037](ADR-0037-session-collaboration-enhancements.md)。
 
 ### 4. 深链、会话列表与前端路由
 
@@ -94,7 +94,7 @@
 
 ### 6. 审计与生命周期细节
 
-- 新审计动作：`session.member.add`（添加会话成员）、`session.member.update`（修改会话成员角色）、`session.member.remove`（移除会话成员）。`targetType="session"`、`targetId=sessionId`；`changes_json` 记录 `{userId, role}` 的 before/after；`WebAuditSupport` 无需新增敏感键（不含密钥）。
+- 新审计动作：`session.member.add`（添加会话成员）、`session.member.update`（修改会话成员角色）、`session.member.remove`（移除会话成员）、`session.member.leave`（退出会话）、`session.owner.transfer`（转移会话所有者）。`targetType="session"`、`targetId=sessionId`；`changes_json` 记录 `{userId, role}`（所有者转移记 `{ownerUserId}`）的 before/after；`WebAuditSupport` 无需新增敏感键（不含密钥）。
 - `run.confirm` / `run.cancel` / `run.regenerate` 沿用现有审计动作，`actor` 为实际操作登录人（`AuthFilter` 注入），`changes_json` 不额外改结构（`request` 已含 stepId/approve）；`QUEUED_MESSAGE`/`USER_MESSAGE` 记录 `senderId`/`senderName` 使审计之外的时间线也可追溯发起人。
 - `rewindSession`/`deleteSession` 清理事件时：rewind 删除的 `CHAT_MESSAGE` 若 id 大于新水位不影响水位回退（水位仍取剩余最大 `CHAT_MESSAGE` id 与 `chat_heard_event_id` 的较小值更新，避免回退后永久听不到新聊天之前的重放）；`forkSession` 复制 `CHAT_MESSAGE` 事件到新会话作为展示历史，`chat_heard_event_id` 取复制后最大 `CHAT_MESSAGE` id（视为已读，避免副本首轮重播整段群聊）。
 - **阶段交付**：Phase A = `session_members` + `initiator_user_id` + 角色量表与 `SessionAccess` + 成员目录 + 分享/成员 API + web `/chat/:sessionId` 路由化与分享弹窗/侧栏分组 + 文件/引用/纪要权限收口（不含会话 SSE、不含 `CHAT_MESSAGE`）。Phase B = `CHAT_MESSAGE`、会话 SSE + presence、Composer 发送目标与 `@Agent`/`@成员`、未读聊天注入与水位、多人确认/取消规则完整落地与移除成员断连。Phase C（按时间裁剪）= `@成员` 高亮之外的体验完善、ACP 共享会话额外回归。

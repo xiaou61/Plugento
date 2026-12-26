@@ -114,6 +114,12 @@ public interface ChatApi {
     /** 移除成员（仅 Owner）：取消其未终态 Run 并清理排队消息。 */
     void removeSessionMember(long workspaceId, long actorUserId, long sessionId, long targetUserId);
 
+    /** 转移会话所有者（仅 Owner）：目标必须已是会话成员；原所有者降为 EDITOR 并留在成员表。 */
+    SessionMembersView transferSessionOwner(long workspaceId, long actorUserId, long sessionId, long targetUserId);
+
+    /** 成员主动退出会话（非 Owner 成员）：失去访问、断开会话 SSE 并取消其未终态 Run。 */
+    void leaveSession(long workspaceId, long userId, long sessionId);
+
     /** 创建免登录公开分享链接（仅 Owner；expiresInHours 为空表示永久有效）。 */
     CreateShareLinkResult createShareLink(long workspaceId, long userId, long sessionId, Integer expiresInHours);
 

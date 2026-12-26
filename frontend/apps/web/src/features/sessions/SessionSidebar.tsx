@@ -9,6 +9,7 @@ import {
   Input,
   LogoutOutlined,
   PlusOutlined,
+  Popconfirm,
   RightOutlined,
   Tooltip,
   Typography,
@@ -36,6 +37,7 @@ export function SessionSidebar({
   onSelectAgent,
   onCreateSession,
   onOpenSession,
+  onLeaveSession,
   onToggleAgentCollapsed,
   onLogout,
   searchQuery,
@@ -53,6 +55,7 @@ export function SessionSidebar({
   onSelectAgent: (agentId: number) => void;
   onCreateSession: (agentId?: number) => void;
   onOpenSession: (sessionId: number) => void;
+  onLeaveSession: (sessionId: number) => void;
   onToggleAgentCollapsed: (agentId: number) => void;
   onLogout: () => void;
   searchQuery: string;
@@ -83,23 +86,36 @@ export function SessionSidebar({
   const renderSessionRow = (session: Session) => {
     const shared = session.role != null && session.role !== 'OWNER';
     return (
-      <button
-        key={session.id}
-        type="button"
-        className={`plugento-session-item${currentSessionId === session.id ? ' is-active' : ''}`}
-        title={shared ? `所有者：${session.ownerName ?? '未知'}` : undefined}
-        onClick={() => onOpenSession(session.id)}
-      >
-        <span className="plugento-session-dot" />
-        <span className="plugento-session-title">{session.title || '新会话'}</span>
+      <div key={session.id} className="plugento-session-row">
+        <button
+          type="button"
+          className={`plugento-session-item${currentSessionId === session.id ? ' is-active' : ''}`}
+          title={shared ? `所有者：${session.ownerName ?? '未知'}` : undefined}
+          onClick={() => onOpenSession(session.id)}
+        >
+          <span className="plugento-session-dot" />
+          <span className="plugento-session-title">{session.title || '新会话'}</span>
+          {shared && (
+            <span className="plugento-session-role">
+              {ROLE_LABELS[session.role as SessionRole]}
+              {session.ownerName ? ` · ${session.ownerName}` : ''}
+            </span>
+          )}
+          <span className="plugento-session-time">{formatRelativeTime(session.updatedAt)}</span>
+        </button>
         {shared && (
-          <span className="plugento-session-role">
-            {ROLE_LABELS[session.role as SessionRole]}
-            {session.ownerName ? ` · ${session.ownerName}` : ''}
-          </span>
+          <Popconfirm title="确认退出该共享会话？" onConfirm={() => onLeaveSession(session.id)}>
+            <Button
+              size="small"
+              type="text"
+              aria-label="退出会话"
+              title="退出会话"
+              icon={<LogoutOutlined />}
+              className="plugento-session-leave"
+            />
+          </Popconfirm>
         )}
-        <span className="plugento-session-time">{formatRelativeTime(session.updatedAt)}</span>
-      </button>
+      </div>
     );
   };
 

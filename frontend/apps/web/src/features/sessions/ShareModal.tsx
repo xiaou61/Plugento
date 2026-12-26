@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MemberDirectoryItem, SessionMembersView, SessionShareLink } from '@plugento/core';
-import { Button, Flex, Input, Modal, Select, Switch, Tag, Typography } from '@plugento/ui';
+import { Button, Flex, Input, Modal, Popconfirm, Select, Switch, Tag, Typography } from '@plugento/ui';
 import { sessionsApi } from './api';
 
 const ASSIGNABLE_ROLES = [
@@ -169,6 +169,16 @@ export function ShareModal({
     }
   }
 
+  async function transferOwner(userId: number) {
+    try {
+      await sessionsApi.transferOwner(token, sessionId, userId);
+      onChanged();
+      onClose();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : '转移所有者失败');
+    }
+  }
+
   const memberIds = new Set((members?.members ?? []).map((member) => member.userId));
   const addable = candidates.filter((item) => item.id !== members?.owner.userId && !memberIds.has(item.id));
 
@@ -292,6 +302,14 @@ export function ShareModal({
                     onChange={(value) => void changeRole(member.userId, String(value))}
                     style={{ width: 96 }}
                   />
+                  <Popconfirm
+                    title={`确认将会话所有者转让给 ${member.displayName ?? `用户 ${member.userId}`}？转让后你将成为编辑者`}
+                    onConfirm={() => void transferOwner(member.userId)}
+                  >
+                    <Button size="small" type="text">
+                      设为所有者
+                    </Button>
+                  </Popconfirm>
                   <Button size="small" type="text" danger onClick={() => void removeMember(member.userId)}>
                     移除
                   </Button>

@@ -31,3 +31,12 @@ rc.3 团队协作 Phase B 已实现会话共享、Chat mode 与会话 SSE；原�
 ## 参考
 
 - [ADR-0034 团队协作会话](ADR-0034-team-collaboration-sessions.md)
+
+## 后续补充（2026-12-26）：所有者转移与成员主动退出
+
+补齐 ADR-0034 第一版明确未做的两个协作缺口，不新增表或列，沿用现有角色量表与访问控制收口：
+
+- **所有者转移**：`POST /api/v1/sessions/{sessionId}/owner` `{userId}`（仅 Owner）。目标必须已是 `session_members` 成员（非成员 404；目标是当前所有者 400；缺 `userId` 400）。转移后 `sessions.user_id` 改为新 Owner，原 Owner 以 `EDITOR` 留在 `session_members`，新 Owner 成员行移除（Owner 不入表）。原 Owner 的现有 Run/操作权限按 Editor 收口，新 Owner 可管理成员与删除会话。写审计 `session.owner.transfer`（changes 记 `ownerUserId` 前后值）、给新 Owner 写站内通知 `session.owner`；并落一条现有 `NOTICE` 事件（`kind=owner-transferred`）经现有 `session.event` 帧广播（不新增 SSE 帧类型），前端收到后刷新会话详情与角色裁剪。
+- **成员主动退出**：`DELETE /api/v1/sessions/{sessionId}/members/me`（非 Owner 成员；Owner 调用 400 提示先转让所有者，非成员 404）。复用「移除成员即时生效」逻辑：删自身成员行、取消其未终态 Run（含 `QUEUED`，写 `NOTICE(kind=cancelled, reason=member-left)` 并拒绝工具确认）、关闭其会话 SSE（`closed` 帧）；之后访问一律 404，可被再次分享加入。写审计 `session.member.leave`。
+- **前端**：分享弹窗成员行新增「设为所有者」（Popconfirm 确认，转移成功后关闭弹窗并刷新会话与列表）；侧栏「共享给我的」会话行新增「退出会话」图标按钮（Popconfirm 确认，退出当前会话时清空并回到 `/` 首页）；Viewer/Participant/Editor 仍不显示分享弹窗入口。
+- **测试**：`SessionCollaborationIntegrationTest#ownerTransferAndMemberLeave` 覆盖转移成功/非 Owner 403/非成员 404/目标为所有者 400/通知/审计/SSE 帧/原 Owner 降级后可操作但不能管理成员/新 Owner 管理成员与删会话、退出后 404 与 SSE 断流/Owner 退出 400/退出后可重新加入。

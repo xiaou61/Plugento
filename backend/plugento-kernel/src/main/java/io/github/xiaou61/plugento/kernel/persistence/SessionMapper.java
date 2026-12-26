@@ -76,6 +76,11 @@ public interface SessionMapper {
     @Update("UPDATE sessions SET updated_at = #{updatedAt} WHERE id = #{id}")
     int touch(@Param("id") long id, @Param("updatedAt") Instant updatedAt);
 
+    /** 转移会话所有者（sessions.user_id）。 */
+    @Update("UPDATE sessions SET user_id = #{userId}, updated_at = #{updatedAt} WHERE id = #{sessionId}")
+    int updateOwner(@Param("sessionId") long sessionId, @Param("userId") long userId,
+            @Param("updatedAt") Instant updatedAt);
+
     @Update("UPDATE sessions SET context_clear_message_id = #{messageId, jdbcType=BIGINT} WHERE id = #{sessionId}")
     int updateContextClear(@Param("sessionId") long sessionId, @Param("messageId") Long messageId);
 

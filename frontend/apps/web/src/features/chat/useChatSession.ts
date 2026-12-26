@@ -345,6 +345,14 @@ export function useChatSession({
                 lastEventIdRef.current = Math.max(lastEventIdRef.current, event.id);
                 setEvents((prev) => mergeEvent(prev, event));
                 if (event.type === 'HTML_WIDGET') void loadWidgets(activeToken, sessionId);
+                // 所有者转移：刷新会话详情与侧栏，按新角色重新裁剪操作
+                if (event.type === 'NOTICE' && parsePayload(event.payload).kind === 'owner-transferred') {
+                  void sessionsApi
+                    .detail(activeToken, sessionId)
+                    .then((detail) => applyDetail(detail, activeToken, viewToken))
+                    .catch(() => undefined);
+                  void reloadSessions(activeToken);
+                }
               }
             } else if (type === 'presence.updated') {
               const count = Number(data.count ?? 0);

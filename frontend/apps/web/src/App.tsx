@@ -239,6 +239,20 @@ function Workbench() {
     }
   }
 
+  async function leaveSharedSession(sessionId: number) {
+    if (!auth.token) return;
+    try {
+      await sessionsApi.leaveSession(auth.token, sessionId);
+      await workspace.loadSessions(auth.token);
+      if (chat.currentSessionId === sessionId) {
+        chat.reset();
+        navigate('/', { replace: true });
+      }
+    } catch (e) {
+      chat.setError(e instanceof Error ? e.message : '退出会话失败');
+    }
+  }
+
   function handleFileDragEnter(event: ReactDragEvent<HTMLDivElement>) {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return;
     event.preventDefault();
@@ -353,6 +367,7 @@ function Workbench() {
           onSelectAgent={workspace.setSelectedAgentId}
           onCreateSession={(agentId) => void createSession(agentId)}
           onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
+          onLeaveSession={(sessionId) => void leaveSharedSession(sessionId)}
           onToggleAgentCollapsed={(agentId) =>
             workspace.setCollapsedAgents((prev) => ({ ...prev, [agentId]: !prev[agentId] }))
           }

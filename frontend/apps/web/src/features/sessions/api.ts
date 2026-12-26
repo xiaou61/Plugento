@@ -87,4 +87,13 @@ export const sessionsApi = {
   removeMember(token: string, sessionId: number, userId: number): Promise<void> {
     return apiRequest<void>(`/api/v1/sessions/${sessionId}/members/${userId}`, token, { method: 'DELETE' });
   },
+  transferOwner(token: string, sessionId: number, userId: number): Promise<SessionMembersView> {
+    return apiRequest<SessionMembersView>(`/api/v1/sessions/${sessionId}/owner`, token, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  },
+  leaveSession(token: string, sessionId: number): Promise<void> {
+    return apiRequest<void>(`/api/v1/sessions/${sessionId}/members/me`, token, { method: 'DELETE' });
+  },
 };
