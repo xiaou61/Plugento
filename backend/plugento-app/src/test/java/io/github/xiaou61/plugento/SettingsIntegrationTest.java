@@ -63,10 +63,11 @@ class SettingsIntegrationTest {
         assertThat(initial.statusCode()).isEqualTo(200);
         assertThat(initial.body())
                 .contains("features.knowledge", "features.wecom-channel", "features.code-sandbox", "features.intent",
-                        "intent.clarify", "intent.minConfidence", "intent.maxClarifyQuestions",
+                        "intent.clarify", "intent.shadow", "intent.maxClarifyQuestions",
                         "knowledge.topK",
                         "memory.summaryThreshold", "webhook.rateLimitPerMin", "wecom.confirmTimeoutSeconds")
                 .contains("功能开关", "知识库与记忆", "触发与渠道", "意图与澄清")
+                .doesNotContain("intent.minConfidence")
                 .contains("\"defaultValue\":5");
         JsonNode initialView = JSON.readTree(initial.body());
         assertThat(item(initialView, "knowledge.topK").path("value").asInt()).isEqualTo(5);
@@ -74,7 +75,7 @@ class SettingsIntegrationTest {
         assertThat(item(initialView, "features.code-sandbox").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "features.intent").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.clarify").path("value").asBoolean()).isFalse();
-        assertThat(item(initialView, "intent.minConfidence").path("value").asInt()).isEqualTo(60);
+        assertThat(item(initialView, "intent.shadow").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.maxClarifyQuestions").path("value").asInt()).isEqualTo(1);
         assertThat(item(initialView, "knowledge.topK").path("overridden").asBoolean()).isFalse();
 
@@ -86,7 +87,7 @@ class SettingsIntegrationTest {
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/admin/wecom-channels", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(toolRegistry.listDescriptors(1L, null)).extracting(ToolDescriptor::name)
-                .doesNotContain("knowledge_search", "memory_save", "python_run");
+                .doesNotContain("knowledge_search", "memory_save", "python_run", "ask_user_question");
 
         // 校验：范围、未知 key、交叉字段，且失败不产生部分写入
         assertThat(send("PUT", "/api/v1/admin/settings",
@@ -99,8 +100,9 @@ class SettingsIntegrationTest {
         assertThat(send("PUT", "/api/v1/admin/settings",
                 Map.of("values", Map.of("knowledge.chunkMaxChars", 300, "knowledge.chunkOverlap", 300)),
                 adminToken).statusCode()).isEqualTo(400);
+        // intent.minConfidence 已按 ADR-0044 废弃并移出白名单：按未知 key 拒绝
         assertThat(send("PUT", "/api/v1/admin/settings",
-                Map.of("values", Map.of("intent.minConfidence", 101)), adminToken).statusCode()).isEqualTo(400);
+                Map.of("values", Map.of("intent.minConfidence", 70)), adminToken).statusCode()).isEqualTo(400);
         assertThat(send("PUT", "/api/v1/admin/settings",
                 Map.of("values", Map.of("intent.maxClarifyQuestions", 0)), adminToken).statusCode()).isEqualTo(400);
         assertThat(send("PUT", "/api/v1/admin/settings",
@@ -115,7 +117,7 @@ class SettingsIntegrationTest {
         update.put("features.code-sandbox", true);
         update.put("features.intent", true);
         update.put("intent.clarify", true);
-        update.put("intent.minConfidence", 70);
+        update.put("intent.shadow", true);
         update.put("intent.maxClarifyQuestions", 2);
         update.put("knowledge.topK", 3);
         HttpResponse<String> updated = send("PUT", "/api/v1/admin/settings", Map.of("values", update), adminToken);
@@ -129,7 +131,8 @@ class SettingsIntegrationTest {
         HttpResponse<String> caps = send("GET", "/api/v1/capabilities", null, adminToken);
         assertThat(caps.body()).contains("\"knowledge\"").contains("\"wecom-channel\"").contains("\"code-sandbox\"")
                 .contains("\"intent\"");
-        assertThat(item(updatedView, "intent.minConfidence").path("value").asInt()).isEqualTo(70);
+        assertThat(item(updatedView, "intent.shadow").path("value").asBoolean()).isTrue();
+        assertThat(item(updatedView, "intent.clarify").path("value").asBoolean()).isTrue();
         assertThat(item(updatedView, "intent.maxClarifyQuestions").path("value").asInt()).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM audit_logs WHERE action = 'settings.update' AND success = 1 "
@@ -138,22 +141,22 @@ class SettingsIntegrationTest {
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/admin/wecom-channels", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(toolRegistry.listDescriptors(1L, null)).extracting(ToolDescriptor::name)
-                .contains("knowledge_search", "memory_save", "python_run");
+                .contains("knowledge_search", "memory_save", "python_run", "ask_user_question");
         assertThat(toolRegistry.listDescriptors(1L, List.of())).extracting(ToolDescriptor::name)
-                .contains("knowledge_search", "memory_save", "python_run");
+                .contains("knowledge_search", "memory_save", "python_run", "ask_user_question");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM audit_logs WHERE action = 'settings.update' AND success = 1 "
                         + "AND changes_json LIKE '%knowledge.topK%'", Long.class)).isPositive();
 
-        // 单独关闭知识库：只影响该模块，企业微信仍启用
+        // 单独关闭知识库：只影响该模块，企业微信与意图澄清仍启用
         assertThat(send("PUT", "/api/v1/admin/settings",
                 Map.of("values", Map.of("features.knowledge", false)), adminToken).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/capabilities", null, adminToken).body())
-                .doesNotContain("\"knowledge\"").contains("\"wecom-channel\"");
+                .doesNotContain("\"knowledge\"").contains("\"wecom-channel\"").contains("\"intent\"");
         assertThat(send("GET", "/api/v1/admin/knowledge-bases", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(toolRegistry.listDescriptors(1L, null)).extracting(ToolDescriptor::name)
-                .doesNotContain("knowledge_search", "memory_save").contains("python_run");
+                .doesNotContain("knowledge_search", "memory_save").contains("python_run", "ask_user_question");
         HttpResponse<String> reset = send("POST", "/api/v1/admin/settings/reset",
                 Map.of("keys", List.of("knowledge.topK", "features.wecom-channel")), adminToken);
         assertThat(reset.statusCode()).isEqualTo(200);

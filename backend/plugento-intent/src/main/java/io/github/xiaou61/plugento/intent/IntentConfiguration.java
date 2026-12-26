@@ -13,7 +13,7 @@ public class IntentConfiguration {
     @Bean
     PlatformModule intentPlatformModule() {
         return () -> new ModuleDescriptor("intent", "意图与澄清",
-                "意图与澄清信号：NATIVE Run 用默认模型识别任务意图与歧义并写 Trace，可选软澄清提示（默认关闭）",
+                "意图与澄清：NATIVE Run 内置只读工具 ask_user_question 与澄清指引，可选 LLM 影子信号仅写 Trace（默认关闭）",
                 List.of("intent"), List.of(), List.of(), "features.intent");
     }
 }

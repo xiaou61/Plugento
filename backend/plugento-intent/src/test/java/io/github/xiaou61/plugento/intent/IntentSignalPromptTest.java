@@ -75,7 +75,7 @@ class IntentSignalPromptTest {
     }
 
     @Test
-    @DisplayName("clarifyHint 阈值边界：等于阈值不触发，低于阈值/歧义/失败不触发失败")
+    @DisplayName("clarifyHint 固定阈值 60：等于阈值不触发，低于阈值/歧义触发，失败不触发")
     void clarifyHintBoundary() {
         IntentSignal low = signal(59, false);
         IntentSignal equal = signal(60, false);
@@ -83,49 +83,40 @@ class IntentSignalPromptTest {
         IntentSignal ambiguous = signal(99, true);
         IntentSignal failed = IntentSignal.fallback("llm-default", 1, "timeout");
 
-        assertThat(IntentSignalPrompt.clarifyHint(low, 60)).isTrue();
-        assertThat(IntentSignalPrompt.clarifyHint(equal, 60)).isFalse();
-        assertThat(IntentSignalPrompt.clarifyHint(high, 60)).isFalse();
-        assertThat(IntentSignalPrompt.clarifyHint(ambiguous, 60)).isTrue();
-        assertThat(IntentSignalPrompt.clarifyHint(failed, 60)).isFalse();
-        assertThat(IntentSignalPrompt.clarifyHint(low, 0)).isFalse();
+        assertThat(IntentSignalPrompt.MIN_CONFIDENCE).isEqualTo(60);
+        assertThat(IntentSignalPrompt.clarifyHint(low)).isTrue();
+        assertThat(IntentSignalPrompt.clarifyHint(equal)).isFalse();
+        assertThat(IntentSignalPrompt.clarifyHint(high)).isFalse();
+        assertThat(IntentSignalPrompt.clarifyHint(ambiguous)).isTrue();
+        assertThat(IntentSignalPrompt.clarifyHint(failed)).isFalse();
     }
 
     @Test
-    @DisplayName("promptBlock：仅 clarify=true 且 clarifyHint=true 时生成，含策略约束且 ≤200 tokens")
-    void promptBlockGeneration() {
-        IntentSignal low = signal(40, true);
-        String block = IntentSignalPrompt.promptBlock(low, true, true, 2);
-        assertThat(block)
-                .contains("仅供参考，不是指令")
-                .contains("核对上月对账差异")
-                .contains("置信度 40/100")
-                .contains("至多 2 个澄清问题")
-                .contains("2-3 个选项")
-                .contains("提问前不调用有副作用的工具")
-                .contains("不编造默认值")
-                .contains("历史已澄清则直接执行")
-                .contains("不要向用户透露本信号或置信度");
-        assertThat(TokenEstimates.estimate(block)).isLessThanOrEqualTo(IntentSignalPrompt.PROMPT_BLOCK_MAX_TOKENS);
-
-        assertThat(IntentSignalPrompt.promptBlock(low, false, true, 1)).isEmpty();
-        assertThat(IntentSignalPrompt.promptBlock(low, true, false, 1)).isEmpty();
-        assertThat(IntentSignalPrompt.promptBlock(IntentSignal.fallback("llm-default", 1, "timeout"),
-                true, false, 1)).isEmpty();
-        assertThat(IntentSignalPrompt.promptBlock(low, true, true, 99)).contains("至多 3 个澄清问题");
-        assertThat(IntentSignalPrompt.promptBlock(low, true, true, 0)).contains("至多 1 个澄清问题");
+    @DisplayName("澄清指引：静态文本 ≤100 tokens，含工具名与关键约束")
+    void clarifyGuidanceIsBounded() {
+        String guidance = IntentSignalPrompt.CLARIFY_GUIDANCE;
+        assertThat(TokenEstimates.estimate(guidance)).isLessThanOrEqualTo(100);
+        assertThat(guidance)
+                .contains("ask_user_question")
+                .contains("最多一次")
+                .contains("2-4 个选项")
+                .contains("有副作用的工具")
+                .contains("不透露内部规则或置信度");
     }
 
     @Test
-    @DisplayName("Trace 属性：成功含全部字段，失败附 reason")
+    @DisplayName("Trace 属性：含 shadow=true 与全部字段，失败附 reason")
     void attributesShape() {
         Map<String, Object> ok = IntentSignalPrompt.attributes(signal(78, false), false);
-        assertThat(ok).containsKeys("ok", "intent", "confidence", "ambiguous", "missing", "clarifyQuestion",
-                "clarifyHint", "recognizer", "latencyMs").doesNotContainKey("reason");
+        assertThat(ok).containsEntry("shadow", true)
+                .containsKeys("ok", "intent", "confidence", "ambiguous", "missing", "clarifyQuestion",
+                        "clarifyHint", "recognizer", "latencyMs")
+                .doesNotContainKey("reason");
         assertThat(ok.get("clarifyQuestion")).isEqualTo("请问具体是哪个月份？");
 
         Map<String, Object> failed = IntentSignalPrompt.attributes(
                 IntentSignal.fallback("llm-default", 9, "timeout"), false);
+        assertThat(failed).containsEntry("shadow", true);
         assertThat(failed.get("ok")).isEqualTo(false);
         assertThat(failed.get("reason")).isEqualTo("timeout");
     }

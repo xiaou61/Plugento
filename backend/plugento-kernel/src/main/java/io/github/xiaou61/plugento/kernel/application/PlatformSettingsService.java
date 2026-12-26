@@ -57,7 +57,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         "启用自建 Agent 的 Python 代码执行工具（python_run，按 Run 隔离的容器沙箱）；关闭后工具不可见且不可调用",
                         environment.getProperty("plugento.code-sandbox.enabled", Boolean.class, false)),
                 boolDef("features.intent", GROUP_FEATURES, "意图与澄清",
-                        "启用意图与澄清信号：NATIVE Run 用默认模型识别任务意图/歧义并写 Trace，可选软澄清提示；关闭时不调模型、不写 Trace、行为不变",
+                        "启用意图与澄清：NATIVE Run 可调用内置只读工具 ask_user_question 与澄清指引（intent.clarify），或仅记录 LLM 影子信号（intent.shadow）；关闭时不调模型、不写 Trace、行为不变",
                         false),
                 intDef("knowledge.topK", GROUP_KNOWLEDGE, "检索 TopK",
                         "每次运行检索知识库时返回的候选片段数（1~20）", 5, 1, 20),
@@ -97,13 +97,14 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                 intDef("tools.catalogMaxTokens", GROUP_DISCLOSURE, "工具目录 Token 上限",
                         "系统提示词【可用工具目录】段的估算 Token 上限（200~8000），超出按命名空间截断并注明总数",
                         1500, 200, 8000),
-                boolDef("intent.clarify", GROUP_INTENT, "软澄清提示",
-                        "开启后对低置信或歧义请求在系统提示词追加澄清策略；关闭时为影子模式，只记 Trace（需先开启意图与澄清）",
+                boolDef("intent.clarify", GROUP_INTENT, "内联澄清",
+                        "开启后向 NATIVE Run 提供内置只读工具 ask_user_question 与澄清指引，由主模型自行决定是否先问再干；关闭时不提供（需先开启意图与澄清）",
                         false),
-                intDef("intent.minConfidence", GROUP_INTENT, "澄清置信度阈值",
-                        "置信度低于该值视为需澄清（0~100，默认 60；影子模式也记录 clarifyHint）", 60, 0, 100),
-                intDef("intent.maxClarifyQuestions", GROUP_INTENT, "每轮澄清问题上限",
-                        "写入澄清策略的至多提问数（1~3，默认 1）", 1, 1, 3));
+                intDef("intent.maxClarifyQuestions", GROUP_INTENT, "单次提问上限",
+                        "单次 ask_user_question 最多可提的问题数（1~3，默认 1）", 1, 1, 3),
+                boolDef("intent.shadow", GROUP_INTENT, "LLM 影子信号",
+                        "开启后每轮用默认模型识别任务意图与歧义并只写 Trace（shadow=true，不注入 prompt、不影响行为）；默认关闭时零额外模型调用",
+                        false));
         Map<String, Def> index = new LinkedHashMap<>();
         for (Def def : definitions) {
             index.put(def.key(), def);
@@ -396,7 +397,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_KNOWLEDGE -> "文档分块、检索注入与会话记忆摘要参数；分块参数在文档重建索引后生效";
             case GROUP_TRIGGERS -> "Webhook 限流与企业微信确认超时；修改后对后续请求与确认生效";
             case GROUP_DISCLOSURE -> "工具与技能的按需展开；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
-            case GROUP_INTENT -> "意图信号与软澄清策略；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变，开启但未开澄清为影子模式）";
+            case GROUP_INTENT -> "内联澄清工具 ask_user_question 与澄清指引、可选 LLM 影子信号（仅 Trace）；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             default -> "";
         };
     }

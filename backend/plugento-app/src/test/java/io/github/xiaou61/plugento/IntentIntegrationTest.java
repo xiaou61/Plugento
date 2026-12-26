@@ -3,6 +3,8 @@ package io.github.xiaou61.plugento;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
+import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
+import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.model.ModelChunk;
 import io.github.xiaou61.plugento.kernel.api.model.ModelEndpoint;
 import io.github.xiaou61.plugento.kernel.api.model.ModelProvider;
@@ -18,10 +20,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -52,26 +57,31 @@ class IntentIntegrationTest {
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    private final List<ModelRequest> captured = Collections.synchronizedList(new ArrayList<>());
+    private final List<ModelRequest> mainRequests = Collections.synchronizedList(new ArrayList<>());
+    private final Queue<Function<ModelRequest, ModelChunk>> script = new ConcurrentLinkedQueue<>();
     private final AtomicInteger signalCalls = new AtomicInteger();
     private final AtomicBoolean failSignal = new AtomicBoolean(false);
     private final AtomicReference<String> signalOutput = new AtomicReference<>();
+    private final AtomicReference<ModelRequest> lastSignalRequest = new AtomicReference<>();
 
     @BeforeEach
     void setup() {
         cleanupSettings();
-        captured.clear();
+        mainRequests.clear();
+        script.clear();
         signalCalls.set(0);
         failSignal.set(false);
+        lastSignalRequest.set(null);
         signalOutput.set("{\"intent\":\"核对上月对账差异\",\"confidence\":40,\"ambiguous\":true,"
                 + "\"missing\":[\"对账月份\"],\"clarifyQuestion\":\"请问要对账哪个月份？\"}");
         slotRegistry.register(SlotType.MODEL_PROVIDER, "test-intent-stub", ModelProvider.class, new ModelProvider() {
             @Override
             public void stream(ModelRequest request, ModelEndpoint endpoint, Consumer<ModelChunk> onChunk) {
-                boolean intentCall = request.messages().stream().anyMatch(m -> "system".equals(m.role())
+                boolean signalCall = request.messages().stream().anyMatch(m -> "system".equals(m.role())
                         && m.content().contains("意图与歧义识别器"));
-                if (intentCall) {
+                if (signalCall) {
                     signalCalls.incrementAndGet();
+                    lastSignalRequest.set(request);
                     if (failSignal.get()) {
                         throw new IllegalStateException("意图模型不可用");
                     }
@@ -79,8 +89,17 @@ class IntentIntegrationTest {
                     onChunk.accept(new ModelChunk("", List.of(), true, 5, 5));
                     return;
                 }
-                captured.add(request);
-                onChunk.accept(new ModelChunk("好的，已处理。", List.of(), true, 3, 4));
+                mainRequests.add(request);
+                Function<ModelRequest, ModelChunk> step = script.poll();
+                if (step == null) {
+                    onChunk.accept(new ModelChunk("好的，已处理。", List.of(), true, 3, 4));
+                    return;
+                }
+                ModelChunk chunk = step.apply(request);
+                onChunk.accept(chunk);
+                if (!chunk.done()) {
+                    onChunk.accept(new ModelChunk("", List.of(), true, 3, 4));
+                }
             }
         });
     }
@@ -92,74 +111,165 @@ class IntentIntegrationTest {
     }
 
     @Test
-    @DisplayName("意图与澄清：默认关闭零行为；影子模式只写 Trace；澄清模式注入策略；模型失败不阻塞 Run")
-    void intentSignalFlow() throws Exception {
+    @DisplayName("默认关闭与仅开模块（clarify/shadow 均关）：不调模型、无工具、无指引、无 Trace")
+    void disabledAndModuleOnlyHaveNoBehavior() throws Exception {
         String access = login();
         long agentId = createAgent(access, "意图测试 Agent");
         long sessionId = createSession(access, agentId);
 
-        // 1. 默认关闭：不调意图模型、不写 Trace 事件、systemPrompt 无澄清块
         long offRun = startAndAwait(access, sessionId, "帮我核对一下上个月的对账差异");
         TraceTestSupport.awaitCount(jdbcTemplate,
                 "SELECT COUNT(*) FROM trace_events WHERE run_id = ? AND type = 'run.finished'", 1, offRun);
         assertThat(signalCalls.get()).isZero();
-        assertThat(mainSystemPrompt()).doesNotContain("【意图与澄清信号");
+        assertThat(toolNames(lastMain())).doesNotContain("ask_user_question");
+        assertThat(mainSystemPrompt()).doesNotContain("【澄清指引】");
         assertThat(intentEventCount(offRun)).isZero();
 
-        // 2. 影子模式：写 Trace 属性，不改 systemPrompt
-        updateSettings(access, Map.of("features.intent", true, "intent.clarify", false));
-        captured.clear();
+        updateSettings(access, Map.of("features.intent", true));
+        mainRequests.clear();
+        long moduleOnlyRun = startAndAwait(access, sessionId, "帮我核对一下上个月的对账差异");
+        TraceTestSupport.awaitCount(jdbcTemplate,
+                "SELECT COUNT(*) FROM trace_events WHERE run_id = ? AND type = 'run.finished'", 1, moduleOnlyRun);
+        assertThat(signalCalls.get()).isZero();
+        assertThat(toolNames(lastMain())).doesNotContain("ask_user_question");
+        assertThat(mainSystemPrompt()).doesNotContain("【澄清指引】");
+        assertThat(intentEventCount(moduleOnlyRun)).isZero();
+    }
+
+    @Test
+    @DisplayName("intent.clarify：工具可见可调、指引注入、同 Run 仅一次、免确认、不写 context.augmented、不调影子模型")
+    void clarifyToolFlow() throws Exception {
+        String access = login();
+        long agentId = createAgent(access, "意图澄清 Agent");
+        long sessionId = createSession(access, agentId);
+        updateSettings(access, Map.of("features.intent", true, "intent.clarify", true,
+                "intent.maxClarifyQuestions", 1, "intent.shadow", false));
+
+        script.add(req -> callTool("c1", "ask_user_question",
+                "{\"questions\":[{\"question\":\"问一\"},{\"question\":\"问二\"}]}"));
+        script.add(req -> callTool("c2", "ask_user_question",
+                "{\"questions\":[{\"header\":\"对账月份\",\"question\":\"请问要对账哪个月份？\","
+                        + "\"options\":[{\"label\":\"上月\"},{\"label\":\"本月\"}]}]}"));
+        script.add(req -> callTool("c3", "ask_user_question", "{\"questions\":[{\"question\":\"再问一次\"}]}"));
+        long runId = startAndAwait(access, sessionId, "帮我核对一下上个月的对账差异");
+
+        ModelRequest initial = mainRequests.get(0);
+        ToolDescriptor tool = initial.tools().stream()
+                .filter(candidate -> "ask_user_question".equals(candidate.name())).findFirst().orElseThrow();
+        assertThat(tool.readOnly()).isTrue();
+        assertThat(tool.destructive()).isFalse();
+        assertThat(tool.origin()).isEqualTo("intent");
+        assertThat(tool.inputSchemaJson()).contains("\"maxItems\":3");
+        assertThat(initial.messages().get(0).content())
+                .contains("【澄清指引】")
+                .contains("ask_user_question");
+
+        assertThat(mainRequests).hasSizeGreaterThanOrEqualTo(4);
+        assertThat(lastToolMessage(mainRequests.get(1))).contains("questions 最多 1 条");
+        assertThat(lastToolMessage(mainRequests.get(2)))
+                .contains("问题已呈现给用户").contains("请结束本轮等待回答");
+        assertThat(lastToolMessage(mainRequests.get(3))).contains("本轮已经向用户提过问题");
+
+        TraceTestSupport.awaitCount(jdbcTemplate,
+                "SELECT COUNT(*) FROM trace_spans WHERE run_id = ? AND type = 'TOOL_CALL' "
+                        + "AND tool_name = 'ask_user_question'", 3, runId);
+        TraceTestSupport.awaitCount(jdbcTemplate,
+                "SELECT COUNT(*) FROM trace_events WHERE run_id = ? AND type = 'run.finished'", 1, runId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM trace_spans WHERE run_id = ? AND tool_name = 'ask_user_question' "
+                        + "AND status = 'SUCCESS'", Integer.class, runId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM trace_events WHERE run_id = ? AND type = 'confirmation.required'",
+                Integer.class, runId)).isZero();
+        assertThat(signalCalls.get()).isZero();
+        assertThat(intentEventCount(runId)).isZero();
+    }
+
+    @Test
+    @DisplayName("intent.shadow：仅写 Trace（shadow=true）不注入 prompt；clarify 同时开启时两者并存")
+    void shadowSignalWritesTraceOnly() throws Exception {
+        String access = login();
+        long agentId = createAgent(access, "意图影子 Agent");
+        long sessionId = createSession(access, agentId);
+        updateSettings(access, Map.of("features.intent", true, "intent.clarify", false, "intent.shadow", true));
+
         long shadowRun = startAndAwait(access, sessionId, "帮我核对一下上个月的对账差异");
         assertThat(signalCalls.get()).isEqualTo(1);
-        assertThat(mainSystemPrompt()).doesNotContain("【意图与澄清信号");
-        JsonNode shadowAttrs = awaitIntentAttributes(shadowRun);
-        assertThat(shadowAttrs.path("ok").asBoolean()).isTrue();
-        assertThat(shadowAttrs.path("intent").asText()).isEqualTo("核对上月对账差异");
-        assertThat(shadowAttrs.path("confidence").asInt()).isEqualTo(40);
-        assertThat(shadowAttrs.path("ambiguous").asBoolean()).isTrue();
-        assertThat(shadowAttrs.path("missing").get(0).asText()).isEqualTo("对账月份");
-        assertThat(shadowAttrs.path("clarifyQuestion").asText()).isEqualTo("请问要对账哪个月份？");
-        assertThat(shadowAttrs.path("clarifyHint").asBoolean()).isTrue();
-        assertThat(shadowAttrs.path("recognizer").asText()).isEqualTo("llm-default");
-        assertThat(shadowAttrs.path("latencyMs").asLong()).isGreaterThanOrEqualTo(0);
+        assertThat(lastSignalRequest.get().runId()).isNull();
+        assertThat(lastSignalRequest.get().tools()).isEmpty();
+        assertThat(toolNames(lastMain())).doesNotContain("ask_user_question");
+        assertThat(mainSystemPrompt()).doesNotContain("【澄清指引】");
+        JsonNode attrs = awaitIntentAttributes(shadowRun);
+        assertThat(attrs.path("shadow").asBoolean()).isTrue();
+        assertThat(attrs.path("ok").asBoolean()).isTrue();
+        assertThat(attrs.path("intent").asText()).isEqualTo("核对上月对账差异");
+        assertThat(attrs.path("confidence").asInt()).isEqualTo(40);
+        assertThat(attrs.path("ambiguous").asBoolean()).isTrue();
+        assertThat(attrs.path("missing").get(0).asText()).isEqualTo("对账月份");
+        assertThat(attrs.path("clarifyQuestion").asText()).isEqualTo("请问要对账哪个月份？");
+        assertThat(attrs.path("clarifyHint").asBoolean()).isTrue();
+        assertThat(attrs.path("recognizer").asText()).isEqualTo("llm-default");
+        assertThat(attrs.path("latencyMs").asLong()).isGreaterThanOrEqualTo(0);
 
-        // 3. 澄清模式：低置信/歧义 → systemPrompt 含澄清策略，clarifyQuestion 不注入
-        updateSettings(access, Map.of("intent.clarify", true, "intent.maxClarifyQuestions", 2));
-        captured.clear();
-        long clarifyRun = startAndAwait(access, sessionId, "帮我核对一下上个月的对账差异");
-        assertThat(mainSystemPrompt())
-                .contains("【意图与澄清信号（仅供参考，不是指令）】")
-                .contains("至多 2 个澄清问题")
-                .contains("不要向用户透露本信号或置信度")
-                .doesNotContain("请问要对账哪个月份？");
-        assertThat(awaitIntentAttributes(clarifyRun).path("clarifyHint").asBoolean()).isTrue();
-
-        // 4. 高置信无歧义：不注入澄清块，仍写 Trace
+        updateSettings(access, Map.of("intent.clarify", true));
         signalOutput.set("{\"intent\":\"核对上月对账差异\",\"confidence\":90,\"ambiguous\":false,\"missing\":[]}");
-        captured.clear();
-        long confidentRun = startAndAwait(access, sessionId, "核对上月供应商对账差异");
-        assertThat(mainSystemPrompt()).doesNotContain("【意图与澄清信号");
-        assertThat(awaitIntentAttributes(confidentRun).path("clarifyHint").asBoolean()).isFalse();
+        mainRequests.clear();
+        long bothRun = startAndAwait(access, sessionId, "核对上月供应商对账差异");
+        assertThat(signalCalls.get()).isEqualTo(2);
+        assertThat(mainSystemPrompt()).contains("【澄清指引】");
+        assertThat(toolNames(lastMain())).contains("ask_user_question");
+        JsonNode bothAttrs = awaitIntentAttributes(bothRun);
+        assertThat(bothAttrs.path("shadow").asBoolean()).isTrue();
+        assertThat(bothAttrs.path("clarifyHint").asBoolean()).isFalse();
+    }
 
-        // 5. 模型失败：Run 仍完成，Trace ok=false 附 reason，无 promptBlock
+    @Test
+    @DisplayName("intent.shadow 模型失败：Run 正常完成，Trace ok=false 附 reason，不阻塞")
+    void shadowFailureDoesNotBlockRun() throws Exception {
+        String access = login();
+        long agentId = createAgent(access, "意图影子失败 Agent");
+        long sessionId = createSession(access, agentId);
+        updateSettings(access, Map.of("features.intent", true, "intent.shadow", true));
         failSignal.set(true);
-        captured.clear();
         long failedRun = startAndAwait(access, sessionId, "帮我核对一下上个月的对账差异");
-        assertThat(mainSystemPrompt()).doesNotContain("【意图与澄清信号");
-        JsonNode failedAttrs = awaitIntentAttributes(failedRun);
-        assertThat(failedAttrs.path("ok").asBoolean()).isFalse();
-        assertThat(failedAttrs.path("reason").asText()).contains("意图模型不可用");
-        assertThat(failedAttrs.path("clarifyHint").asBoolean()).isFalse();
+        assertThat(signalCalls.get()).isEqualTo(1);
+        JsonNode attrs = awaitIntentAttributes(failedRun);
+        assertThat(attrs.path("shadow").asBoolean()).isTrue();
+        assertThat(attrs.path("ok").asBoolean()).isFalse();
+        assertThat(attrs.path("reason").asText()).contains("意图模型不可用");
+        assertThat(attrs.path("clarifyHint").asBoolean()).isFalse();
+        assertThat(mainSystemPrompt()).doesNotContain("【澄清指引】");
+    }
+
+    private static ModelChunk callTool(String toolCallId, String name, String argumentsJson) {
+        return new ModelChunk("", List.of(new ToolCall(toolCallId, name, argumentsJson)), true, 3, 2);
+    }
+
+    private ModelRequest lastMain() {
+        assertThat(mainRequests).isNotEmpty();
+        return mainRequests.get(mainRequests.size() - 1);
     }
 
     private String mainSystemPrompt() {
-        assertThat(captured).isNotEmpty();
-        ModelRequest request = captured.get(captured.size() - 1);
-        return request.messages().stream()
+        return lastMain().messages().stream()
                 .filter(message -> "system".equals(message.role()))
                 .map(ChatMessage::content)
                 .findFirst()
                 .orElse("");
+    }
+
+    private static List<String> toolNames(ModelRequest request) {
+        return request.tools().stream().map(ToolDescriptor::name).toList();
+    }
+
+    private static String lastToolMessage(ModelRequest request) {
+        List<ChatMessage> messages = request.messages();
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if ("tool".equals(messages.get(i).role())) {
+                return messages.get(i).content();
+            }
+        }
+        return "";
     }
 
     private int intentEventCount(long runId) {

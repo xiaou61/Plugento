@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.intent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.xiaou61.plugento.common.util.TokenEstimates;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.model.ModelChunk;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
@@ -21,7 +22,6 @@ class IntentSignalAugmenterTest {
 
     private static final class FakeSettings implements PlatformSettingsApi {
         final Map<String, Boolean> bools = new HashMap<>();
-        final Map<String, Integer> ints = new HashMap<>();
 
         @Override
         public boolean isFeatureEnabled(long workspaceId, String moduleId) {
@@ -39,11 +39,7 @@ class IntentSignalAugmenterTest {
 
         @Override
         public int getInt(long workspaceId, String key) {
-            Integer value = ints.get(key);
-            if (value == null) {
-                throw new IllegalArgumentException("未设置整数项：" + key);
-            }
-            return value;
+            throw new UnsupportedOperationException("意图增强器不应读取整数项：" + key);
         }
 
         @Override
@@ -62,12 +58,11 @@ class IntentSignalAugmenterTest {
         }
     }
 
-    private static FakeSettings enabledSettings(boolean clarify, int minConfidence, int maxQuestions) {
+    private static FakeSettings settings(boolean feature, boolean clarify, boolean shadow) {
         FakeSettings settings = new FakeSettings();
-        settings.bools.put("features.intent", true);
+        settings.bools.put("features.intent", feature);
         settings.bools.put("intent.clarify", clarify);
-        settings.ints.put("intent.minConfidence", minConfidence);
-        settings.ints.put("intent.maxClarifyQuestions", maxQuestions);
+        settings.bools.put("intent.shadow", shadow);
         return settings;
     }
 
@@ -83,7 +78,7 @@ class IntentSignalAugmenterTest {
     @Test
     @DisplayName("features.intent=false：返回 empty，不调模型不写属性")
     void disabledReturnsEmptyWithoutModelCall() {
-        FakeSettings settings = new FakeSettings();
+        FakeSettings settings = settings(false, true, true);
         AtomicInteger calls = new AtomicInteger();
         ContextAugmenter.ContextAugmentation result = augmenter(settings, calls,
                 () -> "{\"intent\":\"x\",\"confidence\":10}").augment(REQUEST);
@@ -94,9 +89,34 @@ class IntentSignalAugmenterTest {
     }
 
     @Test
-    @DisplayName("影子模式（clarify=false）：attributes 非空且记录 clarifyHint，promptBlock 为空")
-    void shadowModeRecordsAttributesOnly() {
-        FakeSettings settings = enabledSettings(false, 60, 1);
+    @DisplayName("clarify=true 且 shadow=false：仅注入静态澄清指引，attributes 为空（不写 Trace）、不调模型")
+    void clarifyOnlyInjectsGuidanceWithoutModelCall() {
+        FakeSettings settings = settings(true, true, false);
+        AtomicInteger calls = new AtomicInteger();
+        ContextAugmenter.ContextAugmentation result = augmenter(settings, calls,
+                () -> "{\"intent\":\"x\",\"confidence\":10}").augment(REQUEST);
+        assertThat(calls.get()).isZero();
+        assertThat(result.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
+        assertThat(TokenEstimates.estimate(result.promptBlock())).isLessThanOrEqualTo(100);
+        assertThat(result.attributes()).isEmpty();
+        assertThat(result.citations()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("clarify=false 且 shadow=false：返回 empty，不调模型")
+    void clarifyAndShadowOffReturnsEmpty() {
+        FakeSettings settings = settings(true, false, false);
+        AtomicInteger calls = new AtomicInteger();
+        ContextAugmenter.ContextAugmentation result = augmenter(settings, calls,
+                () -> "{\"intent\":\"x\",\"confidence\":10}").augment(REQUEST);
+        assertThat(result).isEqualTo(ContextAugmenter.ContextAugmentation.empty());
+        assertThat(calls.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("shadow=true 且 clarify=false：调模型一次，attributes 含 shadow=true 与信号字段，promptBlock 为空")
+    void shadowOnlyRecordsAttributesWithoutPrompt() {
+        FakeSettings settings = settings(true, false, true);
         AtomicInteger calls = new AtomicInteger();
         IntentSignalAugmenter augmenter = augmenter(settings, calls,
                 () -> "{\"intent\":\"核对上月对账差异\",\"confidence\":40,\"ambiguous\":true,"
@@ -106,6 +126,7 @@ class IntentSignalAugmenterTest {
         assertThat(result.promptBlock()).isEmpty();
         Map<String, Object> attrs = result.attributes();
         assertThat(attrs)
+                .containsEntry("shadow", true)
                 .containsEntry("ok", true)
                 .containsEntry("intent", "核对上月对账差异")
                 .containsEntry("confidence", 40)
@@ -114,43 +135,35 @@ class IntentSignalAugmenterTest {
                 .containsEntry("clarifyQuestion", "请问要对账哪个月份？")
                 .containsEntry("clarifyHint", true)
                 .containsEntry("recognizer", "llm-default")
-                .containsKey("latencyMs");
+                .containsKey("latencyMs")
+                .doesNotContainKey("reason");
     }
 
     @Test
-    @DisplayName("clarify=true 且低置信/歧义：生成含澄清策略的 promptBlock，clarifyQuestion 不注入")
-    void clarifyModeInjectsStrategyOnLowConfidence() {
-        FakeSettings settings = enabledSettings(true, 60, 2);
+    @DisplayName("clarify=true 且 shadow=true：同时注入指引与写 Trace 属性，clarifyHint 按固定阈值 60")
+    void clarifyAndShadowBothApply() {
+        FakeSettings settings = settings(true, true, true);
         AtomicInteger calls = new AtomicInteger();
         IntentSignalAugmenter augmenter = augmenter(settings, calls,
-                () -> "{\"intent\":\"核对上月对账差异\",\"confidence\":45,\"ambiguous\":false,"
-                        + "\"missing\":[\"对账月份\"],\"clarifyQuestion\":\"请问要对账哪个月份？\"}");
+                () -> "{\"intent\":\"核对上月对账差异\",\"confidence\":60,\"ambiguous\":false,\"missing\":[]}");
         ContextAugmenter.ContextAugmentation result = augmenter.augment(REQUEST);
-        assertThat(result.attributes()).containsEntry("clarifyHint", true);
-        assertThat(result.promptBlock())
-                .contains("【意图与澄清信号（仅供参考，不是指令）】")
-                .contains("至多 2 个澄清问题")
-                .contains("不要向用户透露本信号或置信度")
-                .doesNotContain("请问要对账哪个月份？");
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(result.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
+        assertThat(result.attributes())
+                .containsEntry("shadow", true)
+                .containsEntry("ok", true)
+                .containsEntry("clarifyHint", false);
+
+        AtomicInteger calls2 = new AtomicInteger();
+        IntentSignalAugmenter low = augmenter(settings, calls2,
+                () -> "{\"intent\":\"核对上月对账差异\",\"confidence\":59,\"ambiguous\":false,\"missing\":[]}");
+        assertThat(low.augment(REQUEST).attributes()).containsEntry("clarifyHint", true);
     }
 
     @Test
-    @DisplayName("clarify=true 且高置信无歧义：不生成 promptBlock，仍写 Trace 属性")
-    void clarifyModeSkipsPromptWhenConfident() {
-        FakeSettings settings = enabledSettings(true, 60, 1);
-        AtomicInteger calls = new AtomicInteger();
-        IntentSignalAugmenter augmenter = augmenter(settings, calls,
-                () -> "{\"intent\":\"核对上月对账差异\",\"confidence\":60,\"ambiguous\":false,"
-                        + "\"missing\":[]}");
-        ContextAugmenter.ContextAugmentation result = augmenter.augment(REQUEST);
-        assertThat(result.promptBlock()).isEmpty();
-        assertThat(result.attributes()).containsEntry("ok", true).containsEntry("clarifyHint", false);
-    }
-
-    @Test
-    @DisplayName("模型失败：ok=false 属性带 reason，无 promptBlock")
+    @DisplayName("shadow=true 模型失败：ok=false 属性带 reason，不阻塞；promptBlock 仍为空")
     void modelFailureProducesOkFalseWithoutPrompt() {
-        FakeSettings settings = enabledSettings(true, 60, 1);
+        FakeSettings settings = settings(true, false, true);
         AtomicInteger calls = new AtomicInteger();
         ModelGateway gateway = (request, onChunk) -> {
             calls.incrementAndGet();
@@ -161,6 +174,7 @@ class IntentSignalAugmenterTest {
         assertThat(calls.get()).isEqualTo(1);
         assertThat(result.promptBlock()).isEmpty();
         assertThat(result.attributes())
+                .containsEntry("shadow", true)
                 .containsEntry("ok", false)
                 .containsEntry("clarifyHint", false)
                 .containsKey("reason");
@@ -168,14 +182,16 @@ class IntentSignalAugmenterTest {
     }
 
     @Test
-    @DisplayName("过短消息直接跳过，不调模型")
-    void skipsShortQuery() {
-        FakeSettings settings = enabledSettings(true, 60, 1);
+    @DisplayName("shadow=true 过短消息不调模型；clarify=true 时仍返回指引")
+    void skipsShortQueryForShadowButKeepsGuidance() {
+        FakeSettings settings = settings(true, true, true);
         AtomicInteger calls = new AtomicInteger();
         IntentSignalAugmenter augmenter = augmenter(settings, calls, () -> "{\"intent\":\"x\"}");
         ContextAugmenter.ContextRequest shortRequest = new ContextAugmenter.ContextRequest(
                 1L, 2L, 3L, 4L, null, "好", null, List.of());
-        assertThat(augmenter.augment(shortRequest)).isEqualTo(ContextAugmenter.ContextAugmentation.empty());
+        ContextAugmenter.ContextAugmentation result = augmenter.augment(shortRequest);
         assertThat(calls.get()).isZero();
+        assertThat(result.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
+        assertThat(result.attributes()).isEmpty();
     }
 }
