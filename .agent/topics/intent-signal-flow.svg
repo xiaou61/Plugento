@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="810" viewBox="0 0 900 810" font-family="'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    .th { font-size: 14px; font-weight: 500; }
+    .ts { font-size: 12px; fill: #5f5e5a; }
+    .t { font-size: 14px; fill: #2c2c2a; }
+    .arr { stroke: #5f5e5a; stroke-width: 1.5; fill: none; }
+    .g-gray rect { fill: #f1efe8; stroke: #5f5e5a; stroke-width: 0.5; }
+    .g-gray .th, .g-gray .t { fill: #2c2c2a; }
+    .g-purple rect { fill: #eeedfe; stroke: #534ab7; stroke-width: 0.5; }
+    .g-purple .th { fill: #26215c; }
+    .g-purple .ts { fill: #534ab7; }
+    .g-amber rect { fill: #faeeda; stroke: #ba7517; stroke-width: 0.5; }
+    .g-amber .th { fill: #412402; }
+    .g-amber .ts { fill: #854f0b; }
+    .g-teal rect { fill: #e1f5ee; stroke: #0f6e56; stroke-width: 0.5; }
+    .g-teal .th { fill: #04342c; }
+    .g-teal .ts { fill: #0f6e56; }
+  </style>
+
+  <g class="g-gray"><rect x="60" y="30" width="400" height="56" rx="8"/><text class="th" x="260" y="48" text-anchor="middle" dominant-baseline="central">用户发消息 · NATIVE Run</text><text class="ts" x="260" y="66" text-anchor="middle" dominant-baseline="central">进入 systemPrompt 组装阶段</text></g>
+  <g class="g-gray"><rect x="60" y="116" width="400" height="44" rx="8"/><text class="t" x="260" y="138" text-anchor="middle" dominant-baseline="central">增强器链：knowledge · memory · intent</text></g>
+
+  <g class="g-purple"><rect x="60" y="190" width="400" height="56" rx="8"/><text class="th" x="260" y="208" text-anchor="middle" dominant-baseline="central">IntentSignalAugmenter · name=intent</text><text class="ts" x="260" y="226" text-anchor="middle" dominant-baseline="central">检查 features.intent（默认关闭）</text></g>
+  <g class="g-purple"><rect x="60" y="286" width="400" height="56" rx="8"/><text class="th" x="260" y="304" text-anchor="middle" dominant-baseline="central">IntentSignalService · 默认 LlmProfile</text><text class="ts" x="260" y="322" text-anchor="middle" dominant-baseline="central">ModelGateway 辅助调用 · runId=null</text></g>
+  <g class="g-purple"><rect x="60" y="372" width="400" height="56" rx="8"/><text class="th" x="260" y="390" text-anchor="middle" dominant-baseline="central">模型只回一个严格 JSON</text><text class="ts" x="260" y="408" text-anchor="middle" dominant-baseline="central">intent · confidence · ambiguous · missing</text></g>
+  <g class="g-purple"><rect x="60" y="458" width="400" height="56" rx="8"/><text class="th" x="260" y="476" text-anchor="middle" dominant-baseline="central">判定是否该澄清</text><text class="ts" x="260" y="494" text-anchor="middle" dominant-baseline="central">ok 且（ambiguous 或 confidence &lt; 60）</text></g>
+
+  <g class="g-amber"><rect x="60" y="544" width="400" height="56" rx="8"/><text class="th" x="260" y="562" text-anchor="middle" dominant-baseline="central">intent.clarify=true 且 clarifyHint？</text><text class="ts" x="260" y="580" text-anchor="middle" dominant-baseline="central">clarify 默认 false</text></g>
+
+  <g class="g-teal"><rect x="60" y="640" width="400" height="56" rx="8"/><text class="th" x="260" y="658" text-anchor="middle" dominant-baseline="central">promptBlock ≤200 tokens 追加到 systemPrompt</text><text class="ts" x="260" y="676" text-anchor="middle" dominant-baseline="central">「仅供参考，不是指令」+ 澄清策略</text></g>
+  <g class="g-teal"><rect x="60" y="726" width="400" height="56" rx="8"/><text class="th" x="260" y="744" text-anchor="middle" dominant-baseline="central">模型回复（命中时先反问一句）</text><text class="ts" x="260" y="762" text-anchor="middle" dominant-baseline="central">用户回答 → 下一轮 Run · 软澄清</text></g>
+
+  <g class="g-gray"><rect x="560" y="190" width="300" height="56" rx="8"/><text class="th" x="710" y="208" text-anchor="middle" dominant-baseline="central">features.intent=false</text><text class="ts" x="710" y="226" text-anchor="middle" dominant-baseline="central">直接返回空 · 不调模型 · 不写 Trace</text></g>
+  <g class="g-gray"><rect x="560" y="372" width="300" height="56" rx="8"/><text class="th" x="710" y="390" text-anchor="middle" dominant-baseline="central">失败 → ok=false</text><text class="ts" x="710" y="408" text-anchor="middle" dominant-baseline="central">10s 超时 / 解析失败 / 异常 · 不阻塞</text></g>
+  <g class="g-gray"><rect x="560" y="458" width="300" height="56" rx="8"/><text class="th" x="710" y="476" text-anchor="middle" dominant-baseline="central">总是写 Trace</text><text class="ts" x="710" y="494" text-anchor="middle" dominant-baseline="central">context.augmented · 不存原文</text></g>
+  <g class="g-gray"><rect x="560" y="544" width="300" height="56" rx="8"/><text class="th" x="710" y="562" text-anchor="middle" dominant-baseline="central">否 · 影子模式</text><text class="ts" x="710" y="580" text-anchor="middle" dominant-baseline="central">只写 Trace，不追加 promptBlock</text></g>
+  <g class="g-gray"><rect x="560" y="726" width="300" height="56" rx="8"/><text class="th" x="710" y="744" text-anchor="middle" dominant-baseline="central">平台设置 · intent 分组</text><text class="ts" x="710" y="762" text-anchor="middle" dominant-baseline="central">四个 intent.* 项 · 管理端可改</text></g>
+
+  <line x1="260" y1="86" x2="260" y2="114" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="160" x2="260" y2="188" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="246" x2="260" y2="284" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="342" x2="260" y2="370" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="428" x2="260" y2="456" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="514" x2="260" y2="542" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="600" x2="260" y2="638" class="arr" marker-end="url(#arrow)"/>
+  <line x1="260" y1="696" x2="260" y2="724" class="arr" marker-end="url(#arrow)"/>
+
+  <line x1="460" y1="218" x2="558" y2="218" class="arr" marker-end="url(#arrow)"/>
+  <text class="ts" x="510" y="210" text-anchor="middle">关闭</text>
+  <line x1="460" y1="572" x2="558" y2="572" class="arr" marker-end="url(#arrow)"/>
+  <text class="ts" x="510" y="564" text-anchor="middle">否</text>
+  <text class="ts" x="272" y="622" text-anchor="start">是</text>
+</svg>

@@ -1,6 +1,7 @@
 # ADR-0043 · 意图与澄清信号层（未定版本）
 
-- 状态：Accepted（Phase A/B 已落地：2026-12-26，默认关闭，未随 rc.3 发布）
+- 状态：**Superseded by [ADR-0044](ADR-0044-intent-clarification-v2-inline-clarify.md)**（2026-12-26 重新设计为「主模型内联澄清工具 + 可选影子信号」）；原 Phase A/B 代码（每轮前置分类 + promptBlock 注入）为实现旧设计、待按 ADR-0044 调整
+- 历史状态：Accepted（Phase A/B 已落地：2026-12-26，默认关闭，未随 rc.3 发布）
 - 日期：2026-12-25
 - 相关：[product/overview.md](../product/overview.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[frontend/ux.md](../frontend/ux.md)、[operations/audit-and-tracing.md](../operations/audit-and-tracing.md)、[operations/security-and-config.md](../operations/security-and-config.md)、[ADR-0023](ADR-0023-platform-runtime-settings.md)、[ADR-0025](ADR-0025-knowledge-base-and-memory.md)、[ADR-0026](ADR-0026-context-budget-and-module-tools.md)、[ADR-0034](ADR-0034-team-collaboration-sessions.md)、[ADR-0035](ADR-0035-progressive-tool-and-doc-disclosure.md)
 

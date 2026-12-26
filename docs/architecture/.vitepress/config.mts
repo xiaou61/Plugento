@@ -45,6 +45,17 @@ const adrs: [string, string, string][] = [
   ['ADR-0031', '插件运行隔离可配置与槽位绑定按工作区生效', 'ADR-0031-plugin-runtime-isolation-and-workspace-slots'],
   ['ADR-0032', '每 Agent 月 Token 限额（单位 M）', 'ADR-0032-agent-monthly-token-quota'],
   ['ADR-0033', '每 Agent 多窗口共享/用户 Token 配额与单用户覆盖', 'ADR-0033-multi-window-shared-user-token-quotas'],
+  ['ADR-0034', '团队协作会话（角色共享、委托身份与 Chat mode）', 'ADR-0034-team-collaboration-sessions'],
+  ['ADR-0035', '工具与文档渐进披露', 'ADR-0035-progressive-tool-and-doc-disclosure'],
+  ['ADR-0036', '沙箱后端可插拔与代码执行可选模块', 'ADR-0036-sandbox-backend-and-code-execution'],
+  ['ADR-0037', '会话协作增强：站内通知、编辑撤回、公开分享、跨工作区与通用 ACL', 'ADR-0037-session-collaboration-enhancements'],
+  ['ADR-0038', '多实例会话广播与分布式会话锁', 'ADR-0038-cluster-session-broadcast-and-lock'],
+  ['ADR-0039', '交互式沙箱 HTML 产物', 'ADR-0039-interactive-sandbox-html-widget'],
+  ['ADR-0040', '知识库 Phase 3', 'ADR-0040-knowledge-phase3'],
+  ['ADR-0041', '前端扩展点 2.0（受控插槽注册表）', 'ADR-0041-frontend-extension-points-2'],
+  ['ADR-0042', 'MCP 网关 OpenAPI 源', 'ADR-0042-mcp-gateway-openapi-source'],
+  ['ADR-0043', '意图与澄清信号层 v1（已被 ADR-0044 取代）', 'ADR-0043-intent-signal-and-clarification'],
+  ['ADR-0044', '意图与澄清 v2：内联澄清工具 + 影子信号', 'ADR-0044-intent-clarification-v2-inline-clarify'],
 ]
 
 export default defineConfig({

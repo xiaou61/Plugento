@@ -54,7 +54,7 @@
 
 | 站点 | 地址 | 内容 |
 | --- | --- | --- |
-| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0043（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
+| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0044（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
 
 本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建两个站点）。
@@ -344,7 +344,7 @@ backend/                   Java 25 + Spring Boot 4.1.1，Maven 14 模块
   plugento-channel-wecom/  可选企业微信双向渠道模块（默认关闭，平台设置可开）
   plugento-knowledge/      可选知识库与长期记忆模块（默认关闭，平台设置可开）
   plugento-code-sandbox/   可选代码执行模块（python_run，本地 Docker Python 容器，默认关闭）
-  plugento-intent/         可选意图与澄清模块（影子信号 + 软澄清，默认关闭）
+  plugento-intent/         可选意图与澄清模块（内联澄清工具 + 可选影子信号，默认关闭）
   plugento-app/            启动、Flyway、守卫测试、集成测试
 frontend/                  pnpm workspace
   apps/web/                工作台（React 19 + @plugento/ui）
@@ -365,7 +365,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0043）。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0044）。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
@@ -384,7 +384,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，多实例需配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。
 - rc.3 新增：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱**（`python_run`，`features.code-sandbox`）+ **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播** + 管理端系统设置分组导航，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
-- 意图与澄清（Phase A/B 已落地，默认关闭，未定版本）：**意图与澄清**——可选模块 `plugento-intent`（`features.intent` 默认关闭）通过 `ContextAugmenter`（name=`intent`）以默认模型识别任务意图、置信度与歧义，写 Trace `context.augmented`（不存原文、无新表/新接口）；默认 `intent.clarify=false` 为影子模式，开启后低置信/歧义时向 system prompt 追加澄清策略（软澄清，至多 1 问，复用普通对话轮次与现有渠道）；离线评测随行，见 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md)。
+- 意图与澄清 v2（v2-A 已落地，默认关闭，未定版本，[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)）：可选模块 `plugento-intent`（`features.intent` 默认关闭）。`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question`（问题 + 2–4 选项）与 ≤100 tokens 澄清指引，由主模型自己决定是否先问再干；工具调用走现有工具事件/Trace，用户回答作为下一条消息创建新 Run（软澄清，无新状态/新接口）。`intent.shadow=true` 时才保留默认模型影子信号（只写 Trace，不注入）；默认关闭时零额外模型调用。取代 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计；离线评测随行。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费；该方向中未纳入当前候选的同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与意愿标签分类另行评估。
 
 ## 贡献与许可
