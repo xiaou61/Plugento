@@ -1,6 +1,6 @@
 # 10 · MCP 网关接入下的插件规范（草案）
 
-> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围与 Redis 多实例共享状态均已实现） · 版本：`0.0.1-rc.2` · 更新：2026-12-21
+> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围与 Redis 多实例共享状态均已实现） · 版本：`0.0.1-rc.3` · 更新：2026-12-26
 > 架构图：[mcp-gateway-architecture.svg](../architecture/diagrams/mcp-gateway-architecture.svg) · 调用流程：[mcp-gateway-call-flow.svg](../architecture/diagrams/mcp-gateway-call-flow.svg)
 > 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)
 

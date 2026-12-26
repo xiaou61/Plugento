@@ -4,7 +4,7 @@
 
 **插件化企业 Agent 工作台底座** —— 把企业已有系统接成插件，让业务人员用一句话把活干完。
 
-[![Version](https://img.shields.io/badge/version-0.0.1--rc.2-2563eb)](https://github.com/xiaou61/Plugento/releases)
+[![Version](https://img.shields.io/badge/version-0.0.1--rc.3-2563eb)](https://github.com/xiaou61/Plugento/releases)
 [![CI](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-25-orange)](backend/pom.xml)
 [![Node](https://img.shields.io/badge/Node-20%2B-3c873a)](frontend/package.json)
@@ -54,7 +54,7 @@
 
 | 站点 | 地址 | 内容 |
 | --- | --- | --- |
-| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0035（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
+| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0043（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
 
 本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建两个站点）。
@@ -71,7 +71,40 @@
   <img src="demo/rc1-walkthrough/images/18-run-done.png" alt="工作台月末对账：工具步骤、两次人工确认与产物下载" width="820">
 </p>
 
-## 核心能力（0.0.1-rc.2）
+## 核心能力（0.0.1-rc.3）
+
+### 团队协作会话与协作增强（rc.3）
+
+- **会话共享与角色量表**：会话从「一人私有」扩展为同工作区成员按角色共享——`Viewer`（只读）/ `Participant`（聊天与发起 Run）/ `Editor`（可撤回他人消息、确认或取消任意 Run、回退/分叉/重新生成）/ `Owner`（管理成员与删除会话）；`session_members` 分享、非成员统一 404 不泄露；深链 `/chat/:sessionId` 与分享弹窗。
+- **委托身份与发起人配额**：Run 记录 `initiator_user_id`，个人记忆注入、`memory_save`、工具上下文与用户 Token 配额/用量汇总均按 Run 发起人计算，共享会话不会错记或泄露所有者的记忆与配额。
+- **Chat mode 与 `@Agent`**：`CHAT_MESSAGE` 人类消息不建 Run（不写入 `messages`），显式 `@Agent` 才唤起 Agent；未读聊天以 `<chat>` 定界摘要附在下一次输入前（≤100 条，水位持久化不重播）。
+- **会话级实时与在场**：`GET /api/v1/sessions/{id}/events/stream` 回放 + 实时 `session.event` 帧与 `presence.updated` 在线在场；成员被移除或会话删除即时断流。
+- **站内通知**：`@成员` 提及与会话共享写入通知中心，支持铃铛未读数、单条已读与全部已读；仅向会话成员发通知，防通知注入。
+- **消息编辑与撤回**：聊天消息可原地编辑（仅发送人本人）与撤回（发送人或 Editor+），撤回后 payload 标 `recalled:true` 并经会话 SSE 广播更新。
+- **免登录公开分享链接**：Owner 创建/撤销分享链接（1~8760 小时或留空永久有效），token 明文只返回一次、库内只存 SHA-256，只读 `/share/:token` 页面不含成员与归属信息。
+- **跨工作区协作与通用 ACL**：成员目录支持 `scope=all` 跨工作区选人；`acl_entries` 通用 ACL 引擎首期接入 Agent 使用权限（DENY 拦截创建会话并过滤 `/agents` 目录）。
+
+### 工具与文档渐进披露（rc.3）
+
+- **工具渐进披露**（[ADR-0035](spec/adr/ADR-0035-progressive-tool-and-doc-disclosure.md)，`tools.progressive` 默认关闭）：开启后 NATIVE Run 初始只下发常驻工具（模块内置工具、点名技能声明工具与 `tool_search`/`tool_describe`），其余已授权工具折叠进 `【可用工具目录】`（按 `origin` 命名空间，受 `tools.catalogMaxTokens` 限制），按需 describe 展开 schema 并 pin 到本 Run；Trace `context.budget` 记录工具 schema token 占比。
+- **技能/文档渐进披露**（`skills.progressive` 默认关闭）：未点名绑定技能只注入一行大纲，模型通过只读 `skill_read` 按章节读取（仅限当前 Agent 绑定范围，不提供任意路径读取）。
+
+### 代码执行沙箱与交互式 HTML 产物（rc.3）
+
+- **代码执行可选模块**（`plugento-code-sandbox`，`features.code-sandbox` 默认关闭）：为 NATIVE Agent 提供 `python_run` 工具（默认每次调用走确认卡），在按 Run 隔离的本地 Docker Python 容器中执行（无网络、无宿主挂载、降权运行、超时与输出截断、Run 结束回收）。
+- **沙箱后端可插拔**：外部 Agent 沙箱抽象为 `SandboxBackend` 契约，内置 LOCAL / DOCKER 行为不变，OpenSandbox 远程后端 / Code Interpreter 作为后续可选实现。
+- **交互式 HTML 产物**（[ADR-0039](spec/adr/ADR-0039-interactive-sandbox-html-widget.md)）：内置工具 `html_widget` 生成版本化 HTML 小组件，严格 CSP + `sandbox` iframe 渲染，`widget:message` 将结果回传输入框。
+
+### 知识库 Phase 3（rc.3）
+
+- 查询改写与 Rerank（平台设置 `knowledge.queryRewrite` / `knowledge.rerank`，默认关闭）、外部 `VectorIndex` 向量库、外部 OCR、Markdown 表格感知分块（保留表头）、`http-json` 文档源登记与同步（重复同步按同名 + 校验和幂等）、召回质量评测（Top1 / Recall / MRR）。
+
+### 扩展点、MCP 网关 OpenAPI 源与多实例集群（rc.3）
+
+- **前端扩展点 2.0**（[ADR-0041](spec/adr/ADR-0041-frontend-extension-points-2.md)）：`@plugento/plugin-ui` 提供受控插槽注册表（`message.action` / `composer.toolbar` / `session.sidebar` / `run.detail.tab` / `settings.section` / `file.previewer`），内置聊天消息复制走同一接口。
+- **MCP 网关 OpenAPI 源**（[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)）：新增第三类 Server 源 `openapi`，OpenAPI JSON 解析为 operation 列表，管理员白名单暴露工具，SSRF 默认拦截回环与私网地址（`PLUGENTO_MCP_GATEWAY_OPENAPI_ALLOW_PRIVATE=false`）。
+- **多实例集群**（[ADR-0038](spec/adr/ADR-0038-cluster-session-broadcast-and-lock.md)）：可选 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 会话事件广播与分布式会话锁（默认单实例零依赖）。
+- **管理端系统设置中心**：系统设置改为左侧分组导航 + 跨分组搜索 + 单条/分组恢复默认 + 粘性保存条，功能开关与参数分组展示，新增渐进披露、知识库 Phase 3 与代码执行沙箱等 rc.3 设置项。
 
 ### 工作台与多 Agent
 
@@ -193,7 +226,7 @@
 git clone https://github.com/xiaou61/Plugento.git
 cd Plugento
 
-# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.2.jar）
+# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.3.jar）
 cd backend && mvn -B -DskipTests package && cd ..
 
 # 前端（产物：frontend/apps/{web,admin,gateway}/dist）
@@ -220,7 +253,7 @@ export PLUGENTO_LLM_BASE_URL='https://<llm-host>/v1'
 export PLUGENTO_LLM_MODEL='<model-name>'
 export PLUGENTO_LLM_API_KEY='<llm-api-key>'
 
-java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.2.jar --spring.profiles.active=dev
+java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.3.jar --spring.profiles.active=dev
 ```
 
 - `dev` profile 会加载 `db/devdata` 的本地开发种子账号：`admin` / `plugento-dev`（**仅本地开发**）。
@@ -281,6 +314,12 @@ python sdk/plugin-sdk-python/test_plugin_init.py
 cd frontend/e2e && pnpm install --frozen-lockfile
 E2E_BASE_URL=http://localhost:8080 E2E_USERNAME='<user>' E2E_PASSWORD='<password>' node smoke.mjs
 
+# 线上 API 全功能回归（针对已部署环境，72 个检查点；结果写入 scripts/e2e/api-results.json）
+# 需要：本机可 ssh 到部署机（默认别名 quick-server，可用 E2E_SSH_HOST 覆盖）、Node 18+；
+#       部署机上有 /opt/plugento-app/ADMIN_CREDENTIALS.txt 与 MYSQL_ROOT_PASSWORD.txt、MySQL 端口 3308、python3；
+#       管理员凭据可用 E2E_ADMIN_USER / E2E_ADMIN_PASSWORD 覆盖；模型上游不可用时依赖真实模型调用的检查点记 SKIP
+E2E_BASE=https://<host>:<port> E2E_SSH_HOST=quick-server node scripts/e2e/api-e2e.mjs
+
 # 压测脚本（k6，仅隔离环境）
 k6 run scripts/loadtest/k6-chat-flow.js -e BASE_URL=http://localhost:8080 -e LOADTEST_USERNAME='<user>' -e LOADTEST_PASSWORD='<password>'
 ```
@@ -288,6 +327,7 @@ k6 run scripts/loadtest/k6-chat-flow.js -e BASE_URL=http://localhost:8080 -e LOA
 - 测试库约定：本机 MySQL 不动，默认用服务器上的远程测试库 `plugento_test`（共享资源，同一时刻只跑一轮）；URL 指向本机时 `test-db.sh` 自动派生独占库并清理。详见 [`spec/operations/testing-and-delivery.md`](spec/operations/testing-and-delivery.md)。
 - CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：后端测试（MySQL 8 service）、模型路由网关 / MCP 网关 Go 测试、前端构建与 SDK 检查。
 - 固定架构守卫：`ModularityTest`、`ArchitectureGuardTest`、`ModuleRegistryTest` 随测试自动运行。
+- 线上 API 回归脚本 [`scripts/e2e/api-e2e.mjs`](scripts/e2e/api-e2e.mjs)：针对已部署环境的 72 个检查点全功能回归，参数、前置条件与结果文件说明见 [`scripts/e2e/README.md`](scripts/e2e/README.md)。
 
 ## 项目结构
 
@@ -318,13 +358,13 @@ docker/agent-runtime/      外部运行底座统一镜像（Claude Code / Codex 
 docs/                      VitePress 文档站（architecture 直出 spec、manual 业务使用手册）与插件开发指南
 spec/                      设计与规范真源（product / architecture / api / frontend / agents / extensions / operations / adr）
 demo/rc1-walkthrough/      rc.1 演示副本（剧本、截图、PDF、旁白、实测记录）
-scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest/
+scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest/、线上 API 回归 e2e/
 ```
 
 ## 文档与设计规范
 
 - **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0035）。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0043）。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
@@ -338,12 +378,13 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前开发版本：**`0.0.1-rc.3`**（rc.3 范围已全部落地，`pom.xml` 与前端 `package.json` 暂保持已发布构件号）；最新已发布 Release：**`0.0.1-rc.2`**（[`v0.0.1-rc.2`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.2)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.3`**；最新已发布 Release：**`0.0.1-rc.3`**（[`v0.0.1-rc.3`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.3)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
-- 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调。
-- rc.3 开发中（规格与实现同步）：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱** + **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播**，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
-- 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、MCP 网关 OpenAPI 源、前端扩展点 2.0、跨工作区/远程插件市场与计费等。
+- 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，多实例需配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。
+- rc.3 新增：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱**（`python_run`，`features.code-sandbox`）+ **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播** + 管理端系统设置分组导航，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
+- 后续候选（未定版本，规格先行、代码未落地）：**意图与澄清**——可选模块 `plugento-intent`（`features.intent` 默认关闭）通过 `ContextAugmenter`（name=`intent`）以默认模型识别任务意图、置信度与歧义，写 Trace `context.augmented`（不存原文、无新表/新接口）；默认 `intent.clarify=false` 为影子模式，开启后低置信/歧义时向 system prompt 追加澄清策略（软澄清，至多 1 问，复用普通对话轮次与现有渠道）；离线评测随行，见 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md)。
+- 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费；该方向中未纳入当前候选的同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与意愿标签分类另行评估。
 
 ## 贡献与许可
 

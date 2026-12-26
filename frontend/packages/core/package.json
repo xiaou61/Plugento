@@ -1,7 +1,7 @@
 {
   "name": "@plugento/core",
   "private": true,
-  "version": "0.0.1-rc.2",
+  "version": "0.0.1-rc.3",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

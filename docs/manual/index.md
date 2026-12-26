@@ -13,9 +13,9 @@ hero:
       link: /guide/getting-started
 features:
   - title: 对业务人员
-    details: 选一个 Agent，上传文件，用自然语言下达任务；回答支持 Markdown、公式与图表、知识引用，可重新生成并评价；工具执行过程看得见，写操作先确认，结果文件直接下载。
+    details: 选一个 Agent，上传文件，用自然语言下达任务；回答支持 Markdown、公式与图表、知识引用，可重新生成并评价；工具执行过程看得见，写操作先确认，结果文件直接下载。rc.3 起可把会话分享给同事按角色协作（Chat mode、站内通知、消息编辑与撤回、免登录只读分享链接），并支持交互式 HTML 产物。
   - title: 对管理员
-    details: 管理成员与企业接入、模型、插件与运行隔离、Agent 与技能、Agent 多窗口 Token 配额与单用户提额、槽位策略、知识库与长期记忆，并通过运行记录、反馈统计、用量与操作日志掌握全貌。
+    details: 管理成员与企业接入、模型、插件与运行隔离、Agent 与技能、Agent 多窗口 Token 配额与单用户提额、槽位策略、知识库与长期记忆，并通过运行记录、反馈统计、用量与操作日志掌握全貌。rc.3 新增系统设置（渐进披露、代码执行开关）、知识库查询改写/重排、文档源同步与召回评测、MCP 网关 OpenAPI 源、通用 ACL 与跨工作区协作。
   - title: 一个完整例子
     details: 从管理员搭好「月末对账专员」，到业务员上传两份表格、两次确认、下载差异表与报告，全程走一遍。
   - title: 关键原则
@@ -26,8 +26,8 @@ features:
 
 | 我是谁 | 我通常要做什么 | 入口 |
 | --- | --- | --- |
-| 业务人员（MEMBER） | 选 Agent 开新会话、上传附件、对话、确认写操作、下载产物 | [工作台使用指南](/guide/workbench) |
-| 管理员（ADMIN） | 配成员、模型、插件、Agent、槽位与定时任务，查看运行与审计 | [开始使用](/guide/getting-started) |
+| 业务人员（MEMBER） | 选 Agent 开新会话、上传附件、对话、确认写操作、下载产物，分享会话与同事协作 | [工作台使用指南](/guide/workbench) / [团队协作会话](/guide/team-collaboration) |
+| 管理员（ADMIN） | 配成员、模型、插件、Agent、槽位与定时任务，管理系统设置，查看运行与审计 | [开始使用](/guide/getting-started) / [访问控制与跨工作区协作](/guide/admin/access-control) |
 | 首次落地实施 | 照着完整业务场景把系统流程走通一遍 | [场景示例：月末供应商对账](/guide/scenario-reconciliation) |
 | 插件开发者 / 运维 | 开发插件、部署与环境变量、架构与接口契约 | [技术架构文档](https://xiaou61.github.io/Plugento/) |
 

@@ -11,7 +11,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: '开始使用', link: '/guide/getting-started', activeMatch: '/guide/getting-started' },
-      { text: '工作台', link: '/guide/workbench', activeMatch: '/guide/workbench' },
+      { text: '工作台', link: '/guide/workbench', activeMatch: '/guide/(workbench|team-collaboration|runtime-capabilities)' },
       { text: '管理端', link: '/guide/admin/members', activeMatch: '/guide/admin/' },
       { text: '场景示例', link: '/guide/scenario-reconciliation', activeMatch: '/guide/scenario' },
       { text: '常见问题', link: '/faq', activeMatch: '/faq' },
@@ -27,6 +27,8 @@ export default defineConfig({
         text: '业务人员 · 工作台',
         items: [
           { text: '工作台使用指南', link: '/guide/workbench' },
+          { text: '团队协作会话', link: '/guide/team-collaboration' },
+          { text: '渐进披露与代码执行（可选）', link: '/guide/runtime-capabilities' },
           { text: '场景示例：月末供应商对账', link: '/guide/scenario-reconciliation' },
         ],
       },
@@ -35,6 +37,7 @@ export default defineConfig({
         items: [
           { text: '成员管理', link: '/guide/admin/members' },
           { text: '企业接入（SSO 与企业微信）', link: '/guide/admin/access' },
+          { text: '访问控制与跨工作区协作', link: '/guide/admin/access-control' },
           { text: '模型配置', link: '/guide/admin/models' },
           { text: '插件管理', link: '/guide/admin/extensions' },
           { text: 'Agent 市场与技能市场', link: '/guide/admin/agents-and-skills' },
