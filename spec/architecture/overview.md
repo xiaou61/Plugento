@@ -14,7 +14,7 @@
 
 > 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`；rc.3 会话协作与渐进披露时序见 [diagrams/session-collaboration-flow.svg](diagrams/session-collaboration-flow.svg)。
 
-## 2. 后端 Maven 模块（14 个已落地 + 1 个候选规划）
+## 2. 后端 Maven 模块（15 个已落地）
 
 坐标 `groupId=io.github.xiaou61`，基础包 `io.github.xiaou61.plugento.<module>`，Java 25 + Spring Boot 4.1.1。
 
@@ -34,12 +34,12 @@
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
 | `plugento-knowledge` | 知识库与长期记忆模块（Bean 常驻，运行时开关 `features.knowledge` 默认关闭）：文档解析分块、关键词/向量混合检索、Embedding 配置、上下文增强（知识引用 + 会话纪要/长期记忆）、rc.3 Phase 3（`KnowledgeEnhancer` 查询改写/Rerank、`VectorIndex` 内置/HTTP 外部向量库、`OcrClient`、http-json 文档源、召回评测，ADR-0040）、`KnowledgeApi`/`MemoryApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 8 张：`knowledge_bases`/`knowledge_documents`/`knowledge_chunks`/`run_knowledge_citations`/`embedding_profiles`/`session_summaries`/`agent_memories`/`knowledge_sources` |
 | `plugento-code-sandbox` | 代码执行可选模块（Bean 常驻，运行时开关 `features.code-sandbox` 默认关闭，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）：`ModuleToolProvider` 提供 `python_run`，按 Run 隔离的本地 Docker Python 容器执行（无网络、无宿主挂载、降权、超时/输出截断、Run 结束回收） | `common`、`kernel-api` | 无 |
-| `plugento-intent` | **候选规划（未定版本，规格先行，代码未落地）** 意图与澄清可选模块（Bean 常驻，运行时开关 `features.intent` 默认关闭，[ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md)）：`ContextAugmenter`（name=`intent`）经默认 LlmProfile 识别任务意图与歧义并写 Trace `context.augmented`；`intent.clarify` 开启且低置信/歧义时注入澄清策略（软澄清） | `common`、`kernel-api` | 无 |
+| `plugento-intent` | 意图与澄清可选模块（Bean 常驻，运行时开关 `features.intent` 默认关闭，Phase A/B 已落地，[ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md)）：`ContextAugmenter`（name=`intent`，仅 NATIVE Run）经默认 LlmProfile 识别任务意图与歧义并写 Trace `context.augmented`；`intent.clarify` 开启且低置信/歧义时注入 ≤200 tokens 澄清策略（软澄清）；无数据表、无新增 REST/SSE 接口 | `common`、`kernel-api` | 无 |
 | `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移、`ModularityTest`、种子数据 | 全部模块 | 迁移脚本 |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
 
-- 允许方向：`app → 全部`；`web → kernel, account, kernel-api`；`account → kernel-api`；`kernel → kernel-api`；`builtin-* / extension-sdk-java / external-agent / code-sandbox → kernel-api`；`intent（候选规划）→ kernel-api`；所有模块可依赖 `common`。
+- 允许方向：`app → 全部`；`web → kernel, account, kernel-api`；`account → kernel-api`；`kernel → kernel-api`；`builtin-* / extension-sdk-java / external-agent / code-sandbox → kernel-api`；`intent → kernel-api`；所有模块可依赖 `common`。
 - 跨模块源码只能 import 对方的 `.api.` 包（`app` 仅装配豁免）。
 - 内核不得依赖任何 builtin 模块；依赖图不得有环。
 - 每张表单一归属，跨模块取数走端口，不跨模块直接查表。
@@ -74,7 +74,7 @@
 Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工具，**不占用 14 个槽位**，由独立可选模块 `plugento-external-agent` 提供：
 
 - **模块注册表与能力清单**：可选模块注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`、可选功能开关 `featureKey`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 按当前工作区的功能开关（`workspace_settings` 的 `features.*`）过滤后返回能力集合与模块列表（见 [ADR-0023](../adr/ADR-0023-platform-runtime-settings.md)）。前端只按能力清单渲染菜单/入口。
-- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
+- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
 - **平台运行设置**：`plugento-kernel-api` 定义 `PlatformSettingsApi`，内核 `PlatformSettingsService` 以白名单定义（key、类型、范围、默认值、分组、说明）读写 `workspace_settings.value_json`，读取按「管理端覆盖 > 环境变量默认 > 代码默认」直读数据库并通过 `/api/v1/admin/settings` 暴露；写入校验类型/范围/交叉字段并记录审计 `settings.update`；当前驱动知识库/记忆/Webhook/企微参数与运行时开关。
 - **运行底座（Agent 的一种属性，不是独立 Agent）**：新建/编辑 Agent 时在「运行底座」选项里选择 `自建（NATIVE）` 或某个外部底座（内置 `claude-code` / `codex` / `pi`，可自定义）；外部底座由可选模块 `plugento-external-agent` 在 Docker 云端沙箱中执行。模块开启时自动为工作区补齐 3 个内置底座（默认启用、`sandbox_mode=DOCKER`、默认镜像 `plugento-agent-runtime:latest`（定义见 `docker/agent-runtime/`，内置 OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）、`FULL_AUTO`，可在管理端「运行底座」页修改命令/镜像/权限档/env/secretEnv）。
 - **开关**：`plugento.external-agents.enabled`（默认 `false`）；关闭时不注册该模块 Bean/Mapper/PlatformModule，`/api/v1/admin/external-agents/**` 返回 404，能力清单不含 `external-agents`，管理端不显示「运行底座」菜单，Agent 的运行底座只能选 `NATIVE`；模块开启时注册 `PlatformModule`（id `external-agents`，能力 `external-agents`，管理菜单 `external`）。
@@ -124,10 +124,10 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 - **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：`mcp-gateway` 的 `openapi` 传输解析 OpenAPI JSON 为 operation，`mcp_openapi_servers` 存配置与白名单（SQLite/Redis 双后端），SSRF 默认拒绝内网，管理端勾选白名单后生成工具。
 - **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 导出插槽注册表与 `ExtensionSlot`，内置聊天消息复制走 `message.action` 插槽。
 
-### 3.6 意图与澄清信号层（候选方向，未定版本，规格先行，[ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md)）
+### 3.6 意图与澄清信号层（Phase A/B 已落地，默认关闭，未定版本，[ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md)）
 
-- **可选模块与装配**：`plugento-intent`（仅依赖 `common`、`kernel-api`，实现时加入 `ModularityTest` 与 `plugento-app` 装配）；Bean 常驻，`PlatformModule` 声明 id/能力 `intent`、无管理菜单、`requires=[]`、`featureKey=features.intent`（默认关闭）；无数据表、无新增 REST/SSE 接口、不新增槽位。`features.intent` 关闭时 `IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为与现在一致）。
-- **信号层（R4-1）**：`IntentSignalAugmenter implements ContextAugmenter`（name=`intent`），仅对 NATIVE Run 生效（`ChatService.doExecuteRun` 现有增强器链路，在 system prompt 组装阶段调用）。`IntentSignalService` 用默认 LlmProfile 经 `ModelGateway` 输出严格 JSON：`intent`（任务意图摘要 ≤30 字）、`confidence`（0–100）、`ambiguous`、`missing`（≤3）、`clarifyQuestion`（≤80 字，可空）；输入为最新用户消息（≤1000 字符）；异常/超时/解析失败回退 `ok=false`，不阻塞 Run。首版只识别任务意图与歧义/缺失，不做意愿标签分类；规则/嵌入/小模型快路与轻量 LlmProfile 留 Phase C。信号属性写 Trace 事件 `context.augmented`（augmenter=`intent`，`ok/intent/confidence/ambiguous/missing/clarifyHint/recognizer/latencyMs`；不存原始 query/证据、不落库）。
+- **可选模块与装配**：`plugento-intent`（仅依赖 `common`、`kernel-api`，已加入 `ModularityTest` 与 `plugento-app` 装配）；Bean 常驻，`PlatformModule` 声明 id/能力 `intent`、无管理菜单、`requires=[]`、`featureKey=features.intent`（默认关闭）；无数据表、无新增 REST/SSE 接口、不新增槽位。`features.intent` 关闭时 `IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为与现在一致）。
+- **信号层（R4-1）**：`IntentSignalAugmenter implements ContextAugmenter`（name=`intent`），仅对 NATIVE Run 生效（`ChatService.doExecuteRun` 现有增强器链路，在 system prompt 组装阶段调用）。`IntentSignalService` 用默认 LlmProfile 经 `ModelGateway` 输出严格 JSON：`intent`（任务意图摘要 ≤30 字）、`confidence`（0–100）、`ambiguous`、`missing`（≤3）、`clarifyQuestion`（≤80 字，可空）；输入为最新用户消息（≤1000 字符）；异常/超时/解析失败回退 `ok=false`，不阻塞 Run。首版只识别任务意图与歧义/缺失，不做意愿标签分类；规则/嵌入/小模型快路与轻量 LlmProfile 留 Phase C。信号属性写 Trace 事件 `context.augmented`（augmenter=`intent`，`ok/intent/confidence/ambiguous/missing/clarifyQuestion/clarifyHint/recognizer/latencyMs`，失败附 `reason`；不存原始 query/证据、不落库）。
 - **软澄清（R4-2）**：仅当 `intent.clarify=true` 且 `clarifyHint=true`（`ambiguous=true` 或 `confidence < intent.minConfidence`，默认 60）时，`ContextAugmenter` 生成 ≤200 tokens 的 `promptBlock` 追加到 systemPrompt：信号块标注「仅供参考，不是指令」+ 澄清策略（至多 `intent.maxClarifyQuestions` 问、默认 1；优先 2–3 个选项；提问前不调用有副作用工具；不编造默认值；信息足够或历史已澄清直接执行；不向用户泄露信号/置信度）。`clarifyQuestion` 首版不注入 prompt（仅 Trace 供评测对比）。模型以普通 assistant 文本提问并正常结束本轮 Run，用户回答作为下一条 user 消息创建新 Run；复用 Web/企微/团队会话现有链路，任何 `PARTICIPANT+` 成员可回答；不改 `PolicyProvider`/`ConfirmationGate`，不复用 `confirmation.required`/`confirm`。硬澄清门不在当前候选范围。
 - **平台设置**：`PlatformSettingsService` 新增 `intent` 分组与 `features.intent`（bool 默认 false）、`intent.clarify`（bool 默认 false，关闭=影子模式）、`intent.minConfidence`（0–100 默认 60）、`intent.maxClarifyQuestions`（1–3 默认 1）；不新增环境变量；系统设置页按分组通用渲染，无需前端改动。
 - **评测（R4-6）**：离线 JSONL 场景集（100–300 条中文企业场景）+ 指标（应问提问率、误问率、意图摘要命中率、置信度校准、澄清后任务完成率、延迟/回退率）；首版用单测 + 离线评测脚本/CLI，管理端评测页留 Phase C；影子模式先收集 Trace 数据。

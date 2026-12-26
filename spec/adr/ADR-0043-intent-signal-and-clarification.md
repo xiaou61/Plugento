@@ -1,12 +1,12 @@
-# ADR-0043 · 意图与澄清信号层（候选方向，未定版本）
+# ADR-0043 · 意图与澄清信号层（未定版本）
 
-- 状态：Accepted
+- 状态：Accepted（Phase A/B 已落地：2026-12-26，默认关闭，未随 rc.3 发布）
 - 日期：2026-12-25
 - 相关：[product/overview.md](../product/overview.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[frontend/ux.md](../frontend/ux.md)、[operations/audit-and-tracing.md](../operations/audit-and-tracing.md)、[operations/security-and-config.md](../operations/security-and-config.md)、[ADR-0023](ADR-0023-platform-runtime-settings.md)、[ADR-0025](ADR-0025-knowledge-base-and-memory.md)、[ADR-0026](ADR-0026-context-budget-and-module-tools.md)、[ADR-0034](ADR-0034-team-collaboration-sessions.md)、[ADR-0035](ADR-0035-progressive-tool-and-doc-disclosure.md)
 
 ## 背景
 
-「意愿识别」方向经调研后收敛为平台侧的「意图与澄清」：NATIVE Run 目前通过 `ContextAugmenter` 注入知识与记忆，通过 `PolicyProvider` + `ConfirmationGate` 做写操作确认，但没有把「用户这句话想做什么、是否有歧义、缺什么信息」显式化，也没有低置信时「先问再做」的机制；含糊请求直接进入模型与工具调用容易猜错。行业与论文调研（意图路由混合架构、澄清式提问、Proactive Agent 等）表明：混合识别（快路 + LLM 兜底）、不确定性触发澄清与可量化评测是可行方向。当前先收敛为可验证的最小闭环：**影子信号 → 软澄清 → 离线评测**。本 ADR 记录候选方向的规格先行设计（未定版本，未纳入当前 `0.0.1-rc.3` 范围）；代码未落地，待排期后按 Phase A/B 推进。
+「意愿识别」方向经调研后收敛为平台侧的「意图与澄清」：NATIVE Run 目前通过 `ContextAugmenter` 注入知识与记忆，通过 `PolicyProvider` + `ConfirmationGate` 做写操作确认，但没有把「用户这句话想做什么、是否有歧义、缺什么信息」显式化，也没有低置信时「先问再做」的机制；含糊请求直接进入模型与工具调用容易猜错。行业与论文调研（意图路由混合架构、澄清式提问、Proactive Agent 等）表明：混合识别（快路 + LLM 兜底）、不确定性触发澄清与可量化评测是可行方向。当前先收敛为可验证的最小闭环：**影子信号 → 软澄清 → 离线评测**。本 ADR 记录该方向的正式设计（未定版本，未纳入 `0.0.1-rc.3` 范围）；Phase A（影子信号 + 平台设置 + 评测底座）与 Phase B（软澄清）已于 2026-12-26 落地，默认关闭，Phase C 待评测结果再评估。
 
 ## 决策
 

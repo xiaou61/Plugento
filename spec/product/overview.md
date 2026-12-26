@@ -66,9 +66,9 @@
 8. **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 受控插槽注册表（`message.action`/`composer.toolbar`/`session.sidebar`/`run.detail.tab`/`settings.section`/`file.previewer`），内置聊天消息复制走同一接口。
 9. **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：第三类 Server 源 `openapi`，OpenAPI JSON 解析为 operation 列表，管理员白名单暴露、SSRF 默认拦截内网。
 
-### 3.3 后续候选方向（未定版本，规格先行、代码未落地）
+### 3.3 后续候选方向（未定版本；意图与澄清 Phase A/B 已落地，默认关闭）
 
-1. **意图与澄清信号层（[ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md)）**：新增可选模块 `plugento-intent`（运行时开关 `features.intent` 默认关闭；无数据表、无新 REST/SSE 接口、不占槽位）；`IntentSignalAugmenter`（`ContextAugmenter`，name=`intent`）仅对 NATIVE Run 生效，用默认 LlmProfile 严格 JSON 识别任务意图摘要、置信度、歧义与缺失信息，写 Trace `context.augmented`（不存原文、不落库）；默认 `intent.clarify=false` 为影子模式；开启后 `intent.clarify=true` 且满足 `ambiguous` 或 `confidence < intent.minConfidence`（默认 60）时向 system prompt 追加信号与澄清策略（至多 `intent.maxClarifyQuestions` 问，默认 1；提问前不调用副作用工具；信息足够或历史已澄清直接执行），模型以普通 assistant 文本提问、用户回答创建下一轮 Run（软澄清，复用现有会话/渠道/团队会话，不改 Run 状态机与确认链路）。R4-6 离线评测随行（JSONL 场景集 + 指标）。
+1. **意图与澄清信号层（Phase A/B 已落地，默认关闭，[ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md)）**：新增可选模块 `plugento-intent`（运行时开关 `features.intent` 默认关闭；无数据表、无新 REST/SSE 接口、不占槽位）；`IntentSignalAugmenter`（`ContextAugmenter`，name=`intent`）仅对 NATIVE Run 生效，用默认 LlmProfile 严格 JSON 识别任务意图摘要、置信度、歧义与缺失信息，写 Trace `context.augmented`（不存原文、不落库）；默认 `intent.clarify=false` 为影子模式；开启后 `intent.clarify=true` 且满足 `ambiguous` 或 `confidence < intent.minConfidence`（默认 60）时向 system prompt 追加信号与澄清策略（至多 `intent.maxClarifyQuestions` 问，默认 1；提问前不调用副作用工具；信息足够或历史已澄清直接执行），模型以普通 assistant 文本提问、用户回答创建下一轮 Run（软澄清，复用现有会话/渠道/团队会话，不改 Run 状态机与确认链路）。R4-6 离线评测随行（JSONL 场景集 + 指标）。
 2. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端评测页（Phase C 视评测结果再评估）。
 
 ## 4. 明确不在 rc.1 范围 / 后续候选

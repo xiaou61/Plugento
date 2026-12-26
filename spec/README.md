@@ -12,7 +12,7 @@ spec/
 │   ├── overview.md                   产品定位、角色、rc.1/rc.2/rc.3 范围与后续候选、核心原则、版本策略
 │   └── product/glossary.md                   术语表
 ├── architecture/
-│   ├── overview.md                   总体架构、14 个已落地模块 + 1 个候选规划模块、14 个槽位、运行时链路、前端结构、部署拓扑
+│   ├── overview.md                   总体架构、15 个已落地模块、14 个槽位、运行时链路、前端结构、部署拓扑
 │   ├── data-model.md                 数据表、实体关系、状态机、保留与迁移规则
 │   └── diagrams/                     架构图与业务流程图（4 张 SVG）
 ├── api/

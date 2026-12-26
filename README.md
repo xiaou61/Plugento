@@ -201,11 +201,11 @@
               └────┬─────┴────┬─────┘
        MySQL 8（业务）    Trace 存储（MySQL + Redis Streams）
        + 可选外部模块：plugento-external-agent（ACP + Docker 沙箱）
-       + 可选业务模块：plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆） / plugento-code-sandbox（代码执行）
+       + 可选业务模块：plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆） / plugento-code-sandbox（代码执行） / plugento-intent（意图与澄清）
        + 可选 Go 服务：gateway（模型路由） / mcp-gateway（MCP 代理）
 ```
 
-- 后端 15 个 Maven 模块：`plugento-common`、`plugento-kernel-api`（不依赖 Spring）、`plugento-kernel`、`plugento-account`、`plugento-builtin-*`（harness / mcp / llm / files）、`plugento-web`、`plugento-extension-sdk-java`、`plugento-external-agent`、`plugento-channel-wecom`、`plugento-knowledge`、`plugento-code-sandbox`、`plugento-app`。
+- 后端 16 个 Maven 模块：`plugento-common`、`plugento-kernel-api`（不依赖 Spring）、`plugento-kernel`、`plugento-account`、`plugento-builtin-*`（harness / mcp / llm / files）、`plugento-web`、`plugento-extension-sdk-java`、`plugento-external-agent`、`plugento-channel-wecom`、`plugento-knowledge`、`plugento-code-sandbox`、`plugento-intent`、`plugento-app`。
 - 模块边界：跨模块只允许 import 对方 `.api.` 包（`plugento-app` 装配豁免）；`ModularityTest`、`ArchitectureGuardTest`、`ModuleRegistryTest` 守卫架构约束。
 - 数据与接口细节见 [`spec/architecture/overview.md`](spec/architecture/overview.md)、[`spec/architecture/data-model.md`](spec/architecture/data-model.md)、[`spec/api/api.md`](spec/api/api.md)。
 
@@ -344,6 +344,7 @@ backend/                   Java 25 + Spring Boot 4.1.1，Maven 14 模块
   plugento-channel-wecom/  可选企业微信双向渠道模块（默认关闭，平台设置可开）
   plugento-knowledge/      可选知识库与长期记忆模块（默认关闭，平台设置可开）
   plugento-code-sandbox/   可选代码执行模块（python_run，本地 Docker Python 容器，默认关闭）
+  plugento-intent/         可选意图与澄清模块（影子信号 + 软澄清，默认关闭）
   plugento-app/            启动、Flyway、守卫测试、集成测试
 frontend/                  pnpm workspace
   apps/web/                工作台（React 19 + @plugento/ui）
@@ -383,7 +384,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，多实例需配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。
 - rc.3 新增：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱**（`python_run`，`features.code-sandbox`）+ **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播** + 管理端系统设置分组导航，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
-- 后续候选（未定版本，规格先行、代码未落地）：**意图与澄清**——可选模块 `plugento-intent`（`features.intent` 默认关闭）通过 `ContextAugmenter`（name=`intent`）以默认模型识别任务意图、置信度与歧义，写 Trace `context.augmented`（不存原文、无新表/新接口）；默认 `intent.clarify=false` 为影子模式，开启后低置信/歧义时向 system prompt 追加澄清策略（软澄清，至多 1 问，复用普通对话轮次与现有渠道）；离线评测随行，见 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md)。
+- 意图与澄清（Phase A/B 已落地，默认关闭，未定版本）：**意图与澄清**——可选模块 `plugento-intent`（`features.intent` 默认关闭）通过 `ContextAugmenter`（name=`intent`）以默认模型识别任务意图、置信度与歧义，写 Trace `context.augmented`（不存原文、无新表/新接口）；默认 `intent.clarify=false` 为影子模式，开启后低置信/歧义时向 system prompt 追加澄清策略（软澄清，至多 1 问，复用普通对话轮次与现有渠道）；离线评测随行，见 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md)。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费；该方向中未纳入当前候选的同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与意愿标签分类另行评估。
 
 ## 贡献与许可

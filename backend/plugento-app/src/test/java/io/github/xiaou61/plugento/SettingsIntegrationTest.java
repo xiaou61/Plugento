@@ -50,7 +50,7 @@ class SettingsIntegrationTest {
                 DELETE FROM workspace_settings WHERE workspace_id = 1 AND (
                   setting_key LIKE 'features.%' OR setting_key LIKE 'knowledge.%'
                   OR setting_key LIKE 'memory.%' OR setting_key LIKE 'webhook.%'
-                  OR setting_key LIKE 'wecom.%')
+                  OR setting_key LIKE 'wecom.%' OR setting_key LIKE 'intent.%')
                 """);
     }
 
@@ -62,19 +62,26 @@ class SettingsIntegrationTest {
         HttpResponse<String> initial = send("GET", "/api/v1/admin/settings", null, adminToken);
         assertThat(initial.statusCode()).isEqualTo(200);
         assertThat(initial.body())
-                .contains("features.knowledge", "features.wecom-channel", "features.code-sandbox", "knowledge.topK",
+                .contains("features.knowledge", "features.wecom-channel", "features.code-sandbox", "features.intent",
+                        "intent.clarify", "intent.minConfidence", "intent.maxClarifyQuestions",
+                        "knowledge.topK",
                         "memory.summaryThreshold", "webhook.rateLimitPerMin", "wecom.confirmTimeoutSeconds")
-                .contains("功能开关", "知识库与记忆", "触发与渠道")
+                .contains("功能开关", "知识库与记忆", "触发与渠道", "意图与澄清")
                 .contains("\"defaultValue\":5");
         JsonNode initialView = JSON.readTree(initial.body());
         assertThat(item(initialView, "knowledge.topK").path("value").asInt()).isEqualTo(5);
         assertThat(item(initialView, "features.knowledge").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "features.code-sandbox").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "features.intent").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "intent.clarify").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "intent.minConfidence").path("value").asInt()).isEqualTo(60);
+        assertThat(item(initialView, "intent.maxClarifyQuestions").path("value").asInt()).isEqualTo(1);
         assertThat(item(initialView, "knowledge.topK").path("overridden").asBoolean()).isFalse();
 
         // 默认关闭：能力清单不含模块，对应接口 404
         assertThat(send("GET", "/api/v1/capabilities", null, adminToken).body())
-                .doesNotContain("\"knowledge\"").doesNotContain("\"wecom-channel\"").doesNotContain("\"code-sandbox\"");
+                .doesNotContain("\"knowledge\"").doesNotContain("\"wecom-channel\"")
+                .doesNotContain("\"code-sandbox\"").doesNotContain("\"intent\"");
         assertThat(send("GET", "/api/v1/admin/knowledge-bases", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(404);
         assertThat(send("GET", "/api/v1/admin/wecom-channels", null, adminToken).statusCode()).isEqualTo(404);
@@ -92,6 +99,12 @@ class SettingsIntegrationTest {
         assertThat(send("PUT", "/api/v1/admin/settings",
                 Map.of("values", Map.of("knowledge.chunkMaxChars", 300, "knowledge.chunkOverlap", 300)),
                 adminToken).statusCode()).isEqualTo(400);
+        assertThat(send("PUT", "/api/v1/admin/settings",
+                Map.of("values", Map.of("intent.minConfidence", 101)), adminToken).statusCode()).isEqualTo(400);
+        assertThat(send("PUT", "/api/v1/admin/settings",
+                Map.of("values", Map.of("intent.maxClarifyQuestions", 0)), adminToken).statusCode()).isEqualTo(400);
+        assertThat(send("PUT", "/api/v1/admin/settings",
+                Map.of("values", Map.of("intent.maxClarifyQuestions", 4)), adminToken).statusCode()).isEqualTo(400);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM workspace_settings WHERE workspace_id = 1", Long.class)).isZero();
 
@@ -100,6 +113,10 @@ class SettingsIntegrationTest {
         update.put("features.knowledge", true);
         update.put("features.wecom-channel", true);
         update.put("features.code-sandbox", true);
+        update.put("features.intent", true);
+        update.put("intent.clarify", true);
+        update.put("intent.minConfidence", 70);
+        update.put("intent.maxClarifyQuestions", 2);
         update.put("knowledge.topK", 3);
         HttpResponse<String> updated = send("PUT", "/api/v1/admin/settings", Map.of("values", update), adminToken);
         assertThat(updated.statusCode()).isEqualTo(200);
@@ -110,7 +127,13 @@ class SettingsIntegrationTest {
         assertThat(item(updatedView, "knowledge.topK").path("overridden").asBoolean()).isTrue();
 
         HttpResponse<String> caps = send("GET", "/api/v1/capabilities", null, adminToken);
-        assertThat(caps.body()).contains("\"knowledge\"").contains("\"wecom-channel\"").contains("\"code-sandbox\"");
+        assertThat(caps.body()).contains("\"knowledge\"").contains("\"wecom-channel\"").contains("\"code-sandbox\"")
+                .contains("\"intent\"");
+        assertThat(item(updatedView, "intent.minConfidence").path("value").asInt()).isEqualTo(70);
+        assertThat(item(updatedView, "intent.maxClarifyQuestions").path("value").asInt()).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_logs WHERE action = 'settings.update' AND success = 1 "
+                        + "AND changes_json LIKE '%features.intent%'", Long.class)).isPositive();
         assertThat(send("GET", "/api/v1/admin/knowledge-bases", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/memory", null, adminToken).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/admin/wecom-channels", null, adminToken).statusCode()).isEqualTo(200);
