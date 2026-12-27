@@ -63,6 +63,7 @@ class SettingsIntegrationTest {
         assertThat(initial.statusCode()).isEqualTo(200);
         assertThat(initial.body())
                 .contains("features.knowledge", "features.wecom-channel", "features.code-sandbox", "features.intent",
+                        "features.workflow",
                         "intent.clarify", "intent.shadow", "intent.maxClarifyQuestions",
                         "intent.fastPath", "intent.embeddingRoute",
                         "knowledge.topK",
@@ -75,6 +76,7 @@ class SettingsIntegrationTest {
         assertThat(item(initialView, "features.knowledge").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "features.code-sandbox").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "features.intent").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "features.workflow").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.clarify").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.shadow").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.fastPath").path("value").asBoolean()).isFalse();

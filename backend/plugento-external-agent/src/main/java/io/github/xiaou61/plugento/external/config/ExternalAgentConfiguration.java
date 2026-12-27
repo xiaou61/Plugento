@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.external.config;
 
 import io.github.xiaou61.plugento.external.sandbox.DockerSandboxBackend;
 import io.github.xiaou61.plugento.external.sandbox.LocalSandboxBackend;
+import io.github.xiaou61.plugento.external.sandbox.OpenSandboxBackend;
 import io.github.xiaou61.plugento.external.sandbox.SandboxLauncher;
 import io.github.xiaou61.plugento.kernel.api.module.ModuleDescriptor;
 import io.github.xiaou61.plugento.kernel.api.module.PlatformModule;

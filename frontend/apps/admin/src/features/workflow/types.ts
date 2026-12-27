@@ -1,0 +1,57 @@
+export type WorkflowStepType = 'agent' | 'approval';
+
+export type WorkflowStep = {
+  index?: number;
+  name: string;
+  type: WorkflowStepType;
+  agentProfileId: number | null;
+  prompt: string;
+};
+
+export type WorkflowView = {
+  id: number;
+  name: string;
+  description: string;
+  steps: WorkflowStep[];
+  enabled: boolean;
+  createdBy: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkflowForm = {
+  name: string;
+  description?: string;
+  steps: Array<{ name: string; type: WorkflowStepType; agentProfileId?: number | null; prompt?: string }>;
+  enabled?: boolean;
+};
+
+export type WorkflowRunStep = {
+  index: number;
+  name: string;
+  type: WorkflowStepType;
+  agentProfileId: number | null;
+  prompt: string;
+  status: string;
+  sessionId: number | null;
+  childRunId: number | null;
+  output: string | null;
+  errorMessage: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type WorkflowRunView = {
+  id: number;
+  workflowId: number;
+  workflowName: string;
+  triggeredBy: number;
+  input: string;
+  status: string;
+  currentStepIndex: number;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  steps: WorkflowRunStep[];
+};

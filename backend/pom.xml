@@ -34,6 +34,7 @@
     <module>plugento-knowledge</module>
     <module>plugento-code-sandbox</module>
     <module>plugento-intent</module>
+    <module>plugento-workflow</module>
     <module>plugento-app</module>
   </modules>
 
@@ -120,6 +121,11 @@
       <dependency>
         <groupId>io.github.xiaou61</groupId>
         <artifactId>plugento-intent</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.xiaou61</groupId>
+        <artifactId>plugento-workflow</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

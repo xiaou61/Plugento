@@ -4,7 +4,17 @@ export const EXTERNAL_PERMISSION_OPTIONS = [
   { value: 'FULL_AUTO', label: 'FULL_AUTO 自动执行' },
 ];
 
-export const EXTERNAL_SANDBOX_OPTIONS = [{ value: 'DOCKER', label: 'DOCKER（云端容器沙箱）' }];
+const SANDBOX_MODE_LABELS: Record<string, string> = {
+  DOCKER: 'DOCKER（云端容器沙箱）',
+  OPENSANDBOX: 'OPENSANDBOX（远程 OpenSandbox 沙箱）',
+  LOCAL: 'LOCAL（本机进程，仅测试）',
+};
+
+/** 沙箱模式选项来自后端 status.sandboxModes（未配置 OpenSandbox 时只有 DOCKER）。 */
+export function sandboxModeOptions(modes?: string[] | null): { value: string; label: string }[] {
+  const list = modes && modes.length > 0 ? modes : ['DOCKER'];
+  return list.map((mode) => ({ value: mode, label: SANDBOX_MODE_LABELS[mode] ?? mode }));
+}
 
 export function parseEnvLines(text?: string): Record<string, string> {
   const out: Record<string, string> = {};

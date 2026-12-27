@@ -48,6 +48,7 @@
 | [ADR-0042](ADR-0042-mcp-gateway-openapi-source.md) | MCP 网关 OpenAPI 源（第三类 Server 源） | Accepted | 2026-12-24 |
 | [ADR-0043](ADR-0043-intent-signal-and-clarification.md) | 意图与澄清信号层（v1 前置分类设计，已被 ADR-0044 取代） | Superseded by ADR-0044 | 2026-12-25 |
 | [ADR-0044](ADR-0044-intent-clarification-v2-inline-clarify.md) | 意图与澄清 v2：主模型内联澄清工具 `ask_user_question` + 可选影子信号（v2-A 已落地） | Accepted | 2026-12-26 |
+| [ADR-0045](ADR-0045-multi-agent-workflow-orchestration.md) | 多 Agent 工作流编排（固定步骤串行：Agent 步骤 + 人工审批节点，v1 已落地） | Accepted | 2026-12-27 |
 
 ## 模板
 

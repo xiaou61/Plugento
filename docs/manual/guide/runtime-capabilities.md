@@ -34,3 +34,11 @@ rc.3 的这两项运行能力开关都在管理端「组织管理 → 系统设�
 
 > [!NOTE]
 > 代码执行的镜像、网络模式、超时与输出上限由部署环境变量控制（如 `PLUGENTO_CODE_SANDBOX_DOCKER_IMAGE`、`PLUGENTO_CODE_SANDBOX_DOCKER_NETWORK` 默认 `none`、`PLUGENTO_CODE_SANDBOX_DEFAULT_TIMEOUT_SECONDS`、`PLUGENTO_CODE_SANDBOX_MAX_TIMEOUT_SECONDS`、`PLUGENTO_CODE_SANDBOX_MAX_OUTPUT_CHARS`）。把网络改为 `bridge` 前请评估出站风险。需要调整请联系运维。
+
+## OpenSandbox 可选沙箱后端（rc.4）
+
+默认的代码执行（本地 Docker Python 容器）和外部 Agent 沙箱（DOCKER）保持不变；需要远程 / 集群 / 更强隔离时，可在部署环境启用 OpenSandbox 作为可选后端（需单独部署 OpenSandbox 服务，测试建议 ≥ 1.3）：
+
+- **代码执行**：设置 `PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox` 与 `PLUGENTO_CODE_SANDBOX_OPENSANDBOX_URL`（以及按需的 `API_KEY` / `IMAGE` / `CPU` / `MEMORY`）；每个 Run 复用同一 Code Interpreter 沙箱与 Python 上下文，Run 结束、超时或 30 分钟后销毁。
+- **外部 Agent 运行底座**：设置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL`（以及按需的 `API_KEY` / `BRIDGE_PORT` / `CPU` / `MEMORY` / `TIMEOUT_SECONDS`）后，「运行底座」页的沙箱模式会多出 `OPENSANDBOX`；每个会话复用同一远程沙箱，删除会话时销毁，镜像需使用内置桥脚本的 `plugento-agent-runtime` 镜像。
+- 管理端「系统设置 → 功能开关」的「工作流编排」开启后，可进入「智能体 → 工作流编排」创建固定步骤串行的多 Agent 流程（Agent 步骤 + 人工审批节点）并手动触发，详见页面提示与 [工作台使用指南](/guide/workbench)。

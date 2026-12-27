@@ -1,0 +1,54 @@
+package io.github.xiaou61.plugento.workflow.persistence;
+
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+@Mapper
+public interface WorkflowRunMapper {
+
+    String COLUMNS = "id, workspace_id, workflow_id, workflow_name, triggered_by, input_text, status, "
+            + "current_step_index, error_message, created_at, updated_at, finished_at";
+
+    @Insert("""
+            INSERT INTO workflow_runs (workspace_id, workflow_id, workflow_name, triggered_by, input_text, status,
+                                       current_step_index, created_at, updated_at)
+            VALUES (#{workspaceId}, #{workflowId}, #{workflowName}, #{triggeredBy}, #{inputText}, #{status},
+                    #{currentStepIndex}, #{createdAt}, #{updatedAt})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insert(WorkflowRunRow row);
+
+    @Update("""
+            UPDATE workflow_runs SET status = #{status}, current_step_index = #{currentStepIndex},
+                   error_message = #{errorMessage}, updated_at = #{updatedAt}, finished_at = #{finishedAt}
+            WHERE id = #{id}
+            """)
+    int updateStatus(@Param("id") long id, @Param("status") String status,
+            @Param("currentStepIndex") int currentStepIndex, @Param("errorMessage") String errorMessage,
+            @Param("updatedAt") java.time.Instant updatedAt, @Param("finishedAt") java.time.Instant finishedAt);
+
+    @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    Optional<WorkflowRunRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
+
+    @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE workspace_id = #{workspaceId} "
+            + "ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}")
+    List<WorkflowRunRow> list(@Param("workspaceId") long workspaceId, @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    @Select("SELECT COUNT(*) FROM workflow_runs WHERE workspace_id = #{workspaceId}")
+    long count(@Param("workspaceId") long workspaceId);
+
+    @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE workspace_id = #{workspaceId} "
+            + "AND workflow_id = #{workflowId} ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}")
+    List<WorkflowRunRow> listByWorkflow(@Param("workspaceId") long workspaceId,
+            @Param("workflowId") long workflowId, @Param("offset") long offset, @Param("limit") int limit);
+
+    @Select("SELECT COUNT(*) FROM workflow_runs WHERE workspace_id = #{workspaceId} AND workflow_id = #{workflowId}")
+    long countByWorkflow(@Param("workspaceId") long workspaceId, @Param("workflowId") long workflowId);
+}

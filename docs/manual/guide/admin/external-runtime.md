@@ -28,6 +28,8 @@
 - 普通环境变量（env）与密钥环境变量（secretEnv，加密保存、只写不回显）；
 - 是否启用。
 
+**沙箱模式**：选项来自部署配置——默认只有 `DOCKER`；部署配置了 OpenSandbox 地址（`PLUGENTO_EXTERNAL_OPENSANDBOX_URL`）后会出现 `OPENSANDBOX`（远程沙箱，每会话复用、镜像需包含 `plugento-agent-runtime` 内置的 ACP WebSocket 桥，默认 `plugento-agent-runtime:latest` 已包含）。
+
 ## 使用外部底座
 
 在「Agent 市场」新建或编辑 Agent 时，在「基本信息」步骤的运行底座下拉里选择对应外部底座即可。之后：

@@ -1,0 +1,51 @@
+package io.github.xiaou61.plugento.kernel.api.workflow;
+
+import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * 多 Agent 工作流编排（可选模块 plugento-workflow）：固定步骤串行（agent 步骤调用指定 Agent，approval 步骤等待人工审批），
+ * 每个 agent 步骤复用普通会话与 Run（沿用确认卡、配额、审计与运行追踪）。
+ */
+public interface WorkflowApi {
+
+    record StepInput(String name, String type, Long agentProfileId, String prompt) {}
+
+    record StepView(int index, String name, String type, Long agentProfileId, String prompt) {}
+
+    record WorkflowView(long id, String name, String description, List<StepView> steps, boolean enabled,
+            long createdBy, Instant createdAt, Instant updatedAt) {}
+
+    record WorkflowInput(String name, String description, List<StepInput> steps, Boolean enabled) {}
+
+    record RunStepView(int index, String name, String type, Long agentProfileId, String prompt, String status,
+            Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
+            Instant finishedAt) {}
+
+    record WorkflowRunView(long id, long workflowId, String workflowName, long triggeredBy, String input,
+            String status, int currentStepIndex, String errorMessage, Instant createdAt, Instant updatedAt,
+            Instant finishedAt, List<RunStepView> steps) {}
+
+    PageResult<WorkflowView> listWorkflows(long workspaceId, PageQuery query);
+
+    WorkflowView getWorkflow(long workspaceId, long id);
+
+    WorkflowView createWorkflow(long workspaceId, long userId, WorkflowInput input);
+
+    WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input);
+
+    void deleteWorkflow(long workspaceId, long id);
+
+    WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input);
+
+    PageResult<WorkflowRunView> listRuns(long workspaceId, Long workflowId, PageQuery query);
+
+    WorkflowRunView getRun(long workspaceId, long runId);
+
+    /** 审批等待中的 approval 步骤；通过则继续执行后续步骤，拒绝则工作流运行失败。 */
+    WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve);
+
+    WorkflowRunView cancelRun(long workspaceId, long userId, long runId);
+}

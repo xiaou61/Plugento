@@ -105,11 +105,13 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | --- | --- | --- |
 | 智能体 | `agents` | Agent 市场 |
 | 智能体 | `skills` | 技能市场 |
+| 智能体（条件显示） | `workflow` | 工作流编排（仅当能力清单含 `workflow` 时显示） |
 | 能力接入 | `models` | 模型配置 |
 | 能力接入 | `slots` | 槽位绑定 |
 | 能力接入 | `extensions` | 插件管理 |
 | 运行治理 | `runs` | 运行记录 |
 | 运行治理 | `scheduled` | 定时任务 |
+| 工作流编排（条件显示） | 能力清单含 `workflow` 时可见：工作流定义分页（ID/名称/步骤摘要/状态/更新时间/操作）与新建/编辑弹窗（名称、说明、启用、步骤列表：类型 `agent`/`approval`、步骤名称、Agent 选择、提示词模板 `{{input}}`/`{{previous}}`、添加/删除步骤）；「运行」弹窗输入文本触发；运行记录分页每 4 秒自动刷新并在详情抽屉展示步骤状态/提示词/子会话与子运行号/步骤输出/错误，等待审批的 approval 步骤提供「通过并继续 / 拒绝」，未终态运行可取消 | `ListPanel` + `PagedTable` + `Modal` + `Drawer` + `Select` + `Tag` + `Input.TextArea` |
 | 运行治理 | `webhooks` | Webhook 触发器 |
 | 运行治理 | `usage` | 用量统计 |
 | 运行治理 | `logs` | 操作日志 |
@@ -140,10 +142,10 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | 操作日志 | 统一审计分页：动作中文筛选、关键字、成功/失败、重置筛选；列含时间/操作人/动作/目标/请求/结果/IP/错误信息/详情；**查看**详情抽屉（请求 JSON 脱敏、变更前后 diff、错误、UA）；审计详情中可“查看运行追踪”互链 | `ListPanel`（`filters` 行内筛选）+ `PagedTable`（长文本省略 + tooltip）+ Drawer、Descriptions、`<pre>` |
 | 成员管理 | 成员分页、新增（用户名/密码≥8/显示名/角色）、移除 | `ListPanel`（右侧「新增成员」）+ `PagedTable` + `ModalForm` |
 | 企业接入 | 两个区块：①身份提供方表格（名称、Provider Key、类型 OIDC/企业微信、配置摘要、启用状态、回调路径可复制、编辑/删除；新增/编辑弹窗按类型切换字段：OIDC issuer/clientId/scopes/secret；企业微信 corpId/agentId/apiBase/authorizeEndpoint/secret；允许邮箱域名、自动开通成员、启用）；②企业微信渠道表格（名称、Channel Key、复用的企业微信应用、默认 Agent、状态、回调路径可复制、编辑/删除；弹窗含 channelKey/providerId/defaultAgentProfileId/callbackToken/encodingAesKey/启用，密钥只写不回显；功能开关 `features.wecom-channel` 关闭时列表为空/接口 404） | `Flex` + 两张 `ListPanel` + `Table` + `ModalForm` + `ProFormDependency` |
-| 系统设置 | 按分组展示平台运行设置：**功能开关**（知识库与记忆、企业微信渠道、代码执行）、**知识库与记忆**（检索 TopK、注入片段上限、分块最大字符数/重叠、文档大小上限、会话摘要阈值/保留最近消息数/记忆注入上限/自动摘要）、**触发与渠道**（Webhook 限流、企业微信确认超时）、**渐进披露**（rc.3：`tools.progressive` 工具渐进披露开关、`skills.progressive` 技能渐进披露开关、`tools.catalogMaxTokens` 工具目录 token 上限，说明仅影响自建 NATIVE Agent，默认关闭）、**意图与澄清**（v2-A/B/C 已落地，rc.4 开发中，默认关闭，ADR-0044：`features.intent` 意图与澄清模块开关、`intent.clarify` 是否提供 `ask_user_question` 内联澄清工具与澄清指引、`intent.maxClarifyQuestions` 单次调用最多问题数、`intent.shadow` LLM 影子信号仅写 Trace、`intent.fastPath` 规则快路提示、`intent.embeddingRoute` Embedding 路由提示；工作台为 `ask_user_question` 工具调用渲染问题卡片与选项按钮）；每项显示中文标签、key、说明、默认值与「默认值 / 管理端覆盖」标签，按类型渲染 Switch 或 InputNumber；每组「恢复默认」「保存本组」，保存/恢复后刷新能力清单驱动菜单显隐 | `Flex` + `ListPanel` + `Switch` + `InputNumber` + `Tag`；数据来自 `GET/PUT /api/v1/admin/settings` 与 `POST /api/v1/admin/settings/reset` |
+| 系统设置 | 按分组展示平台运行设置：**功能开关**（知识库与记忆、企业微信渠道、代码执行、工作流编排）、**知识库与记忆**（检索 TopK、注入片段上限、分块最大字符数/重叠、文档大小上限、会话摘要阈值/保留最近消息数/记忆注入上限/自动摘要）、**触发与渠道**（Webhook 限流、企业微信确认超时）、**渐进披露**（rc.3：`tools.progressive` 工具渐进披露开关、`skills.progressive` 技能渐进披露开关、`tools.catalogMaxTokens` 工具目录 token 上限，说明仅影响自建 NATIVE Agent，默认关闭）、**意图与澄清**（v2-A/B/C 已落地，rc.4 开发中，默认关闭，ADR-0044：`features.intent` 意图与澄清模块开关、`intent.clarify` 是否提供 `ask_user_question` 内联澄清工具与澄清指引、`intent.maxClarifyQuestions` 单次调用最多问题数、`intent.shadow` LLM 影子信号仅写 Trace、`intent.fastPath` 规则快路提示、`intent.embeddingRoute` Embedding 路由提示；工作台为 `ask_user_question` 工具调用渲染问题卡片与选项按钮）；每项显示中文标签、key、说明、默认值与「默认值 / 管理端覆盖」标签，按类型渲染 Switch 或 InputNumber；每组「恢复默认」「保存本组」，保存/恢复后刷新能力清单驱动菜单显隐 | `Flex` + `ListPanel` + `Switch` + `InputNumber` + `Tag`；数据来自 `GET/PUT /api/v1/admin/settings` 与 `POST /api/v1/admin/settings/reset` |
 | 路由网关（条件显示） | 能力清单含 `model-gateway` 时可见：顶部内部子导航（流转图 / Provider 与 Key / 模型路由 / 客户端 Key / 请求日志）+ 对应页面；无独立登录，复用 Plugento 管理端 JWT，经 `/api/v1/admin/gateway/**` 代理到内网 Go 网关 | `@plugento/gateway-admin` 的 `GatewayAdminPanel` + `GatewayClientProvider`（`baseUrl=/api/v1/admin/gateway`）；菜单显隐由 `GET /api/v1/capabilities` 的 `model-gateway` 能力决定 |
 | MCP 网关（条件显示） | 能力清单含 `mcp-gateway` 时可见：顶部「实时流转」SVG（Plugento Agent → MCP 网关 → MCP Server 节点，进行中/成功/失败三色流动虚线与光点，完成/失败保留 9s；Server 节点显示调用中/完成耗时/产物数/失败原因；SSE 断线重连）+ MCP Server 卡片网格（名称/transport/serverRef、URL 或命令、超时、工具标签、密钥 key、最近错误、启停状态；操作：查看工具（N）/刷新工具/工作区凭据/OAuth-OBO/编辑/删除；卡片显示「熔断中」「OAuth · flow」标签；「工作区凭据」弹窗保存/清除工作区密钥覆盖；「OAuth/OBO」弹窗配置流量模式（client_credentials/token_exchange/obo）、Token URL、Client ID/Secret、Scope/Audience 与 obo 用户 ID 参数；「查看工具」抽屉按工具展示名称、只读/写操作/破坏性标签、描述与可展开入参 Schema，每个工具带「试调用」弹窗（JSON 参数 + 可选工作区 ID / 用户 ID / 用户令牌 userToken，展示成功/工具错误/请求失败、返回内容、structuredContent 与产物））+「登记 MCP Server」弹窗（http：URL/请求头/密钥请求头；stdio：命令每行一个参数/工作目录/环境变量/密钥环境变量；超时/启用；secret 只写不回显）+ 工具调用日志分页（时间/Server/工具/状态/耗时/运行 + 「追踪」跳转 Plugento 运行记录详情/错误，支持按 runId/toolCallId 筛选，随调用完成自动刷新）；无独立登录，经 `/api/v1/admin/mcp-gateway/**` 代理到内网 Go MCP 网关（`/stream` SSE 透传） | `SectionHead`、`plugento-market-card` 卡片网格、Modal + Form、`PagedTable`；菜单显隐由 `GET /api/v1/capabilities` 的 `mcp-gateway` 能力决定 |
-| 运行底座（条件显示） | 模块开启时可见：运行底座分页（名称/Key、协议与沙箱、权限档、命令/镜像、状态、编辑/删除）；新增/编辑底座弹窗（底座 Key/名称/图标/分类/简介/Docker 容器内启动命令/Docker 镜像/权限档/env/secretEnv/启用） | `ListPanel` + `PagedTable` + `ModalForm`；菜单显隐由 `GET /api/v1/capabilities` 的 `external-agents` 能力决定；仅能力存在时加载运行底座与 `/status` |
+| 运行底座（条件显示） | 模块开启时可见：运行底座分页（名称/Key、协议与沙箱、权限档、命令/镜像、状态、编辑/删除）；新增/编辑底座弹窗（底座 Key/名称/图标/分类/简介/Docker 容器内启动命令/沙箱模式（来自 `/status.sandboxModes`，默认 DOCKER，配置 OpenSandbox 后可选择 OPENSANDBOX）/沙箱镜像/权限档/env/secretEnv/启用） | `ListPanel` + `PagedTable` + `ModalForm`；菜单显隐由 `GET /api/v1/capabilities` 的 `external-agents` 能力决定；仅能力存在时加载运行底座与 `/status` |
 
 ### 5.3 统一版式规范（管理端）
 

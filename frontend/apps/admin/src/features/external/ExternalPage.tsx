@@ -22,7 +22,7 @@ import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { ListPanel } from '../../shared/ui';
 import { externalApi } from './api';
-import { EXTERNAL_PERMISSION_OPTIONS, EXTERNAL_SANDBOX_OPTIONS, formatEnvLines, permissionLabel } from './constants';
+import { EXTERNAL_PERMISSION_OPTIONS, formatEnvLines, permissionLabel, sandboxModeOptions } from './constants';
 import type { ExternalAgentForm, ExternalAgentStatus, ExternalAgentView } from './types';
 
 export default function ExternalPage() {
@@ -94,7 +94,13 @@ export default function ExternalPage() {
       render: (_, record) => (
         <Space size={4} wrap>
           <Tag color="blue">{record.protocol}</Tag>
-          <Tag color={record.sandboxMode === 'DOCKER' ? 'purple' : 'default'}>{record.sandboxMode}</Tag>
+          <Tag
+            color={
+              record.sandboxMode === 'DOCKER' ? 'purple' : record.sandboxMode === 'OPENSANDBOX' ? 'geekblue' : 'default'
+            }
+          >
+            {record.sandboxMode}
+          </Tag>
         </Space>
       ),
     },
@@ -109,7 +115,7 @@ export default function ExternalPage() {
       dataIndex: 'command',
       ellipsis: true,
       render: (_, record) => {
-        const text = `${record.command.join(' ')}${record.sandboxMode === 'DOCKER' && record.sandboxImage ? ` · ${record.sandboxImage}` : ''}`;
+        const text = `${record.command.join(' ')}${record.sandboxMode !== 'LOCAL' && record.sandboxImage ? ` · ${record.sandboxImage}` : ''}`;
         return (
           <Typography.Text
             code
@@ -159,7 +165,7 @@ export default function ExternalPage() {
     <>
       <ListPanel
         title="运行底座"
-        hint={`新建 Agent 时可选的运行底座（Docker 云端沙箱）；默认沙箱 ${externalStatus?.defaultSandboxMode ?? 'DOCKER'}，Docker 网络 ${externalStatus?.dockerNetwork ?? 'bridge'}`}
+        hint={`新建 Agent 时可选的运行底座（Docker 云端沙箱；配置 OpenSandbox 地址后可选 OPENSANDBOX 远程沙箱）；默认沙箱 ${externalStatus?.defaultSandboxMode ?? 'DOCKER'}，Docker 网络 ${externalStatus?.dockerNetwork ?? 'bridge'}`}
         extra={
           <Button
             type="primary"
@@ -214,7 +220,7 @@ export default function ExternalPage() {
             : {
                 icon: '🤖',
                 category: '编程',
-                sandboxMode: 'DOCKER',
+                sandboxMode: externalStatus?.defaultSandboxMode ?? 'DOCKER',
                 permissionMode: 'WORKSPACE_WRITE',
                 enabled: false,
               }
@@ -253,7 +259,7 @@ export default function ExternalPage() {
         <ProFormSelect
           name="sandboxMode"
           label="沙箱模式"
-          options={EXTERNAL_SANDBOX_OPTIONS}
+          options={sandboxModeOptions(externalStatus?.sandboxModes)}
           rules={[{ required: true, message: '请选择沙箱模式' }]}
         />
         <ProFormText

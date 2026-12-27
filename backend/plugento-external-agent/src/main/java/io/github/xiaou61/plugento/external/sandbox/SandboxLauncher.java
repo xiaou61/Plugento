@@ -11,7 +11,8 @@ import java.util.Map;
 
 /**
  * 外部 Agent 沙箱启动器：按 agent_runtimes.sandbox_mode 选择已注册的 SandboxBackend。
- * 默认注册 LOCAL（测试）与 DOCKER（推荐隔离）；新增后端实现 SandboxBackend 并加入构造列表即可扩展。
+ * 默认注册 LOCAL（测试）、DOCKER（推荐隔离）与 OPENSANDBOX（配置了 OpenSandbox 地址才可用）；
+ * 新增后端实现 SandboxBackend 并加入构造列表即可扩展。
  */
 public final class SandboxLauncher {
 
@@ -19,7 +20,8 @@ public final class SandboxLauncher {
     private final Map<String, SandboxBackend> backends;
 
     public SandboxLauncher(ExternalAgentProperties properties) {
-        this(properties, List.of(new LocalSandboxBackend(properties), new DockerSandboxBackend(properties)));
+        this(properties, List.of(new LocalSandboxBackend(properties), new DockerSandboxBackend(properties),
+                new OpenSandboxBackend(properties)));
     }
 
     public SandboxLauncher(ExternalAgentProperties properties, List<SandboxBackend> backends) {
@@ -44,7 +46,8 @@ public final class SandboxLauncher {
     }
 
     public boolean supportsMode(String mode) {
-        return mode != null && backends.containsKey(mode.trim().toUpperCase(Locale.ROOT));
+        SandboxBackend backend = mode == null ? null : backends.get(mode.trim().toUpperCase(Locale.ROOT));
+        return backend != null && backend.available();
     }
 
     public SandboxSession open(ExternalAgentRow row, long workspaceId, long sessionId, long runId) {

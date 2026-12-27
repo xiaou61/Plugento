@@ -75,13 +75,15 @@
    - **离线评测（R4-6）**：`scripts/intent-eval/eval.mjs` 支持 `--mode tool`（默认，按 `ask_user_question` 调用与平台同规则校验统计应问提问率、误问率、平均提问数、额外调用恒 0、参数解析/校验失败率与规则判定的澄清覆盖）与 `--mode signal`（影子信号关键词命中、置信度校准与建议阈值扫描）；120 条 JSONL 场景集沿用。
 2. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端评测页（Phase C 视评测结果再评估）。
 3. **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）；前端分享弹窗「设为所有者」与共享会话行「退出会话」。
+4. **OpenSandbox 可选沙箱后端（ADR-0036 A2/B2，默认仍为 DOCKER / 本地 Docker Python）**：外部 Agent 新增 `OpenSandboxBackend`（`sandbox_mode=OPENSANDBOX`，仅配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可用）：每会话复用远程沙箱（metadata 标注、TTL 续期、删除会话销毁），镜像内置 ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`）经 `use_server_proxy` 端口代理收发 ACP 行，附件经 execd 文件 API 上传到 `/workspace`；代码执行新增 `OpenSandboxCodeSandboxRuntime`（`PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox`）：按 `(workspace, run)` 复用沙箱与 Python Jupyter 上下文（`/code/context` + `/code` SSE），超时/结束/30 分钟后销毁。管理端「运行底座」沙箱模式选项由 `/status.sandboxModes` 动态生成。
+5. **多 Agent 工作流编排（[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)）**：可选模块 `plugento-workflow`（运行时开关 `features.workflow` 默认关闭；3 张表）：固定步骤串行（`agent` 步骤调用指定 Agent、`approval` 人工审批节点；提示词模板 `{{input}}`/`{{previous}}`），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace），管理端「工作流编排」页支持定义/运行/审批/取消与步骤详情；子 Agent 委派、条件分支、DAG 留后续。
 
 ## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 
 - 真实外部 ACP agent（如 goose）生产联调（已有 fake ACP agent 测试与适配说明）
 - 跨用户/远程 Agent & 插件市场下载、计费、组织多租户隔离
 - ClickHouse 追踪存储替换（TraceStore 接口已预留；当前只用 MySQL）
-- 通道与事件触发器/执行器的深度第三方实现（企业微信/钉钉/飞书、Webhook 事件触发、第三方远程容器沙箱执行器如 OpenSandbox 等）
+- 通道与事件触发器/执行器的深度第三方实现（企业微信之外的钉钉/飞书等渠道；OpenSandbox 已作为可选沙箱后端落地）
 - 正式压测基线、SLO 拍板与前端 Playwright E2E（k6 smoke 脚本已入库）
 - 管理端可视化配置采样率（当前用环境变量）
 - 扩展配置注入后动态重启已有插件进程（保存配置后懒重连已实现，运行中的长连接需下次调用生效）

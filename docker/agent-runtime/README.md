@@ -25,3 +25,11 @@ docker build -t plugento-agent-runtime:latest \
 - `OPENAI_API_KEY` 放入「密钥环境变量」，加密保存且不回显。
 - Docker 沙箱默认网络 `bridge`，容器需能访问 `OPENAI_BASE_URL`；若模型网关只监听宿主回环地址，可在部署环境把 `PLUGENTO_EXTERNAL_DOCKER_NETWORK` 设为 `host` 或让网关监听容器可达地址。
 - Claude 适配器固定使用 `@zed-industries/claude-code-acp` + `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/openclaude`（新版 `@agentclientprotocol/claude-agent-acp` 与 OpenClaude 存在兼容问题）。
+
+## OpenSandbox 远程沙箱后端（可选，ADR-0036 A2）
+
+默认沙箱模式仍是 `DOCKER`；配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL`（及可选的 API Key）后，管理端「运行底座」会多出 `OPENSANDBOX` 沙箱模式，沙箱由外部 OpenSandbox 服务（建议 ≥ 1.3）创建并复用本镜像。
+
+- 镜像内置 ACP WebSocket 桥 `/usr/local/bin/plugento-acp-ws-bridge.mjs`（Node，无第三方依赖）；OpenSandbox 沙箱的 entrypoint 启动该桥（默认端口 18765），每条 WebSocket 连接读取 `/workspace/.plugento-acp.json` 中写入的命令与环境变量，启动一个 ACP 底座进程。
+- 应用侧经 OpenSandbox 应用端口 endpoint（`use_server_proxy=true` 的 execd 反向代理）以 WebSocket 对接；附件经 execd 文件 API 上传到 `/workspace`。
+- OpenSandbox server 配置需设置 `[server] eip` 为外部可达地址，并建议对沙箱端口段做安全组收口；详见 `spec/operations/security-and-config.md`。

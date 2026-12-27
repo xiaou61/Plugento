@@ -12,6 +12,7 @@ import { runsRoute } from '../features/runs';
 import { scheduledRoute } from '../features/scheduled';
 import { settingsRoute } from '../features/settings';
 import { skillsRoute } from '../features/skills';
+import { workflowRoute } from '../features/workflow';
 import { slotsRoute } from '../features/slots';
 import { usageRoute } from '../features/usage';
 import { webhooksRoute } from '../features/webhooks';
@@ -20,6 +21,7 @@ import { ADMIN_TABS, type AdminFeatureRoute, type AdminMenuGroup, type Tab } fro
 const featureRoutes: AdminFeatureRoute[] = [
   agentsRoute,
   skillsRoute,
+  workflowRoute,
   knowledgeRoute,
   modelsRoute,
   slotsRoute,

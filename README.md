@@ -77,6 +77,8 @@
 
 - **意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，可选模块 `plugento-intent`，`features.intent` 默认关闭）：`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引，主模型自行决定是否先问再干；Web 把该工具调用渲染为澄清问题卡片（选项按钮、多选、自由文本，回答作为下一条用户消息创建新 Run），企业微信渠道渲染为文本 + 编号并支持编号回复映射；`intent.shadow=true` 时只写 Trace 影子信号，`intent.fastPath` / `intent.embeddingRoute` 提供规则 / Embedding 快路提示（默认关闭）；离线评测脚本支持 `--mode tool`（v2 主路径）与 `--mode signal`（影子信号 + 阈值校准）。
 - **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）。
+- **OpenSandbox 可选沙箱后端**（[ADR-0036](spec/adr/ADR-0036-sandbox-backend-and-code-execution.md) A2/B2，默认仍 DOCKER / 本地 Docker）：外部 Agent 新增 `OPENSANDBOX` 沙箱模式（配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可选）——每会话复用远程沙箱、镜像内置 ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`）、附件与命令配置经 execd 文件 API 上传；代码执行新增 `OpenSandboxCodeSandboxRuntime`（`PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox`），按 Run 复用 Code Interpreter 沙箱与 Python Jupyter 上下文。
+- **多 Agent 工作流编排**（[ADR-0045](spec/adr/ADR-0045-multi-agent-workflow-orchestration.md)，`features.workflow` 默认关闭）：可选模块 `plugento-workflow`，固定步骤串行（`agent` 步骤 + `approval` 人工审批节点，`{{input}}`/`{{previous}}` 模板），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace）；管理端新增「工作流编排」页（定义、运行、审批/取消与步骤详情）。
 
 ### 团队协作会话与协作增强（rc.3）
 
@@ -97,7 +99,7 @@
 ### 代码执行沙箱与交互式 HTML 产物（rc.3）
 
 - **代码执行可选模块**（`plugento-code-sandbox`，`features.code-sandbox` 默认关闭）：为 NATIVE Agent 提供 `python_run` 工具（默认每次调用走确认卡），在按 Run 隔离的本地 Docker Python 容器中执行（无网络、无宿主挂载、降权运行、超时与输出截断、Run 结束回收）。
-- **沙箱后端可插拔**：外部 Agent 沙箱抽象为 `SandboxBackend` 契约，内置 LOCAL / DOCKER 行为不变，OpenSandbox 远程后端 / Code Interpreter 作为后续可选实现。
+- **沙箱后端可插拔**：外部 Agent 沙箱抽象为 `SandboxBackend` 契约，内置 LOCAL / DOCKER 行为不变，OpenSandbox 远程后端 / Code Interpreter 作为可选实现（rc.4 落地）。
 - **交互式 HTML 产物**（[ADR-0039](spec/adr/ADR-0039-interactive-sandbox-html-widget.md)）：内置工具 `html_widget` 生成版本化 HTML 小组件，严格 CSP + `sandbox` iframe 渲染，`widget:message` 将结果回传输入框。
 
 ### 知识库 Phase 3（rc.3）

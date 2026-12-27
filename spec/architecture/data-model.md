@@ -2,9 +2,9 @@
 
 > 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
 
-## 1. 数据表总览（rc.3 共 53 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite；当前代码已建 53 张）
+## 1. 数据表总览（rc.4 共 56 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite；当前代码已建 56 张）
 
-MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张 + `trace_*` 3 张）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-knowledge` 8 张（含 rc.3 新增 `knowledge_sources`）、`plugento-code-sandbox` 无表。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张 + `trace_*` 3 张）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-knowledge` 8 张（含 rc.3 新增 `knowledge_sources`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，见 §1.9）。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
 ### 1.1 账号与工作区（`plugento-account`，9 张）
 
@@ -164,6 +164,11 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 | 业务 `runs/messages/files` 等 | 由业务删除接口或运维归档处理 |
 | `session_members` | 随会话删除一并清理（应用层删除，不加外键以保持现有 schema 风格）；移除成员时即时删行 |
 | `SessionEventHub` / `RunEventHub` / 工具已披露集 | 仅 JVM 内存态，进程重启清空；会话 SSE 断开时注销订阅；Run 终态/取消/删除/启动恢复时清理按 Run 暂存的内存（工具已披露集等） |
+
+### 3.7 工作流运行状态（rc.4，ADR-0045）
+
+- `workflow_runs.status`：`PENDING` → `RUNNING` →（`WAITING_APPROVAL` ↔ `RUNNING`）→ `COMPLETED` / `FAILED` / `CANCELLED`；任一未终态可 `CANCELLED`（同步取消进行中的子运行）。
+- `workflow_run_steps.status`：`PENDING` → `RUNNING` → `COMPLETED` / `FAILED` / `CANCELLED`；审批步骤 `PENDING` → `WAITING_APPROVAL` → `COMPLETED`（通过）或 `REJECTED`（拒绝）。
 
 ## 4. 迁移规则
 

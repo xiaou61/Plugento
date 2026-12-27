@@ -1,6 +1,6 @@
 # ADR-0036 · 沙箱后端可插拔与代码执行可选模块（A1/B1）
 
-- 状态：Accepted
+- 状态：Accepted（A1/B1 已落地 2026-12-24；A2/B2 OpenSandbox 可选后端已落地 2026-12-27，目标版本 `0.0.1-rc.4`）
 - 日期：2026-12-24
 - 相关：[agents/agents-and-skills.md](../agents/agents-and-skills.md)、[architecture/overview.md](../architecture/overview.md)、[operations/security-and-config.md](../operations/security-and-config.md)、[ADR-0010](ADR-0010-external-agents-runtime-and-sandbox.md)、[ADR-0012](ADR-0012-agent-runtime-base-docker-sandbox.md)
 
@@ -14,7 +14,10 @@
 2. **代码执行可选模块（B1）**：新增 Maven 模块 `plugento-code-sandbox`（仅依赖 `common`、`kernel-api`，已加入 `ModularityTest` 与 `app` 装配）。模块 Bean 常驻，`PlatformModule` 声明 id/能力 `code-sandbox`、无管理菜单、`featureKey=features.code-sandbox`（默认值来自 `PLUGENTO_CODE_SANDBOX_ENABLED=false`，管理端「系统设置」可覆盖；无新增数据表与 REST 接口）。`PlatformSettingsService` 增加功能开关项 `features.code-sandbox`。
 3. **`python_run` 工具**：`CodeSandboxToolProvider implements ModuleToolProvider`（`extensionId=code-sandbox`、`TrustLevel.BUILTIN`、`requiresPluginGrant=false`、`available(ws)=features.code-sandbox`）提供 `python_run{code, timeoutSeconds?}`，`ToolDescriptor` 标 `readOnly=false`、`destructive=false`，默认 `TrustAwarePolicyProvider` 下每次调用都走工具确认卡；调用经 `ToolGateway` 写 Trace/事件并受 `ArtifactCollector` 约束（B1 不声明产物）。不注入平台密钥、用户 token 或 LLM 配置。
 4. **首版运行时：本地 Docker Python 沙箱**：`CodeSandboxRuntime` 接口 + `DockerCodeSandboxRuntime` 实现。按 `(workspaceId, runId)` 懒启动一个 `docker run --rm -i` 容器：`--network none`、无宿主挂载、`--cap-drop ALL`、`--security-opt no-new-privileges`、`--cpus 1 --memory 512m --pids-limit 128`、tmpfs `/tmp` 与 `/workspace` 各 64m、默认镜像 `python:3.12-slim`；容器内常驻 Python 执行循环（逐行 JSON 请求/响应），同 Run 内多次 `python_run` 共享变量与导入。单次超时默认 10s、最大 60s，超时销毁容器（下一次调用重建干净环境）；stdout/stderr 各自截断默认 20000 字符（上限 200000）并在结果中提示；后台回收线程每 5s 检查容器存活、30 分钟寿命以及通过 `RunAdminApi.list` 判断 Run 是否仍为 `PENDING/QUEUED/RUNNING/WAITING_CONFIRMATION`，非活跃即 `docker rm -f`；应用关闭时清理全部容器。
-5. **轻量默认 + OpenSandbox 可选**：OpenSandbox（远程后端 / Code Interpreter）与 Monty sidecar 仍为后续可选后端，不进入本 ADR 的实现与默认部署前提；A2/B2 按需实现。
+5. **轻量默认 + OpenSandbox 可选（A2/B2 已落地 2026-12-27）**：默认后端仍为 DOCKER / 本地 Docker Python 后端（零变化），OpenSandbox 作为可选远程后端，不进入默认部署前提。
+   - **A2（外部 Agent 远程沙箱）**：`OpenSandboxBackend`（id=OPENSANDBOX，仅配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可用，`/status.sandboxModes` 与管理端沙箱模式选项动态出现）；每个 Plugento 会话复用一个 OpenSandbox 沙箱（metadata 标注 workspace/session/kind，TTL 创建与每次 open 续期，沙箱丢失自动重建，删除会话时销毁）；沙箱 entrypoint 启动镜像内置的 Node ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`，默认端口 18765），附件经 execd 文件 API 上传到 `/workspace`，每 Run 将命令与环境写入 `/workspace/.plugento-acp.json`（mode 600）后经 `use_server_proxy=true` 的 WebSocket 端口桥按「一行一条 JSON-RPC」收发，stderr 以 `\u0001` 前缀帧分流回 `SandboxProcess.stderr()`；`destroy()` 关闭 WS 由桥回收底座进程。连接配置为 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL/API_KEY/BRIDGE_PORT/CPU/MEMORY/TIMEOUT_SECONDS`。
+   - **B2（OpenSandbox Code Interpreter）**：`OpenSandboxCodeSandboxRuntime`（`plugento.code-sandbox.runtime=opensandbox` 时由 `@Primary` 选择器选用，默认仍 docker）；按 `(workspaceId, runId)` 懒创建并复用 OpenSandbox 沙箱 + Python Jupyter 上下文（`POST /code/context` + `POST /code` SSE 解析 stdout/stderr/result/error），Run 结束/超时/30 分钟寿命销毁沙箱，输出截断沿用 `maxOutputChars`，超时销毁并返回 TimeoutError；配置为 `PLUGENTO_CODE_SANDBOX_RUNTIME/OPENSANDBOX_URL/API_KEY/IMAGE/CPU/MEMORY/TIMEOUT_SECONDS`。
+   - **共用约束**：二者都手写最小 `java.net.http` REST 客户端（不引入官方 SDK/sidecar），鉴权头 `OPEN-SANDBOX-API-KEY`；execd 端点经 `GET /v1/sandboxes/{id}/endpoints/{port}?use_server_proxy=true` 解析并带端点 headers。Monty sidecar 与 Code Mode（B3）仍为后续可选后端。
 
 ## 后果
 
