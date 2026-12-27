@@ -264,8 +264,8 @@ export default function ExternalPage() {
         />
         <ProFormText
           name="sandboxImage"
-          label="Docker 沙箱镜像"
-          placeholder="包含对应 Agent CLI 的镜像，例如 node:22-bookworm-slim 或国内镜像地址"
+          label="沙箱镜像"
+          placeholder="包含对应 Agent CLI（及 OpenSandbox 桥脚本）的镜像，例如 plugento-agent-runtime:latest"
         />
         <ProFormSelect
           name="permissionMode"

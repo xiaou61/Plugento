@@ -7,13 +7,15 @@ export const EXTERNAL_PERMISSION_OPTIONS = [
 const SANDBOX_MODE_LABELS: Record<string, string> = {
   DOCKER: 'DOCKER（云端容器沙箱）',
   OPENSANDBOX: 'OPENSANDBOX（远程 OpenSandbox 沙箱）',
-  LOCAL: 'LOCAL（本机进程，仅测试）',
 };
 
-/** 沙箱模式选项来自后端 status.sandboxModes（未配置 OpenSandbox 时只有 DOCKER）。 */
+/** 沙箱模式选项来自后端 status.sandboxModes（未配置 OpenSandbox 时只有 DOCKER）；LOCAL 仅内部/测试使用，不在管理端提供。 */
 export function sandboxModeOptions(modes?: string[] | null): { value: string; label: string }[] {
-  const list = modes && modes.length > 0 ? modes : ['DOCKER'];
-  return list.map((mode) => ({ value: mode, label: SANDBOX_MODE_LABELS[mode] ?? mode }));
+  const list = (modes && modes.length > 0 ? modes : ['DOCKER']).filter((mode) => mode !== 'LOCAL');
+  return (list.length > 0 ? list : ['DOCKER']).map((mode) => ({
+    value: mode,
+    label: SANDBOX_MODE_LABELS[mode] ?? mode,
+  }));
 }
 
 export function parseEnvLines(text?: string): Record<string, string> {

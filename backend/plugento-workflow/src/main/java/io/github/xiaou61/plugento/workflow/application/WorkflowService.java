@@ -25,10 +25,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -46,6 +54,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private static final int MAX_INPUT_CHARS = 8000;
     private static final long POLL_INTERVAL_MS = 400;
     private static final long CHILD_RUN_TIMEOUT_MS = 30 * 60 * 1000L;
+    private static final long STALE_PENDING_SECONDS = 120;
+    private static final long STALE_RUNNING_SECONDS = 35 * 60;
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{(input|previous)\\}\\}");
     private static final String TYPE_AGENT = "agent";
     private static final String TYPE_APPROVAL = "approval";
 
@@ -55,6 +66,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final ChatApi chatApi;
     private final AgentProfileApi agentProfileApi;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ScheduledExecutorService staleReaper;
 
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
             WorkflowRunStepMapper stepMapper, ChatApi chatApi, AgentProfileApi agentProfileApi) {
@@ -63,6 +75,12 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         this.stepMapper = stepMapper;
         this.chatApi = chatApi;
         this.agentProfileApi = agentProfileApi;
+        this.staleReaper = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "workflow-stale-reaper");
+            thread.setDaemon(true);
+            return thread;
+        });
+        this.staleReaper.scheduleWithFixedDelay(this::reapStaleSafely, 60, 60, TimeUnit.SECONDS);
     }
 
     // ---------- 定义 ----------
@@ -124,6 +142,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     // ---------- 运行 ----------
 
     @Override
+    @Transactional
     public WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input) {
         WorkflowDefinitionRow definition = requireDefinition(workspaceId, workflowId);
         if (!Boolean.TRUE.equals(definition.enabled)) {
@@ -163,7 +182,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             row.status = "PENDING";
             stepMapper.insert(row);
         }
-        submit(workspaceId, run.id);
+        submitAfterCommit(workspaceId, run.id);
         return toRunView(run, stepMapper.listByRun(run.id));
     }
 
@@ -186,6 +205,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     }
 
     @Override
+    @Transactional
     public WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve) {
         WorkflowRunRow run = requireRun(workspaceId, runId);
         if (!"WAITING_APPROVAL".equals(run.status) || run.currentStepIndex == null || run.currentStepIndex != stepIndex) {
@@ -197,19 +217,26 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             throw new IllegalArgumentException("该步骤不是等待审批的审批节点");
         }
         Instant now = Instant.now();
-        step.finishedAt = now;
         if (approve) {
+            // 先对运行状态做条件迁移，保证并发/重复审批只有一个请求生效。
+            if (runMapper.transition(runId, "WAITING_APPROVAL", "RUNNING", stepIndex + 1, null, now, null) == 0) {
+                throw new IllegalArgumentException("当前没有等待审批的步骤");
+            }
             step.status = "COMPLETED";
-            stepMapper.update(step);
-            runMapper.updateStatus(runId, "RUNNING", stepIndex + 1, null, now, null);
+            step.finishedAt = now;
+            stepMapper.updateIfStatus(step, "WAITING_APPROVAL");
             AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex),
                     Map.of("status", "RUNNING", "stepIndex", stepIndex, "approved", true));
-            submit(workspaceId, runId);
+            submitAfterCommit(workspaceId, runId);
         } else {
+            String runError = "审批被拒绝：" + step.stepName;
+            if (runMapper.transition(runId, "WAITING_APPROVAL", "FAILED", stepIndex, runError, now, now) == 0) {
+                throw new IllegalArgumentException("当前没有等待审批的步骤");
+            }
             step.status = "REJECTED";
             step.errorMessage = "审批被拒绝";
-            stepMapper.update(step);
-            runMapper.updateStatus(runId, "FAILED", stepIndex, "审批被拒绝：" + step.stepName, now, now);
+            step.finishedAt = now;
+            stepMapper.updateIfStatus(step, "WAITING_APPROVAL");
             AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex),
                     Map.of("status", "FAILED", "stepIndex", stepIndex, "approved", false));
         }
@@ -217,20 +244,71 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     }
 
     @Override
+    @Transactional
     public WorkflowRunView cancelRun(long workspaceId, long userId, long runId) {
         WorkflowRunRow run = requireRun(workspaceId, runId);
         if (!List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(run.status)) {
             throw new IllegalArgumentException("工作流运行已结束，无法取消");
         }
         Instant now = Instant.now();
-        runMapper.updateStatus(runId, "CANCELLED", run.currentStepIndex == null ? 0 : run.currentStepIndex,
-                "已取消", now, now);
+        int index = run.currentStepIndex == null ? 0 : run.currentStepIndex;
+        if (runMapper.cancelActive(runId, "CANCELLED", index, "已取消", now, now) == 0) {
+            throw new IllegalArgumentException("工作流运行已结束，无法取消");
+        }
+        // 同步收敛当前步骤并取消进行中的子运行；执行线程随后看到 CANCELLED 会直接退出。
+        List<WorkflowRunStepRow> steps = stepMapper.listByRun(runId);
+        Long childToCancel = null;
+        if (index >= 0 && index < steps.size()) {
+            WorkflowRunStepRow step = steps.get(index);
+            String stepStatus = step.status;
+            if (List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(stepStatus)) {
+                step.status = "CANCELLED";
+                step.finishedAt = now;
+                stepMapper.updateIfStatus(step, stepStatus);
+            }
+            if ("RUNNING".equals(stepStatus) && step.childRunId != null) {
+                childToCancel = step.childRunId;
+            }
+        }
         AuditChanges.record("workflow-run", Map.of("status", run.status), Map.of("status", "CANCELLED"));
+        final Long childRunId = childToCancel;
+        if (childRunId != null) {
+            runAfterCommit(() -> cancelChildQuietly(run, childRunId));
+        }
         return getRun(workspaceId, runId);
     }
 
     private void submit(long workspaceId, long runId) {
-        executor.submit(() -> executeSafely(workspaceId, runId));
+        try {
+            executor.submit(() -> executeSafely(workspaceId, runId));
+        } catch (RejectedExecutionException e) {
+            log.warn("工作流运行提交失败（run={}）：{}", runId, e.getMessage());
+            runMapper.find(runId, workspaceId).ifPresent(run -> {
+                if ("PENDING".equals(run.status) || "RUNNING".equals(run.status)) {
+                    Instant now = Instant.now();
+                    runMapper.transition(runId, run.status, "FAILED",
+                            run.currentStepIndex == null ? 0 : run.currentStepIndex, "工作流执行器已关闭", now, now);
+                }
+            });
+        }
+    }
+
+    /** 事务提交后再启动执行线程，避免线程读到未提交的旧状态；无事务时直接提交。 */
+    private void submitAfterCommit(long workspaceId, long runId) {
+        runAfterCommit(() -> submit(workspaceId, runId));
+    }
+
+    private static void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private void executeSafely(long workspaceId, long runId) {
@@ -244,18 +322,22 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             String message = Texts.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
             Instant now = Instant.now();
+            if (!List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(current.status)) {
+                // 已取消或已终态的运行不再被异常处理覆盖为 FAILED。
+                return;
+            }
             if (current.currentStepIndex != null) {
                 stepMapper.find(runId, current.currentStepIndex).ifPresent(step -> {
                     if ("RUNNING".equals(step.status)) {
                         step.status = "FAILED";
                         step.errorMessage = message;
                         step.finishedAt = now;
-                        stepMapper.update(step);
+                        stepMapper.updateIfStatus(step, "RUNNING");
                     }
                 });
             }
-            runMapper.updateStatus(runId, "FAILED", current.currentStepIndex == null ? 0 : current.currentStepIndex,
-                    message, now, now);
+            runMapper.transition(runId, current.status, "FAILED",
+                    current.currentStepIndex == null ? 0 : current.currentStepIndex, message, now, now);
         }
     }
 
@@ -272,14 +354,17 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             int index = run.currentStepIndex == null ? 0 : run.currentStepIndex;
             if (index >= steps.size()) {
                 Instant now = Instant.now();
-                runMapper.updateStatus(runId, "COMPLETED", steps.size(), null, now, now);
+                runMapper.transition(runId, run.status, "COMPLETED", steps.size(), null, now, now);
                 return;
             }
             WorkflowRunStepRow step = steps.get(index);
             if (TYPE_APPROVAL.equals(step.stepType)) {
+                Instant now = Instant.now();
+                if (runMapper.transition(runId, run.status, "WAITING_APPROVAL", index, null, now, null) == 0) {
+                    return;
+                }
                 step.status = "WAITING_APPROVAL";
-                stepMapper.update(step);
-                runMapper.updateStatus(runId, "WAITING_APPROVAL", index, null, Instant.now(), null);
+                stepMapper.updateIfStatus(step, "PENDING");
                 return;
             }
             executeAgentStep(run, step, steps);
@@ -288,11 +373,16 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
 
     private void executeAgentStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
         Instant now = Instant.now();
+        if (runMapper.transition(run.id, run.status, "RUNNING", step.stepIndex, null, now, null) == 0) {
+            // 已取消或状态已变：不再启动这一步。
+            return;
+        }
         step.status = "RUNNING";
         step.startedAt = now;
         step.errorMessage = null;
-        stepMapper.update(step);
-        runMapper.updateStatus(run.id, "RUNNING", step.stepIndex, null, now, null);
+        if (stepMapper.updateIfStatus(step, "PENDING") == 0) {
+            return;
+        }
 
         Long agentId = step.agentProfileId;
         if (agentId == null) {
@@ -306,10 +396,15 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         SessionView session = chatApi.createSession(run.workspaceId, run.triggeredBy,
                 Texts.truncate("工作流「" + run.workflowName + "」· " + step.stepName, 120), agentId);
         step.sessionId = session.id();
-        stepMapper.update(step);
+        if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+            return;
+        }
         RunView started = chatApi.startRun(run.workspaceId, run.triggeredBy, session.id(), prompt, List.of(), null);
         step.childRunId = started.id();
-        stepMapper.update(step);
+        if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+            cancelChildQuietly(run, started.id());
+            return;
+        }
 
         long deadline = System.currentTimeMillis() + CHILD_RUN_TIMEOUT_MS;
         while (true) {
@@ -318,8 +413,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 step.status = "FAILED";
                 step.errorMessage = "子运行超时（" + (CHILD_RUN_TIMEOUT_MS / 60_000) + " 分钟）";
                 step.finishedAt = Instant.now();
-                stepMapper.update(step);
-                runMapper.updateStatus(run.id, "FAILED", step.stepIndex, step.errorMessage,
+                stepMapper.updateIfStatus(step, "RUNNING");
+                runMapper.transition(run.id, "RUNNING", "FAILED", step.stepIndex, step.errorMessage,
                         Instant.now(), Instant.now());
                 return;
             }
@@ -333,7 +428,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 cancelChildQuietly(run, started.id());
                 step.status = "CANCELLED";
                 step.finishedAt = Instant.now();
-                stepMapper.update(step);
+                stepMapper.updateIfStatus(step, "RUNNING");
                 return;
             }
             RunView current;
@@ -343,8 +438,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 step.status = "FAILED";
                 step.errorMessage = Texts.truncate("查询子运行失败：" + e.getMessage(), 900);
                 step.finishedAt = Instant.now();
-                stepMapper.update(step);
-                runMapper.updateStatus(run.id, "FAILED", step.stepIndex, step.errorMessage,
+                stepMapper.updateIfStatus(step, "RUNNING");
+                runMapper.transition(run.id, "RUNNING", "FAILED", step.stepIndex, step.errorMessage,
                         Instant.now(), Instant.now());
                 return;
             }
@@ -353,8 +448,11 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 step.status = "COMPLETED";
                 step.outputText = lastAssistantMessage(run, session.id(), started.id());
                 step.finishedAt = Instant.now();
-                stepMapper.update(step);
-                runMapper.updateStatus(run.id, "RUNNING", step.stepIndex + 1, null, Instant.now(), null);
+                if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+                    return;
+                }
+                // 若期间已被取消，transition 返回 0，CANCELLED 不会被覆盖。
+                runMapper.transition(run.id, "RUNNING", "RUNNING", step.stepIndex + 1, null, Instant.now(), null);
                 return;
             }
             if ("FAILED".equals(status) || "CANCELLED".equals(status)) {
@@ -362,8 +460,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 step.errorMessage = Texts.truncate(current.errorMessage() == null ? "子运行" + status
                         : current.errorMessage(), 900);
                 step.finishedAt = Instant.now();
-                stepMapper.update(step);
-                runMapper.updateStatus(run.id, status, step.stepIndex, step.errorMessage,
+                stepMapper.updateIfStatus(step, "RUNNING");
+                runMapper.transition(run.id, "RUNNING", status, step.stepIndex, step.errorMessage,
                         Instant.now(), Instant.now());
                 return;
             }
@@ -412,12 +510,20 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
 
     static String renderPrompt(String template, String input, String previous) {
         String text = template == null ? "" : template.trim();
+        String in = input == null ? "" : input;
         if (text.isEmpty()) {
-            return input;
+            return in;
         }
-        String rendered = text.replace("{{input}}", input == null ? "" : input)
-                .replace("{{previous}}", previous == null ? "" : previous);
-        return rendered.isBlank() ? (input == null ? "" : input) : rendered;
+        String prev = previous == null ? "" : previous;
+        Matcher matcher = PLACEHOLDER.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (matcher.find()) {
+            matcher.appendReplacement(out,
+                    Matcher.quoteReplacement("input".equals(matcher.group(1)) ? in : prev));
+        }
+        matcher.appendTail(out);
+        String rendered = out.toString();
+        return rendered.isBlank() ? in : rendered;
     }
 
     private static void sleepQuietly() {
@@ -431,7 +537,39 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
 
     @Override
     public void destroy() {
+        staleReaper.shutdownNow();
         executor.shutdownNow();
+    }
+
+    /**
+     * 回收服务重启/崩溃后丢失执行线程的运行：PENDING 超过 2 分钟、RUNNING 超过 35 分钟（子运行超时 30 分钟 + 余量）
+     * 仍未更新则置 FAILED，避免永久卡住。阈值高于单步最长执行时间，不会误伤仍在推进的运行。
+     */
+    private void reapStaleSafely() {
+        try {
+            Instant now = Instant.now();
+            List<WorkflowRunRow> stale = runMapper.listStale(now.minusSeconds(STALE_PENDING_SECONDS),
+                    now.minusSeconds(STALE_RUNNING_SECONDS));
+            for (WorkflowRunRow run : stale) {
+                Instant ts = Instant.now();
+                String message = "工作流执行中断（服务重启或长时间无进展）";
+                int index = run.currentStepIndex == null ? 0 : run.currentStepIndex;
+                if (runMapper.transition(run.id, run.status, "FAILED", index, message, ts, ts) == 0) {
+                    continue;
+                }
+                stepMapper.find(run.id, index).ifPresent(step -> {
+                    String stepStatus = step.status;
+                    if ("PENDING".equals(stepStatus) || "RUNNING".equals(stepStatus)) {
+                        step.status = "FAILED";
+                        step.errorMessage = message;
+                        step.finishedAt = ts;
+                        stepMapper.updateIfStatus(step, stepStatus);
+                    }
+                });
+            }
+        } catch (RuntimeException e) {
+            log.warn("工作流超时回收失败：{}", e.getMessage());
+        }
     }
 
     // ---------- 校验与视图 ----------
@@ -500,6 +638,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 }
                 if (agent == null) {
                     throw new IllegalArgumentException(prefix + "的 Agent 不存在：" + agentProfileId);
+                }
+                if (!agent.enabled()) {
+                    throw new IllegalArgumentException(prefix + "的 Agent 已停用：" + agentProfileId);
                 }
                 if (prompt.length() > MAX_PROMPT_CHARS) {
                     throw new IllegalArgumentException(prefix + "提示词过长（最多 " + MAX_PROMPT_CHARS + " 字符）");

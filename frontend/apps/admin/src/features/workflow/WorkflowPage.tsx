@@ -533,7 +533,12 @@ export default function WorkflowPage() {
       title: '当前步骤',
       dataIndex: 'currentStepIndex',
       width: 90,
-      render: (_, record) => `${record.currentStepIndex + 1} / ${record.steps.length}`,
+      render: (_, record) => {
+        const total = record.steps.length;
+        if (total === 0) return '—';
+        if (record.status === 'COMPLETED') return `${total} / ${total}`;
+        return `${Math.min(record.currentStepIndex + 1, total)} / ${total}`;
+      },
     },
     { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (_, record) => formatTime(record.createdAt) },
     {

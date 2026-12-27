@@ -24,7 +24,8 @@ public class ExternalAgentConfiguration {
     SandboxLauncher externalAgentSandboxLauncher(ExternalAgentProperties properties) {
         return new SandboxLauncher(properties, List.of(
                 new LocalSandboxBackend(properties),
-                new DockerSandboxBackend(properties)));
+                new DockerSandboxBackend(properties),
+                new OpenSandboxBackend(properties)));
     }
 
     @Bean

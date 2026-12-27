@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.workflow.WorkflowApi;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -55,8 +56,11 @@ public class WorkflowController {
     @PostMapping("/admin/workflows")
     public WorkflowApi.WorkflowView createWorkflow(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
-            @RequestBody WorkflowApi.WorkflowInput input) {
-        return api(user.workspaceId()).createWorkflow(user.workspaceId(), user.userId(), input);
+            @RequestBody WorkflowApi.WorkflowInput input,
+            HttpServletRequest http) {
+        WorkflowApi.WorkflowView view = api(user.workspaceId()).createWorkflow(user.workspaceId(), user.userId(), input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
     }
 
     @AuditAction(action = "workflow.update", description = "修改工作流", targetType = "workflow")
@@ -64,16 +68,21 @@ public class WorkflowController {
     public WorkflowApi.WorkflowView updateWorkflow(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id,
-            @RequestBody WorkflowApi.WorkflowInput input) {
-        return api(user.workspaceId()).updateWorkflow(user.workspaceId(), id, input);
+            @RequestBody WorkflowApi.WorkflowInput input,
+            HttpServletRequest http) {
+        WorkflowApi.WorkflowView view = api(user.workspaceId()).updateWorkflow(user.workspaceId(), id, input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
     }
 
     @AuditAction(action = "workflow.delete", description = "删除工作流", targetType = "workflow")
     @DeleteMapping("/admin/workflows/{id}")
     public ResponseEntity<Void> deleteWorkflow(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
-            @PathVariable long id) {
+            @PathVariable long id,
+            HttpServletRequest http) {
         api(user.workspaceId()).deleteWorkflow(user.workspaceId(), id);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
         return ResponseEntity.noContent().build();
     }
 
@@ -82,9 +91,12 @@ public class WorkflowController {
     public WorkflowApi.WorkflowRunView runWorkflow(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id,
-            @RequestBody RunRequest request) {
-        return api(user.workspaceId()).startRun(user.workspaceId(), user.userId(), id,
+            @RequestBody RunRequest request,
+            HttpServletRequest http) {
+        WorkflowApi.WorkflowRunView run = api(user.workspaceId()).startRun(user.workspaceId(), user.userId(), id,
                 request == null ? null : request.input());
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(run.id()));
+        return run;
     }
 
     @GetMapping("/admin/workflow-runs")
@@ -109,20 +121,26 @@ public class WorkflowController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long id,
             @PathVariable int stepIndex,
-            @RequestBody DecisionRequest request) {
+            @RequestBody DecisionRequest request,
+            HttpServletRequest http) {
         if (request == null || request.approve() == null) {
             throw new IllegalArgumentException("approve 不能为空");
         }
-        return api(user.workspaceId()).decideStep(user.workspaceId(), user.userId(), id, stepIndex,
-                request.approve());
+        WorkflowApi.WorkflowRunView run = api(user.workspaceId()).decideStep(user.workspaceId(), user.userId(), id,
+                stepIndex, request.approve());
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return run;
     }
 
     @AuditAction(action = "workflow.run.cancel", description = "取消工作流运行", targetType = "workflow-run")
     @PostMapping("/admin/workflow-runs/{id}/cancel")
     public WorkflowApi.WorkflowRunView cancelRun(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
-            @PathVariable long id) {
-        return api(user.workspaceId()).cancelRun(user.workspaceId(), user.userId(), id);
+            @PathVariable long id,
+            HttpServletRequest http) {
+        WorkflowApi.WorkflowRunView run = api(user.workspaceId()).cancelRun(user.workspaceId(), user.userId(), id);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return run;
     }
 
     private WorkflowApi api(long workspaceId) {

@@ -31,6 +31,14 @@ public interface WorkflowRunStepMapper {
             """)
     int update(WorkflowRunStepRow row);
 
+    @Update("""
+            UPDATE workflow_run_steps SET status = #{row.status}, session_id = #{row.sessionId},
+                   child_run_id = #{row.childRunId}, output_text = #{row.outputText},
+                   error_message = #{row.errorMessage}, started_at = #{row.startedAt}, finished_at = #{row.finishedAt}
+            WHERE id = #{row.id} AND status = #{expectedStatus}
+            """)
+    int updateIfStatus(@Param("row") WorkflowRunStepRow row, @Param("expectedStatus") String expectedStatus);
+
     @Select("SELECT " + COLUMNS + " FROM workflow_run_steps WHERE run_id = #{runId} ORDER BY step_index ASC")
     List<WorkflowRunStepRow> listByRun(@Param("runId") long runId);
 

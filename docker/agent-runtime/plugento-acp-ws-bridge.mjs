@@ -16,6 +16,7 @@ function option(name, fallback) {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 }
 const port = Number(option('--port', '18765'));
+const host = option('--host', '127.0.0.1');
 const configPath = option('--config', '/workspace/.plugento-acp.json');
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const STDERR_PREFIX = '\u0001';
@@ -40,9 +41,20 @@ function encodeTextFrame(text) {
 }
 
 function encodePong(payload) {
-  const header = payload.length < 126
-    ? Buffer.from([0x8a, payload.length])
-    : Buffer.from([0x8a, 126, payload.length >> 8, payload.length & 0xff]);
+  let header;
+  if (payload.length < 126) {
+    header = Buffer.from([0x8a, payload.length]);
+  } else if (payload.length < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x8a;
+    header[1] = 126;
+    header.writeUInt16BE(payload.length, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x8a;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(payload.length), 2);
+  }
   return Buffer.concat([header, payload]);
 }
 
@@ -143,8 +155,12 @@ server.on('upgrade', (req, socket) => {
     finish(1011);
     return;
   }
-  child.on('error', (error) => send(`${STDERR_PREFIX}bridge: 子进程错误：${error.message}`));
-  child.on('exit', () => finish(1000));
+  child.on('error', (error) => {
+    send(`${STDERR_PREFIX}bridge: 子进程错误：${error.message}`);
+    finish(1011);
+  });
+  // 用 close 而不是 exit：close 在 stdio 流排空后触发，避免丢掉底座最后几行输出。
+  child.on('close', () => finish(1000));
   child.stdin.on('error', () => {});
   outLines = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
   outLines.on('line', (line) => send(line));
@@ -210,6 +226,6 @@ server.on('upgrade', (req, socket) => {
   socket.on('error', () => finish(1000));
 });
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`[plugento-acp-ws-bridge] listening on :${port} (config=${configPath})`);
+server.listen(port, host, () => {
+  console.log(`[plugento-acp-ws-bridge] listening on ${host}:${port} (config=${configPath})`);
 });

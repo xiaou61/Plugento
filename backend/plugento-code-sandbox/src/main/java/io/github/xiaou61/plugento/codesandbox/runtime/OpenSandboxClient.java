@@ -44,6 +44,11 @@ final class OpenSandboxClient {
         body.put("resourceLimits", Map.of("cpu", cpu, "memory", memory));
         body.put("metadata", metadata);
         body.put("entrypoint", entrypoint);
+        // 与本地 Docker 代码沙箱（--network none）对齐：代码执行沙箱默认禁止出站网络。
+        Map<String, Object> networkPolicy = new LinkedHashMap<>();
+        networkPolicy.put("defaultAction", "deny");
+        networkPolicy.put("egress", List.of());
+        body.put("networkPolicy", networkPolicy);
         JsonNode root = parse(send("POST", "/v1/sandboxes", Json.stringify(body), Duration.ofSeconds(30)).body());
         String id = root.path("id").asText("");
         if (id.isBlank()) {
@@ -139,6 +144,7 @@ final class OpenSandboxClient {
         StringBuilder stderr = new StringBuilder();
         String errorType = null;
         String errorMessage = null;
+        boolean terminal = false;
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -156,11 +162,12 @@ final class OpenSandboxClient {
                 while ((line = reader.readLine()) != null) {
                     if (line.isEmpty()) {
                         if (!data.isEmpty()) {
-                            ErrorHolder holder = dispatch(data.toString(), stdout, stderr, cap);
-                            if (holder != null) {
-                                errorType = holder.type;
-                                errorMessage = holder.message;
+                            Outcome outcome = dispatch(data.toString(), stdout, stderr, cap);
+                            if (outcome.error() != null) {
+                                errorType = outcome.error().type;
+                                errorMessage = outcome.error().message;
                             }
+                            terminal = terminal || outcome.terminal();
                             data.setLength(0);
                         }
                         continue;
@@ -170,14 +177,25 @@ final class OpenSandboxClient {
                             data.append('\n');
                         }
                         data.append(line.length() > 5 ? line.substring(5).trim() : "");
+                    } else if (line.startsWith(":")) {
+                        // SSE 注释 / keepalive
+                    } else if (line.startsWith("event:") || line.startsWith("id:") || line.startsWith("retry:")) {
+                        // SSE 元数据行
+                    } else if (line.trim().startsWith("{")) {
+                        // execd 1.3.x 的 /code 直接输出裸 JSON 帧（payload + 空行），不是 data: 前缀
+                        if (!data.isEmpty()) {
+                            data.append('\n');
+                        }
+                        data.append(line.trim());
                     }
                 }
                 if (!data.isEmpty()) {
-                    ErrorHolder holder = dispatch(data.toString(), stdout, stderr, cap);
-                    if (holder != null) {
-                        errorType = holder.type;
-                        errorMessage = holder.message;
+                    Outcome outcome = dispatch(data.toString(), stdout, stderr, cap);
+                    if (outcome.error() != null) {
+                        errorType = outcome.error().type;
+                        errorMessage = outcome.error().message;
                     }
+                    terminal = terminal || outcome.terminal();
                 }
             }
         } catch (IOException e) {
@@ -186,27 +204,37 @@ final class OpenSandboxClient {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("OpenSandbox 代码执行请求被中断", e);
         }
+        if (!terminal) {
+            throw new IllegalStateException("OpenSandbox 代码执行流提前结束（未收到 execution_complete 或 error 事件）");
+        }
         return new RunCode(stdout.toString(), stderr.toString(), errorType, errorMessage);
     }
 
     private record ErrorHolder(String type, String message) {}
 
-    private static ErrorHolder dispatch(String data, StringBuilder stdout, StringBuilder stderr, int cap) {
+    private record Outcome(ErrorHolder error, boolean terminal) {}
+
+    private static Outcome dispatch(String data, StringBuilder stdout, StringBuilder stderr, int cap) {
         JsonNode node;
         try {
             node = Json.mapper().readTree(data);
         } catch (Exception ignored) {
-            return null;
+            return new Outcome(null, false);
         }
         if (node == null || !node.isObject()) {
-            return null;
+            return new Outcome(null, false);
         }
         String type = node.path("type").asText("");
         switch (type) {
             case "stdout" -> appendCapped(stdout, node.path("text").asText(""), cap);
             case "stderr" -> appendCapped(stderr, node.path("text").asText(""), cap);
             case "result" -> {
-                String text = node.path("results").path("text/plain").asText("");
+                // execd 1.3.x 把 Jupyter 的 text/plain 改名为 text 输出；兼容旧版 text/plain。
+                JsonNode results = node.path("results");
+                String text = results.path("text").asText("");
+                if (text.isEmpty()) {
+                    text = results.path("text/plain").asText("");
+                }
                 if (!text.isEmpty()) {
                     appendCapped(stdout, text, cap);
                     if (!text.endsWith("\n")) {
@@ -218,13 +246,16 @@ final class OpenSandboxClient {
                 JsonNode error = node.path("error");
                 String name = error.path("ename").asText("Error");
                 String message = error.path("evalue").asText("");
-                return new ErrorHolder(name, message);
+                return new Outcome(new ErrorHolder(name, message), true);
+            }
+            case "execution_complete" -> {
+                return new Outcome(null, true);
             }
             default -> {
                 // execution_count / execution_complete / init / ping / status 等不影响结果
             }
         }
-        return null;
+        return new Outcome(null, false);
     }
 
     private static void appendCapped(StringBuilder out, String text, int cap) {

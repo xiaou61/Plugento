@@ -120,8 +120,11 @@ public final class OpenSandboxClient {
         }
     }
 
-    /** 上传单个文件到 execd 文件 API（multipart：metadata + file）；execd 端点不需要 API Key，但需带端点 headers。 */
-    public void uploadFile(Endpoint endpoint, String path, byte[] content, String mode, String scheme) {
+    /**
+     * 上传单个文件到 execd 文件 API（multipart：metadata + file）；execd 端点不需要 API Key，但需带端点 headers。
+     * metadata 必须是带 filename 的文件 part（execd 只从 form.File["metadata"] 读取），mode 为八进制整数（如 600）。
+     */
+    public void uploadFile(Endpoint endpoint, String path, byte[] content, Integer mode, String scheme) {
         String boundary = "plugento-" + UUID.randomUUID();
         byte[] body = multipart(boundary, path, content, mode);
         String url = joinUrl(endpoint.endpoint(), "/files/upload", scheme);
@@ -154,21 +157,34 @@ public final class OpenSandboxClient {
         return base + path;
     }
 
-    private static byte[] multipart(String boundary, String path, byte[] content, String mode) {
+    private static byte[] multipart(String boundary, String path, byte[] content, Integer mode) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("path", path);
-        if (mode != null && !mode.isBlank()) {
+        if (mode != null) {
             metadata.put("mode", mode);
         }
-        String filename = path == null ? "file" : path.substring(path.lastIndexOf('/') + 1);
-        write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"metadata\"\r\n"
+        String filename = safeFilename(path == null ? "file" : path.substring(path.lastIndexOf('/') + 1));
+        write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"metadata\"; filename=\"metadata\"\r\n"
                 + "Content-Type: application/json\r\n\r\n" + Json.stringify(metadata) + "\r\n");
         write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename
                 + "\"\r\nContent-Type: application/octet-stream\r\n\r\n");
         out.writeBytes(content == null ? new byte[0] : content);
         write(out, "\r\n--" + boundary + "--\r\n");
         return out.toByteArray();
+    }
+
+    /** multipart 头里的 filename 不允许出现引号、反斜杠或控制字符。 */
+    private static String safeFilename(String name) {
+        if (name == null || name.isBlank()) {
+            return "file";
+        }
+        StringBuilder out = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            out.append(c == '"' || c == '\\' || c < 0x20 || c == 0x7f ? '_' : c);
+        }
+        return out.length() == 0 ? "file" : out.toString();
     }
 
     private static void write(ByteArrayOutputStream out, String text) {

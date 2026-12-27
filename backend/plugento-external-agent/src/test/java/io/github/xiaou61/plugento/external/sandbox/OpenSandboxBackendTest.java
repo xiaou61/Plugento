@@ -163,7 +163,8 @@ class OpenSandboxBackendTest {
             SandboxProcess process = session.start(List.of("plugento-pi-acp.sh"), Map.of("OPENAI_API_KEY", "k"));
             assertThat(uploaded.get())
                     .contains("\"/workspace/.plugento-acp.json\"")
-                    .contains("\"mode\":\"600\"")
+                    .contains("name=\"metadata\"; filename=\"metadata\"")
+                    .contains("\"mode\":600")
                     .contains("plugento-pi-acp.sh")
                     .contains("OPENAI_API_KEY");
             try (BufferedReader out = new BufferedReader(

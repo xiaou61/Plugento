@@ -17,15 +17,15 @@ import org.junit.jupiter.api.Test;
 class OpenSandboxCodeSandboxRuntimeTest {
 
     private static final String DEFAULT_SSE = """
-            data: {"type":"init","text":"starting"}
+            {"type":"init","text":"starting"}
 
-            data: {"type":"stdout","text":"hello\\n"}
+            {"type":"stdout","text":"hello\\n"}
 
-            data: {"type":"result","results":{"text/plain":"40"}}
+            {"type":"result","results":{"text":"40"}}
 
-            data: {"type":"stderr","text":"warn\\n"}
+            {"type":"stderr","text":"warn\\n"}
 
-            data: {"type":"execution_complete"}
+            {"type":"execution_complete"}
 
             """;
 
@@ -94,7 +94,8 @@ class OpenSandboxCodeSandboxRuntimeTest {
                     .contains("opensandbox/code-interpreter:v1.1.0")
                     .contains("\"plugentoRunId\":\"3\"")
                     .contains("\"cpu\":\"1\"")
-                    .contains("\"memory\":\"1Gi\"");
+                    .contains("\"memory\":\"1Gi\"")
+                    .contains("\"networkPolicy\":{\"defaultAction\":\"deny\",\"egress\":[]}");
             assertThat(lastCodeBody.get())
                     .contains("\"code\":\"print('hi')\"")
                     .contains("\"id\":\"ctx-1\"")
@@ -120,13 +121,13 @@ class OpenSandboxCodeSandboxRuntimeTest {
     @DisplayName("OpenSandbox Code Interpreter：输出截断与 error 事件映射")
     void truncatesOutputAndMapsErrorEvent() throws Exception {
         String sse = """
-                data: {"type":"stdout","text":"1234567890"}
+                {"type":"stdout","text":"1234567890"}
 
-                data: {"type":"stderr","text":"warning!!"}
+                {"type":"stderr","text":"warning!!"}
 
-                data: {"type":"error","error":{"ename":"ValueError","evalue":"boom"}}
+                {"type":"error","error":{"ename":"ValueError","evalue":"boom"}}
 
-                data: {"type":"execution_complete"}
+                {"type":"execution_complete"}
 
                 """;
         HttpServer http = startSimpleServer(sse, 0);
@@ -143,6 +144,43 @@ class OpenSandboxCodeSandboxRuntimeTest {
         } finally {
             runtime.close();
             http.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("OpenSandbox Code Interpreter：兼容 data: 前缀与 text/plain 结果，缺少结束事件视为失败")
+    void supportsDataPrefixAndRequiresTerminalEvent() throws Exception {
+        String legacy = """
+                data: {"type":"stdout","text":"hello\\n"}
+
+                data: {"type":"result","results":{"text/plain":"40"}}
+
+                data: {"type":"execution_complete"}
+
+                """;
+        HttpServer http = startSimpleServer(legacy, 0);
+        OpenSandboxCodeSandboxRuntime runtime = new OpenSandboxCodeSandboxRuntime(props(http), null);
+        try {
+            CodeSandboxRuntime.ExecutionResult result = runtime.execute(
+                    new CodeSandboxRuntime.ExecutionRequest(1, 2, 3, "print('hi')", 5, 20000));
+            assertThat(result.stdout()).isEqualTo("hello\n40\n");
+            assertThat(result.errorType()).isNull();
+        } finally {
+            runtime.close();
+            http.stop(0);
+        }
+
+        String truncated = "{\"type\":\"stdout\",\"text\":\"partial\"}\n\n";
+        HttpServer broken = startSimpleServer(truncated, 0);
+        OpenSandboxCodeSandboxRuntime brokenRuntime = new OpenSandboxCodeSandboxRuntime(props(broken), null);
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> brokenRuntime.execute(
+                    new CodeSandboxRuntime.ExecutionRequest(1, 2, 3, "print('hi')", 5, 20000)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("execution_complete");
+        } finally {
+            brokenRuntime.close();
+            broken.stop(0);
         }
     }
 

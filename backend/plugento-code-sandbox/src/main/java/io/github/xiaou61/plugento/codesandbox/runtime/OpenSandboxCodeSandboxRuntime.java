@@ -38,6 +38,7 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
     private final OpenSandboxClient client;
     private final Map<String, RemoteKernel> kernels = new ConcurrentHashMap<>();
     private final ScheduledExecutorService reaper;
+    private volatile boolean closed;
 
     public OpenSandboxCodeSandboxRuntime(CodeSandboxProperties properties, RunAdminApi runAdminApi) {
         this.properties = properties;
@@ -53,49 +54,72 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
 
     @Override
     public ExecutionResult execute(ExecutionRequest request) {
+        if (closed) {
+            throw new IllegalStateException("OpenSandbox 代码执行运行时已关闭");
+        }
         if (properties.opensandboxUrl().isBlank()) {
             throw new IllegalStateException("OpenSandbox 代码执行运行时需要配置 PLUGENTO_CODE_SANDBOX_OPENSANDBOX_URL");
         }
         String key = request.workspaceId() + ":" + request.runId();
-        RemoteKernel kernel = kernels.get(key);
-        if (kernel == null) {
-            synchronized (kernels) {
-                kernel = kernels.get(key);
-                if (kernel == null) {
-                    kernel = startKernel(request);
-                    kernels.put(key, kernel);
+        while (true) {
+            RemoteKernel active = kernelFor(key, request);
+            // 同一个 Run 的多次 python_run 串行执行（Jupyter 上下文是单执行槽，并发 /code 会 busy）。
+            synchronized (active) {
+                if (kernels.get(key) != active) {
+                    continue; // 等待期间被回收/销毁，重新获取或创建
+                }
+                active.inFlight = true;
+                active.lastUsedAt = System.currentTimeMillis();
+                try {
+                    Future<OpenSandboxClient.RunCode> future = READERS.submit(() -> client.runCode(active.execd,
+                            active.contextId, request.code(), request.maxOutputChars()));
+                    try {
+                        OpenSandboxClient.RunCode result = future.get(request.timeoutSeconds(), TimeUnit.SECONDS);
+                        active.lastUsedAt = System.currentTimeMillis();
+                        return toExecutionResult(result, request.maxOutputChars());
+                    } catch (TimeoutException e) {
+                        future.cancel(true);
+                        destroyKernel(key, active);
+                        return new ExecutionResult("", "", "TimeoutError",
+                                "代码执行超时（" + request.timeoutSeconds() + " 秒），执行环境已重置", true, false, false);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        future.cancel(true);
+                        destroyKernel(key, active);
+                        throw new IllegalStateException("代码执行被中断", e);
+                    } catch (ExecutionException e) {
+                        destroyKernel(key, active);
+                        Throwable cause = e.getCause() == null ? e : e.getCause();
+                        if (cause instanceof RuntimeException runtimeException) {
+                            throw runtimeException;
+                        }
+                        throw new IllegalStateException("OpenSandbox 代码执行失败：" + cause.getMessage(), cause);
+                    }
+                } finally {
+                    active.inFlight = false;
                 }
             }
         }
-        RemoteKernel active = kernel;
-        Future<OpenSandboxClient.RunCode> future = READERS.submit(() -> client.runCode(active.execd,
-                active.contextId, request.code(), request.maxOutputChars()));
-        try {
-            OpenSandboxClient.RunCode result = future.get(request.timeoutSeconds(), TimeUnit.SECONDS);
-            active.lastUsedAt = System.currentTimeMillis();
-            return toExecutionResult(result, request.maxOutputChars());
-        } catch (TimeoutException e) {
-            future.cancel(true);
-            destroyKernel(key, active);
-            return new ExecutionResult("", "", "TimeoutError",
-                    "代码执行超时（" + request.timeoutSeconds() + " 秒），执行环境已重置", true, false, false);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            future.cancel(true);
-            destroyKernel(key, active);
-            throw new IllegalStateException("代码执行被中断", e);
-        } catch (ExecutionException e) {
-            destroyKernel(key, active);
-            Throwable cause = e.getCause() == null ? e : e.getCause();
-            if (cause instanceof RuntimeException runtimeException) {
-                throw runtimeException;
+    }
+
+    private RemoteKernel kernelFor(String key, ExecutionRequest request) {
+        RemoteKernel kernel = kernels.get(key);
+        if (kernel != null) {
+            return kernel;
+        }
+        synchronized (kernels) {
+            kernel = kernels.get(key);
+            if (kernel == null) {
+                kernel = startKernel(request);
+                kernels.put(key, kernel);
             }
-            throw new IllegalStateException("OpenSandbox 代码执行失败：" + cause.getMessage(), cause);
+            return kernel;
         }
     }
 
     @Override
     public void close() {
+        closed = true;
         reaper.shutdownNow();
         for (Map.Entry<String, RemoteKernel> entry : kernels.entrySet()) {
             destroyKernel(entry.getKey(), entry.getValue());
@@ -112,10 +136,19 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
         String sandboxId = client.createSandbox(properties.opensandboxImage(),
                 List.of("sh", "-lc", "sleep infinity"), metadata, properties.opensandboxTimeoutSeconds(),
                 properties.opensandboxCpu(), properties.opensandboxMemory());
-        waitRunning(sandboxId);
-        OpenSandboxClient.Endpoint execd = client.endpoint(sandboxId, EXECD_PORT);
-        String contextId = client.createContext(execd, "python");
-        return new RemoteKernel(request.workspaceId(), request.runId(), sandboxId, execd, contextId);
+        try {
+            waitRunning(sandboxId);
+            OpenSandboxClient.Endpoint execd = client.endpoint(sandboxId, EXECD_PORT);
+            String contextId = client.createContext(execd, "python");
+            return new RemoteKernel(request.workspaceId(), request.runId(), sandboxId, execd, contextId);
+        } catch (RuntimeException e) {
+            try {
+                client.deleteSandbox(sandboxId);
+            } catch (RuntimeException ignored) {
+                // TTL 兜底回收
+            }
+            throw e;
+        }
     }
 
     private void waitRunning(String sandboxId) {
@@ -158,13 +191,18 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
             long now = System.currentTimeMillis();
             for (Map.Entry<String, RemoteKernel> entry : kernels.entrySet()) {
                 RemoteKernel kernel = entry.getValue();
-                boolean remove = now - kernel.createdAt > MAX_KERNEL_LIFETIME_MS;
-                if (!remove && runAdminApi != null
-                        && !isRunActive(kernel.workspaceId, kernel.runId, now, kernel.lastUsedAt)) {
-                    remove = true;
-                }
-                if (remove) {
-                    destroyKernel(entry.getKey(), kernel);
+                synchronized (kernel) {
+                    if (kernels.get(entry.getKey()) != kernel || kernel.inFlight) {
+                        continue;
+                    }
+                    boolean remove = now - kernel.createdAt > MAX_KERNEL_LIFETIME_MS;
+                    if (!remove && runAdminApi != null
+                            && !isRunActive(kernel.workspaceId, kernel.runId, now, kernel.lastUsedAt)) {
+                        remove = true;
+                    }
+                    if (remove) {
+                        destroyKernel(entry.getKey(), kernel);
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -205,6 +243,7 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
         private final String contextId;
         private final long createdAt = System.currentTimeMillis();
         private volatile long lastUsedAt = System.currentTimeMillis();
+        private volatile boolean inFlight;
 
         private RemoteKernel(long workspaceId, long runId, String sandboxId, OpenSandboxClient.Endpoint execd,
                 String contextId) {

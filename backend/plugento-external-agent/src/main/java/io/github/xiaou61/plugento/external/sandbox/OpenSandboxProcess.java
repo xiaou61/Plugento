@@ -122,10 +122,22 @@ final class OpenSandboxProcess implements SandboxProcess {
                 lastSend = webSocket.sendText(line, true);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                alive.set(false);
+                abortQuietly();
                 closeQuietly();
             } catch (Exception e) {
+                alive.set(false);
+                abortQuietly();
                 closeQuietly();
             }
+        }
+    }
+
+    private void abortQuietly() {
+        try {
+            webSocket.abort();
+        } catch (RuntimeException ignored) {
+            // 连接可能已关闭
         }
     }
 

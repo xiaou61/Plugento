@@ -18,6 +18,6 @@ RUN npm config set registry ${NPM_REGISTRY} \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-COPY plugento-claude-acp.sh plugento-codex-acp.sh plugento-pi-acp.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/plugento-claude-acp.sh /usr/local/bin/plugento-codex-acp.sh /usr/local/bin/plugento-pi-acp.sh
+COPY plugento-claude-acp.sh plugento-codex-acp.sh plugento-pi-acp.sh plugento-acp-ws-bridge.mjs /usr/local/bin/
+RUN chmod +x /usr/local/bin/plugento-claude-acp.sh /usr/local/bin/plugento-codex-acp.sh /usr/local/bin/plugento-pi-acp.sh /usr/local/bin/plugento-acp-ws-bridge.mjs
 WORKDIR /workspace

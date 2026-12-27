@@ -92,6 +92,14 @@ plugento:
     default-timeout-seconds: ${PLUGENTO_CODE_SANDBOX_DEFAULT_TIMEOUT_SECONDS:10}
     max-timeout-seconds: ${PLUGENTO_CODE_SANDBOX_MAX_TIMEOUT_SECONDS:60}
     max-output-chars: ${PLUGENTO_CODE_SANDBOX_MAX_OUTPUT_CHARS:20000}
+    # rc.4 可选 OpenSandbox Code Interpreter 后端（默认 runtime=docker 本地 Docker Python 容器）
+    runtime: ${PLUGENTO_CODE_SANDBOX_RUNTIME:docker}
+    opensandbox-url: ${PLUGENTO_CODE_SANDBOX_OPENSANDBOX_URL:}
+    opensandbox-api-key: ${PLUGENTO_CODE_SANDBOX_OPENSANDBOX_API_KEY:}
+    opensandbox-image: ${PLUGENTO_CODE_SANDBOX_OPENSANDBOX_IMAGE:opensandbox/code-interpreter:v1.1.0}
+    opensandbox-cpu: ${PLUGENTO_CODE_SANDBOX_OPENSANDBOX_CPU:1}
+    opensandbox-memory: ${PLUGENTO_CODE_SANDBOX_OPENSANDBOX_MEMORY:1Gi}
+    opensandbox-timeout-seconds: ${PLUGENTO_CODE_SANDBOX_OPENSANDBOX_TIMEOUT_SECONDS:1800}
   tools:
     # 工具渐进披露默认值，管理端「系统设置」可覆盖（仅影响 NATIVE Run，ADR-0035）
     progressive: ${PLUGENTO_TOOLS_PROGRESSIVE:false}
@@ -108,6 +116,13 @@ plugento:
     docker-command: ${PLUGENTO_EXTERNAL_DOCKER_COMMAND:docker}
     docker-network: ${PLUGENTO_EXTERNAL_DOCKER_NETWORK:bridge}
     run-timeout-seconds: ${PLUGENTO_EXTERNAL_RUN_TIMEOUT_SECONDS:1800}
+    # rc.4 可选 OpenSandbox 远程沙箱后端（留空不启用 OPENSANDBOX 模式）
+    opensandbox-url: ${PLUGENTO_EXTERNAL_OPENSANDBOX_URL:}
+    opensandbox-api-key: ${PLUGENTO_EXTERNAL_OPENSANDBOX_API_KEY:}
+    opensandbox-bridge-port: ${PLUGENTO_EXTERNAL_OPENSANDBOX_BRIDGE_PORT:18765}
+    opensandbox-cpu: ${PLUGENTO_EXTERNAL_OPENSANDBOX_CPU:1}
+    opensandbox-memory: ${PLUGENTO_EXTERNAL_OPENSANDBOX_MEMORY:1Gi}
+    opensandbox-timeout-seconds: ${PLUGENTO_EXTERNAL_OPENSANDBOX_TIMEOUT_SECONDS:1800}
   llm:
     default:
       base-url: ${PLUGENTO_LLM_BASE_URL:}

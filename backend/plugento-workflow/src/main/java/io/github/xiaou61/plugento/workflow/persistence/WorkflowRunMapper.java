@@ -27,9 +27,19 @@ public interface WorkflowRunMapper {
     @Update("""
             UPDATE workflow_runs SET status = #{status}, current_step_index = #{currentStepIndex},
                    error_message = #{errorMessage}, updated_at = #{updatedAt}, finished_at = #{finishedAt}
-            WHERE id = #{id}
+            WHERE id = #{id} AND status = #{expectedStatus}
             """)
-    int updateStatus(@Param("id") long id, @Param("status") String status,
+    int transition(@Param("id") long id, @Param("expectedStatus") String expectedStatus,
+            @Param("status") String status,
+            @Param("currentStepIndex") int currentStepIndex, @Param("errorMessage") String errorMessage,
+            @Param("updatedAt") java.time.Instant updatedAt, @Param("finishedAt") java.time.Instant finishedAt);
+
+    @Update("""
+            UPDATE workflow_runs SET status = #{status}, current_step_index = #{currentStepIndex},
+                   error_message = #{errorMessage}, updated_at = #{updatedAt}, finished_at = #{finishedAt}
+            WHERE id = #{id} AND status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL')
+            """)
+    int cancelActive(@Param("id") long id, @Param("status") String status,
             @Param("currentStepIndex") int currentStepIndex, @Param("errorMessage") String errorMessage,
             @Param("updatedAt") java.time.Instant updatedAt, @Param("finishedAt") java.time.Instant finishedAt);
 
@@ -51,4 +61,11 @@ public interface WorkflowRunMapper {
 
     @Select("SELECT COUNT(*) FROM workflow_runs WHERE workspace_id = #{workspaceId} AND workflow_id = #{workflowId}")
     long countByWorkflow(@Param("workspaceId") long workspaceId, @Param("workflowId") long workflowId);
+
+    /** 长时间未更新的 PENDING / RUNNING 运行（服务重启或执行线程丢失后的回收候选）。 */
+    @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE "
+            + "(status = 'PENDING' AND updated_at < #{pendingBefore}) "
+            + "OR (status = 'RUNNING' AND updated_at < #{runningBefore})")
+    List<WorkflowRunRow> listStale(@Param("pendingBefore") java.time.Instant pendingBefore,
+            @Param("runningBefore") java.time.Instant runningBefore);
 }

@@ -32,6 +32,7 @@ public final class OpenSandboxBackend implements SandboxBackend {
     private final OpenSandboxClient client;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final Map<String, SandboxState> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
 
     public OpenSandboxBackend(ExternalAgentProperties properties) {
         this(properties, new OpenSandboxClient(properties.opensandboxUrl(), properties.opensandboxApiKey()));
@@ -57,29 +58,35 @@ public final class OpenSandboxBackend implements SandboxBackend {
         if (!available()) {
             throw new IllegalStateException("未配置 OpenSandbox 服务地址（PLUGENTO_EXTERNAL_OPENSANDBOX_URL）");
         }
-        SandboxState state = ensureSandbox(spec);
+        String key = spec.workspaceId() + ":" + spec.sessionId();
+        SandboxState state;
+        synchronized (sessionLocks.computeIfAbsent(key, k -> new Object())) {
+            state = ensureSandbox(spec);
+        }
         return new OpenSandboxSession(state);
     }
 
     @Override
     public void deleteSessionData(long workspaceId, long sessionId) {
         String key = workspaceId + ":" + sessionId;
-        SandboxState cached = sessions.remove(key);
-        if (cached != null) {
-            deleteQuietly(cached.id);
-            return;
-        }
-        if (!available()) {
-            return;
-        }
-        try {
-            for (OpenSandboxClient.SandboxInfo info : client.listSandboxes()) {
-                if (matches(info, workspaceId, sessionId)) {
-                    deleteQuietly(info.id());
-                }
+        synchronized (sessionLocks.computeIfAbsent(key, k -> new Object())) {
+            SandboxState cached = sessions.remove(key);
+            if (cached != null) {
+                deleteQuietly(cached.id);
+                return;
             }
-        } catch (RuntimeException ignored) {
-            // 会话删除清理失败不阻塞主流程；TTL 会兜底回收
+            if (!available()) {
+                return;
+            }
+            try {
+                for (OpenSandboxClient.SandboxInfo info : client.listSandboxes()) {
+                    if (matches(info, workspaceId, sessionId)) {
+                        deleteQuietly(info.id());
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // 会话删除清理失败不阻塞主流程；TTL 会兜底回收
+            }
         }
     }
 
@@ -109,10 +116,14 @@ public final class OpenSandboxBackend implements SandboxBackend {
         }
         for (OpenSandboxClient.SandboxInfo info : client.listSandboxes()) {
             if (matches(info, spec.workspaceId(), spec.sessionId()) && "Running".equalsIgnoreCase(info.state())) {
-                SandboxState adopted = new SandboxState(info.id(), client.endpoint(info.id(), EXECD_PORT));
-                renew(info.id());
-                sessions.put(key, adopted);
-                return adopted;
+                try {
+                    SandboxState adopted = new SandboxState(info.id(), client.endpoint(info.id(), EXECD_PORT));
+                    renew(info.id());
+                    sessions.put(key, adopted);
+                    return adopted;
+                } catch (RuntimeException ignored) {
+                    // 认领失败则继续查找或新建
+                }
             }
         }
         String image = spec.image() != null && !spec.image().isBlank()
@@ -125,11 +136,16 @@ public final class OpenSandboxBackend implements SandboxBackend {
         List<String> entrypoint = List.of("sh", "-lc", BRIDGE_COMMAND.formatted(properties.opensandboxBridgePort()));
         String sandboxId = client.createSandbox(image, entrypoint, metadata, properties.opensandboxTimeoutSeconds(),
                 properties.opensandboxCpu(), properties.opensandboxMemory());
-        waitRunning(sandboxId);
-        SandboxState created = new SandboxState(sandboxId, client.endpoint(sandboxId, EXECD_PORT));
-        renew(sandboxId);
-        sessions.put(key, created);
-        return created;
+        try {
+            waitRunning(sandboxId);
+            SandboxState created = new SandboxState(sandboxId, client.endpoint(sandboxId, EXECD_PORT));
+            renew(sandboxId);
+            sessions.put(key, created);
+            return created;
+        } catch (RuntimeException e) {
+            deleteQuietly(sandboxId);
+            throw e;
+        }
     }
 
     private void renew(String sandboxId) {
@@ -209,11 +225,44 @@ public final class OpenSandboxBackend implements SandboxBackend {
             config.put("env", env == null ? Map.of() : env);
             config.put("cwd", CONTAINER_WORKDIR);
             client.uploadFile(state.execd, CONFIG_PATH, Json.stringify(config).getBytes(StandardCharsets.UTF_8),
-                    "600", httpScheme());
-            OpenSandboxClient.Endpoint bridge = client.endpoint(state.id, properties.opensandboxBridgePort());
-            String wsUrl = OpenSandboxClient.joinUrl(bridge.endpoint(), "", wsScheme());
-            return OpenSandboxProcess.connect(http, URI.create(wsUrl), bridge.headers());
+                    600, httpScheme());
+            // 沙箱 Running 不代表镜像内 Node 桥已监听端口：短暂退避重试，避免首次/重建时握手失败。
+            long deadline = System.currentTimeMillis() + 15_000;
+            RuntimeException last = null;
+            while (true) {
+                try {
+                    OpenSandboxClient.Endpoint bridge = client.endpoint(state.id, properties.opensandboxBridgePort());
+                    return OpenSandboxProcess.connect(http, URI.create(toWebSocketUrl(bridge.endpoint())),
+                            bridge.headers());
+                } catch (RuntimeException e) {
+                    last = e;
+                    if (System.currentTimeMillis() >= deadline) {
+                        throw e;
+                    }
+                    try {
+                        Thread.sleep(500);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("等待 OpenSandbox ACP 桥就绪被中断", ie);
+                    }
+                }
+            }
         }
+    }
+
+    /** endpoint 可能是 ws://、wss://、http(s):// 或裸 host:port，统一成 WebSocket URL。 */
+    private String toWebSocketUrl(String endpoint) {
+        String url = endpoint == null ? "" : endpoint.trim();
+        if (url.regionMatches(true, 0, "wss://", 0, 6) || url.regionMatches(true, 0, "ws://", 0, 5)) {
+            return url;
+        }
+        if (url.regionMatches(true, 0, "https://", 0, 8)) {
+            return "wss://" + url.substring(8);
+        }
+        if (url.regionMatches(true, 0, "http://", 0, 7)) {
+            return "ws://" + url.substring(7);
+        }
+        return OpenSandboxClient.joinUrl(url, "", wsScheme());
     }
 
     private static String safeFileName(String name) {
