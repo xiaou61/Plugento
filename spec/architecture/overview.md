@@ -1,6 +1,6 @@
 # 01 · 总体架构
 
-> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-25
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
 
 ## 1. 架构图
 
@@ -34,7 +34,7 @@
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
 | `plugento-knowledge` | 知识库与长期记忆模块（Bean 常驻，运行时开关 `features.knowledge` 默认关闭）：文档解析分块、关键词/向量混合检索、Embedding 配置、上下文增强（知识引用 + 会话纪要/长期记忆）、rc.3 Phase 3（`KnowledgeEnhancer` 查询改写/Rerank、`VectorIndex` 内置/HTTP 外部向量库、`OcrClient`、http-json 文档源、召回评测，ADR-0040）、`KnowledgeApi`/`MemoryApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 8 张：`knowledge_bases`/`knowledge_documents`/`knowledge_chunks`/`run_knowledge_citations`/`embedding_profiles`/`session_summaries`/`agent_memories`/`knowledge_sources` |
 | `plugento-code-sandbox` | 代码执行可选模块（Bean 常驻，运行时开关 `features.code-sandbox` 默认关闭，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）：`ModuleToolProvider` 提供 `python_run`，按 Run 隔离的本地 Docker Python 容器执行（无网络、无宿主挂载、降权、超时/输出截断、Run 结束回收） | `common`、`kernel-api` | 无 |
-| `plugento-intent` | 意图与澄清可选模块（Bean 常驻，运行时开关 `features.intent` 默认关闭，[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)）：`intent.clarify` 开启时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引（主模型内联决定是否澄清）；`intent.shadow` 开启时保留 v1 `ContextAugmenter`（name=`intent`）的 LLM 影子信号仅写 Trace；无数据表、无新增 REST/SSE 接口 | `common`、`kernel-api` | 无 |
+| `plugento-intent` | 意图与澄清可选模块（Bean 常驻，运行时开关 `features.intent` 默认关闭，[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)）：`intent.clarify` 开启时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引（主模型内联决定是否澄清）；`intent.fastPath`/`intent.embeddingRoute` 提供规则 / Embedding 快路提示（复用 `KnowledgeApi.embedText`）；`intent.shadow` 开启时保留 v1 `ContextAugmenter`（name=`intent`）的 LLM 影子信号仅写 Trace；无数据表、无新增 REST/SSE 接口 | `common`、`kernel-api` | 无 |
 | `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移、`ModularityTest`、种子数据 | 全部模块 | 迁移脚本 |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
@@ -74,7 +74,7 @@
 Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工具，**不占用 14 个槽位**，由独立可选模块 `plugento-external-agent` 提供：
 
 - **模块注册表与能力清单**：可选模块注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`、可选功能开关 `featureKey`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 按当前工作区的功能开关（`workspace_settings` 的 `features.*`）过滤后返回能力集合与模块列表（见 [ADR-0023](../adr/ADR-0023-platform-runtime-settings.md)）。前端只按能力清单渲染菜单/入口。
-- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`ask_user_question` 不可见/不可调用，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
+- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`ask_user_question` 不可见/不可调用，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表；`intent.fastPath` 开启时在澄清指引后附加规则快路提示（`intent.embeddingRoute` 再按工作区默认 Embedding 比对歧义/明确原型语句，未配置或失败静默跳过，均默认关闭）。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
 - **平台运行设置**：`plugento-kernel-api` 定义 `PlatformSettingsApi`，内核 `PlatformSettingsService` 以白名单定义（key、类型、范围、默认值、分组、说明）读写 `workspace_settings.value_json`，读取按「管理端覆盖 > 环境变量默认 > 代码默认」直读数据库并通过 `/api/v1/admin/settings` 暴露；写入校验类型/范围/交叉字段并记录审计 `settings.update`；当前驱动知识库/记忆/Webhook/企微参数与运行时开关。
 - **运行底座（Agent 的一种属性，不是独立 Agent）**：新建/编辑 Agent 时在「运行底座」选项里选择 `自建（NATIVE）` 或某个外部底座（内置 `claude-code` / `codex` / `pi`，可自定义）；外部底座由可选模块 `plugento-external-agent` 在 Docker 云端沙箱中执行。模块开启时自动为工作区补齐 3 个内置底座（默认启用、`sandbox_mode=DOCKER`、默认镜像 `plugento-agent-runtime:latest`（定义见 `docker/agent-runtime/`，内置 OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）、`FULL_AUTO`，可在管理端「运行底座」页修改命令/镜像/权限档/env/secretEnv）。
 - **开关**：`plugento.external-agents.enabled`（默认 `false`）；关闭时不注册该模块 Bean/Mapper/PlatformModule，`/api/v1/admin/external-agents/**` 返回 404，能力清单不含 `external-agents`，管理端不显示「运行底座」菜单，Agent 的运行底座只能选 `NATIVE`；模块开启时注册 `PlatformModule`（id `external-agents`，能力 `external-agents`，管理菜单 `external`）。
@@ -124,14 +124,16 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 - **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：`mcp-gateway` 的 `openapi` 传输解析 OpenAPI JSON 为 operation，`mcp_openapi_servers` 存配置与白名单（SQLite/Redis 双后端），SSRF 默认拒绝内网，管理端勾选白名单后生成工具。
 - **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 导出插槽注册表与 `ExtensionSlot`，内置聊天消息复制走 `message.action` 插槽。
 
-### 3.6 意图与澄清（v2：主模型内联澄清工具 + 影子信号，[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)；取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）
+### 3.6 意图与澄清（v2：主模型内联澄清工具 + 渠道渲染 + 分层轻量信号，[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)；取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）
 
 - **可选模块与装配**：`plugento-intent`（仅依赖 `common`、`kernel-api`，已加入 `ModularityTest` 与 `plugento-app` 装配）；Bean 常驻，`PlatformModule` 声明 id/能力 `intent`、无管理菜单、`requires=[]`、`featureKey=features.intent`（默认关闭）；无数据表、无新增 REST/SSE 接口、不新增槽位。`features.intent=false` 时零行为变化。
-- **内联澄清（v2-A 主路径）**：`features.intent=true` 且 `intent.clarify=true` 时，NATIVE Run 的工具目录增加内置只读工具 `ask_user_question`（入参 `questions` 1..`intent.maxClarifyQuestions` 条，每条 `{header?（≤12 字）, question, options?[{label, description?}], multiSelect?}`，`options` 2–4 项或省略=自由文本），system prompt 追加 ≤100 tokens 澄清指引（只在歧义影响结果/工具参数且无法从上下文或工具查证时调用、每轮最多一次、优先给选项、得到回答前不调用副作用工具）。工具调用走现有工具事件/Trace，Web 渲染问题卡片（选项按钮）而其它渠道为文本 + 编号；tool result 提示模型结束本轮，Run 正常结束（**不新增 Run 状态、SSE 事件，不复用 `confirmation.required`/`confirm`**）；同一 Run 第二次调用被拒绝；用户回答作为下一条 user 消息创建新 Run。
-- **LLM 影子信号（可选评测通道）**：仅 `features.intent=true` 且 `intent.shadow=true` 时保留 v1 的 `IntentSignalAugmenter`/`IntentSignalService`（默认 LlmProfile 辅助调用 `runId=null`，10s 超时，失败回退 `ok=false` 不阻塞）写 Trace `context.augmented`（augmenter=`intent`，`shadow=true` 与 `ok/intent/confidence/ambiguous/missing/clarifyQuestion/clarifyHint/recognizer/latencyMs`；不存原文、不落库）；**不注入 prompt、不影响行为**。默认关闭时零额外模型调用。规则/embedding 快路（cascade）留 v2-C。
-- **平台设置**（v2-A 已落地）：`intent` 分组：`features.intent`（bool 默认 false）、`intent.clarify`（bool 默认 false，是否提供 `ask_user_question` 与澄清指引）、`intent.maxClarifyQuestions`（1–3 默认 1）、`intent.shadow`（bool 默认 false，仅 Trace）；`intent.minConfidence` 随 v1 前置分类路径废弃并已从白名单移除（历史行不再读取）；不新增环境变量；系统设置页按分组通用渲染。
-- **评测（R4-6）**：`scripts/intent-eval/dataset.zh-CN.jsonl`（120 条中文企业场景）+ 离线评测脚本；v2 指标：应问提问率（`clarifyExpected=true` 中调用 `ask_user_question` 的比例）、不应问误问率（`clarifyExpected=false` 中调用比例）、平均提问数/轮次、额外延迟（v2 期望 0 次额外模型调用）、澄清后任务完成率；`intent.shadow=true` 时继续产出意图摘要关键词命中率与置信度校准作对照；管理端评测页留 v2-C。
-- **实现状态**：v2-A 已落地（2026-12-26：内联工具 `ask_user_question` + 澄清指引 + 可选 `intent.shadow` 影子信号，默认关闭）；v1 前置分类与 `promptBlock` 注入已删除；Web 问题卡片/渠道适配与评测脚本更新留 v2-B/C。
+- **内联澄清（v2-A 主路径）**：`features.intent=true` 且 `intent.clarify=true` 时，NATIVE Run 的工具目录增加内置只读工具 `ask_user_question`（入参 `questions` 1..`intent.maxClarifyQuestions` 条，每条 `{header?（≤12 字）, question, options?[{label, description?}], multiSelect?}`，`options` 2–4 项或省略=自由文本），system prompt 追加 ≤100 tokens 澄清指引（只在歧义影响结果/工具参数且无法从上下文或工具查证时调用、每轮最多一次、优先给选项、得到回答前不调用副作用工具）。工具调用走现有工具事件/Trace，tool result 提示模型结束本轮，Run 正常结束（**不新增 Run 状态、SSE 事件，不复用 `confirmation.required`/`confirm`**）；同一 Run 第二次调用被拒绝；用户回答作为下一条 user 消息创建新 Run。
+- **Web 与渠道渲染（v2-B）**：Web 把 `ask_user_question` 工具调用（结果非失败、参数可解析）渲染为澄清问题卡片——`header` 标签、问题文本、选项按钮（含描述）、多选与自由文本输入；单选点选项直接发送选项文字，多选/多题点「发送回答」按「问题：回答」逐行拼接，回答经 `onClarifyAnswer` 走现有发消息流程创建新 Run（无新接口）；其后已有用户消息、只读角色（Viewer）、无回调（公开分享页）为只读卡片；参数非法或工具失败回退普通工具卡片。企业微信渠道在 `tool.finished` 成功时把问题渲染为文本 + 编号（选项按出现顺序扁平编号 1..N）发送，用户下一条文本若是编号（单个或逗号/顿号/空格分隔）则映射为选项文字再发起下一轮（单实例内存态，一次回复即清除）。
+- **分层轻量信号（v2-C，默认全部关闭）**：`intent.fastPath=true`（需同时开启 `intent.clarify`）时按零成本规则（消息 ≤6 字、含指代词、含糊动作且无数字/时间/文件扩展名/@ 锚点）命中则在澄清指引后追加 `【澄清快路提示】` 并写 Trace `context.augmented`（augmenter=`intent`，attributes：`fastPath=true`、`fastPathSource=rule`、`fastPathRules`）；规则未命中且 `intent.embeddingRoute=true` 时调用 `KnowledgeApi.embedText`（用工作区默认 Embedding 服务）与「含糊/明确」原型语句质心做余弦比较，歧义质心高出 ≥0.08 时追加提示并写 `fastPathSource=embedding`（未配置或失败静默跳过，原型质心按工作区 LRU 缓存）；快路只作澄清指引的补充输入，不决定问题内容、不额外调用 LLM。
+- **LLM 影子信号（可选评测通道）**：仅 `features.intent=true` 且 `intent.shadow=true` 时保留 v1 的 `IntentSignalAugmenter`/`IntentSignalService`（默认 LlmProfile 辅助调用 `runId=null`，10s 超时，失败回退 `ok=false` 不阻塞）写 Trace `context.augmented`（augmenter=`intent`，`shadow=true` 与 `ok/intent/confidence/ambiguous/missing/clarifyQuestion/clarifyHint/recognizer/latencyMs`；不存原文、不落库）；**不注入 prompt、不影响行为**；与 fastPath 同时开启时属性合并。默认关闭时零额外模型调用。
+- **平台设置**（v2-A/B/C 已落地）：`intent` 分组：`features.intent`（bool 默认 false）、`intent.clarify`（bool 默认 false，是否提供 `ask_user_question` 与澄清指引）、`intent.maxClarifyQuestions`（1–3 默认 1）、`intent.shadow`（bool 默认 false，仅 Trace）、`intent.fastPath`（bool 默认 false，规则快路提示）、`intent.embeddingRoute`（bool 默认 false，Embedding 路由提示）；`intent.minConfidence` 随 v1 前置分类路径废弃并已从白名单移除（历史行不再读取）；不新增环境变量；系统设置页按分组通用渲染。
+- **评测（R4-6）**：`scripts/intent-eval/dataset.zh-CN.jsonl`（120 条中文企业场景）+ 离线评测脚本；`--mode tool`（默认）按 `ask_user_question` 调用与平台同规则校验统计应问提问率、不应问误问率、平均提问数、额外调用恒 0、参数解析/校验失败率与规则判定的澄清覆盖；`--mode signal` 继续产出意图摘要关键词命中率、置信度校准与建议阈值扫描作对照（用于校准 `IntentSignalPrompt.MIN_CONFIDENCE`）；`node --test scripts/intent-eval/eval.test.mjs` 覆盖脚本指标逻辑；管理端评测页留后续。
+- **实现状态**：v2-A（2026-12-26：内联工具 `ask_user_question` + 澄清指引 + 可选 `intent.shadow` 影子信号 + 设置项，默认关闭）与 v2-B/C（2026-12-27：Web 澄清问题卡片、企业微信文本 + 编号与编号回复映射、评测脚本 tool/signal 双模式与阈值校准、`intent.fastPath`/`intent.embeddingRoute` 快路提示，默认关闭）均已落地，目标版本 `0.0.1-rc.4`；v1 前置分类与 `promptBlock` 注入已删除。
 
 ## 4. 核心运行时链路
 
@@ -224,4 +226,4 @@ pnpm workspace（`frontend/`）：
 - 团队协作会话（角色共享、委托身份、Chat mode）：[ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md)
 - 工具与文档渐进披露：[ADR-0035](../adr/ADR-0035-progressive-tool-and-doc-disclosure.md)
 - 沙箱后端可插拔与代码执行可选模块（A1/B1）：[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)
-- 意图与澄清 v2（内联 `ask_user_question` + 影子信号，未定版本）：[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)（取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）
+- 意图与澄清 v2（内联 `ask_user_question` + 问题卡片/渠道渲染 + 快路提示 + 影子信号，rc.4 开发中）：[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)（取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）

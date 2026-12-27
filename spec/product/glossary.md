@@ -34,6 +34,6 @@
 | 元仓库 | Meta-Repo / Spec Warehouse | `spec/` 目录，作为长期维护的设计/契约/决策/实现过程真源 |
 | ADR | Architecture Decision Record | `spec/adr/` 下的一次架构决策记录 |
 | 渐进披露 | Progressive Disclosure | rc.3 可选能力（默认关闭）：`tools.progressive` 让 NATIVE Run 初始只下发常驻工具 + 工具目录，按需 `tool_search`/`tool_describe` 展开 schema；`skills.progressive` 让未点名绑定技能只注入大纲、按需 `skill_read` 读章节（ADR-0035） |
-| 意图与澄清 | Intent & Clarification（`plugento-intent`） | v2-A 已落地（默认关闭，未定版本，ADR-0044）：`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引，由主模型自己决定是否澄清；`intent.shadow=true` 时才保留 v1 默认模型影子信号（`ContextAugmenter` name=`intent`，仅写 Trace `context.augmented`，不注入）；无数据表、无新接口 |
+| 意图与澄清 | Intent & Clarification（`plugento-intent`） | v2-A/B/C 已落地（rc.4 开发中，默认关闭，ADR-0044）：`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引，由主模型自己决定是否澄清；`intent.fastPath` / `intent.embeddingRoute` 提供规则 / Embedding 快路提示（补充进指引）；`intent.shadow=true` 时才保留 v1 默认模型影子信号（`ContextAugmenter` name=`intent`，仅写 Trace `context.augmented`，不注入）；无数据表、无新接口 |
 | 软澄清 | Soft Clarification | 意图与澄清 v2（ADR-0044）的澄清形态：主模型调用 `ask_user_question` 提出澄清问题后正常结束本轮 Run，用户回答作为下一条 user 消息创建新 Run，复用现有会话/渠道；与写操作确认（`ConfirmationGate`/`confirmation.required`）无关，不新增 Run 状态 |
-| 内联澄清工具 | `ask_user_question` | ADR-0044 的内置只读工具：入参 `questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`；工具调用走现有工具事件/Trace，Web 渲染问题卡片；同一 Run 第二次调用被拒绝 |
+| 内联澄清工具 | `ask_user_question` | ADR-0044 的内置只读工具：入参 `questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`；工具调用走现有工具事件/Trace；Web 渲染澄清问题卡片（选项按钮/多选/自由文本），企业微信渲染为文本 + 编号并支持编号回复映射；同一 Run 第二次调用被拒绝 |

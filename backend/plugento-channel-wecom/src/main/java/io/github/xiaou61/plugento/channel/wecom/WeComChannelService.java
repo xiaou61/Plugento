@@ -8,6 +8,7 @@ import io.github.xiaou61.plugento.channel.wecom.persistence.ChannelInboundMapper
 import io.github.xiaou61.plugento.channel.wecom.persistence.WeComChannelMapper;
 import io.github.xiaou61.plugento.channel.wecom.persistence.WeComChannelRow;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
+import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.channel.WeComChannelApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
@@ -23,12 +24,14 @@ import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
 import java.io.StringReader;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -40,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
+import tools.jackson.databind.JsonNode;
 
 /** 企业微信双向渠道：自建应用回调（验签/解密/去重）、消息触发 Run、互动卡片确认与结果回发。 */
 @Service
@@ -50,6 +54,7 @@ public class WeComChannelService implements WeComChannelApi {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Pattern SECRET_JSON = Pattern.compile(
             "(?i)(\"(?:apiKey|api_key|token|password|secret|authorization|accessToken)\"\\s*:\\s*\")[^\"]*(\")");
+    private static final String TOOL_ASK_USER_QUESTION = "ask_user_question";
 
     private final WeComChannelMapper channelMapper;
     private final ChannelConversationMapper conversationMapper;
@@ -63,6 +68,8 @@ public class WeComChannelService implements WeComChannelApi {
     private final PlatformSettingsApi settingsApi;
     private final TriggerDispatchApi triggerDispatch;
     private final WeComClient client = new WeComClient();
+    /** 待编号回选的澄清选项（key=渠道id:外部用户）；单实例内存态，用户下一条文本即消费清除。 */
+    private final Map<String, List<String>> pendingClarifyOptions = new ConcurrentHashMap<>();
 
     public WeComChannelService(WeComChannelMapper channelMapper, ChannelConversationMapper conversationMapper,
             ChannelInboundMapper inboundMapper, ChannelConfirmationMapper confirmationMapper,
@@ -243,9 +250,11 @@ public class WeComChannelService implements WeComChannelApi {
         }
         WeComChannelRow channel = ctx.channel();
         WeComCredentialProvider.Credentials creds = ctx.creds();
+        String pendingKey = channel.id + ":" + externalUser;
 
         ChannelConversationRow conversation = conversationMapper.find(channel.id, externalUser).orElse(null);
         if (isResetCommand(text)) {
+            pendingClarifyOptions.remove(pendingKey);
             if (conversation != null) {
                 conversation.sessionId = null;
                 conversation.updatedAt = Instant.now();
@@ -255,6 +264,7 @@ public class WeComChannelService implements WeComChannelApi {
             return;
         }
         if ("取消".equals(text)) {
+            pendingClarifyOptions.remove(pendingKey);
             if (conversation != null && conversation.lastRunId != null && conversation.userId != null) {
                 try {
                     chatApi.cancelRun(channel.workspaceId, conversation.userId, conversation.lastRunId);
@@ -269,6 +279,7 @@ public class WeComChannelService implements WeComChannelApi {
         }
         Boolean textDecision = textDecision(text);
         if (textDecision != null) {
+            pendingClarifyOptions.remove(pendingKey);
             ChannelConfirmationRow pending = confirmationMapper.findLatestPending(channel.id, externalUser).orElse(null);
             if (pending == null) {
                 sendText(ctx, externalUser, "当前没有待确认的操作。如需开启新会话请发送「新会话」。");
@@ -276,6 +287,11 @@ public class WeComChannelService implements WeComChannelApi {
                 decideConfirmation(ctx, pending, textDecision, externalUser);
             }
             return;
+        }
+
+        List<String> clarifyOptions = pendingClarifyOptions.remove(pendingKey);
+        if (clarifyOptions != null) {
+            text = mapClarifyReply(text, clarifyOptions);
         }
 
         ExternalIdentityResolver.ResolvedUser user = identityResolver.resolve(channel.workspaceId, "wecom",
@@ -343,9 +359,12 @@ public class WeComChannelService implements WeComChannelApi {
             long sessionId, long runId) {
         AtomicBoolean finalSent = new AtomicBoolean(false);
         AtomicReference<RunSubscription> subscription = new AtomicReference<>();
+        // 本轮 ask_user_question 的工具调用（stepId 与 argumentsJson），tool.finished 时渲染为文本 + 编号
+        AtomicReference<PendingClarifyCall> clarifyCall = new AtomicReference<>();
         try {
             RunSubscription sub = chatApi.subscribeRun(ctx.channel().workspaceId, user.userId(), runId, 0,
-                    event -> onRunEvent(ctx, externalUser, user, sessionId, runId, event, finalSent, subscription));
+                    event -> onRunEvent(ctx, externalUser, user, sessionId, runId, event, finalSent, subscription,
+                            clarifyCall));
             subscription.set(sub);
         } catch (RuntimeException e) {
             log.debug("订阅企业微信 Run 事件失败（run={}）：{}", runId, e.getMessage());
@@ -354,9 +373,29 @@ public class WeComChannelService implements WeComChannelApi {
 
     private void onRunEvent(CallbackContext ctx, String externalUser, ExternalIdentityResolver.ResolvedUser user,
             long sessionId, long runId, RunStreamEvent event, AtomicBoolean finalSent,
-            AtomicReference<RunSubscription> subscription) {
+            AtomicReference<RunSubscription> subscription, AtomicReference<PendingClarifyCall> clarifyCall) {
         Map<String, Object> data = event.data() == null ? Map.of() : event.data();
         switch (event.type()) {
+            case "tool.started" -> {
+                if (TOOL_ASK_USER_QUESTION.equals(String.valueOf(data.getOrDefault("toolName", "")))) {
+                    clarifyCall.set(new PendingClarifyCall(asLong(data.get("stepId")),
+                            String.valueOf(data.getOrDefault("argumentsJson", ""))));
+                }
+            }
+            case "tool.finished" -> {
+                PendingClarifyCall call = clarifyCall.getAndSet(null);
+                if (call != null && call.stepId() == asLong(data.get("stepId"))
+                        && !Boolean.TRUE.equals(data.get("error"))) {
+                    List<String> labels = new ArrayList<>();
+                    String text = formatClarifyQuestions(call.argumentsJson(), labels);
+                    if (!text.isEmpty()) {
+                        if (!labels.isEmpty()) {
+                            pendingClarifyOptions.put(ctx.channel().id + ":" + externalUser, List.copyOf(labels));
+                        }
+                        sendText(ctx, externalUser, text);
+                    }
+                }
+            }
             case "confirmation.required" -> {
                 long stepId = asLong(data.get("stepId"));
                 String toolName = String.valueOf(data.getOrDefault("toolName", "工具"));
@@ -413,6 +452,96 @@ public class WeComChannelService implements WeComChannelApi {
                 // 其余事件（tool.started 等）不推送企业微信
             }
         }
+    }
+
+    private record PendingClarifyCall(long stepId, String argumentsJson) {}
+
+    /** 把 ask_user_question 入参渲染为企业微信文本 + 编号（选项按出现顺序扁平编号 1..N）；参数不可用返回空串。 */
+    static String formatClarifyQuestions(String argumentsJson, List<String> optionLabelsOut) {
+        try {
+            JsonNode root = Json.mapper().readTree(argumentsJson == null || argumentsJson.isBlank()
+                    ? "{}" : argumentsJson);
+            JsonNode questions = root == null ? null : root.get("questions");
+            if (questions == null || !questions.isArray() || questions.isEmpty() || questions.size() > 3) {
+                return "";
+            }
+            boolean multiple = questions.size() > 1;
+            StringBuilder out = new StringBuilder("【需要你的确认】\n");
+            int number = 1;
+            int index = 0;
+            for (JsonNode item : questions) {
+                index++;
+                if (item == null || !item.isObject()) {
+                    return "";
+                }
+                String question = nodeText(item.get("question"));
+                if (question.isEmpty()) {
+                    return "";
+                }
+                if (index > 1) {
+                    out.append('\n');
+                }
+                if (multiple) {
+                    out.append("第 ").append(index).append(" 问：");
+                }
+                String header = nodeText(item.get("header"));
+                if (!header.isEmpty()) {
+                    out.append("【").append(header).append("】");
+                }
+                out.append(question).append('\n');
+                JsonNode options = item.get("options");
+                if (options != null && options.isArray()) {
+                    for (JsonNode option : options) {
+                        if (option == null || !option.isObject()) {
+                            continue;
+                        }
+                        String label = nodeText(option.get("label"));
+                        if (label.isEmpty()) {
+                            continue;
+                        }
+                        optionLabelsOut.add(label);
+                        out.append(number++).append(". ").append(label);
+                        String description = nodeText(option.get("description"));
+                        if (!description.isEmpty()) {
+                            out.append("（").append(description).append("）");
+                        }
+                        out.append('\n');
+                    }
+                }
+            }
+            out.append("请直接回复选项编号或输入你的回答。");
+            return out.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 把「1」「1,2」「1、2」这类编号回复映射为选项文字；无法映射时原样返回。 */
+    static String mapClarifyReply(String text, List<String> labels) {
+        List<String> picked = new ArrayList<>();
+        for (String token : text.split("[,，、\\s]+")) {
+            if (token.isEmpty()) {
+                continue;
+            }
+            int index;
+            try {
+                index = Integer.parseInt(token) - 1;
+            } catch (NumberFormatException e) {
+                return text;
+            }
+            if (index < 0 || index >= labels.size()) {
+                return text;
+            }
+            String label = labels.get(index);
+            if (!picked.contains(label)) {
+                picked.add(label);
+            }
+        }
+        return picked.isEmpty() ? text : String.join("、", picked);
+    }
+
+    private static String nodeText(JsonNode node) {
+        return node != null && node.isTextual() ? node.asText().trim() : "";
     }
 
     private void handleCardEvent(CallbackContext ctx, String externalUser, String taskId, String eventKey) {

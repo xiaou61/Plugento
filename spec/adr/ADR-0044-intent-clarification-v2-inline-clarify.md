@@ -1,6 +1,6 @@
 # ADR-0044 · 意图与澄清 v2：主模型内联澄清工具 + 分层轻量信号
 
-- 状态：Accepted（v2-A 已落地，2026-12-26；v2-B/C 后续）
+- 状态：Accepted（v2-A 已落地 2026-12-26；v2-B/C 已落地 2026-12-27；目标版本 `0.0.1-rc.4`，默认关闭）
 - 日期：2026-12-26
 - 取代：[ADR-0043](ADR-0043-intent-signal-and-clarification.md) 的「前置分类器 + promptBlock 注入」设计（ADR-0043 的评测集、软澄清边界与零内核约束继续有效）
 - 相关：[ADR-0023](ADR-0023-platform-runtime-settings.md)、[ADR-0025](ADR-0025-knowledge-base-and-memory.md)、[ADR-0026](ADR-0026-context-budget-and-module-tools.md)、[ADR-0034](ADR-0034-team-collaboration-sessions.md)、[ADR-0035](ADR-0035-progressive-tool-and-doc-disclosure.md)、调研笔记 `.agent/notes/2026-12-26-intent-clarification-industry-research.md`
@@ -32,6 +32,8 @@ ADR-0043（v1）已落地 Phase A/B：`plugento-intent` 通过 `ContextAugmenter
    - `features.intent`（bool，默认 `false`）：可选模块开关。
    - `intent.clarify`（bool，默认 `false`）：是否提供 `ask_user_question` 工具与澄清指引（原语义「分类器注入开关」废止）。
    - `intent.maxClarifyQuestions`（int，1–3，默认 `1`）：单次调用最多问题数。
+   - `intent.fastPath`（bool，默认 `false`，v2-C）：规则快路提示（零成本，需同时开启 `intent.clarify`）。
+   - `intent.embeddingRoute`（bool，默认 `false`，v2-C）：规则未命中时用工作区默认 Embedding 服务比对「含糊/明确」原型语句质心给出提示（需同时开启 `intent.clarify`；未配置或失败静默跳过）。
    - `intent.shadow`（bool，默认 `false`）：LLM 影子信号（仅 Trace，供评测）。
    - `intent.minConfidence` **废弃**（v1 阈值随前置分类路径退场）；`intent.maxClarifyQuestions` 语义不变。仍走 `PUT /api/v1/admin/settings` 与 `settings.update` 审计，不新增环境变量、不新增数据表、不新增 REST/SSE 接口、不新增槽位。
 6. **评测（R4-6，沿用并更新）**：保留 `scripts/intent-eval/dataset.zh-CN.jsonl`（120 条，七类）与 JSONL schema；评测脚本改为对**带 `ask_user_question` 工具的主模型**跑多轮/单轮：
@@ -39,11 +41,11 @@ ADR-0043（v1）已落地 Phase A/B：`plugento-intent` 通过 `ContextAugmenter
    - 不应问误问率 falseAskRate = `clarifyExpected=false` 中调用比例；
    - 平均提问数/轮次、额外延迟（v2 期望为 0 次额外模型调用）、解析/参数校验失败率；
    - 澄清后任务完成率（Phase 2 可接用户模拟器；首版可用规则判定）。
-   - `intent.shadow=true` 时继续产出 v1 信号的离线评测指标（关键词命中、置信度校准）作对照；管理端评测页留 Phase C。
+   - `intent.shadow=true` 时继续产出 v1 信号的离线评测指标（关键词命中、置信度校准、阈值校准扫描 `calibration.suggestedThreshold`）作对照；管理端评测页留 Phase C。
 7. **分期**：
    - v2-A：`ask_user_question` 工具 + 澄清指引 + 设置项 + Trace + 后端单测/集成测试（Web 以普通工具调用文本展示即可）。
-   - v2-B：Web 问题卡片（选项按钮、multiSelect、自由文本）、企业微信等渠道适配；评测脚本按新形态跑通。
-   - v2-C：规则快路 / embedding 路由 hint、shadow 阈值校准；若评测仍证明需要前置分类，再按 cascade 引入，不默认使用大模型。
+   - v2-B（已落地 2026-12-27）：Web 澄清问题卡片（选项按钮、multiSelect、自由文本，经现有发消息接口创建新 Run）、企业微信文本 + 编号与编号回复映射；`scripts/intent-eval/eval.mjs --mode tool` 按新形态跑通。
+   - v2-C（已落地 2026-12-27）：`intent.fastPath` 规则快路提示 + `intent.embeddingRoute` 复用工作区默认 Embedding 的歧义/明确原型比对提示（只作澄清指引补充输入，默认关闭）+ `--mode signal` 阈值校准扫描；LLM 前置分类未引入（若后续评测仍证明需要再按 cascade 考虑）。
 
 ## 后果
 

@@ -61,6 +61,7 @@ export function MessageList({
   onRegenerate,
   onEditChat,
   onRecallChat,
+  onClarifyAnswer,
   canManageChat,
   currentUserId,
 }: {
@@ -93,6 +94,8 @@ export function MessageList({
   onRegenerate?: () => void;
   onEditChat?: (eventId: number, content: string) => void;
   onRecallChat?: (eventId: number) => void;
+  /** 回答 ask_user_question 澄清卡片：把回答文字作为下一条用户消息发送 */
+  onClarifyAnswer?: (text: string) => void;
   /** Editor+ 可撤回他人聊天消息 */
   canManageChat?: boolean;
   /** 当前登录用户（聊天消息左右/头像样式与发送人标识用） */
@@ -206,6 +209,7 @@ export function MessageList({
               onRegenerate={onRegenerate}
               onEditChat={onEditChat}
               onRecallChat={onRecallChat}
+              onClarifyAnswer={onClarifyAnswer}
               canManageChat={canManageChat}
               workMode={workMode}
               currentUserId={currentUserId}

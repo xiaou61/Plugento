@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 规格先行） · 更新：2026-12-24
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
 
 ## 1. 测试分层
 
@@ -49,6 +49,7 @@
 | `SessionCollaborationIntegrationTest`（**rc.3 Phase A+B 已落地**，4 个用例） | 4 | 会话角色与委托身份：Owner 分享 Viewer/Participant/Editor；非成员访问会话/成员/Run/文件/会话 SSE 一律 404、角色不足 403；成员目录 `/api/v1/member-directory` 仅回 id/displayName；Participant 发 Run 记 `initiator_user_id` 且工具上下文 userId 取发起人、事件带 `senderId/senderName`、只能确认/取消本人 Run；Editor 可确认/取消任意 Run、`regenerate`（新 Run 发起人取原提问发送人）/`fork`（新会话归分叉者且不复制成员）；Owner 增改成员与移除成员（取消其未终态/排队 Run、写 `NOTICE(member-removed)`、后续 404）；绑定会话文件仅成员可下载、未绑定上传件同工作区可下载；审计 `session.member.add/update/remove`；`CHAT_MESSAGE` 只写事件不建 Run/不写 `messages`（Viewer 403、空/超长/非法提及 400）；未读聊天以 `<chat>` 块拼在本轮提问前（最多 100 条）、进执行后原子推进 `chat_heard_event_id`、下一轮不重复；模型历史 USER 消息带「姓名：」前缀且 `messages` 原文不变；`reset`/`rewind`/`fork` 的水位规则（含副本视为已读不重播）；会话 SSE 回放+实时+`session.event` 帧与 `presence.updated` 在场（连接/断开）、移除成员与删除会话断流；`GET /sessions/{id}` 带 `presence` |
 | `ProgressiveDisclosureIntegrationTest`（**rc.3 已落地**，5 个用例） | 5 | 渐进披露（ADR-0035）：`tools.progressive` 默认关闭时全量下发、无发现工具与工具目录、`context.budget` 记 `full`；开启后初始 `HarnessRequest.tools` 仅含常驻模块内置工具（`tool_search`/`tool_describe`）+ 点名技能声明工具，其余已授权工具折叠进系统提示词 `【可用工具目录】`（按 `origin` 命名空间，受 `tools.catalogMaxTokens` 限制，未授权插件不出现）；`tool_search`（关键词/命名空间索引）与 `tool_describe` 结果受 `pluginKeys` 过滤、未授权与不存在统一 `{"error":"工具不存在或未授权"}`、返回的完整 `ToolDescriptor` 在下一步进入 `ModelRequest.tools`（`ToolGateway.disclosedTools`）且 Run 终态清理、命名空间索引不登记；未 describe 直接调用已授权只读工具照常执行、未授权工具仍被 `TOOL_NOT_ALLOWED` 拒绝；`skills.progressive` 开启后未点名绑定技能只注入一行大纲、点名的技能（含 `runs.skill_key`）全文注入，`skill_read` 返回大纲+正文或按 `##` 二级标题读章节（含子节）、不在绑定范围统一 `{"error":"技能不存在或未绑定"}`；`context.budget` 含 `toolsSchemaTokens/toolsTotalAvailable/toolsPinnedCount/toolsDisclosureMode` 且写入 `llmRequestJson.contextBudget`；平台设置 `disclosure` 分组默认值/范围/类型校验与审计 `settings.update`。**未覆盖**：`skills[].tools` 声明的插件技能常驻 pin、超长目录真实截断断言 |
 | `Rc3ExtrasIntegrationTest`（**rc.3 扩展项已落地**，6 个用例） | 6 | 原「明确不纳入 rc.3」能力回归：站内通知（会话共享 + `@成员` 提及通知写入/未读数/单条已读/全部已读；@ 非会话成员与不存在用户 id 不产生通知，防通知注入）；聊天消息编辑（仅本人、已撤回不可编辑）与撤回（本人/Editor+、owner 可撤回他人）经会话 SSE 更新；公开分享链接（Owner 创建/列出/撤销、明文 token 只返回一次、免登录只读视图不含 userId/members、无效 token 404）；跨工作区成员协作与 Agent ACL（`acl_entries` DENY 拦截创建会话、`/agents` 目录过滤、跨工作区成员访问会话与下载绑定会话文件放行、跨工作区未绑定文件拒绝）；交互式 HTML 产物（`html_widget` 版本递增、列表/渲染接口、CSP 头含 `sandbox allow-scripts allow-forms` 与 `connect-src 'none'`）；知识库 Phase 3（`evaluate` Top1/Recall/MRR、http-json 文档源登记/同步/删除（重复同步按同名+校验和幂等，同名文档保持 1 份）、Markdown 表格分块保留表头、平台设置 `knowledge.queryRewrite/rerank` 默认值）；集群锁未配置 Redis 时无操作降级不阻塞会话运行 |
+| `IntentIntegrationTest`（**rc.4 意图与澄清 v2-A/B/C 已落地**，5 个用例）+ `plugento-intent` 单测（`AskUserQuestionToolProviderTest`/`IntentSignalAugmenterTest`/`IntentSignalPromptTest`/`IntentSignalServiceTest`/`IntentFastPathTest`/`IntentEmbeddingRouteTest`） | 5 | 意图与澄清 v2（ADR-0044）：默认关闭与仅开模块零行为；`intent.clarify` 工具可见可调/指引注入/同 Run 仅一次/免确认/不调影子模型；`intent.shadow` 仅写 Trace（shadow=true）与失败不阻塞；`intent.fastPath` 规则命中追加提示与 Trace `fastPath/fastPathSource/fastPathRules`、明确请求不追加；规则快路/Embedding 原型比对与余弦校验、`AskUserQuestionToolProvider` 参数校验与单 Run 去重 |
 
 ### 1.3 前端与 SDK 检查
 
@@ -59,6 +60,7 @@
 - `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏/合计 ≤950 KB、单 chunk ≤420 KB；工作台：首屏 ≤480 KB、单 chunk ≤480 KB、含懒加载合计 ≤1600 KB），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
+- `node --test scripts/intent-eval/eval.test.mjs`：意图与澄清离线评测脚本自检（ADR-0044：tool 主路径 / signal 影子信号的指标、参数校验与阈值扫描，不调用模型）；`node scripts/intent-eval/eval.mjs --dry-run` 校验 120 条场景集。
 - `cd mcp-gateway && go test ./...`：Go MCP 网关单测/集成测试（含 rc.3 OpenAPI 源：`TestOpenAPISourceFlow` 登记/刷新/白名单/调用与 `TestOpenAPISSRFBlockedByDefault` 默认拦截回环与私网地址）。
 - `cd tools/mock-oidc && go test ./...`：Mock OIDC 身份提供方测试（discovery、authorize + PKCE S256、token 换码、RS256 id_token/JWKS 验签与 userinfo）；联调/演示时可用它代替真实 OIDC IdP，但不替代真实 IdP 兼容性验证。
 - `cd sdk/plugin-sdk-ts && node --test test/plugin.test.mjs`：TS 插件 SDK 单测。
@@ -148,7 +150,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.3`，已发布最新 Release `0.0.1-rc.3`）。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4` 开发中，已发布最新 Release `0.0.1-rc.3`）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Citation } from './shared/types';
 
@@ -199,5 +199,115 @@ describe('聊天消息编辑与撤回（rc.3）', () => {
     );
     expect(screen.queryByRole('button', { name: /编\s*辑/ })).toBeNull();
     expect(screen.getByRole('button', { name: /撤\s*回/ })).toBeTruthy();
+  });
+});
+
+describe('澄清问题卡片（ADR-0044 v2-B）', () => {
+  const singleQuestion = JSON.stringify({
+    questions: [
+      {
+        header: '对账月份',
+        question: '请问要对账哪个月份？',
+        options: [{ label: '上月', description: '上一个自然月' }, { label: '本月' }],
+      },
+    ],
+  });
+  const toolItem = (overrides: Record<string, unknown> = {}) => ({
+    kind: 'tool' as const,
+    key: 'tool-1:7',
+    eventId: 7,
+    stepId: 7,
+    toolName: 'ask_user_question',
+    argumentsJson: singleQuestion,
+    status: 'done' as const,
+    ...overrides,
+  });
+
+  it('单选问题点击选项直接发送选项文字', async () => {
+    const onClarifyAnswer = vi.fn();
+    render(<TimelineView items={[toolItem()]} onClarifyAnswer={onClarifyAnswer} />);
+    expect(await screen.findByText('对账月份')).toBeTruthy();
+    expect(screen.getByText('请问要对账哪个月份？')).toBeTruthy();
+    expect(screen.getByText('上月：上一个自然月')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /上\s*月/ }));
+    expect(onClarifyAnswer).toHaveBeenCalledWith('上月');
+  });
+
+  it('多选题勾选后点「发送回答」拼接所选选项', async () => {
+    const onClarifyAnswer = vi.fn();
+    const multi = JSON.stringify({
+      questions: [
+        {
+          question: '要核对哪些表？',
+          multiSelect: true,
+          options: [{ label: '上月' }, { label: '本月' }],
+        },
+      ],
+    });
+    render(<TimelineView items={[toolItem({ argumentsJson: multi })]} onClarifyAnswer={onClarifyAnswer} />);
+    fireEvent.click(await screen.findByRole('button', { name: /上\s*月/ }));
+    fireEvent.click(screen.getByRole('button', { name: /本\s*月/ }));
+    expect(onClarifyAnswer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /发送回答/ }));
+    expect(onClarifyAnswer).toHaveBeenCalledWith('上月、本月');
+  });
+
+  it('自由文本回答：输入后点「发送回答」发送输入内容', async () => {
+    const onClarifyAnswer = vi.fn();
+    render(<TimelineView items={[toolItem()]} onClarifyAnswer={onClarifyAnswer} />);
+    fireEvent.change(await screen.findByLabelText('自由输入回答：请问要对账哪个月份？'), {
+      target: { value: '今年 11 月' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /发送回答/ }));
+    expect(onClarifyAnswer).toHaveBeenCalledWith('今年 11 月');
+  });
+
+  it('多个问题拼成逐行「问题：回答」发送', async () => {
+    const onClarifyAnswer = vi.fn();
+    const multi = JSON.stringify({
+      questions: [
+        { question: '要核对哪个表？', options: [{ label: 'A表' }, { label: 'B表' }] },
+        { question: '还有补充吗？' },
+      ],
+    });
+    render(<TimelineView items={[toolItem({ argumentsJson: multi })]} onClarifyAnswer={onClarifyAnswer} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'A表' }));
+    fireEvent.change(screen.getByLabelText('自由输入回答：还有补充吗？'), { target: { value: '注意去重' } });
+    fireEvent.click(screen.getByRole('button', { name: /发送回答/ }));
+    expect(onClarifyAnswer).toHaveBeenCalledWith('要核对哪个表？：A表\n还有补充吗？：注意去重');
+  });
+
+  it('已回答（其后已有用户消息）时卡片只读', async () => {
+    const onClarifyAnswer = vi.fn();
+    render(
+      <TimelineView
+        items={[toolItem(), { kind: 'user', key: 'event-8', eventId: 8, content: '上月' }]}
+        onClarifyAnswer={onClarifyAnswer}
+      />,
+    );
+    const option = (await screen.findByRole('button', { name: /上\s*月/ })) as HTMLButtonElement;
+    expect(option.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /发送回答/ })).toBeNull();
+    expect(screen.queryByLabelText('自由输入回答：请问要对账哪个月份？')).toBeNull();
+  });
+
+  it('无回答回调（如公开分享页）时卡片只读', async () => {
+    const { container } = render(<TimelineView items={[toolItem()]} />);
+    await waitFor(() => expect(container.querySelector('.plugento-clarify-card')).not.toBeNull());
+    expect(screen.queryByRole('button', { name: /发送回答/ })).toBeNull();
+  });
+
+  it('参数非法或工具失败时回退为普通工具卡片', async () => {
+    const { container } = render(
+      <TimelineView
+        items={[
+          toolItem({ key: 'tool-bad', eventId: 9, argumentsJson: 'not-json' }),
+          toolItem({ key: 'tool-err', eventId: 10, status: 'error' }),
+        ]}
+        onClarifyAnswer={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(container.querySelectorAll('.plugento-tool-card')).toHaveLength(2));
+    expect(container.querySelector('.plugento-clarify-card')).toBeNull();
   });
 });

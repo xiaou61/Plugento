@@ -64,6 +64,7 @@ class SettingsIntegrationTest {
         assertThat(initial.body())
                 .contains("features.knowledge", "features.wecom-channel", "features.code-sandbox", "features.intent",
                         "intent.clarify", "intent.shadow", "intent.maxClarifyQuestions",
+                        "intent.fastPath", "intent.embeddingRoute",
                         "knowledge.topK",
                         "memory.summaryThreshold", "webhook.rateLimitPerMin", "wecom.confirmTimeoutSeconds")
                 .contains("功能开关", "知识库与记忆", "触发与渠道", "意图与澄清")
@@ -76,6 +77,8 @@ class SettingsIntegrationTest {
         assertThat(item(initialView, "features.intent").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.clarify").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.shadow").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "intent.fastPath").path("value").asBoolean()).isFalse();
+        assertThat(item(initialView, "intent.embeddingRoute").path("value").asBoolean()).isFalse();
         assertThat(item(initialView, "intent.maxClarifyQuestions").path("value").asInt()).isEqualTo(1);
         assertThat(item(initialView, "knowledge.topK").path("overridden").asBoolean()).isFalse();
 
@@ -118,6 +121,8 @@ class SettingsIntegrationTest {
         update.put("features.intent", true);
         update.put("intent.clarify", true);
         update.put("intent.shadow", true);
+        update.put("intent.fastPath", true);
+        update.put("intent.embeddingRoute", true);
         update.put("intent.maxClarifyQuestions", 2);
         update.put("knowledge.topK", 3);
         HttpResponse<String> updated = send("PUT", "/api/v1/admin/settings", Map.of("values", update), adminToken);
@@ -133,6 +138,8 @@ class SettingsIntegrationTest {
                 .contains("\"intent\"");
         assertThat(item(updatedView, "intent.shadow").path("value").asBoolean()).isTrue();
         assertThat(item(updatedView, "intent.clarify").path("value").asBoolean()).isTrue();
+        assertThat(item(updatedView, "intent.fastPath").path("value").asBoolean()).isTrue();
+        assertThat(item(updatedView, "intent.embeddingRoute").path("value").asBoolean()).isTrue();
         assertThat(item(updatedView, "intent.maxClarifyQuestions").path("value").asInt()).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM audit_logs WHERE action = 'settings.update' AND success = 1 "

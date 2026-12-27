@@ -59,20 +59,32 @@ class IntentSignalAugmenterTest {
     }
 
     private static FakeSettings settings(boolean feature, boolean clarify, boolean shadow) {
+        return settings(feature, clarify, shadow, false, false);
+    }
+
+    private static FakeSettings settings(boolean feature, boolean clarify, boolean shadow, boolean fastPath,
+            boolean embeddingRoute) {
         FakeSettings settings = new FakeSettings();
         settings.bools.put("features.intent", feature);
         settings.bools.put("intent.clarify", clarify);
         settings.bools.put("intent.shadow", shadow);
+        settings.bools.put("intent.fastPath", fastPath);
+        settings.bools.put("intent.embeddingRoute", embeddingRoute);
         return settings;
     }
 
     private static IntentSignalAugmenter augmenter(FakeSettings settings, AtomicInteger calls,
             Supplier<String> output) {
+        return augmenter(settings, calls, output, (workspaceId, text) -> null);
+    }
+
+    private static IntentSignalAugmenter augmenter(FakeSettings settings, AtomicInteger calls,
+            Supplier<String> output, IntentEmbeddingProvider embeddingProvider) {
         ModelGateway gateway = (request, onChunk) -> {
             calls.incrementAndGet();
             onChunk.accept(new ModelChunk(output.get(), List.of(), true, null, null));
         };
-        return new IntentSignalAugmenter(settings, new IntentSignalService(gateway));
+        return new IntentSignalAugmenter(settings, new IntentSignalService(gateway), embeddingProvider);
     }
 
     @Test
@@ -169,7 +181,8 @@ class IntentSignalAugmenterTest {
             calls.incrementAndGet();
             throw new IllegalStateException("模型超时");
         };
-        IntentSignalAugmenter augmenter = new IntentSignalAugmenter(settings, new IntentSignalService(gateway));
+        IntentSignalAugmenter augmenter = new IntentSignalAugmenter(settings, new IntentSignalService(gateway),
+                (workspaceId, text) -> null);
         ContextAugmenter.ContextAugmentation result = augmenter.augment(REQUEST);
         assertThat(calls.get()).isEqualTo(1);
         assertThat(result.promptBlock()).isEmpty();
@@ -193,5 +206,98 @@ class IntentSignalAugmenterTest {
         assertThat(calls.get()).isZero();
         assertThat(result.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
         assertThat(result.attributes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("fastPath=true：规则命中时在指引后追加快路提示并写 Trace 属性，不调模型与 Embedding")
+    void fastPathRuleHitAddsHintWithoutModelOrEmbedding() {
+        FakeSettings settings = settings(true, true, false, true, true);
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger embedCalls = new AtomicInteger();
+        IntentSignalAugmenter augmenter = augmenter(settings, calls, () -> "{}", (workspaceId, text) -> {
+            embedCalls.incrementAndGet();
+            return new float[] {1, 0};
+        });
+        ContextAugmenter.ContextRequest vague = new ContextAugmenter.ContextRequest(
+                1L, 2L, 3L, 4L, null, "帮我处理一下这个", null, List.of());
+        ContextAugmenter.ContextAugmentation result = augmenter.augment(vague);
+        assertThat(calls.get()).isZero();
+        assertThat(embedCalls.get()).isZero();
+        assertThat(result.promptBlock())
+                .isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE + "\n" + IntentFastPath.RULE_HINT);
+        assertThat(result.attributes())
+                .containsEntry("fastPath", true)
+                .containsEntry("fastPathSource", "rule")
+                .containsEntry("fastPathRules", List.of("demonstrative", "vague-action"));
+    }
+
+    @Test
+    @DisplayName("fastPath 默认关闭：即使规则命中也不追加提示与属性")
+    void fastPathDisabledHasNoHint() {
+        FakeSettings settings = settings(true, true, false, false, false);
+        ContextAugmenter.ContextRequest vague = new ContextAugmenter.ContextRequest(
+                1L, 2L, 3L, 4L, null, "帮我处理一下这个", null, List.of());
+        ContextAugmenter.ContextAugmentation result = augmenter(settings, new AtomicInteger(), () -> "{}")
+                .augment(vague);
+        assertThat(result.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
+        assertThat(result.attributes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("embeddingRoute：规则未命中时才调用 Embedding，更像歧义原型时追加提示并缓存原型质心")
+    void embeddingRouteHintsWhenCloserToAmbiguousSeeds() {
+        FakeSettings settings = settings(true, true, false, true, true);
+        AtomicInteger embedCalls = new AtomicInteger();
+        IntentEmbeddingProvider embedder = (workspaceId, text) -> {
+            embedCalls.incrementAndGet();
+            return IntentEmbeddingRoute.CLEAR_SEEDS.contains(text) ? new float[] {0, 1} : new float[] {1, 0};
+        };
+        IntentSignalAugmenter augmenter = augmenter(settings, new AtomicInteger(), () -> "{}", embedder);
+        ContextAugmenter.ContextRequest request = new ContextAugmenter.ContextRequest(
+                1L, 2L, 3L, 4L, null, "帮我核对一下上个月的对账差异", null, List.of());
+        ContextAugmenter.ContextAugmentation first = augmenter.augment(request);
+        assertThat(first.promptBlock())
+                .isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE + "\n" + IntentEmbeddingRoute.HINT);
+        assertThat(first.attributes())
+                .containsEntry("fastPath", true)
+                .containsEntry("fastPathSource", "embedding");
+        int firstCalls = embedCalls.get();
+        assertThat(firstCalls).isEqualTo(1 + IntentEmbeddingRoute.AMBIGUOUS_SEEDS.size()
+                + IntentEmbeddingRoute.CLEAR_SEEDS.size());
+        augmenter.augment(request);
+        assertThat(embedCalls.get()).isEqualTo(firstCalls + 1);
+
+        IntentSignalAugmenter clearAugmenter = augmenter(settings, new AtomicInteger(), () -> "{}",
+                (workspaceId, text) -> {
+                    if (IntentEmbeddingRoute.CLEAR_SEEDS.contains(text)) {
+                        return new float[] {0, 1};
+                    }
+                    if (IntentEmbeddingRoute.AMBIGUOUS_SEEDS.contains(text)) {
+                        return new float[] {1, 0};
+                    }
+                    return new float[] {0, 1};
+                });
+        ContextAugmenter.ContextAugmentation clear = clearAugmenter.augment(request);
+        assertThat(clear.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
+        assertThat(clear.attributes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("fastPath 与 shadow 同时开启：属性合并，两者都写入 Trace 属性")
+    void fastPathAndShadowAttributesMerge() {
+        FakeSettings settings = settings(true, true, true, true, false);
+        AtomicInteger calls = new AtomicInteger();
+        IntentSignalAugmenter augmenter = augmenter(settings, calls,
+                () -> "{\"intent\":\"处理请求\",\"confidence\":50,\"ambiguous\":true}");
+        ContextAugmenter.ContextRequest vague = new ContextAugmenter.ContextRequest(
+                1L, 2L, 3L, 4L, null, "帮我处理一下这个", null, List.of());
+        ContextAugmenter.ContextAugmentation result = augmenter.augment(vague);
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(result.promptBlock()).contains(IntentSignalPrompt.CLARIFY_GUIDANCE).contains(IntentFastPath.RULE_HINT);
+        assertThat(result.attributes())
+                .containsEntry("shadow", true)
+                .containsEntry("ok", true)
+                .containsEntry("fastPath", true)
+                .containsEntry("fastPathSource", "rule");
     }
 }

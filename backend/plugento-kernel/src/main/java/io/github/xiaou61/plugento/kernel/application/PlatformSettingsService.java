@@ -104,6 +104,12 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         "单次 ask_user_question 最多可提的问题数（1~3，默认 1）", 1, 1, 3),
                 boolDef("intent.shadow", GROUP_INTENT, "LLM 影子信号",
                         "开启后每轮用默认模型识别任务意图与歧义并只写 Trace（shadow=true，不注入 prompt、不影响行为）；默认关闭时零额外模型调用",
+                        false),
+                boolDef("intent.fastPath", GROUP_INTENT, "规则快路提示",
+                        "开启后（需同时开启内联澄清）按零成本规则检查消息是否过短、含指代或缺少关键信息，命中时在澄清指引后附加提示；默认关闭",
+                        false),
+                boolDef("intent.embeddingRoute", GROUP_INTENT, "Embedding 路由提示",
+                        "开启后规则未命中时用工作区默认 Embedding 服务比对歧义/明确原型语句，更像歧义请求时附加提示；未配置或调用失败静默跳过，需同时开启内联澄清，默认关闭",
                         false));
         Map<String, Def> index = new LinkedHashMap<>();
         for (Def def : definitions) {

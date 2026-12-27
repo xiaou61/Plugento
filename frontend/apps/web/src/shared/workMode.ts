@@ -13,6 +13,7 @@ export const BUILTIN_TOOL_TITLES: Record<string, string> = {
   'excel-gateway__write_result': '生成差异表',
   'report-tools__format_summary': '整理对账摘要',
   'mock-erp__make_artifact': '生成文件',
+  ask_user_question: '澄清提问',
 };
 
 export function readWorkMode(): WorkMode {
@@ -72,6 +73,8 @@ export function summarizeToolCall(toolName: string, argumentsJson: string): stri
       return '已整理对账结果摘要';
     case 'make_artifact':
       return `已生成文件「${String(args.name || '生成文件')}」`;
+    case 'ask_user_question':
+      return '已向你提出澄清问题';
     default:
       return '已完成这一处理步骤';
   }

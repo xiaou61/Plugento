@@ -45,6 +45,17 @@
   box-shadow: none !important;
 }
 
+.plugento-clarify-card {
+  border: 1px solid #bfdbfe !important;
+  background: #f8fbff !important;
+  box-shadow: none !important;
+}
+
+.plugento-clarify-header {
+  align-self: flex-start;
+  margin-inline-end: 0;
+}
+
 .plugento-composer {
   display: flex;
   flex-direction: column;

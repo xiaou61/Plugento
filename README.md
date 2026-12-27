@@ -71,7 +71,12 @@
   <img src="demo/rc1-walkthrough/images/18-run-done.png" alt="工作台月末对账：工具步骤、两次人工确认与产物下载" width="820">
 </p>
 
-## 核心能力（0.0.1-rc.3）
+## 核心能力（0.0.1-rc.4）
+
+### 意图与澄清 v2 与协作补充（rc.4，开发中，默认关闭）
+
+- **意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，可选模块 `plugento-intent`，`features.intent` 默认关闭）：`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引，主模型自行决定是否先问再干；Web 把该工具调用渲染为澄清问题卡片（选项按钮、多选、自由文本，回答作为下一条用户消息创建新 Run），企业微信渠道渲染为文本 + 编号并支持编号回复映射；`intent.shadow=true` 时只写 Trace 影子信号，`intent.fastPath` / `intent.embeddingRoute` 提供规则 / Embedding 快路提示（默认关闭）；离线评测脚本支持 `--mode tool`（v2 主路径）与 `--mode signal`（影子信号 + 阈值校准）。
+- **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）。
 
 ### 团队协作会话与协作增强（rc.3）
 
@@ -226,7 +231,7 @@
 git clone https://github.com/xiaou61/Plugento.git
 cd Plugento
 
-# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.3.jar）
+# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar）
 cd backend && mvn -B -DskipTests package && cd ..
 
 # 前端（产物：frontend/apps/{web,admin,gateway}/dist）
@@ -253,7 +258,7 @@ export PLUGENTO_LLM_BASE_URL='https://<llm-host>/v1'
 export PLUGENTO_LLM_MODEL='<model-name>'
 export PLUGENTO_LLM_API_KEY='<llm-api-key>'
 
-java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.3.jar --spring.profiles.active=dev
+java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profiles.active=dev
 ```
 
 - `dev` profile 会加载 `db/devdata` 的本地开发种子账号：`admin` / `plugento-dev`（**仅本地开发**）。
@@ -379,12 +384,12 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.3`**；最新已发布 Release：**`0.0.1-rc.3`**（[`v0.0.1-rc.3`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.3)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.4`**（开发中、未发布，承接 rc.3 之后的会话所有者转移与意图与澄清 v2-A/B/C）；最新已发布 Release：**`0.0.1-rc.3`**（[`v0.0.1-rc.3`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.3)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，多实例需配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。
 - rc.3 新增：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱**（`python_run`，`features.code-sandbox`）+ **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播** + 管理端系统设置分组导航，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
-- 意图与澄清 v2（v2-A 已落地，默认关闭，未定版本，[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)）：可选模块 `plugento-intent`（`features.intent` 默认关闭）。`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question`（问题 + 2–4 选项）与 ≤100 tokens 澄清指引，由主模型自己决定是否先问再干；工具调用走现有工具事件/Trace，用户回答作为下一条消息创建新 Run（软澄清，无新状态/新接口）。`intent.shadow=true` 时才保留默认模型影子信号（只写 Trace，不注入）；默认关闭时零额外模型调用。取代 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计；离线评测随行。
+- rc.4（开发中）新增：**意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，v2-A/B/C 已落地，默认关闭，取代 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）：内联 `ask_user_question` 工具 + ≤100 tokens 澄清指引、Web 澄清问题卡片（选项/多选/自由文本）、企业微信文本 + 编号与编号回复映射、`intent.fastPath` 规则提示与 `intent.embeddingRoute` Embedding 原型提示、`intent.shadow` 影子信号（仅 Trace）；`scripts/intent-eval/` 支持 tool 主路径与 signal 阈值校准双模式。**会话所有者转移与成员自离**：Owner 可转移所有者，成员可退出共享会话。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费；该方向中未纳入当前候选的同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与意愿标签分类另行评估。
 
 ## 贡献与许可

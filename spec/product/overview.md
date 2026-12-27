@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.3`（rc.3 已全部落地） · 更新：2026-12-26
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 开发中、未发布） · 更新：2026-12-27
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.1-rc.3` 已全部落地（`rc.1`/`rc.2`/`rc.3` 已发布，持续按 rc.N 迭代）
+- 当前阶段：`0.0.1-rc.4` 开发中（`rc.1`/`rc.2`/`rc.3` 已发布；rc.4 承接会话所有者转移与意图与澄清 v2-A/B/C，持续按 rc.N 迭代）
 
 ## 2. 目标用户与角色
 
@@ -66,12 +66,17 @@
 8. **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 受控插槽注册表（`message.action`/`composer.toolbar`/`session.sidebar`/`run.detail.tab`/`settings.section`/`file.previewer`），内置聊天消息复制走同一接口。
 9. **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：第三类 Server 源 `openapi`，OpenAPI JSON 解析为 operation 列表，管理员白名单暴露、SSRF 默认拦截内网。
 
-### 3.3 后续候选方向（未定版本；意图与澄清 v2-A 已落地，默认关闭）
+### 3.3 rc.4 实现范围（开发中，未发布）
 
-1. **意图与澄清 v2 [ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)（取代 ADR-0043 的前置分类设计，v2-A 已落地 2026-12-26、默认关闭、未定版本）**：可选模块 `plugento-intent`（运行时开关 `features.intent` 默认关闭；无数据表、无新 REST/SSE 接口、不占槽位）。**主模型内联澄清**：`intent.clarify=true` 时 NATIVE Run 获得内置只读工具 `ask_user_question`（`questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`）与 ≤100 tokens 澄清指引——由主模型自己决定是否提问；工具调用走现有工具事件/Trace，Web 渲染问题卡片，Run 正常结束，用户回答作为下一条 user 消息创建新 Run（软澄清，不改 Run 状态机与确认链路、不新增 SSE 事件）。**LLM 影子信号**：`intent.shadow=true` 时才保留 v1 的默认模型辅助调用（`ContextAugmenter` name=`intent`），只写 Trace `context.augmented` 供评测，不注入 prompt；默认关闭时零额外模型调用。`intent.minConfidence` 废弃。规则/embedding 快路（cascade）留 v2-C。R4-6 离线评测随行（120 条 JSONL 场景集 + 指标）。v2-A 已落地（内联工具 + 指引 + shadow，默认关闭）；Web 问题卡片与渠道适配留 v2-B。
+1. **意图与澄清 v2（[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，取代 ADR-0043 的前置分类设计）**：可选模块 `plugento-intent`（运行时开关 `features.intent` 默认关闭；无数据表、无新 REST/SSE 接口、不占槽位）。
+   - **主模型内联澄清（v2-A）**：`intent.clarify=true` 时 NATIVE Run 获得内置只读工具 `ask_user_question`（`questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`）与 ≤100 tokens 澄清指引——由主模型自己决定是否提问；工具调用走现有工具事件/Trace，Run 正常结束，用户回答作为下一条 user 消息创建新 Run（软澄清，不改 Run 状态机与确认链路、不新增 SSE 事件）；同一 Run 第二次调用被拒绝。
+   - **渠道与 Web 渲染（v2-B）**：Web 为 `ask_user_question` 工具调用渲染澄清问题卡片（选项按钮、多选、自由文本；单选点选项直接发送选项文字，多选/多题点「发送回答」；已答、只读角色与公开分享页为只读卡片；参数非法或工具失败回退普通工具卡片），回答走现有发消息接口创建新 Run；企业微信渠道把问题渲染为文本 + 编号（选项扁平编号 1..N），用户回复编号（单个或逗号/顿号分隔多选）映射为选项文字发起下一轮。
+   - **轻量快路提示与影子信号（v2-C）**：`intent.fastPath=true` 时在澄清指引后附加零成本规则提示（消息过短、含指代、含糊动作且无数字/时间/文件等锚点），命中写 Trace `context.augmented` 属性 `fastPath/fastPathSource/fastPathRules`；`intent.embeddingRoute=true` 时规则未命中再用工作区默认 Embedding 服务比对歧义/明确原型语句，更像歧义请求时附加提示（未配置或失败静默跳过）；两项默认关闭，只作为澄清指引的补充输入。`intent.shadow=true` 时才保留 v1 的默认模型影子信号（只写 Trace `context.augmented` 供评测，不注入 prompt）；默认关闭时零额外模型调用。`intent.minConfidence` 废弃。
+   - **离线评测（R4-6）**：`scripts/intent-eval/eval.mjs` 支持 `--mode tool`（默认，按 `ask_user_question` 调用与平台同规则校验统计应问提问率、误问率、平均提问数、额外调用恒 0、参数解析/校验失败率与规则判定的澄清覆盖）与 `--mode signal`（影子信号关键词命中、置信度校准与建议阈值扫描）；120 条 JSONL 场景集沿用。
 2. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端评测页（Phase C 视评测结果再评估）。
+3. **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）；前端分享弹窗「设为所有者」与共享会话行「退出会话」。
 
-## 4. 明确不在 rc.1 范围 / 后续候选
+## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 
 - 真实外部 ACP agent（如 goose）生产联调（已有 fake ACP agent 测试与适配说明）
 - 跨用户/远程 Agent & 插件市场下载、计费、组织多租户隔离
@@ -91,5 +96,5 @@
 
 ## 6. 版本策略
 
-- 当前版本：`0.0.1-rc.3`（rc.3 已全部落地）；最新已发布 Release：`0.0.1-rc.3`；后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：`0.0.1-rc.4`（rc.4 开发中、未发布）；最新已发布 Release：`0.0.1-rc.3`；后续按 `0.0.1-rc.N` 迭代。
 - 文档/代码/部署保持同一提交口径；不自行发版，提交推送由用户决定发布。

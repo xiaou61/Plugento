@@ -70,6 +70,9 @@ public interface KnowledgeApi {
 
     EmbeddingTestResult testEmbedding(long workspaceId, EmbeddingInput input);
 
+    /** 用工作区默认 Embedding 服务把文本向量化（供轻量路由复用）；未配置或调用失败返回 null，不抛异常。 */
+    float[] embedText(long workspaceId, String text);
+
     List<CitationView> listCitations(long workspaceId, long runId);
 
     // ---------- rc.3 Phase 3：召回评测与文档源同步 ----------

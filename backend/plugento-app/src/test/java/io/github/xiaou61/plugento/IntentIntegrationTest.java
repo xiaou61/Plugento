@@ -241,6 +241,29 @@ class IntentIntegrationTest {
         assertThat(mainSystemPrompt()).doesNotContain("【澄清指引】");
     }
 
+    @Test
+    @DisplayName("intent.fastPath：规则命中追加提示与 Trace fastPath 属性，不调模型；明确请求不追加")
+    void fastPathRuleHintFlow() throws Exception {
+        String access = login();
+        long agentId = createAgent(access, "意图快路 Agent");
+        long sessionId = createSession(access, agentId);
+        updateSettings(access, Map.of("features.intent", true, "intent.clarify", true,
+                "intent.fastPath", true, "intent.embeddingRoute", false));
+
+        long vagueRun = startAndAwait(access, sessionId, "帮我处理一下这个");
+        assertThat(signalCalls.get()).isZero();
+        assertThat(mainSystemPrompt()).contains("【澄清指引】").contains("【澄清快路提示】");
+        JsonNode attrs = awaitIntentAttributes(vagueRun);
+        assertThat(attrs.path("fastPath").asBoolean()).isTrue();
+        assertThat(attrs.path("fastPathSource").asText()).isEqualTo("rule");
+        assertThat(attrs.path("fastPathRules").toString()).contains("demonstrative");
+
+        mainRequests.clear();
+        long clearRun = startAndAwait(access, sessionId, "把上月供应商对账差异导出为 Excel");
+        assertThat(mainSystemPrompt()).contains("【澄清指引】").doesNotContain("【澄清快路提示】");
+        assertThat(intentEventCount(clearRun)).isZero();
+    }
+
     private static ModelChunk callTool(String toolCallId, String name, String argumentsJson) {
         return new ModelChunk("", List.of(new ToolCall(toolCallId, name, argumentsJson)), true, 3, 2);
     }

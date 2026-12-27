@@ -32,7 +32,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -76,12 +78,25 @@ class WeComChannelIntegrationTest {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
     private final List<JsonNode> sentMessages = Collections.synchronizedList(new ArrayList<>());
+    private final AtomicReference<Function<ModelRequest, ModelChunk>> customModel = new AtomicReference<>();
 
     @BeforeEach
     void scriptedProvider() {
+        customModel.set(null);
         slotRegistry.register(SlotType.MODEL_PROVIDER, "test-wecom-stub", ModelProvider.class, new ModelProvider() {
             @Override
             public void stream(ModelRequest request, ModelEndpoint endpoint, Consumer<ModelChunk> onChunk) {
+                Function<ModelRequest, ModelChunk> custom = customModel.get();
+                if (custom != null) {
+                    ModelChunk chunk = custom.apply(request);
+                    if (chunk != null) {
+                        onChunk.accept(chunk);
+                        if (!chunk.done()) {
+                            onChunk.accept(new ModelChunk("", List.of(), true, 3, 2));
+                        }
+                        return;
+                    }
+                }
                 List<ChatMessage> messages = request.messages();
                 long toolMessages = messages.stream().filter(m -> "tool".equals(m.role())).count();
                 if (toolMessages == 0) {
@@ -217,6 +232,77 @@ class WeComChannelIntegrationTest {
                     Map.of("enabled", false), adminToken).statusCode()).isEqualTo(200);
             assertThat(postMessage(crypto, textXml("zhangsan", "hello", "msg-5"), "1700000030").statusCode())
                     .isEqualTo(404);
+        } finally {
+            wecom.stop(0);
+            cleanup();
+        }
+    }
+
+
+    @Test
+    @DisplayName("企业微信澄清：ask_user_question 渲染为文本 + 编号，回复编号映射为选项文字发起下一轮")
+    void wecomClarifyQuestionNumberedReply() throws Exception {
+        cleanup();
+        HttpServer wecom = mockWeCom();
+        wecom.start();
+        String apiBase = "http://127.0.0.1:" + wecom.getAddress().getPort();
+        try {
+            String adminToken = login();
+            Map<String, Object> providerConfig = new LinkedHashMap<>();
+            providerConfig.put("corpId", CORP_ID);
+            providerConfig.put("agentId", AGENT_ID);
+            providerConfig.put("apiBase", apiBase);
+            providerConfig.put("autoProvision", true);
+            HttpResponse<String> provider = send("POST", "/api/v1/admin/sso-providers", Map.of(
+                    "key", "wecom-channel-test", "kind", "wecom", "name", "企业微信渠道",
+                    "enabled", true, "config", providerConfig, "secret", "wecom-secret"), adminToken);
+            assertThat(provider.statusCode()).isEqualTo(200);
+            long providerId = JSON.readTree(provider.body()).get("id").asLong();
+            jdbcTemplate.update("UPDATE sso_providers SET enabled = 1 WHERE id = ?", providerId);
+            HttpResponse<String> channel = send("POST", "/api/v1/admin/wecom-channels", Map.of(
+                    "channelKey", CHANNEL_KEY, "name", "测试企业微信渠道", "providerId", providerId,
+                    "enabled", true, "callbackToken", CALLBACK_TOKEN, "encodingAesKey", AES_KEY), adminToken);
+            assertThat(channel.statusCode()).isEqualTo(200);
+            assertThat(send("PUT", "/api/v1/admin/settings", Map.of("values",
+                    Map.of("features.intent", true, "intent.clarify", true)), adminToken).statusCode())
+                    .isEqualTo(200);
+
+            List<String> userInputs = Collections.synchronizedList(new ArrayList<>());
+            customModel.set(request -> {
+                List<ChatMessage> messages = request.messages();
+                ChatMessage last = messages.isEmpty() ? null : messages.get(messages.size() - 1);
+                if (last != null && "tool".equals(last.role())) {
+                    return new ModelChunk("好的。", List.of(), true, 2, 3);
+                }
+                String lastUser = "";
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    if ("user".equals(messages.get(i).role())) {
+                        lastUser = messages.get(i).content() == null ? "" : messages.get(i).content();
+                        break;
+                    }
+                }
+                userInputs.add(lastUser);
+                if (lastUser.endsWith("上月")) {
+                    return new ModelChunk("收到，按上月核对。", List.of(), true, 2, 3);
+                }
+                String args = "{\"questions\":[{\"header\":\"对账月份\",\"question\":\"请问要对账哪个月份？\","
+                        + "\"options\":[{\"label\":\"上月\"},{\"label\":\"本月\"}]}]}";
+                return new ModelChunk("", List.of(new ToolCall("call_q", "ask_user_question", args)), true, 3, 2);
+            });
+
+            WeComCrypto crypto = new WeComCrypto(CALLBACK_TOKEN, AES_KEY, CORP_ID);
+            assertThat(postMessage(crypto, textXml("zhangsan", "帮我核对一下对账差异", "msg-q1"), "1700000101")
+                    .statusCode()).isEqualTo(200);
+            await(() -> sentMessages.stream().anyMatch(m -> textOf(m).contains("1. 上月")
+                    && textOf(m).contains("2. 本月") && textOf(m).contains("请问要对账哪个月份？")), 15_000);
+            await(() -> sentMessages.stream().anyMatch(m -> textOf(m).contains("好的。")), 15_000);
+
+            assertThat(postMessage(crypto, textXml("zhangsan", "1", "msg-q2"), "1700000102").statusCode())
+                    .isEqualTo(200);
+            await(() -> sentMessages.stream().anyMatch(m -> textOf(m).contains("收到，按上月核对。")), 15_000);
+            assertThat(userInputs).anyMatch(text -> text.contains("帮我核对一下对账差异"));
+            assertThat(userInputs).anyMatch(text -> text.endsWith("上月"));
+            assertThat(userInputs).noneMatch(text -> text.endsWith("：1") || text.equals("1"));
         } finally {
             wecom.stop(0);
             cleanup();
@@ -360,7 +446,7 @@ class WeComChannelIntegrationTest {
             jdbcTemplate.update("DELETE FROM external_identities WHERE provider_kind = 'wecom' AND issuer = ?",
                     CORP_ID);
             jdbcTemplate.update("DELETE FROM workspace_settings WHERE workspace_id = 1 "
-                    + "AND setting_key = 'wecom.confirmTimeoutSeconds'");
+                    + "AND setting_key IN ('wecom.confirmTimeoutSeconds', 'features.intent', 'intent.clarify')");
         } catch (RuntimeException ignored) {
             // 清理失败不阻塞测试结果
         }

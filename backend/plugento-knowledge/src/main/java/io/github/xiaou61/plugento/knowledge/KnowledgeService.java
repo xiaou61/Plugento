@@ -672,6 +672,24 @@ public class KnowledgeService implements KnowledgeApi {
         }
     }
 
+    @Override
+    public float[] embedText(long workspaceId, String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        EmbeddingProfileRow embedding = embeddingMapper.findDefault(workspaceId).orElse(null);
+        if (embedding == null) {
+            return null;
+        }
+        try {
+            return EmbeddingClient.embed(embedding.baseUrl, embedding.model, decryptApiKey(embedding), text,
+                    embedding.dimensions);
+        } catch (RuntimeException e) {
+            log.debug("Embedding 调用失败，降级为无提示：{}", e.getMessage());
+            return null;
+        }
+    }
+
     // ---------- helpers ----------
 
     private KnowledgeBaseView toBaseView(KnowledgeBaseRow row) {

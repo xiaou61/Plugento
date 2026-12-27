@@ -1,6 +1,6 @@
 # 专题：后续候选方向 · 意愿识别（Willingness / Intent Recognition）
 
-> 状态：方向构思 / 后续候选调研（2026-12-24；2026-12-25 设计落为 [ADR-0043](../../spec/adr/ADR-0043-intent-signal-and-clarification.md) 并同步 `spec/`，作为未定版本候选；当前开发版本保持 `0.0.1-rc.3`，代码未落地、未提交）；其余候选待拍板。
+> 状态：已落地进 rc.4（开发中，2026-12-27）：设计收敛为 [ADR-0044](../../spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，v2-A/B/C 已实现（默认关闭；ADR-0043 已被取代）；其余候选待拍板。
 > 2026-12-24 方向选择：先深化「平台信号层 + 澄清式交互」（R4-1 + R4-2，含 R4-6 评测）；细化设计见 [willingness-signal-and-clarification.md](willingness-signal-and-clarification.md)，R4-3/R4-4/R4-5 暂不展开。
 > 相关：[rc3-directions.md](rc3-directions.md)、[agent-runtime-sandbox.md](agent-runtime-sandbox.md)、[spec/product/overview.md](../../spec/product/overview.md)、[spec/architecture/overview.md](../../spec/architecture/overview.md)、[ADR-0034](../../spec/adr/ADR-0034-team-collaboration-sessions.md)、[ADR-0035](../../spec/adr/ADR-0035-progressive-tool-and-doc-disclosure.md)、[ADR-0036](../../spec/adr/ADR-0036-sandbox-backend-and-code-execution.md)
 

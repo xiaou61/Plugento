@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useMemo, useRef, useState } from 'react';
 import type { SessionEvent } from '@plugento/core';
 import {
   Alert,
@@ -22,6 +22,8 @@ import { MarkdownContent } from '@plugento/ui/markdown';
 import { ExtensionSlot } from '@plugento/plugin-ui';
 import { summarizeToolCall, toolDisplayTitle, type WorkMode } from './shared/workMode';
 import type { Citation, PlanEntry } from './shared/types';
+
+const ClarifyCard = lazy(() => import('./features/chat/ClarifyCard'));
 
 function CopyMessageButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -101,6 +103,7 @@ type RowHandlers = {
   regenerate: () => void;
   editChat: (eventId: number, content: string) => void;
   recallChat: (eventId: number) => void;
+  clarifyAnswer: (text: string) => void;
 };
 
 type RowCommon = {
@@ -621,6 +624,8 @@ export type TimelineViewProps = {
   onRegenerate?: () => void;
   onEditChat?: (eventId: number, content: string) => void;
   onRecallChat?: (eventId: number) => void;
+  /** 回答 ask_user_question 澄清卡片：以回答文字作为下一条用户消息发送 */
+  onClarifyAnswer?: (text: string) => void;
   canManageChat?: boolean;
   workMode?: WorkMode;
   currentUserId?: number | null;
@@ -638,13 +643,32 @@ export function TimelineView({
   onRegenerate,
   onEditChat,
   onRecallChat,
+  onClarifyAnswer,
   canManageChat = false,
   workMode = 'office',
   currentUserId,
 }: TimelineViewProps) {
   // 回调经 ref 读取最新值，行组件的 props 才能保持稳定（长会话流式时历史行不重渲染）
-  const liveHandlers = useRef({ onRewind, onFork, onOpenCitation, onFeedback, onRegenerate, onEditChat, onRecallChat });
-  liveHandlers.current = { onRewind, onFork, onOpenCitation, onFeedback, onRegenerate, onEditChat, onRecallChat };
+  const liveHandlers = useRef({
+    onRewind,
+    onFork,
+    onOpenCitation,
+    onFeedback,
+    onRegenerate,
+    onEditChat,
+    onRecallChat,
+    onClarifyAnswer,
+  });
+  liveHandlers.current = {
+    onRewind,
+    onFork,
+    onOpenCitation,
+    onFeedback,
+    onRegenerate,
+    onEditChat,
+    onRecallChat,
+    onClarifyAnswer,
+  };
   const handlers = useMemo<RowHandlers>(
     () => ({
       rewind: (eventId) => liveHandlers.current.onRewind?.(eventId),
@@ -654,6 +678,7 @@ export function TimelineView({
       regenerate: () => liveHandlers.current.onRegenerate?.(),
       editChat: (eventId, content) => liveHandlers.current.onEditChat?.(eventId, content),
       recallChat: (eventId) => liveHandlers.current.onRecallChat?.(eventId),
+      clarifyAnswer: (text) => liveHandlers.current.onClarifyAnswer?.(text),
     }),
     [],
   );
@@ -662,6 +687,7 @@ export function TimelineView({
   const canCite = Boolean(onOpenCitation);
   const canFeedback = Boolean(onFeedback);
   const canRegenerate = Boolean(onRegenerate);
+  const canAnswerClarify = Boolean(onClarifyAnswer) && !actionsDisabled;
   const common = useMemo<RowCommon>(
     () => ({
       actionsDisabled,
@@ -699,7 +725,7 @@ export function TimelineView({
 
   return (
     <Flex vertical gap={12}>
-      {items.map((item) => {
+      {items.map((item, index) => {
         let row: React.ReactNode;
         switch (item.kind) {
           case 'user':
@@ -734,9 +760,24 @@ export function TimelineView({
           case 'plan':
             row = <PlanRow item={item} />;
             break;
-          case 'tool':
-            row = <ToolRow item={item} workMode={workMode} />;
+          case 'tool': {
+            const fallback = <ToolRow item={item} workMode={workMode} />;
+            row =
+              item.toolName === 'ask_user_question' && item.status !== 'error' ? (
+                <Suspense fallback={fallback}>
+                  <ClarifyCard
+                    cardKey={item.key}
+                    argumentsJson={item.argumentsJson}
+                    interactive={canAnswerClarify && index > lastUserIndex}
+                    onAnswer={common.handlers.clarifyAnswer}
+                    fallback={fallback}
+                  />
+                </Suspense>
+              ) : (
+                fallback
+              );
             break;
+          }
           case 'notice':
             row = <NoticeRow item={item} />;
             break;

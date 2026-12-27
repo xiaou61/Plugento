@@ -488,6 +488,11 @@ function Workbench() {
                   onRegenerate={canEdit ? () => void chat.regenerateLast() : undefined}
                   onEditChat={(eventId, content) => void chat.editChatMessage(eventId, content)}
                   onRecallChat={(eventId) => void chat.recallChatMessage(eventId)}
+                  onClarifyAnswer={
+                    canParticipate
+                      ? (text) => void chat.submitMessage(text, currentAgentIsExternal, 'agent')
+                      : undefined
+                  }
                   canManageChat={canEdit}
                   currentUserId={auth.user.id}
                 />
