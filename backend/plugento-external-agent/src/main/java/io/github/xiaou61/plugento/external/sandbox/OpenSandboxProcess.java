@@ -58,6 +58,20 @@ final class OpenSandboxProcess implements SandboxProcess {
                 headers.forEach(builder::header);
             }
             WebSocket socket = builder.buildAsync(uri, listener).get(20, TimeUnit.SECONDS);
+            // OpenSandbox server proxy 在后端桥未监听时会先 accept 再以 1011 关闭；
+            // 短暂观察是否立即关闭，让调用方按桥未就绪重试而不是把空连接当成已启动。
+            long readyDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(600);
+            while (alive.get() && System.nanoTime() < readyDeadline) {
+                Thread.sleep(50);
+            }
+            if (!alive.get()) {
+                try {
+                    socket.abort();
+                } catch (RuntimeException ignored) {
+                    // 连接可能已关闭
+                }
+                throw new IllegalStateException("连接 OpenSandbox ACP 桥失败：连接立即关闭");
+            }
             listener.attach(socket);
             return new OpenSandboxProcess(socket, stdoutIn, stderrIn, stdoutSink, stderrSink, alive);
         } catch (InterruptedException e) {

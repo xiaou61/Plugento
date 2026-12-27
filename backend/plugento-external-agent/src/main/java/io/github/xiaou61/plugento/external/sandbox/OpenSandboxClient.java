@@ -31,7 +31,10 @@ public final class OpenSandboxClient {
 
     private final String baseUrl;
     private final String apiKey;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     public OpenSandboxClient(String baseUrl, String apiKey) {
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
@@ -45,7 +48,9 @@ public final class OpenSandboxClient {
         body.put("timeout", timeoutSeconds);
         body.put("resourceLimits", Map.of("cpu", cpu, "memory", memory));
         body.put("metadata", metadata);
-        body.put("entrypoint", entrypoint);
+        if (entrypoint != null && !entrypoint.isEmpty()) {
+            body.put("entrypoint", entrypoint);
+        }
         JsonNode root = parse(send("POST", "/v1/sandboxes", Json.stringify(body), Duration.ofSeconds(30)).body());
         String id = root.path("id").asText("");
         if (id.isBlank()) {
@@ -127,12 +132,12 @@ public final class OpenSandboxClient {
     public void uploadFile(Endpoint endpoint, String path, byte[] content, Integer mode, String scheme) {
         String boundary = "plugento-" + UUID.randomUUID();
         byte[] body = multipart(boundary, path, content, mode);
-        String url = joinUrl(endpoint.endpoint(), "/files/upload", scheme);
+        String url = joinUrl(endpoint.endpoint(), "/files/upload", scheme, baseUrl);
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(60))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        endpoint.headers().forEach(builder::header);
+        applyDataPlaneHeaders(builder, endpoint.headers());
         try {
             HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -146,7 +151,18 @@ public final class OpenSandboxClient {
         }
     }
 
-    static String joinUrl(String endpoint, String path, String scheme) {
+    private void applyDataPlaneHeaders(HttpRequest.Builder builder, Map<String, String> headers) {
+        headers.forEach(builder::header);
+        if (!apiKey.isBlank() && headers.keySet().stream().noneMatch(k -> k.equalsIgnoreCase("OPEN-SANDBOX-API-KEY"))) {
+            builder.header("OPEN-SANDBOX-API-KEY", apiKey);
+        }
+    }
+
+    /**
+     * 数据面 URL 拼接。server-proxy 端点在部分部署（server.toml eip 只写裸 IP）下会缺端口，
+     * 此时若 host 与配置的 base URL 相同，则沿用 base URL 的显式端口。
+     */
+    static String joinUrl(String endpoint, String path, String scheme, String baseUrl) {
         String base = endpoint == null ? "" : endpoint.trim();
         if (base.startsWith("//")) {
             base = scheme + ":" + base;
@@ -154,7 +170,27 @@ public final class OpenSandboxClient {
             base = scheme + "://" + base;
         }
         base = base.replaceAll("/+$", "");
+        base = fillBasePort(base, baseUrl);
         return base + path;
+    }
+
+    private static String fillBasePort(String url, String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return url;
+        }
+        try {
+            URI target = URI.create(url);
+            URI base = URI.create(baseUrl.trim());
+            if (target.getPort() != -1 || base.getPort() <= 0 || target.getHost() == null || base.getHost() == null
+                    || !target.getHost().equalsIgnoreCase(base.getHost())) {
+                return url;
+            }
+            String host = target.getHost().contains(":") ? "[" + target.getHost() + "]" : target.getHost();
+            String rawPath = target.getRawPath() == null ? "" : target.getRawPath();
+            return target.getScheme() + "://" + host + ":" + base.getPort() + rawPath;
+        } catch (RuntimeException e) {
+            return url;
+        }
     }
 
     private static byte[] multipart(String boundary, String path, byte[] content, Integer mode) {

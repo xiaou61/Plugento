@@ -29,7 +29,10 @@ final class OpenSandboxClient {
 
     private final String baseUrl;
     private final String apiKey;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     OpenSandboxClient(String baseUrl, String apiKey) {
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
@@ -43,7 +46,9 @@ final class OpenSandboxClient {
         body.put("timeout", timeoutSeconds);
         body.put("resourceLimits", Map.of("cpu", cpu, "memory", memory));
         body.put("metadata", metadata);
-        body.put("entrypoint", entrypoint);
+        if (entrypoint != null && !entrypoint.isEmpty()) {
+            body.put("entrypoint", entrypoint);
+        }
         // 与本地 Docker 代码沙箱（--network none）对齐：代码执行沙箱默认禁止出站网络。
         Map<String, Object> networkPolicy = new LinkedHashMap<>();
         networkPolicy.put("defaultAction", "deny");
@@ -102,7 +107,7 @@ final class OpenSandboxClient {
     String createContext(Endpoint execd, String language) {
         HttpRequest request = execdRequest(execd, "/code/context")
                 .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(15))
+                .timeout(Duration.ofSeconds(5))
                 .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of("language", language)),
                         StandardCharsets.UTF_8))
                 .build();
@@ -267,9 +272,13 @@ final class OpenSandboxClient {
     }
 
     private HttpRequest.Builder execdRequest(Endpoint endpoint, String path) {
-        String url = joinUrl(endpoint.endpoint(), path, httpScheme());
+        String url = joinUrl(endpoint.endpoint(), path, httpScheme(), baseUrl);
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url));
         endpoint.headers().forEach(builder::header);
+        if (!apiKey.isBlank() && endpoint.headers().keySet().stream()
+                .noneMatch(k -> k.equalsIgnoreCase("OPEN-SANDBOX-API-KEY"))) {
+            builder.header("OPEN-SANDBOX-API-KEY", apiKey);
+        }
         return builder;
     }
 
@@ -277,7 +286,11 @@ final class OpenSandboxClient {
         return baseUrl.regionMatches(true, 0, "https://", 0, 8) ? "https" : "http";
     }
 
-    static String joinUrl(String endpoint, String path, String scheme) {
+    /**
+     * 数据面 URL 拼接。server-proxy 端点在部分部署（server.toml eip 只写裸 IP）下会缺端口，
+     * 此时若 host 与配置的 base URL 相同，则沿用 base URL 的显式端口。
+     */
+    static String joinUrl(String endpoint, String path, String scheme, String baseUrl) {
         String base = endpoint == null ? "" : endpoint.trim();
         if (base.startsWith("//")) {
             base = scheme + ":" + base;
@@ -285,7 +298,27 @@ final class OpenSandboxClient {
             base = scheme + "://" + base;
         }
         base = base.replaceAll("/+$", "");
+        base = fillBasePort(base, baseUrl);
         return base + path;
+    }
+
+    private static String fillBasePort(String url, String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return url;
+        }
+        try {
+            URI target = URI.create(url);
+            URI base = URI.create(baseUrl.trim());
+            if (target.getPort() != -1 || base.getPort() <= 0 || target.getHost() == null || base.getHost() == null
+                    || !target.getHost().equalsIgnoreCase(base.getHost())) {
+                return url;
+            }
+            String host = target.getHost().contains(":") ? "[" + target.getHost() + "]" : target.getHost();
+            String rawPath = target.getRawPath() == null ? "" : target.getRawPath();
+            return target.getScheme() + "://" + host + ":" + base.getPort() + rawPath;
+        } catch (RuntimeException e) {
+            return url;
+        }
     }
 
     private HttpResponse<String> send(String method, String path, String body, Duration timeout) {

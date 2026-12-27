@@ -95,7 +95,8 @@ class OpenSandboxCodeSandboxRuntimeTest {
                     .contains("\"plugentoRunId\":\"3\"")
                     .contains("\"cpu\":\"1\"")
                     .contains("\"memory\":\"1Gi\"")
-                    .contains("\"networkPolicy\":{\"defaultAction\":\"deny\",\"egress\":[]}");
+                    .contains("\"networkPolicy\":{\"defaultAction\":\"deny\",\"egress\":[]}")
+                    .contains("\"entrypoint\":[\"/opt/code-interpreter/code-interpreter.sh\"]");
             assertThat(lastCodeBody.get())
                     .contains("\"code\":\"print('hi')\"")
                     .contains("\"id\":\"ctx-1\"")
@@ -181,6 +182,54 @@ class OpenSandboxCodeSandboxRuntimeTest {
         } finally {
             brokenRuntime.close();
             broken.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("OpenSandbox Code Interpreter：Jupyter 未就绪时重试创建上下文")
+    void retriesContextCreationUntilReady() throws Exception {
+        AtomicInteger contexts = new AtomicInteger();
+        HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        http.setExecutor(Executors.newCachedThreadPool());
+        http.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String method = exchange.getRequestMethod();
+            exchange.getRequestBody().readAllBytes();
+            if ("POST".equals(method) && "/v1/sandboxes".equals(path)) {
+                json(exchange, 202, "{\"id\":\"sb-1\",\"status\":{\"state\":\"Running\"}}");
+            } else if ("GET".equals(method) && path.matches("/v1/sandboxes/sb-\\d+")) {
+                json(exchange, 200, "{\"id\":\"sb-1\",\"status\":{\"state\":\"Running\"}}");
+            } else if ("GET".equals(method) && path.matches("/v1/sandboxes/sb-\\d+/endpoints/44772")) {
+                json(exchange, 200, "{\"endpoint\":\"127.0.0.1:" + port(http) + "\",\"headers\":{}}");
+            } else if ("POST".equals(method) && "/code/context".equals(path)) {
+                if (contexts.incrementAndGet() == 1) {
+                    json(exchange, 503, "{\"message\":\"jupyter starting\"}");
+                } else {
+                    json(exchange, 200, "{\"language\":\"python\",\"id\":\"ctx-1\"}");
+                }
+            } else if ("POST".equals(method) && "/code".equals(path)) {
+                byte[] bytes = DEFAULT_SSE.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            } else if ("DELETE".equals(method) && path.matches("/v1/sandboxes/sb-\\d+")) {
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+            } else {
+                json(exchange, 404, "{}");
+            }
+        });
+        http.start();
+        OpenSandboxCodeSandboxRuntime runtime = new OpenSandboxCodeSandboxRuntime(props(http), null);
+        try {
+            CodeSandboxRuntime.ExecutionResult result = runtime.execute(
+                    new CodeSandboxRuntime.ExecutionRequest(1, 2, 3, "print(1)", 5, 20000));
+            assertThat(result.stdout()).startsWith("hello\n40\n");
+            assertThat(contexts.get()).isEqualTo(2);
+        } finally {
+            runtime.close();
+            http.stop(0);
         }
     }
 

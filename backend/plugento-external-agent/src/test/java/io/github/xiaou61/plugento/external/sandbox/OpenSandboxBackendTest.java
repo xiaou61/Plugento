@@ -17,6 +17,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
@@ -81,7 +83,7 @@ class OpenSandboxBackendTest {
             assertThat(createKey.get()).isEqualTo("test-key");
             assertThat(createBody.get())
                     .contains("\"uri\":\"img:test\"")
-                    .contains("plugento-acp-ws-bridge.mjs --port 18765")
+                    .contains("plugento-acp-ws-bridge.mjs --host 0.0.0.0 --port 18765")
                     .contains("\"plugentoWorkspaceId\":\"7\"")
                     .contains("\"plugentoSessionId\":\"8\"");
 
@@ -186,6 +188,52 @@ class OpenSandboxBackendTest {
         } finally {
             http.stop(0);
             wsServer.close();
+        }
+    }
+
+    @Test
+    @DisplayName("OPENSANDBOX 桥连接：server proxy 握手后立即关闭视为未就绪")
+    void rejectsImmediatelyClosedBridge() throws Exception {
+        ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        Thread thread = new Thread(() -> {
+            try (Socket socket = server.accept()) {
+                InputStream in = socket.getInputStream();
+                StringBuilder request = new StringBuilder();
+                int c;
+                while ((c = in.read()) != -1) {
+                    request.append((char) c);
+                    if (request.length() >= 4 && request.toString().endsWith("\r\n\r\n")) {
+                        break;
+                    }
+                }
+                String key = null;
+                for (String line : request.toString().split("\r\n")) {
+                    if (line.toLowerCase().startsWith("sec-websocket-key:")) {
+                        key = line.substring(line.indexOf(':') + 1).trim();
+                    }
+                }
+                String accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
+                        .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.UTF_8)));
+                OutputStream out = socket.getOutputStream();
+                out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.write(new byte[] {(byte) 0x88, 0x02, 0x03, (byte) 0xF3});
+                out.flush();
+                Thread.sleep(200);
+            } catch (Exception ignored) {
+                // 测试桩
+            }
+        }, "test-ws-close");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+            URI uri = URI.create("ws://127.0.0.1:" + server.getLocalPort() + "/");
+            assertThatThrownBy(() -> OpenSandboxProcess.connect(http, uri, Map.of()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("立即关闭");
+        } finally {
+            server.close();
         }
     }
 

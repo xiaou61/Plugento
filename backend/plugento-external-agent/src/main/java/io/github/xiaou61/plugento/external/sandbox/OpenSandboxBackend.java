@@ -26,11 +26,14 @@ public final class OpenSandboxBackend implements SandboxBackend {
     static final String CONFIG_PATH = "/workspace/.plugento-acp.json";
     private static final long READY_TIMEOUT_MS = 60_000;
     private static final String BRIDGE_COMMAND =
-            "mkdir -p /workspace && exec node /usr/local/bin/plugento-acp-ws-bridge.mjs --port %d";
+            "mkdir -p /workspace && exec node /usr/local/bin/plugento-acp-ws-bridge.mjs --host 0.0.0.0 --port %d";
 
     private final ExternalAgentProperties properties;
     private final OpenSandboxClient client;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
     private final Map<String, SandboxState> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
 
@@ -232,8 +235,13 @@ public final class OpenSandboxBackend implements SandboxBackend {
             while (true) {
                 try {
                     OpenSandboxClient.Endpoint bridge = client.endpoint(state.id, properties.opensandboxBridgePort());
-                    return OpenSandboxProcess.connect(http, URI.create(toWebSocketUrl(bridge.endpoint())),
-                            bridge.headers());
+                    Map<String, String> headers = new LinkedHashMap<>(bridge.headers());
+                    String apiKey = properties.opensandboxApiKey();
+                    if (apiKey != null && !apiKey.isBlank()
+                            && headers.keySet().stream().noneMatch(k -> k.equalsIgnoreCase("OPEN-SANDBOX-API-KEY"))) {
+                        headers.put("OPEN-SANDBOX-API-KEY", apiKey.trim());
+                    }
+                    return OpenSandboxProcess.connect(http, URI.create(toWebSocketUrl(bridge.endpoint())), headers);
                 } catch (RuntimeException e) {
                     last = e;
                     if (System.currentTimeMillis() >= deadline) {
@@ -257,12 +265,12 @@ public final class OpenSandboxBackend implements SandboxBackend {
             return url;
         }
         if (url.regionMatches(true, 0, "https://", 0, 8)) {
-            return "wss://" + url.substring(8);
+            return OpenSandboxClient.joinUrl(url.substring(8), "", "wss", properties.opensandboxUrl());
         }
         if (url.regionMatches(true, 0, "http://", 0, 7)) {
-            return "ws://" + url.substring(7);
+            return OpenSandboxClient.joinUrl(url.substring(7), "", "ws", properties.opensandboxUrl());
         }
-        return OpenSandboxClient.joinUrl(url, "", wsScheme());
+        return OpenSandboxClient.joinUrl(url, "", wsScheme(), properties.opensandboxUrl());
     }
 
     private static String safeFileName(String name) {

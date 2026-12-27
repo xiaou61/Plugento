@@ -133,13 +133,15 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
         metadata.put("kind", "code-sandbox");
         metadata.put("plugentoWorkspaceId", String.valueOf(request.workspaceId()));
         metadata.put("plugentoRunId", String.valueOf(request.runId()));
+        // 必须显式传镜像默认 entrypoint：OpenSandbox 要求带 image 时提供 entrypoint；
+        // code-interpreter 的脚本会启动 Jupyter（execd /code/* 依赖它），不能换成 sleep。
         String sandboxId = client.createSandbox(properties.opensandboxImage(),
-                List.of("sh", "-lc", "sleep infinity"), metadata, properties.opensandboxTimeoutSeconds(),
+                List.of("/opt/code-interpreter/code-interpreter.sh"), metadata, properties.opensandboxTimeoutSeconds(),
                 properties.opensandboxCpu(), properties.opensandboxMemory());
         try {
             waitRunning(sandboxId);
             OpenSandboxClient.Endpoint execd = client.endpoint(sandboxId, EXECD_PORT);
-            String contextId = client.createContext(execd, "python");
+            String contextId = createContextWhenReady(execd);
             return new RemoteKernel(request.workspaceId(), request.runId(), sandboxId, execd, contextId);
         } catch (RuntimeException e) {
             try {
@@ -149,6 +151,39 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
             }
             throw e;
         }
+    }
+
+    /** 沙箱 Running 时镜像内 code-interpreter 入口可能仍在启动 Jupyter，临时失败/超时继续重试。 */
+    private String createContextWhenReady(OpenSandboxClient.Endpoint execd) {
+        long deadline = System.currentTimeMillis() + READY_TIMEOUT_MS;
+        RuntimeException last = null;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                return client.createContext(execd, "python");
+            } catch (RuntimeException e) {
+                if (!transientContextFailure(e)) {
+                    throw e;
+                }
+                last = e;
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("等待 OpenSandbox 代码上下文就绪被中断", ie);
+                }
+            }
+        }
+        throw last != null ? last : new IllegalStateException("OpenSandbox 代码上下文启动超时");
+    }
+
+    private static boolean transientContextFailure(RuntimeException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.http.HttpTimeoutException || t instanceof java.io.IOException) {
+                return true;
+            }
+        }
+        String message = e.getMessage();
+        return message != null && (message.contains("HTTP 5") || message.contains("HTTP 429"));
     }
 
     private void waitRunning(String sandboxId) {
