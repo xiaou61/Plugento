@@ -27,8 +27,30 @@ public interface ChatApi {
     /** 回退会话到指定事件：删除其后的事件/消息并重置运行底座绑定。 */
     SessionDetail rewindSession(long workspaceId, long userId, long sessionId, long throughEventId);
 
-    /** 从会话（可选的某个事件处）分叉出新会话。 */
-    SessionView forkSession(long workspaceId, long userId, long sessionId, Long throughEventId);
+    /** 从主线会话创建分支（ADR-0054/0055）：title/tokenLimitM 可空；复制到 baseEventId 为止的历史并继承父会话成员。 */
+    default SessionView createBranch(long workspaceId, long userId, long parentSessionId, Long baseEventId, String title,
+            java.math.BigDecimal tokenLimitM) {
+        return createBranch(workspaceId, userId, parentSessionId, baseEventId, title, tokenLimitM, null);
+    }
+
+    /** 同上；agentProfileId 非空时分支改用指定 Agent（工作流步骤等场景，ADR-0055）。 */
+    SessionView createBranch(long workspaceId, long userId, long parentSessionId, Long baseEventId, String title,
+            java.math.BigDecimal tokenLimitM, Long agentProfileId);
+
+    /** 兼容旧入口：从会话（可选的某个事件处）创建分支会话。 */
+    default SessionView forkSession(long workspaceId, long userId, long sessionId, Long throughEventId) {
+        return createBranch(workspaceId, userId, sessionId, throughEventId, null, null);
+    }
+
+    /**
+     * 把分支会话的成果采纳到所属主线（ADR-0054/0055）：主线追加 branch-merged NOTICE，分支标记 MERGED；
+     * 自动合并分支产物（冲突策略 RENAME/SKIP/REPLACE），可选 cherry-pick 分支的用户/助手消息事件。
+     */
+    BranchMergeResult mergeBranch(long workspaceId, long userId, long sessionId, java.util.List<Long> cherryPickEventIds,
+            String artifactConflictPolicy);
+
+    /** 设置/清空分支独立 Token 配额（单位 M，null 或 <=0 表示不限；ADR-0055）。 */
+    SessionView updateBranchQuota(long workspaceId, long userId, long sessionId, java.math.BigDecimal tokenLimitM);
 
     /** 可用技能（来自已装插件贡献的技能文件）。 */
     List<SkillView> listSkills(long workspaceId);

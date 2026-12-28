@@ -278,7 +278,7 @@ export default function SettingsPage() {
   if (!settingsView) {
     return (
       <ListPanel title="平台设置" hint="加载中…">
-        <Flex align="center" justify="center" style={{ padding: 32 }}>
+        <Flex align="center" justify="center" style={{ padding: 'var(--pl-space-32)' }}>
           <Spin />
         </Flex>
       </ListPanel>
@@ -338,7 +338,7 @@ export default function SettingsPage() {
             }
           >
             {searchCount === 0 ? (
-              <Flex align="center" justify="center" style={{ padding: '40px 20px' }}>
+              <Flex align="center" justify="center" style={{ padding: 'var(--pl-space-40) var(--pl-space-20)' }}>
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
                   description="换个关键词试试，支持搜索名称、说明或配置 key"

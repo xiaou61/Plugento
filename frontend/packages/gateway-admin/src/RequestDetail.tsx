@@ -2,6 +2,7 @@ import { Descriptions, Tag, Typography } from '@plugento/ui';
 import type { Breakdown, BreakdownBlock, RequestLog } from './api';
 import { formatCompact, formatDuration, formatNumber, formatTime } from './api';
 
+/** 上下文分块分类色板（与 styles.css 的 .gw-kind-* 一致）：5 类数据配色，独立于 UI 语义色，保留字面值。 */
 const BLOCK_COLORS: Record<string, { bg: string; border: string; text: string }> = {
   system: { bg: '#ede9fe', border: '#c4b5fd', text: '#4c1d95' },
   tools: { bg: '#ccfbf1', border: '#5eead4', text: '#115e59' },
@@ -36,7 +37,7 @@ export function ContextBreakdownCard({ breakdown }: { breakdown: Breakdown }) {
     <div className="gw-context-card">
       <div className="gw-context-head">
         <div>
-          <Typography.Text strong style={{ fontSize: 14 }}>上下文窗口</Typography.Text>
+          <Typography.Text strong style={{ fontSize: 'var(--pl-font-base)' }}>上下文窗口</Typography.Text>
           <div className="gw-context-sub">
             <span className="gw-status-dot is-ok" />
             {breakdown.estimated ? '估算用量' : '已计量'}
@@ -63,7 +64,7 @@ export function ContextBreakdownCard({ breakdown }: { breakdown: Breakdown }) {
         </div>
       )}
       {breakdown.cachedTokens > 0 && (
-        <div className="gw-context-caption" style={{ marginTop: 6 }}>
+        <div className="gw-context-caption" style={{ marginTop: 'var(--pl-space-8)' }}>
           {formatNumber(breakdown.cachedTokens)} 来自缓存 · {formatNumber(Math.max(0, promptTokens - breakdown.cachedTokens))} 新增
           {breakdown.estimated ? '（分块为估算值）' : ''}
         </div>
@@ -133,7 +134,7 @@ export function RequestDetailContent({ log }: { log: RequestLog }) {
       />
       {log.error && (
         <div className="gw-error-box">
-          <Typography.Text type="danger" style={{ fontSize: 12, wordBreak: 'break-all' }}>
+          <Typography.Text type="danger" style={{ fontSize: 'var(--pl-font-sm)', wordBreak: 'break-all' }}>
             {log.error}
           </Typography.Text>
         </div>
@@ -141,7 +142,7 @@ export function RequestDetailContent({ log }: { log: RequestLog }) {
       {log.breakdown && <ContextBreakdownCard breakdown={log.breakdown} />}
       {log.routeTrace && log.routeTrace.length > 0 && (
         <div className="gw-trace">
-          <Typography.Text strong style={{ fontSize: 13 }}>
+          <Typography.Text strong style={{ fontSize: 'var(--pl-font-md)' }}>
             路由轨迹
           </Typography.Text>
           <div className="gw-trace-list">

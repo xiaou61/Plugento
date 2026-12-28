@@ -67,7 +67,7 @@ export default function UsagePage() {
   ];
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap="var(--pl-space-16)">
       <div className="plugento-stat-grid">
         <div className="plugento-stat-card">
           <span className="plugento-stat-icon">

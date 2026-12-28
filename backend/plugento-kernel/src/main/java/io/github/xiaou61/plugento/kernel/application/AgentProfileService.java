@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -35,6 +36,15 @@ public class AgentProfileService implements AgentProfileApi {
     private static final String SCOPE_SHARED = "SHARED";
     private static final String SCOPE_USER = "USER";
     private static final String[] WINDOWS = {"FIVE_HOUR", "WEEKLY", "MONTHLY"};
+    // 动效头像外观白名单：与 Bloub 内置预设、前端 @plugento/ui/avatar 的 avatarPresets 保持一致
+    private static final List<String> AVATAR_SHAPES = List.of("circle", "cloud", "ghost", "octopus", "droplet",
+            "squircle", "capsule", "diamond", "flower", "hexagon", "pebble", "pentagon", "spark", "triangle");
+    private static final List<String> AVATAR_COLORS = List.of("ink", "brown", "red", "orange", "amber", "green",
+            "turquoise", "blue", "purple", "pink", "gray");
+    private static final List<String> AVATAR_MATERIALS = List.of("flat", "plush", "sticker", "matrix");
+    private static final List<String> AVATAR_EXPRESSIONS = List.of("natural", "focus", "curious", "unsure", "smile",
+            "surprise", "concern", "firm", "drowsy");
+    private static final AgentAvatar DEFAULT_AVATAR = AgentProfileApi.defaultAvatar();
 
     private static final List<AgentTemplate> TEMPLATES = List.of(
             new AgentTemplate("office-assistant", "通用办公助手", "🤖", "通用",
@@ -146,6 +156,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.workspaceId = workspaceId;
         row.name = input.name().trim();
         row.icon = normalizeIcon(input.icon());
+        row.avatarStyleJson = input.avatar() == null ? null : serializeAvatar(normalizeAvatar(input.avatar()));
         row.description = input.description();
         row.category = normalizeCategory(input.category());
         row.runtimeKind = runtimeKind;
@@ -178,6 +189,9 @@ public class AgentProfileService implements AgentProfileApi {
             }
             if (input.icon() != null) {
                 row.icon = normalizeIcon(input.icon());
+            }
+            if (input.avatar() != null) {
+                row.avatarStyleJson = serializeAvatar(normalizeAvatar(input.avatar()));
             }
             if (input.description() != null) {
                 row.description = input.description();
@@ -387,6 +401,65 @@ public class AgentProfileService implements AgentProfileApi {
         return icon == null || icon.isBlank() ? DEFAULT_ICON : icon.trim();
     }
 
+    /** 校验并补全头像外观：缺省字段回退默认，非白名单值报错。 */
+    private static AgentAvatar normalizeAvatar(AgentAvatar input) {
+        AgentAvatar defaults = DEFAULT_AVATAR;
+        return new AgentAvatar(
+                validateAvatarField("shape", input.shape(), AVATAR_SHAPES, defaults.shape()),
+                validateAvatarField("color", input.color(), AVATAR_COLORS, defaults.color()),
+                validateAvatarField("material", input.material(), AVATAR_MATERIALS, defaults.material()),
+                validateAvatarField("expression", input.expression(), AVATAR_EXPRESSIONS, defaults.expression()));
+    }
+
+    private static String validateAvatarField(String field, String raw, List<String> allowed, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (!allowed.contains(value)) {
+            throw new IllegalArgumentException("头像外观配置不合法：" + field + "=" + raw);
+        }
+        return value;
+    }
+
+    private static String serializeAvatar(AgentAvatar avatar) {
+        return avatar == null ? null : Json.stringify(avatar);
+    }
+
+    /** 解析 agent_profiles.avatar_style_json：NULL 或非法内容回退默认外观，不让历史脏数据拖垮读取。 */
+    public static AgentAvatar parseAvatar(String json) {
+        if (json == null || json.isBlank()) {
+            return DEFAULT_AVATAR;
+        }
+        try {
+            JsonNode node = Json.mapper().readTree(json);
+            if (node == null || !node.isObject()) {
+                return DEFAULT_AVATAR;
+            }
+            AgentAvatar defaults = DEFAULT_AVATAR;
+            return new AgentAvatar(
+                    pickAvatarField(avatarText(node, "shape"), AVATAR_SHAPES, defaults.shape()),
+                    pickAvatarField(avatarText(node, "color"), AVATAR_COLORS, defaults.color()),
+                    pickAvatarField(avatarText(node, "material"), AVATAR_MATERIALS, defaults.material()),
+                    pickAvatarField(avatarText(node, "expression"), AVATAR_EXPRESSIONS, defaults.expression()));
+        } catch (RuntimeException e) {
+            return DEFAULT_AVATAR;
+        }
+    }
+
+    private static String avatarText(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull() ? null : value.asText();
+    }
+
+    private static String pickAvatarField(String raw, List<String> allowed, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        return allowed.contains(value) ? value : fallback;
+    }
+
     public static String normalizeRuntimeKind(String raw) {
         if (raw == null || raw.isBlank()) {
             return NATIVE_RUNTIME;
@@ -505,6 +578,7 @@ public class AgentProfileService implements AgentProfileApi {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", row.name);
         map.put("icon", row.icon);
+        map.put("avatar", parseAvatar(row.avatarStyleJson));
         map.put("description", row.description);
         map.put("category", row.category);
         map.put("runtimeKind", row.runtimeKind == null ? NATIVE_RUNTIME : row.runtimeKind);
@@ -534,6 +608,7 @@ public class AgentProfileService implements AgentProfileApi {
         return new AgentProfileView(row.id, row.name, row.description, row.systemPrompt,
                 row.modelProfileId, Boolean.TRUE.equals(row.isDefault), Boolean.TRUE.equals(row.enabled),
                 row.icon == null || row.icon.isBlank() ? DEFAULT_ICON : row.icon,
+                parseAvatar(row.avatarStyleJson),
                 row.category == null || row.category.isBlank() ? DEFAULT_CATEGORY : row.category,
                 parseSkillKeys(row.skillKeysJson),
                 row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind,

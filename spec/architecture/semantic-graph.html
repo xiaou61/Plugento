@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugento 语义图（离线视图）</title>
+<style>
+:root{
+  --bg:#f4f6f9; --card:#fff; --ink:#0f172a; --ink-soft:#475569; --muted:#64748b;
+  --border:#e2e8f0; --accent:#2563eb; --accent-soft:#eff6ff;
+  --must:#dc2626; --should:#2563eb; --cond:#d97706; --inv:#7c3aed; --evi:#64748b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--border);padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.brand h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.2px}
+.brand .sub{font-size:12px;color:var(--muted)}
+.search{flex:0 1 280px;min-width:180px}
+.search input{width:100%;padding:7px 11px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:13px;background:#fff;color:var(--ink);outline:none}
+.search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.legend{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border:1px solid var(--border);border-radius:999px;background:#fff;color:var(--ink-soft);font-size:12px;cursor:pointer;line-height:1.5}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--c,#64748b);display:inline-block}
+.chip .gloss{color:var(--muted)}
+.chip .count{color:var(--muted);font-variant-numeric:tabular-nums}
+.chip.off{opacity:.4;text-decoration:line-through}
+.chip.small{cursor:default;padding:1px 8px;font-size:11px;background:color-mix(in srgb,var(--c,#64748b) 9%,#fff);border-color:color-mix(in srgb,var(--c,#64748b) 35%,#fff);color:var(--c,#64748b);font-weight:600}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;padding:14px 20px 18px;max-width:1780px;width:100%;margin:0 auto}
+@media(max-width:1080px){main{grid-template-columns:1fr}.panel{position:static !important;max-height:none !important}}
+.stage{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:6px;min-height:620px;overflow:hidden}
+svg{width:100%;height:auto;display:block;user-select:none}
+.node{cursor:pointer}
+.node rect{fill:#fff;stroke:#cbd5e1;stroke-width:1.2;transition:opacity .15s,stroke .15s,fill .15s}
+.node.shared rect{fill:#eff6ff;stroke:#93c5fd}
+.node.sel rect{stroke:#2563eb;stroke-width:2.2;fill:#dbeafe}
+.node:hover rect{stroke:#2563eb}
+.node:focus{outline:none}
+.node:focus rect{stroke:#2563eb;stroke-width:2.2}
+.node.dim{opacity:.15}
+.node.dim:hover{opacity:.85}
+.node text{fill:#0f172a;font-size:13px;font-weight:600;pointer-events:none}
+.node text.sub{fill:#475569;font-size:11px;font-weight:400}
+.edge{cursor:pointer}
+.edge .edge-line{fill:none;stroke-width:1.5;transition:opacity .15s,stroke-width .15s}
+.edge .edge-hit{fill:none;stroke:transparent;stroke-width:14}
+.edge:focus{outline:none}
+.edge:focus .edge-line{stroke-width:2.8}
+.edge.sel .edge-line{stroke-width:2.8}
+.edge.dim{opacity:.1}
+.edge.dim:hover{opacity:.7}
+.edge.hidden{display:none}
+.edge.rank-must-inspect .edge-line{stroke:var(--must)}
+.edge.rank-should-inspect .edge-line{stroke:var(--should)}
+.edge.rank-conditional .edge-line{stroke:var(--cond);stroke-dasharray:6 4}
+.edge.rank-invariant-only .edge-line{stroke:var(--inv);stroke-dasharray:2 4}
+.edge.rank-evidence-only .edge-line{stroke:var(--evi);stroke-dasharray:2 4}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;overflow:auto;max-height:calc(100vh - 96px);position:sticky;top:78px}
+.panel h2{font-size:17px;margin:4px 0 4px;line-height:1.4}
+.panel h3{font-size:11px;letter-spacing:.08em;color:var(--muted);margin:16px 0 6px;font-weight:700}
+.panel .lead{margin:6px 0;color:var(--ink-soft);font-size:13px}
+.panel .hint{color:var(--muted);font-size:12px;margin:6px 0 0}
+.kicker{font-size:12px;color:var(--muted);font-family:ui-monospace,Consolas,monospace}
+.back-btn{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:0;margin-bottom:8px}
+.back-btn:hover{text-decoration:underline}
+.stats{display:flex;gap:8px;margin:10px 0 4px}
+.stat{flex:1;border:1px solid var(--border);border-radius:10px;padding:8px 6px;text-align:center;background:#fafbfc}
+.stat b{display:block;font-size:18px;line-height:1.3}
+.stat span{font-size:11px;color:var(--muted)}
+.node-list{list-style:none;margin:0;padding:0}
+.node-list li{margin:2px 0}
+.link-btn{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:4px 6px;border-radius:7px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;text-align:left;width:100%}
+.link-btn:hover{background:var(--accent-soft);color:var(--accent)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.dot.shared{background:#3b82f6}
+.dot.domain{background:#94a3b8}
+.bullets{margin:0;padding-left:18px}
+.bullets li{margin:3px 0;font-size:13px}
+.seeds{list-style:none;margin:0;padding:0}
+.seeds li{border:1px solid var(--border);border-radius:9px;padding:6px 9px;margin:5px 0;background:#fafbfc}
+.seeds code{font:600 12px ui-monospace,Consolas,monospace;color:var(--accent);display:block}
+.seeds .path{font:11px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);word-break:break-all}
+.reaches{margin:0;padding-left:18px}
+.reaches li{margin:2px 0;font-size:13px;color:var(--ink-soft)}
+.edge-row{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;border:1px solid var(--border);border-radius:9px;padding:6px 9px;margin:5px 0;background:#fff;font:inherit;font-size:12px;cursor:pointer;text-align:left}
+.edge-row:hover{border-color:var(--accent);background:var(--accent-soft)}
+.edge-row .edge-text{font-size:12.5px;color:var(--ink)}
+.edge-row .why{color:var(--muted);font-size:12px;line-height:1.5}
+.edge-ends{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0 8px}
+.edge-ends .link-btn{width:auto;padding:2px 4px;font-weight:600}
+.edge-ends .arrow{color:var(--muted)}
+.meta{margin-top:14px;padding-top:10px;border-top:1px dashed var(--border);font-size:12px;color:var(--muted)}
+.refs{list-style:none;margin:0;padding:0;font:12px/1.7 ui-monospace,Consolas,monospace;color:var(--ink-soft)}
+footer{text-align:center;font-size:12px;color:var(--muted);padding:0 20px 16px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Plugento 语义图</h1>
+    <div class="sub">spec/architecture/semantic-graph.yaml · 离线视图</div>
+  </div>
+  <div class="search"><input id="search" type="search" placeholder="搜索节点 / 标签 / 意图词 / 符号…" aria-label="搜索节点"></div>
+  <div class="legend" id="legend"></div>
+</header>
+<main>
+  <div class="stage"><svg id="graph" role="img" aria-label="Plugento 语义图"></svg></div>
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+</main>
+<footer>由 scripts/render-graph.py 生成 · 数据来源 spec/architecture/semantic-graph.yaml · 生成于 <span id="gen-date"></span></footer>
+<script>
+const DATA = {"graphId": "plugento-semantic-graph", "rules": {"driftPolicy": "代码里真实存在但本图没声明的调用关系，以代码为准处理；确认是稳定语义关系后再补边。", "stableIdPolicy": "节点 id 保持稳定；术语变更加 aliases。", "maintenancePolicy": "本图是手工维护的索引，不是生成物；写入前必须验证代码引用真实存在。", "relationRanks": ["must-inspect", "should-inspect", "conditional", "invariant-only", "evidence-only"]}, "sharedPoints": [{"id": "shared.secret-box", "label": "敏感字段加密（SecretBox）", "note": "所有敏感字段统一走 SecretBox（PLUGENTO_SECRET_KEY 派生 AES-256-GCM），不要自写加解密或明文落库。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/security/SecretBox.java", "symbol": "encrypt"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/security/SecretBox.java", "symbol": "decrypt"}], "reaches": ["模型 Profile 的 API Key（LlmProfileService / ModelGatewayImpl）", "插件配置的 secret 字段（ExtensionAdminService / ExtensionConfigResolver）"], "invariants": ["接口只回显 hasApiKey / configuredSecrets，不返回明文", "审计与日志不出现明文"], "specRefs": ["spec/operations/security-and-config.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}, {"id": "shared.audit", "label": "操作审计（@AuditAction + AuditChanges + WebAuditSupport）", "note": "/api/v1 写接口标注 @AuditAction，由 AuditLogInterceptor.afterCompletion 落审计；\n服务层用 AuditChanges.record 记 before/after；WebAuditSupport 对敏感字段脱敏；\n认证类事件在 AuthController 显式写审计。\n", "codeSeeds": [{"file": "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuditLogInterceptor.java", "symbol": "afterCompletion"}, {"file": "backend/plugento-common/src/main/java/io/github/xiaou61/plugento/common/util/AuditChanges.java", "symbol": "record"}, {"file": "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/WebAuditSupport.java", "symbol": "SENSITIVE_KEYS"}], "reaches": ["所有 /api/v1 写接口的审计日志", "管理端审计日志页"], "invariants": ["ArchitectureGuardTest 强制 /api/v1 写接口必须标注 @AuditAction（认证接口手动写审计，白名单放行）", "敏感字段同步加入 WebAuditSupport 脱敏，不把密码/令牌/密钥写进审计"], "specRefs": ["spec/operations/audit-and-tracing.md", "spec/api/api.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}, {"id": "shared.pagination", "label": "统一分页（PageQuery / PageResult / PagedTable）", "note": "后端列表接口统一返回 PageResult{items,total,page,size}；前端列表统一用 @plugento/ui 的 PagedTable。\nPagedTable 默认关闭 ProTable 自带批量提示条（tableAlertRender=false），选中行后的批量操作由管理端 BulkActionBar 承担（ADR-0059）。\n", "codeSeeds": [{"file": "backend/plugento-kernel-api/src/main/java/io/github/xiaou61/plugento/kernel/api/common/PageQuery.java", "symbol": "of"}, {"file": "backend/plugento-kernel-api/src/main/java/io/github/xiaou61/plugento/kernel/api/common/PageResult.java", "symbol": "of"}, {"file": "frontend/packages/ui/src/PagedTable.tsx", "symbol": "PagedTable"}], "reaches": ["所有后端列表接口与管理端列表页"], "invariants": ["PageQuery 默认 1/10，size ≤ 100", "PagedTable 分页档位 10/20/50，含总数与跳页", "rowSelection 原样透传；批量操作条统一用 apps/admin/src/shared/ui.tsx 的 BulkActionBar（tableAlertRender 默认 false）"], "specRefs": ["spec/api/api.md", "spec/frontend/ux.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}, {"id": "shared.session-access", "label": "会话访问判定（SessionAccess）", "note": "会话读写的权限判定统一走 SessionAccess，不要在业务代码里自行比较 userId。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/SessionAccess.java", "symbol": "require"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/SessionAccess.java", "symbol": "roleOf"}], "reaches": ["工作台会话读写与协作接口", "会话成员 / 分享 / 锁相关接口"], "invariants": ["非会话成员一律 404「会话不存在」，角色不足才是 403", "角色 OWNER / EDITOR / PARTICIPANT / VIEWER 按 session_members 与 sessions.user_id 判定，不要求调用方工作区等于会话工作区"], "specRefs": ["spec/architecture/overview.md", "spec/architecture/data-model.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}, {"id": "shared.tool-registry", "label": "工具注册表（ToolRegistry）", "note": "插件与模块工具都注册在 ToolRegistry；配置变化后必须 resetProvider 重置连接。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolRegistry.java", "symbol": "register"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolRegistry.java", "symbol": "resetProvider"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolRegistry.java", "symbol": "resolve"}], "reaches": ["工作台工具调用与渐进披露工具目录", "管理端插件/扩展配置保存"], "invariants": ["保存插件配置后调用 resetProvider 重置连接", "community 信任等级的所有工具都需要确认"], "specRefs": ["spec/extensions/extensions-and-slots.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}, {"id": "shared.slot-registry", "label": "槽位注册表（SlotRegistry）与模块边界", "note": "14 个能力槽位的绑定与解析走 SlotRegistry；跨模块只 import 对方 .api. 包。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/slot/SlotRegistry.java", "symbol": "get"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/slot/SlotRegistry.java", "symbol": "bind"}], "reaches": ["模型 Provider / Harness 等槽位的运行时解析", "插件槽位绑定与管理端槽位设置"], "invariants": ["跨模块只 import 对方 .api. 包（plugento-app 装配豁免），ModularityTest 强制", "新增可选模块按 PlatformModule + AgentExecutionPort / Hook 接入，不在核心主流程写模块 if 分支"], "specRefs": ["spec/architecture/overview.md", "spec/extensions/extensions-and-slots.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}, {"id": "shared.ui-theme", "label": "前端组件库与主题 token（@plugento/ui）", "note": "业务应用只从 @plugento/ui 导入组件；颜色、圆角、阴影、间距/字号刻度、字体与 CSS 变量集中在 theme.tsx 与 base.css。\n重依赖组件走子路径导出 + React.lazy 懒加载（@plugento/ui/markdown、@plugento/ui/avatar），不进入未使用它们的应用产物。\n字体由 packages/ui 依赖的 @fontsource（IBM Plex Sans / IBM Plex Sans SC / IBM Plex Mono）自托管，base.css 顶部 @import（ADR-0059）。\n", "codeSeeds": [{"file": "frontend/packages/ui/src/theme.tsx", "symbol": "plugentoTheme"}, {"file": "frontend/packages/ui/styles/base.css"}, {"file": "frontend/packages/ui/src/index.tsx"}], "reaches": ["apps/web 工作台", "apps/admin 管理端"], "invariants": ["业务应用不直接依赖 antd / Ant Design X / ProComponents，只通过 @plugento/ui（ArchitectureGuardTest 校验）", "业务应用不直接覆盖 antd 样式，主题改动集中在 packages/ui", "字体栈 IBM Plex Sans → IBM Plex Sans SC → 系统中文回退，代码用 --pl-font-mono；圆角刻度 4/6/8/12/24/999（ADR-0059）", "动效头像 AnimatedAgentAvatar（@plugento/ui/avatar，Bloub WebGL 2）懒加载并在无 WebGL 2 / 减少动态偏好时回退静态 AgentIcon（ADR-0056）"], "specRefs": ["spec/frontend/ux.md"], "verifiedAt": "2026-12-28", "rank": "must-inspect"}], "nodes": [{"id": "domain.chat-run", "label": "会话与对话运行（Chat / Run / SSE）", "intentTerms": ["会话", "对话", "run", "SSE", "消息", "rewind", "fork", "compact"], "note": "ChatService 管会话与 Run 生命周期，DefaultHarnessEngine 跑每一步，\nRunEventHub / SessionEventHub 推 SSE；Run 状态落业务 MySQL。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java", "symbol": "startRun"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java", "symbol": "createSession"}, {"file": "backend/plugento-builtin-harness/src/main/java/io/github/xiaou61/plugento/builtin/harness/DefaultHarnessEngine.java", "symbol": "start"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/event/RunEventHub.java", "symbol": "publish"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/event/SessionEventHub.java", "symbol": "publish"}], "reaches": ["工作台消息流、确认卡与 SSE 推送", "会话成员 / 分享 / 锁"], "edges": [{"to": "shared.session-access", "rank": "must-inspect", "why": "会话读写入口先经 SessionAccess.require 判定角色"}, {"to": "shared.pagination", "rank": "should-inspect", "why": "会话列表与搜索返回 PageResult"}, {"to": "domain.tool-execution", "rank": "must-inspect", "why": "HarnessEngine 每步经 ToolGateway 执行工具"}, {"to": "domain.model-gateway", "rank": "must-inspect", "why": "每步 LLM 调用走 ModelGateway"}, {"to": "domain.trace-pipeline", "rank": "must-inspect", "why": "Run / Span / Event 经 TraceRecorder 入队"}], "invariants": ["Run 状态与业务数据落业务 MySQL 同步写，Trace 是独立库/表", "rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态"], "specRefs": ["spec/architecture/overview.md", "spec/architecture/data-model.md", "spec/api/api.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.tool-execution", "label": "工具执行与确认（ToolGateway / ConfirmationGate）", "intentTerms": ["工具", "tool", "确认", "confirmation", "MCP", "policy"], "note": "ToolGatewayImpl 负责工具发现与调用；是否需要确认由 PolicyProvider 判定，\n等待确认经 ConfirmationGate 与 SSE confirmation.required / POST confirm 完成。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java", "symbol": "invoke"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java", "symbol": "disclosedTools"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ConfirmationGate.java", "symbol": "await"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ConfirmationGate.java", "symbol": "decide"}], "reaches": ["工作台工具调用、确认卡与工具披露", "插件工具（MCP stdio 子进程）执行"], "edges": [{"to": "shared.tool-registry", "rank": "must-inspect", "why": "工具解析与发现统一走 ToolRegistry"}, {"to": "domain.trace-pipeline", "rank": "should-inspect", "why": "工具调用写 TOOL span 与确认事件"}], "invariants": ["工具是否需确认由 PolicyProvider 判定；community 信任等级工具必须确认", "等待键为 runId:stepId；取消 Run 时 rejectAllForRun 拒绝该 Run 所有等待中的确认"], "specRefs": ["spec/extensions/extensions-and-slots.md", "spec/operations/audit-and-tracing.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.extensions", "label": "插件安装、回滚与草稿生成", "intentTerms": ["插件", "扩展", "extension", "plugin", "zip", "安装", "回滚", "草稿"], "note": "ExtensionInstallService 管 zip 安装 / 版本归档 / 回滚 / 卸载与网关插件安装；\nPluginDraftService 按模板生成并安装草稿插件。\n", "codeSeeds": [{"file": "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/install/ExtensionInstallService.java", "symbol": "installZip"}, {"file": "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/install/ExtensionInstallService.java", "symbol": "rollback"}, {"file": "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/install/ExtensionInstallService.java", "symbol": "uninstall"}, {"file": "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/install/PluginDraftService.java", "symbol": "preview"}], "reaches": ["管理端插件 / 扩展页", "工作台槽位与插件工具运行时"], "edges": [{"to": "shared.tool-registry", "rank": "must-inspect", "why": "安装 / 回滚 / 卸载要注册、注销或重置工具 provider"}, {"to": "shared.slot-registry", "rank": "must-inspect", "why": "插件可注册槽位提供者并参与槽位切换"}, {"to": "shared.audit", "rank": "must-inspect", "why": "安装 / 回滚 / 卸载写审计并用 AuditChanges 记变更"}, {"to": "shared.secret-box", "rank": "should-inspect", "why": "插件配置里的 secret 字段加密存储与注入"}], "invariants": ["zip ≤ 20MB 且防路径逃逸；manifest 校验失败拒绝安装", "插件配置 PLUGENTO_CONFIG_\u003ckey> 注入，secret 加密；stderr 环形日志保留 500 行"], "specRefs": ["spec/extensions/extensions-and-slots.md", "spec/operations/security-and-config.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.auth-account", "label": "认证与会话登录（AuthFilter / LocalAccount / SSO）", "intentTerms": ["登录", "认证", "auth", "SSO", "会话 cookie", "账号", "password"], "note": "AuthFilter 拦截请求并解析会话；LocalAccountService 管本地账号登录与会话；\nSsoService 管第三方登录回调与身份解析；认证类事件在 AuthController 显式写审计。\n", "codeSeeds": [{"file": "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuthFilter.java", "symbol": "doFilterInternal"}, {"file": "backend/plugento-account/src/main/java/io/github/xiaou61/plugento/account/internal/LocalAccountService.java", "symbol": "login"}, {"file": "backend/plugento-account/src/main/java/io/github/xiaou61/plugento/account/internal/LocalAccountService.java", "symbol": "authenticate"}, {"file": "backend/plugento-account/src/main/java/io/github/xiaou61/plugento/account/internal/SsoService.java", "symbol": "completeLogin"}, {"file": "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuthController.java", "symbol": "recordAuth"}], "reaches": ["工作台登录页与 SSO 回调", "所有 /api 请求的会话 Cookie 鉴权"], "edges": [{"to": "shared.audit", "rank": "must-inspect", "why": "认证类事件在 AuthController 显式写审计，接口白名单放行 @AuditAction 检查"}], "invariants": ["会话走 HttpOnly Cookie；敏感字段不落日志/审计", "登录失败与认证事件写审计，不依赖 @AuditAction"], "specRefs": ["spec/operations/security-and-config.md", "spec/api/api.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.agents-skills", "label": "AgentProfile 与技能组合", "intentTerms": ["Agent", "智能体", "技能", "skill", "模板", "agent profile"], "note": "AgentProfileService 管 AgentProfile / 模板 / 用户配额；\n技能组合与插件、知识库键由 parseSkillKeys / parsePluginKeys / parseKnowledgeBaseKeys 解析；\n动效头像外观由 normalizeAvatar 按白名单校验入库、parseAvatar 读取并在缺失/脏数据时回退默认（ADR-0056）。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java", "symbol": "create"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java", "symbol": "update"}, {"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java", "symbol": "installTemplate"}], "reaches": ["管理端 Agent 管理页", "工作台 Agent 选择与技能组合"], "edges": [{"to": "shared.pagination", "rank": "should-inspect", "why": "Agent 列表与配额列表返回 PageResult"}], "invariants": ["AgentProfile 的技能 / 插件 / 知识库键以 JSON 存储，统一由 parseSkillKeys / parsePluginKeys / parseKnowledgeBaseKeys 解析", "头像外观白名单校验（非法 400）并落 avatar_style_json，读取时缺失/非法字段回退默认外观（ADR-0056）"], "specRefs": ["spec/agents/agents-and-skills.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.model-gateway", "label": "模型调用（ModelGateway / ModelProvider）", "intentTerms": ["模型", "model", "LLM", "provider", "api key", "usage"], "note": "ModelGatewayImpl.stream 解析模型 Profile（或默认配置）后经 SlotRegistry.MODEL_PROVIDER\n取 ModelProvider 流式调用，并记录 usage_records；Profile 的 apiKey 用 SecretBox 解密。\n", "codeSeeds": [{"file": "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ModelGatewayImpl.java", "symbol": "stream"}, {"file": "backend/plugento-builtin-llm/src/main/java/io/github/xiaou61/plugento/builtin/llm/OpenAiCompatibleModelProvider.java", "symbol": "stream"}], "reaches": ["工作台对话的模型调用", "管理端模型 Profile 与用量页"], "edges": [{"to": "shared.slot-registry", "rank": "must-inspect", "why": "ModelProvider 实现经 SlotRegistry 的 MODEL_PROVIDER 槽位取得"}, {"to": "shared.secret-box", "rank": "must-inspect", "why": "模型 Profile 的 apiKey 用 SecretBox 解密后传给 provider"}], "invariants": ["使用量记录按 workspaceId + runId 写入 usage_records", "Provider 解析失败或不存在时明确报错，不静默退回错误模型"], "specRefs": ["spec/architecture/overview.md", "spec/operations/security-and-config.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.trace-pipeline", "label": "运行追踪与实时监控（TraceRecorder / TraceWorker / RealtimeMetricsAggregator）", "intentTerms": ["追踪", "trace", "span", "OTLP", "采样", "run.started", "监控大盘", "实时指标"], "note": "内核只保留 TraceRecorder 端口与 NoopTraceRecorder 兜底；实现位于可选模块 plugento-observability：\nTraceRecorderImpl 先把 Span/Run 计入 RealtimeMetricsAggregator（采样前），再异步入队到 TraceTransport；\nTraceWorker 批量写入 TraceJdbc（trace_runs / trace_spans / trace_events）；\nObservabilityService 提供 trace/steps/overview（实时监控大盘窗口聚合）。\n", "codeSeeds": [{"file": "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceRecorderImpl.java", "symbol": "recordSpan"}, {"file": "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceRecorderImpl.java", "symbol": "recordEvent"}, {"file": "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceWorker.java", "symbol": "run"}, {"file": "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/metrics/RealtimeMetricsAggregator.java", "symbol": "snapshot"}, {"file": "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/application/ObservabilityService.java", "symbol": "overview"}], "reaches": ["管理端运行记录 / Trace 详情", "管理端监控大盘", "OTLP 导出"], "invariants": ["热路径只入队不阻塞；业务状态与 Trace 库分离", "Trace 表保留 7 / 30 / 90 天；采样与 OTLP 变更需更新 spec 与 ADR", "可观测实现与 OTLP 在 plugento-observability 可选模块；内核仅依赖 TraceRecorder 端口（ADR-0058）", "实时指标在采样前按分钟桶累计；features.observability 关闭时停止采集且管理端接口 404"], "specRefs": ["spec/operations/audit-and-tracing.md", "spec/architecture/data-model.md", "spec/adr/ADR-0058-observability-module-and-realtime-dashboard.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.workflow", "label": "多 Agent 工作流编排", "intentTerms": ["工作流", "workflow", "编排", "步骤", "条件分支", "approval"], "note": "WorkflowService 管工作流定义与运行；步骤类型 agent / approval / condition，\n上限 10 步；agent 步骤通过 ChatApi 起子 Run 并轮询结果。\n", "codeSeeds": [{"file": "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java", "symbol": "startRun"}, {"file": "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java", "symbol": "decideStep"}], "reaches": ["工作流定义 / 运行接口", "管理端工作流页"], "edges": [{"to": "domain.chat-run", "rank": "must-inspect", "why": "agent 步骤通过 ChatApi 起子 Run 并轮询结果"}, {"to": "domain.agents-skills", "rank": "should-inspect", "why": "步骤引用的 AgentProfile 经 AgentProfileApi 读取"}, {"to": "shared.pagination", "rank": "should-inspect", "why": "工作流与运行列表返回 PageResult"}], "invariants": ["单工作流步骤上限 MAX_STEPS = 10", "子 Run 有超时与非活跃清理，不以无界轮询挂住"], "specRefs": ["spec/architecture/overview.md", "spec/architecture/data-model.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.knowledge", "label": "知识库与检索", "intentTerms": ["知识库", "knowledge", "文档", "检索", "chunk"], "note": "KnowledgeService 管知识库 / 文档 / 分块与重建索引；模块由运行时开关 features.knowledge 控制（默认关闭）。\n", "codeSeeds": [{"file": "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java", "symbol": "uploadDocument"}, {"file": "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java", "symbol": "listBases"}], "reaches": ["工作台知识库与引用", "管理端知识库页"], "edges": [{"to": "shared.pagination", "rank": "should-inspect", "why": "知识库与文档列表返回 PageResult"}, {"to": "domain.chat-run", "rank": "conditional", "why": "会话启用知识库时由上下文链路检索命中片段"}], "invariants": ["运行时开关 features.knowledge 默认关闭", "按 workspaceId + kbKey 隔离；删除文档同时清理分块与索引"], "specRefs": ["spec/architecture/data-model.md", "spec/architecture/overview.md"], "verifiedAt": "2026-12-28"}, {"id": "domain.frontend-shell", "label": "前端壳与公共请求（@plugento/core）", "intentTerms": ["前端", "页面", "apiRequest", "SSE", "streamSse", "工作台", "管理端"], "note": "apps/web 工作台与 apps/admin 管理端都经 @plugento/core 的 apiRequest / streamSse 发请求；\nUI 组件与主题统一来自 @plugento/ui。\n", "codeSeeds": [{"file": "frontend/packages/core/src/http.ts", "symbol": "apiRequest"}, {"file": "frontend/packages/core/src/sse.ts", "symbol": "streamSse"}], "reaches": ["工作台 apps/web", "管理端 apps/admin"], "edges": [{"to": "shared.ui-theme", "rank": "must-inspect", "why": "业务应用只从 @plugento/ui 导入组件与主题 token"}, {"to": "shared.pagination", "rank": "should-inspect", "why": "管理端列表页统一用 PagedTable"}], "invariants": ["请求走 Cookie 会话，不在前端持久化令牌", "SSE 解析集中在 @plugento/core，不在业务页面各写一份"], "specRefs": ["spec/frontend/ux.md"], "verifiedAt": "2026-12-28"}], "generatedAt": "2026-12-28"};
+(function(){
+  'use strict';
+  const RANK_COLORS = {
+    'must-inspect':'#dc2626','should-inspect':'#2563eb','conditional':'#d97706',
+    'invariant-only':'#7c3aed','evidence-only':'#64748b'
+  };
+  const RANK_GLOSS = {
+    'must-inspect':'必看','should-inspect':'应看','conditional':'条件',
+    'invariant-only':'仅不变量','evidence-only':'仅佐证'
+  };
+  const ranks = (DATA.rules && DATA.rules.relationRanks) || Object.keys(RANK_COLORS);
+  document.getElementById('gen-date').textContent = DATA.generatedAt || '';
+
+  const nodes = [];
+  (DATA.sharedPoints || []).forEach(n => nodes.push(Object.assign({}, n, {kind:'shared'})));
+  (DATA.nodes || []).forEach(n => nodes.push(Object.assign({}, n, {kind:'domain'})));
+  const byId = {};
+  nodes.forEach(n => { byId[n.id] = n; });
+  const edges = [];
+  nodes.forEach(n => (n.edges || []).forEach(e => {
+    edges.push({id: n.id + ' → ' + e.to, from: n.id, to: e.to, rank: e.rank, why: e.why || ''});
+  }));
+
+  // ---- 布局：共享点内环，域节点外环 ----
+  const W = 1400, H = 1060, CX = 700, CY = 530;
+  const inner = nodes.filter(n => n.kind === 'shared');
+  const outer = nodes.filter(n => n.kind === 'domain');
+  inner.forEach((n, i) => {
+    const a = (-90 + i * 360 / Math.max(1, inner.length)) * Math.PI / 180;
+    n.x = CX + Math.cos(a) * 235; n.y = CY + Math.sin(a) * 215;
+  });
+  outer.forEach((n, i) => {
+    const a = (-90 + i * 360 / Math.max(1, outer.length)) * Math.PI / 180;
+    n.x = CX + Math.cos(a) * 495; n.y = CY + Math.sin(a) * 445;
+  });
+
+  function splitLabel(label){
+    const m = String(label || '').match(/^([^（]+)（([^）]+)）(.*)$/);
+    if (m) return [(m[1] + m[3]).trim(), m[2]];
+    return [String(label || ''), ''];
+  }
+  function textW(s, size){
+    let w = 0;
+    for (const ch of s) w += (ch.codePointAt(0) > 255 ? size : size * 0.56);
+    return w;
+  }
+  function fit(s, maxW, size){
+    if (textW(s, size) <= maxW) return s;
+    let out = '';
+    for (const ch of s){ if (textW(out + ch + '…', size) > maxW) break; out += ch; }
+    return out + '…';
+  }
+  nodes.forEach(n => {
+    const parts = splitLabel(n.label);
+    n.l1 = fit(parts[0], 200, 13);
+    n.l2 = parts[1] ? fit(parts[1], 200, 11) : '';
+    const w1 = textW(n.l1, 13), w2 = n.l2 ? textW(n.l2, 11) : 0;
+    n.w = Math.max(116, Math.min(230, Math.max(w1, w2) + 30));
+    n.h = n.l2 ? 48 : 34;
+  });
+
+  const svgNS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent){
+    const e = document.createElementNS(svgNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  const svg = document.getElementById('graph');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const defs = el('defs', {}, svg);
+  ranks.forEach(r => {
+    const m = el('marker', {id:'arrow-'+r, viewBox:'0 0 10 10', refX:'9', refY:'5', markerWidth:'6', markerHeight:'6', orient:'auto-start-reverse'}, defs);
+    el('path', {d:'M0 0L10 5L0 10z', fill: RANK_COLORS[r] || '#64748b'}, m);
+  });
+  const edgeLayer = el('g', {}, svg);
+  const nodeLayer = el('g', {}, svg);
+
+  function clip(n, tx, ty){
+    const dx = tx - n.x, dy = ty - n.y;
+    const sx = dx === 0 ? Infinity : (n.w / 2) / Math.abs(dx);
+    const sy = dy === 0 ? Infinity : (n.h / 2) / Math.abs(dy);
+    const t = Math.min(sx, sy);
+    return {x: n.x + dx * t, y: n.y + dy * t};
+  }
+
+  const edgeEls = {};
+  edges.forEach(e => {
+    const s = byId[e.from], t = byId[e.to];
+    if (!s || !t) return;
+    const dx = t.x - s.x, dy = t.y - s.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const off = s.kind === t.kind ? 48 : 22;
+    const mx = (s.x + t.x) / 2 - dy / len * off;
+    const my = (s.y + t.y) / 2 + dx / len * off;
+    const p0 = clip(s, mx, my), p1 = clip(t, mx, my);
+    const d = `M${p0.x.toFixed(1)} ${p0.y.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    const g = el('g', {class:'edge rank-' + e.rank, 'data-edge':e.id, tabindex:'0', role:'button',
+      'aria-label':`${e.from} 到 ${e.to}（${e.rank}）`}, edgeLayer);
+    el('path', {class:'edge-line', d:d, 'marker-end':`url(#arrow-${e.rank})`}, g);
+    el('path', {class:'edge-hit', d:d}, g);
+    const title = el('title', {}, g);
+    title.textContent = `${e.from} → ${e.to}\n${e.rank}：${e.why}`;
+    g.addEventListener('click', ev => { ev.stopPropagation(); select('edge', e.id); });
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); select('edge', e.id); } });
+    edgeEls[e.id] = g;
+  });
+
+  const nodeEls = {};
+  nodes.forEach(n => {
+    const g = el('g', {class:'node ' + n.kind, 'data-node':n.id, tabindex:'0', role:'button', 'aria-label':n.label}, nodeLayer);
+    el('rect', {x:n.x - n.w / 2, y:n.y - n.h / 2, width:n.w, height:n.h, rx:10}, g);
+    if (n.l2){
+      const t1 = el('text', {x:n.x, y:n.y - 3, 'text-anchor':'middle'}, g); t1.textContent = n.l1;
+      const t2 = el('text', {x:n.x, y:n.y + 12, 'text-anchor':'middle', class:'sub'}, g); t2.textContent = n.l2;
+    } else {
+      const t1 = el('text', {x:n.x, y:n.y + 4.5, 'text-anchor':'middle'}, g); t1.textContent = n.l1;
+    }
+    const title = el('title', {}, g);
+    title.textContent = n.label;
+    g.addEventListener('click', ev => { ev.stopPropagation(); select('node', n.id); });
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); select('node', n.id); } });
+    nodeEls[n.id] = g;
+  });
+
+  // ---- 状态与交互 ----
+  const state = {type:null, id:null, query:'', hidden:new Set()};
+  const panel = document.getElementById('panel');
+  const searchInput = document.getElementById('search');
+
+  function matchNode(n, q){
+    if (!n) return false;
+    const hay = [n.id, n.label, n.note || '']
+      .concat(n.intentTerms || [], n.invariants || [], n.reaches || [], n.specRefs || [])
+      .concat((n.codeSeeds || []).map(s => s.file + ' ' + (s.symbol || '')))
+      .join(' ').toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function applyState(){
+    const active = state.id ? new Set() : null;
+    if (active){
+      if (state.type === 'node'){
+        active.add(state.id);
+        edges.forEach(e => { if (e.from === state.id || e.to === state.id){ active.add(e.from); active.add(e.to); } });
+      } else {
+        const e = edges.find(x => x.id === state.id);
+        if (e){ active.add(e.from); active.add(e.to); }
+      }
+    }
+    const q = state.query.trim().toLowerCase();
+    nodes.forEach(n => {
+      const g = nodeEls[n.id];
+      const show = !q || matchNode(n, q);
+      const related = !active || active.has(n.id);
+      g.classList.toggle('dim', !related || !show);
+      g.classList.toggle('sel', state.type === 'node' && state.id === n.id);
+    });
+    edges.forEach(e => {
+      const g = edgeEls[e.id];
+      const hidden = state.hidden.has(e.rank);
+      let related = true;
+      if (state.type === 'node') related = e.from === state.id || e.to === state.id;
+      else if (state.type === 'edge') related = e.id === state.id;
+      const qOk = !q || matchNode(byId[e.from], q) || matchNode(byId[e.to], q);
+      g.classList.toggle('hidden', hidden);
+      g.classList.toggle('dim', !related || !qOk);
+      g.classList.toggle('sel', state.type === 'edge' && state.id === e.id);
+    });
+    renderPanel();
+  }
+
+  function select(type, id){ state.type = type; state.id = id; applyState(); }
+  function clearSelection(){ state.type = null; state.id = null; applyState(); }
+
+  function h(tag, cls, text){
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function chip(rank, small){
+    const s = h('span', 'chip small' + (small ? '' : ''), rank + (RANK_GLOSS[rank] ? ' · ' + RANK_GLOSS[rank] : ''));
+    s.style.setProperty('--c', RANK_COLORS[rank] || '#64748b');
+    return s;
+  }
+  function backButton(){
+    const b = h('button', 'back-btn', '← 返回总览');
+    b.type = 'button';
+    b.addEventListener('click', clearSelection);
+    return b;
+  }
+  function listItem(n){
+    const li = h('li');
+    const b = h('button', 'link-btn');
+    b.type = 'button';
+    b.appendChild(h('span', 'dot ' + n.kind));
+    b.appendChild(h('span', '', n.label));
+    b.addEventListener('click', () => select('node', n.id));
+    li.appendChild(b);
+    return li;
+  }
+  function edgeRow(e){
+    const row = h('button', 'edge-row');
+    row.type = 'button';
+    row.appendChild(chip(e.rank, true));
+    const from = byId[e.from], to = byId[e.to];
+    row.appendChild(h('span', 'edge-text', (from ? from.label : e.from) + ' → ' + (to ? to.label : e.to)));
+    if (e.why) row.appendChild(h('span', 'why', e.why));
+    row.addEventListener('click', () => select('edge', e.id));
+    return row;
+  }
+
+  function renderOverview(){
+    panel.innerHTML = '';
+    panel.appendChild(h('h2', '', '语义图总览'));
+    panel.appendChild(h('p', 'lead', '手工维护的改动影响索引，不是真源——真源是代码与 spec/。改动触及某节点的 codeSeeds 或影响半径时，在同一提交里复核该节点断言并更新 verifiedAt；发版前全量核对一遍。'));
+    const stats = h('div', 'stats');
+    [['共享点', inner.length], ['域节点', outer.length], ['边', edges.length]].forEach(pair => {
+      const s = h('div', 'stat');
+      s.appendChild(h('b', '', String(pair[1])));
+      s.appendChild(h('span', '', pair[0]));
+      stats.appendChild(s);
+    });
+    panel.appendChild(stats);
+    panel.appendChild(h('p', 'hint', '点击图中节点或边查看详情；顶部搜索可定位节点，点击等级可开关对应的边。'));
+    panel.appendChild(h('h3', '', '共享点'));
+    const ul1 = h('ul', 'node-list');
+    inner.forEach(n => ul1.appendChild(listItem(n)));
+    panel.appendChild(ul1);
+    panel.appendChild(h('h3', '', '域节点'));
+    const ul2 = h('ul', 'node-list');
+    outer.forEach(n => ul2.appendChild(listItem(n)));
+    panel.appendChild(ul2);
+  }
+
+  function renderNode(n){
+    panel.innerHTML = '';
+    panel.appendChild(backButton());
+    panel.appendChild(h('div', 'kicker', (n.kind === 'shared' ? '共享点' : '域节点') + ' · ' + n.id));
+    panel.appendChild(h('h2', '', n.label));
+    if (n.rank){
+      const r = h('div');
+      r.appendChild(chip(n.rank));
+      panel.appendChild(r);
+    }
+    if (n.note) panel.appendChild(h('p', 'lead', String(n.note).trim()));
+    if (n.invariants && n.invariants.length){
+      panel.appendChild(h('h3', '', '不变量（不能改坏）'));
+      const ul = h('ul', 'bullets');
+      n.invariants.forEach(x => ul.appendChild(h('li', '', x)));
+      panel.appendChild(ul);
+    }
+    if (n.codeSeeds && n.codeSeeds.length){
+      panel.appendChild(h('h3', '', '代码种子 codeSeeds'));
+      const ul = h('ul', 'seeds');
+      n.codeSeeds.forEach(s => {
+        const li = h('li');
+        if (s.symbol) li.appendChild(h('code', '', s.symbol));
+        li.appendChild(h('span', 'path', s.file));
+        ul.appendChild(li);
+      });
+      panel.appendChild(ul);
+    }
+    if (n.reaches && n.reaches.length){
+      panel.appendChild(h('h3', '', '影响范围 reaches'));
+      const ul = h('ul', 'reaches');
+      n.reaches.forEach(x => ul.appendChild(h('li', '', x)));
+      panel.appendChild(ul);
+    }
+    const out = edges.filter(e => e.from === n.id);
+    const inc = edges.filter(e => e.to === n.id);
+    if (out.length || inc.length){
+      panel.appendChild(h('h3', '', '关联边 edges'));
+      out.forEach(e => panel.appendChild(edgeRow(e)));
+      inc.forEach(e => panel.appendChild(edgeRow(e)));
+    }
+    if (n.specRefs && n.specRefs.length){
+      panel.appendChild(h('h3', '', '规格引用 specRefs'));
+      const ul = h('ul', 'refs');
+      n.specRefs.forEach(x => ul.appendChild(h('li', '', x)));
+      panel.appendChild(ul);
+    }
+    panel.appendChild(h('div', 'meta', '复核日期 verifiedAt：' + (n.verifiedAt || '—')));
+  }
+
+  function renderEdge(e){
+    panel.innerHTML = '';
+    panel.appendChild(backButton());
+    panel.appendChild(h('div', 'kicker', '边 · ' + e.rank));
+    const ends = h('div', 'edge-ends');
+    const from = byId[e.from], to = byId[e.to];
+    const b1 = h('button', 'link-btn', from ? from.label : e.from); b1.type = 'button';
+    b1.addEventListener('click', () => select('node', e.from));
+    const b2 = h('button', 'link-btn', to ? to.label : e.to); b2.type = 'button';
+    b2.addEventListener('click', () => select('node', e.to));
+    ends.appendChild(b1);
+    ends.appendChild(h('span', 'arrow', '→'));
+    ends.appendChild(b2);
+    panel.appendChild(ends);
+    panel.appendChild(chip(e.rank));
+    panel.appendChild(h('h3', '', '为什么看这条边'));
+    panel.appendChild(h('p', 'lead', e.why || '—'));
+    panel.appendChild(h('div', 'meta', e.from + ' → ' + e.to));
+  }
+
+  function renderPanel(){
+    if (state.type === 'node' && byId[state.id]) return renderNode(byId[state.id]);
+    if (state.type === 'edge'){
+      const e = edges.find(x => x.id === state.id);
+      if (e) return renderEdge(e);
+    }
+    renderOverview();
+  }
+
+  const legend = document.getElementById('legend');
+  ranks.forEach(r => {
+    const count = edges.filter(e => e.rank === r).length;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.style.setProperty('--c', RANK_COLORS[r] || '#64748b');
+    b.title = '点击显示 / 隐藏该等级的边';
+    b.appendChild(h('i'));
+    b.appendChild(document.createTextNode(r + ' '));
+    b.appendChild(h('span', 'gloss', RANK_GLOSS[r] || ''));
+    b.appendChild(h('span', 'count', ' ' + count));
+    b.addEventListener('click', () => {
+      if (state.hidden.has(r)) state.hidden.delete(r); else state.hidden.add(r);
+      b.classList.toggle('off', state.hidden.has(r));
+      applyState();
+    });
+    legend.appendChild(b);
+  });
+
+  searchInput.addEventListener('input', () => { state.query = searchInput.value; applyState(); });
+  svg.addEventListener('click', clearSelection);
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') clearSelection(); });
+
+  applyState();
+})();
+</script>
+</body>
+</html>

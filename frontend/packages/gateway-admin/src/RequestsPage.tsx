@@ -156,7 +156,7 @@ export default function RequestsPage() {
   return (
     <div className="gw-panel">
       {loadError && (
-        <Typography.Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
+        <Typography.Text type="danger" style={{ display: 'block', marginBottom: 'var(--pl-space-12)' }}>
           {loadError}
         </Typography.Text>
       )}
@@ -165,7 +165,7 @@ export default function RequestsPage() {
           <Typography.Title level={5} style={{ margin: 0 }}>
             请求日志
           </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             记录每次转发的路由决策、耗时与 Token 用量
           </Typography.Text>
         </div>
@@ -206,8 +206,8 @@ export default function RequestsPage() {
         scroll={{ x: 1080 }}
         onRow={(record) => ({ onDoubleClick: () => void openDetail(record.id) })}
       />
-      <Flex align="center" justify="space-between" style={{ marginTop: 14 }}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+      <Flex align="center" justify="space-between" style={{ marginTop: 'var(--pl-space-12)' }}>
+        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
           共 {total} 条
         </Typography.Text>
         <Pagination

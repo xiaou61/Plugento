@@ -194,6 +194,15 @@ class ChatFlowIntegrationTest {
                 .contains("run.started").contains("run.finished");
         assertThat(traceJson.path("auditLogs").toString()).contains("run.start");
 
+        // 9.3 实时监控大盘：窗口聚合返回运行统计、趋势序列与追踪管线状态
+        HttpResponse<String> overviewResp = get("/api/v1/admin/observability/overview?window=15", access);
+        assertThat(overviewResp.statusCode()).isEqualTo(200);
+        JsonNode overview = JSON.readTree(overviewResp.body());
+        assertThat(overview.path("windowMinutes").asInt()).isEqualTo(15);
+        assertThat(overview.path("summary").path("totalRuns").asLong()).isGreaterThanOrEqualTo(1);
+        assertThat(overview.path("series").size()).isEqualTo(15);
+        assertThat(overview.path("pipeline").path("storeAvailable").asBoolean()).isTrue();
+
         // 10. 会话退出即时吊销 + CSRF 同源校验 + 旧 refresh 接口已移除
         HttpResponse<String> secondLogin = postJson("/api/v1/auth/login",
                 Map.of("username", "admin", "password", "plugento-dev"), null);

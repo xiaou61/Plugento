@@ -90,7 +90,7 @@ export default function SkillsPage() {
   }
 
   return (
-    <Flex vertical gap={24}>
+    <Flex vertical gap="var(--pl-space-24)">
       <section>
         <SectionHead
           title={

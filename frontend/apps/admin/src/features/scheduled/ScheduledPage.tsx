@@ -18,7 +18,7 @@ import {
 import { fetchPaged } from '../../shared/api';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
-import { ListPanel } from '../../shared/ui';
+import { BulkActionBar, ListPanel } from '../../shared/ui';
 import { scheduledTasksApi } from './api';
 import type { ScheduledTaskForm, ScheduledTaskView } from './types';
 
@@ -26,7 +26,19 @@ export default function ScheduledPage() {
   const { message } = AntApp.useApp();
   const refreshToken = useAdminRefreshToken();
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const reload = () => setReloadKey((key) => key + 1);
+
+  async function runBulk(action: (id: number) => Promise<unknown>, verb: string) {
+    const results = await Promise.allSettled(selectedIds.map((id) => action(id)));
+    const ok = results.filter((result) => result.status === 'fulfilled').length;
+    const failed = results.length - ok;
+    if (failed === 0) message.success(`已${verb} ${ok} 项`);
+    else if (ok > 0) message.warning(`已${verb} ${ok} 项，${failed} 项失败`);
+    else message.error(`${verb}失败`);
+    setSelectedIds([]);
+    reload();
+  }
 
   async function toggleTask(task: ScheduledTaskView, enabled: boolean) {
     try {
@@ -160,11 +172,31 @@ export default function ScheduledPage() {
         </ModalForm>
       }
     >
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+        <Button size="small" onClick={() => void runBulk((id) => scheduledTasksApi.setEnabled(id, true), '启用')}>
+          批量启用
+        </Button>
+        <Button size="small" onClick={() => void runBulk((id) => scheduledTasksApi.setEnabled(id, false), '停用')}>
+          批量停用
+        </Button>
+        <Popconfirm
+          title={`确认删除选中的 ${selectedIds.length} 个定时任务？`}
+          onConfirm={() => void runBulk((id) => scheduledTasksApi.remove(id), '删除')}
+        >
+          <Button size="small" danger>
+            批量删除
+          </Button>
+        </Popconfirm>
+      </BulkActionBar>
       <PagedTable<ScheduledTaskView>
         rowKey="id"
         columns={scheduledColumns}
         search={false}
         options={false}
+        rowSelection={{
+          selectedRowKeys: selectedIds,
+          onChange: (keys) => setSelectedIds(keys.map(Number)),
+        }}
         params={{ refreshToken, reload: reloadKey }}
         request={(params) =>
           fetchPaged<ScheduledTaskView>('/api/v1/admin/scheduled-tasks', params, [], (msg) => message.error(msg))

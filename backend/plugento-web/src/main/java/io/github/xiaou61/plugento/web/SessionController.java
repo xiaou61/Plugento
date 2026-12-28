@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.web;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
+import io.github.xiaou61.plugento.kernel.api.chat.BranchMergeResult;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
 import io.github.xiaou61.plugento.kernel.api.chat.CreateShareLinkResult;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
@@ -58,7 +59,11 @@ public class SessionController {
 
     public record RewindRequest(Long eventId) {}
 
-    public record ForkRequest(Long throughEventId) {}
+    public record ForkRequest(Long throughEventId, String title, java.math.BigDecimal tokenLimitM) {}
+
+    public record MergeBranchRequest(List<Long> cherryPickEventIds, String artifactConflictPolicy) {}
+
+    public record BranchQuotaRequest(java.math.BigDecimal tokenLimitM) {}
 
     public record AddMemberRequest(Long userId, String role) {}
 
@@ -138,13 +143,34 @@ public class SessionController {
         return chatApi.rewindSession(user.workspaceId(), user.userId(), sessionId, request.eventId());
     }
 
-    @AuditAction(action = "session.fork", description = "分叉会话", targetType = "session")
+    @AuditAction(action = "session.fork", description = "创建分支会话", targetType = "session")
     @PostMapping("/{sessionId}/fork")
     public SessionView fork(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long sessionId,
             @RequestBody(required = false) ForkRequest request) {
-        return chatApi.forkSession(user.workspaceId(), user.userId(), sessionId,
-                request == null ? null : request.throughEventId());
+        return chatApi.createBranch(user.workspaceId(), user.userId(), sessionId,
+                request == null ? null : request.throughEventId(),
+                request == null ? null : request.title(),
+                request == null ? null : request.tokenLimitM());
+    }
+
+    @AuditAction(action = "session.branch.merge", description = "采纳分支到主线", targetType = "session")
+    @PostMapping("/{sessionId}/merge")
+    public BranchMergeResult merge(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) MergeBranchRequest request) {
+        return chatApi.mergeBranch(user.workspaceId(), user.userId(), sessionId,
+                request == null ? null : request.cherryPickEventIds(),
+                request == null ? null : request.artifactConflictPolicy());
+    }
+
+    @AuditAction(action = "session.branch.update", description = "修改分支配额", targetType = "session")
+    @PatchMapping("/{sessionId}/branch")
+    public SessionView updateBranch(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long sessionId,
+            @RequestBody(required = false) BranchQuotaRequest request) {
+        return chatApi.updateBranchQuota(user.workspaceId(), user.userId(), sessionId,
+                request == null ? null : request.tokenLimitM());
     }
 
     @AuditAction(action = "session.delete", description = "删除会话", targetType = "session")

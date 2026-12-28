@@ -56,6 +56,8 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
     private static final List<String> KINDS = List.of("oidc", "wecom");
     private static final Duration STATE_TTL = Duration.ofMinutes(10);
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(8);
+    private static final long METADATA_CACHE_TTL_MS = 10 * 60_000L;
+    private static final int METADATA_CACHE_MAX = 64;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -70,6 +72,10 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
     private final LocalAccountService accountService;
     private final SecretCipher secretCipher;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    // OIDC 发现文档（issuer/.well-known/openid-configuration）短期缓存，避免每次登录都发一次外网请求
+    private final Map<String, CachedMetadata> metadataCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record CachedMetadata(JsonNode node, long expiresAt) {}
 
     public SsoService(SsoProviderMapper providerMapper, ExternalIdentityMapper identityMapper,
             SsoLoginStateMapper stateMapper, UserMapper userMapper, MembershipMapper membershipMapper,
@@ -104,7 +110,11 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         stateRow.codeVerifier = verifier;
         stateRow.expiresAt = Instant.now().plus(STATE_TTL);
         stateRow.createdAt = Instant.now();
-        stateMapper.deleteExpired(Instant.now());
+        try {
+            stateMapper.deleteExpired(Instant.now());
+        } catch (RuntimeException ignored) {
+            // 过期登录态清理是尽力而为：并发登录时 DELETE 与 INSERT 偶发死锁，不能让本次登录失败
+        }
         stateMapper.insert(stateRow);
 
         Map<String, String> params = new LinkedHashMap<>();
@@ -202,6 +212,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         row.createdAt = now;
         row.updatedAt = now;
         providerMapper.insert(row);
+        metadataCache.clear();
         Map<String, Object> after = snapshot(row);
         after.put("id", row.id);
         AuditChanges.record(null, after);
@@ -232,6 +243,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         }
         row.updatedAt = Instant.now();
         providerMapper.update(row);
+        metadataCache.clear();
         AuditChanges.record(before, snapshot(row));
         return toView(row);
     }
@@ -242,6 +254,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         SsoProviderRow row = providerMapper.find(id, workspaceId)
                 .orElseThrow(() -> new NotFoundException("身份提供方不存在：" + id));
         providerMapper.delete(id, workspaceId);
+        metadataCache.clear();
         AuditChanges.record(snapshot(row), null);
     }
 
@@ -464,7 +477,17 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         String issuer = cfgStr(config, "issuer");
         String url = issuer.endsWith("/.well-known/openid-configuration")
                 ? issuer : issuer.replaceAll("/+$", "") + "/.well-known/openid-configuration";
-        return getJson(URI.create(url), Map.of("Accept", "application/json"));
+        long now = System.currentTimeMillis();
+        CachedMetadata cached = metadataCache.get(url);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.node();
+        }
+        JsonNode node = getJson(URI.create(url), Map.of("Accept", "application/json"));
+        if (metadataCache.size() >= METADATA_CACHE_MAX) {
+            metadataCache.clear();
+        }
+        metadataCache.put(url, new CachedMetadata(node, now + METADATA_CACHE_TTL_MS));
+        return node;
     }
 
     private SessionLogin loginOrProvision(SsoProviderRow provider, Map<String, Object> config, Claims claims,

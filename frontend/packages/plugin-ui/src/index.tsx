@@ -168,7 +168,7 @@ export const PluginFrame = forwardRef<PluginFrameHandle, PluginFrameProps>(funct
 
   if (!src && !html) {
     return (
-      <div className={className} style={{ padding: 16, color: '#64748b', fontSize: 13, ...style }}>
+      <div className={className} style={{ padding: 'var(--pl-space-16)', color: 'var(--pl-ink-muted)', fontSize: 'var(--pl-font-md)', ...style }}>
         未提供插件页面地址或 HTML。
       </div>
     );
@@ -184,7 +184,7 @@ export const PluginFrame = forwardRef<PluginFrameHandle, PluginFrameProps>(funct
       srcDoc={html}
       sandbox={sandbox}
       onLoad={sendInit}
-      style={{ width: '100%', height, border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', ...style }}
+      style={{ width: '100%', height, border: '1px solid var(--pl-border)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface)', ...style }}
     />
   );
 });

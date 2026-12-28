@@ -185,7 +185,7 @@ export function ProvidersPage() {
           <Typography.Title level={5} style={{ margin: 0 }}>
             Provider 与 Key
           </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             配置上游模型服务地址与多 Key 池；上游 Key 加密存储，只展示脱敏前缀
           </Typography.Text>
         </div>
@@ -205,15 +205,15 @@ export function ProvidersPage() {
         <div className="gw-panel" key={provider.id}>
           <div className="gw-provider-head">
             <div style={{ minWidth: 0 }}>
-              <Flex align="center" gap={8} wrap="wrap">
-                <Typography.Text strong style={{ fontSize: 15 }}>
+              <Flex align="center" gap="var(--pl-space-8)" wrap="wrap">
+                <Typography.Text strong style={{ fontSize: 'var(--pl-font-lg)' }}>
                   {provider.name}
                 </Typography.Text>
                 <Tag color="blue">{provider.kind || 'openai'}</Tag>
                 {provider.enabled ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>}
                 <Tag>超时 {provider.timeoutSeconds}s</Tag>
               </Flex>
-              <Typography.Text code style={{ fontSize: 12, marginTop: 6, display: 'inline-block' }}>
+              <Typography.Text code style={{ fontSize: 'var(--pl-font-sm)', marginTop: 'var(--pl-space-8)', display: 'inline-block' }}>
                 {provider.baseUrl}
               </Typography.Text>
             </div>
@@ -441,7 +441,7 @@ export function ModelsPage() {
         record.routes.length === 0 ? (
           <Typography.Text type="secondary">未配置路由</Typography.Text>
         ) : (
-          <Flex gap={6} wrap="wrap">
+          <Flex gap="var(--pl-space-8)" wrap="wrap">
             {record.routes.map((route) => (
               <Tag key={route.id} color={route.enabled ? 'geekblue' : 'default'}>
                 P{route.priority} · {route.providerName || `#${route.providerId}`} → {route.upstreamModel}
@@ -482,7 +482,7 @@ export function ModelsPage() {
           <Typography.Title level={5} style={{ margin: 0 }}>
             模型路由
           </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             对外暴露模型别名，按优先级从高到低（数字越小越先）路由到 Provider 的上游模型
           </Typography.Text>
         </div>
@@ -511,7 +511,7 @@ export function ModelsPage() {
         width={780}
       >
         <Form form={form} layout="vertical">
-          <Flex gap={12}>
+          <Flex gap="var(--pl-space-12)">
             <Form.Item
               name="alias"
               label="模型别名（客户端请求的 model）"
@@ -532,10 +532,10 @@ export function ModelsPage() {
               <Switch />
             </Form.Item>
           </Flex>
-          <Typography.Text strong style={{ fontSize: 13 }}>
+          <Typography.Text strong style={{ fontSize: 'var(--pl-font-md)' }}>
             路由列表
           </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)', marginLeft: 'var(--pl-space-8)' }}>
             失败（429/5xx/超时/鉴权失败等）时自动尝试下一条或下一个 Key
           </Typography.Text>
           <Form.List name="routes">
@@ -582,7 +582,7 @@ export function ModelsPage() {
                   + 添加路由
                 </Button>
                 {providers.length === 0 && (
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                     请先在「Provider 与 Key」里新增 Provider。
                   </Typography.Text>
                 )}
@@ -682,7 +682,7 @@ export function ClientKeysPage() {
         record.allowedModels.length === 0 ? (
           <Tag color="green">全部模型</Tag>
         ) : (
-          <Flex gap={4} wrap="wrap">
+          <Flex gap="var(--pl-space-4)" wrap="wrap">
             {record.allowedModels.map((m) => (
               <Tag key={m}>{m}</Tag>
             ))}
@@ -725,7 +725,7 @@ export function ClientKeysPage() {
           <Typography.Title level={5} style={{ margin: 0 }}>
             客户端 Key
           </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             签发给 Plugento / 外部运行底座 / 其他客户端的虚拟 Key（sk-plg-...）；可限制可用模型
           </Typography.Text>
         </div>
@@ -737,12 +737,12 @@ export function ClientKeysPage() {
       {newKey && (
         <div className="gw-new-key-box">
           <Typography.Text strong>客户端 Key 已创建（只显示这一次，请立即复制保存）：</Typography.Text>
-          <div style={{ marginTop: 8 }}>
-            <Typography.Text code copyable={{ text: newKey }} style={{ fontSize: 14 }}>
+          <div style={{ marginTop: 'var(--pl-space-8)' }}>
+            <Typography.Text code copyable={{ text: newKey }} style={{ fontSize: 'var(--pl-font-base)' }}>
               {newKey}
             </Typography.Text>
           </div>
-          <Button size="small" style={{ marginTop: 8 }} onClick={() => setNewKey('')}>
+          <Button size="small" style={{ marginTop: 'var(--pl-space-8)' }} onClick={() => setNewKey('')}>
             我已保存
           </Button>
         </div>

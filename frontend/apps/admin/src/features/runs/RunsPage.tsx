@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useCapabilities } from '@plugento/app-kit';
 import {
   App as AntApp,
   Button,
@@ -53,6 +54,8 @@ function computeWaterfall(run: RunAdminView, steps: RunStepView[]) {
 
 export default function RunsPage() {
   const { message } = AntApp.useApp();
+  const { capabilities } = useCapabilities();
+  const canTrace = capabilities.has('observability');
   const refreshToken = useAdminRefreshToken();
   const [searchParams] = useSearchParams();
   const [runDetailOpen, setRunDetailOpen] = useState(false);
@@ -99,10 +102,10 @@ export default function RunsPage() {
 
   const rawRunId = searchParams.get('runId');
   useEffect(() => {
-    if (!rawRunId) return;
+    if (!canTrace || !rawRunId) return;
     const runId = Number(rawRunId);
     if (Number.isFinite(runId) && runId > 0) void loadRunTrace(runId);
-  }, [rawRunId, loadRunTrace]);
+  }, [canTrace, rawRunId, loadRunTrace]);
 
   const runColumns: ProColumns<RunAdminView>[] = [
     { title: 'Run', dataIndex: 'id', width: 80 },
@@ -163,11 +166,14 @@ export default function RunsPage() {
       title: '操作',
       valueType: 'option',
       width: 80,
-      render: (_, record) => (
-        <Button size="small" type="link" onClick={() => void loadRunTrace(record.id)}>
-          详情
-        </Button>
-      ),
+      render: (_, record) =>
+        canTrace ? (
+          <Button size="small" type="link" onClick={() => void loadRunTrace(record.id)}>
+            详情
+          </Button>
+        ) : (
+          '—'
+        ),
     },
   ];
 
@@ -175,7 +181,7 @@ export default function RunsPage() {
 
   return (
     <>
-      <Flex vertical gap={16}>
+      <Flex vertical gap="var(--pl-space-16)">
         <div className="plugento-feedback-stats">
           <div className="plugento-feedback-stat">
             <span className="plugento-feedback-stat-icon is-up">
@@ -232,11 +238,11 @@ export default function RunsPage() {
         onClose={() => setRunDetailOpen(false)}
       >
         {runDetailLoading ? (
-          <Flex justify="center" style={{ padding: 32 }}>
+          <Flex justify="center" style={{ padding: 'var(--pl-space-32)' }}>
             <Spin />
           </Flex>
         ) : runTrace ? (
-          <Flex vertical gap={16}>
+          <Flex vertical gap="var(--pl-space-16)">
             <Descriptions column={2} size="small" bordered>
               <Descriptions.Item label="状态">
                 <Tag
@@ -262,7 +268,7 @@ export default function RunsPage() {
               <Descriptions.Item label="开始时间">{formatTime(runTrace.run.startedAt)}</Descriptions.Item>
               <Descriptions.Item label="结束时间">{formatTime(runTrace.run.finishedAt)}</Descriptions.Item>
               <Descriptions.Item label="Trace ID" span={2}>
-                <Typography.Text code style={{ fontSize: 12 }}>
+                <Typography.Text code style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {runTrace.traceId}
                 </Typography.Text>
               </Descriptions.Item>
@@ -281,7 +287,7 @@ export default function RunsPage() {
                     runTrace.steps.length === 0 ? (
                       <Empty description="暂无步骤明细（可能被采样或为历史数据）" />
                     ) : (
-                      <Flex vertical gap={16}>
+                      <Flex vertical gap="var(--pl-space-16)">
                         <div className="plugento-waterfall">
                           {runTrace.steps.map((step) => {
                             const startMs = step.startedAt ? new Date(step.startedAt).getTime() : NaN;
@@ -294,7 +300,7 @@ export default function RunsPage() {
                             const rawWidth = waterfall ? (durationMs / waterfall.total) * 100 : 2;
                             const widthPct = Math.max(2, Math.min(rawWidth, 100 - leftPct));
                             const color =
-                              step.status === 'SUCCESS' ? '#2563eb' : step.status === 'FAILED' ? '#dc2626' : '#d97706';
+                              step.status === 'SUCCESS' ? 'var(--pl-primary)' : step.status === 'FAILED' ? 'var(--pl-error)' : 'var(--pl-warning)';
                             return (
                               <div key={step.id} className="plugento-waterfall-row">
                                 <div className="plugento-waterfall-label">
@@ -316,7 +322,7 @@ export default function RunsPage() {
                           items={runTrace.steps.map((step) => ({
                             color: step.status === 'SUCCESS' ? 'green' : step.status === 'FAILED' ? 'red' : 'blue',
                             children: (
-                              <Flex vertical gap={4}>
+                              <Flex vertical gap="var(--pl-space-4)">
                                 <Space wrap>
                                   <Typography.Text strong>
                                     #{step.seq} {step.type}
@@ -329,7 +335,7 @@ export default function RunsPage() {
                                   >
                                     {step.status}
                                   </Tag>
-                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                  <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                                     {formatTime(step.startedAt)} → {formatTime(step.finishedAt)}
                                   </Typography.Text>
                                 </Space>
@@ -364,12 +370,12 @@ export default function RunsPage() {
                         items={runTrace.events.map((event) => ({
                           color: event.status === 'FAILED' ? 'red' : event.status === 'COMPLETED' ? 'green' : 'blue',
                           children: (
-                            <Flex vertical gap={4}>
+                            <Flex vertical gap="var(--pl-space-4)">
                               <Space wrap>
                                 <Tag color="blue">{event.type}</Tag>
                                 {event.status && <Tag>{event.status}</Tag>}
                                 {event.name && <Typography.Text strong>{event.name}</Typography.Text>}
-                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                                   {formatTime(event.createdAt)}
                                 </Typography.Text>
                               </Space>
@@ -414,13 +420,13 @@ export default function RunsPage() {
                                 <Space wrap>
                                   <Tag color={log.success ? 'green' : 'red'}>{log.success ? '成功' : '失败'}</Tag>
                                   <Typography.Text>{log.description}</Typography.Text>
-                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                  <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                                     {formatTime(log.createdAt)}
                                   </Typography.Text>
                                 </Space>
                               }
                               description={
-                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                                   {log.action} · {log.httpMethod} {log.path} ·{' '}
                                   {log.actorDisplayName || log.actorUsername || '—'}
                                 </Typography.Text>

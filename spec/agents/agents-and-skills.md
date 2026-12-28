@@ -21,6 +21,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `id` / `workspaceId` | 工作区隔离 |
 | `name` | 必填，同工作区唯一（模板安装重名报错） |
 | `icon` | emoji（默认 `🤖`）或上传后的 `/api/v1/agent-icons/...` URL（最多 255 字符） |
+| `avatar` | 动效头像外观（`avatar_style_json`）：`shape / color / material / expression`，取值见 §2.3；缺省回退默认（circle / blue / flat / natural） |
 | `description` | 简介 |
 | `category` | 默认 `通用`；管理端候选：通用/办公/财务/研发/数据分析/客服 |
 | `systemPrompt` | 注入系统提示词 |
@@ -49,6 +50,13 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 - 存储：`data/files/agent-icons/<uuid>.<ext>`；返回 URL `/api/v1/agent-icons/<fileName>`。
 - 读取：`GET /api/v1/agent-icons/{fileName}` 公开（`AuthFilter` 放行 GET），`Cache-Control` 长缓存与 `X-Content-Type-Options: nosniff`，文件名白名单校验防路径穿越。
 - 审计：`agent.icon.upload`。工作台与管理端统一以 `AgentIcon` 展示（图片或 emoji 回退）。
+
+### 2.3 动效头像外观
+
+- 工作台顶栏的 Agent 头像使用 [Bloub](https://github.com/meowsora/bloub) WebGL 2 动效头像（`@plugento/ui/avatar` 的 `AnimatedAgentAvatar`，ADR-0056），外观取当前 Agent 的 `avatar` 配置；无 WebGL 2 / 减少动态偏好 / 渲染失败时回退静态 `AgentIcon`（`icon`）。
+- 可选值（Bloub 内置预设）：`shape`（circle/cloud/ghost/octopus/droplet/squircle/capsule/diamond/flower/hexagon/pebble/pentagon/spark/triangle）、`color`（ink/brown/red/orange/amber/green/turquoise/blue/purple/pink/gray）、`material`（flat/plush/sticker/matrix）、`expression`（natural/focus/curious/unsure/smile/surprise/concern/firm/drowsy）。
+- 存储：`agent_profiles.avatar_style_json`（NULL=默认）；保存时缺省字段补默认、非白名单值 400；读取时缺失/脏数据回退默认。
+- 管理端：Agent 向导「基本信息」的「动效头像外观」字段（`AgentAvatarStyleField`）提供形状/颜色/材质/表情下拉、64px 实时预览与「恢复默认」。
 
 ## 3. 技能体系
 

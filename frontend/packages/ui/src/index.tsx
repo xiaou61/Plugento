@@ -40,9 +40,10 @@ export {
   Upload,
   theme,
 } from 'antd';
-export type { MenuProps, TableProps } from 'antd';
+export type { InputRef, MenuProps, TableProps } from 'antd';
 export {
   ApiOutlined,
+  ArrowUpOutlined,
   BellOutlined,
   AppstoreOutlined,
   BarChartOutlined,
@@ -54,6 +55,7 @@ export {
   DownOutlined,
   DownloadOutlined,
   EditOutlined,
+  EllipsisOutlined,
   ExclamationCircleOutlined,
   FileTextOutlined,
   HistoryOutlined,
@@ -69,6 +71,7 @@ export {
   RobotOutlined,
   SearchOutlined,
   SettingOutlined,
+  ShareAltOutlined,
   StarOutlined,
   TeamOutlined,
   ThunderboltOutlined,
@@ -92,3 +95,7 @@ export { AgentIcon } from './AgentIcon';
 export { LoginShell, SsoLoginButtons } from './LoginShell';
 export type { LoginFeature, LoginShellProps } from './LoginShell';
 export { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, PagedTable } from './PagedTable';
+export { CommandPalette } from './CommandPalette';
+export type { CommandPaletteItem, CommandPaletteProps } from './CommandPalette';
+export { SortableList } from './SortableList';
+export type { SortableListProps } from './SortableList';

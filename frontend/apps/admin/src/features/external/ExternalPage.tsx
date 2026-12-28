@@ -79,7 +79,7 @@ export default function ExternalPage() {
           <div style={{ minWidth: 0 }}>
             <Typography.Text strong>{record.name}</Typography.Text>
             <div>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                 {record.runtimeKey}
               </Typography.Text>
             </div>
@@ -120,7 +120,7 @@ export default function ExternalPage() {
           <Typography.Text
             code
             ellipsis={{ tooltip: text }}
-            style={{ display: 'inline-block', verticalAlign: 'bottom', maxWidth: 300, fontSize: 12 }}
+            style={{ display: 'inline-block', verticalAlign: 'bottom', maxWidth: 300, fontSize: 'var(--pl-font-sm)' }}
           >
             {text}
           </Typography.Text>

@@ -147,7 +147,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
 
     @Override
     @Transactional
-    public WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input) {
+    public WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input,
+            Long sourceSessionId) {
         WorkflowDefinitionRow definition = requireDefinition(workspaceId, workflowId);
         if (!Boolean.TRUE.equals(definition.enabled)) {
             throw new IllegalArgumentException("工作流已停用");
@@ -163,12 +164,17 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         if (steps.isEmpty()) {
             throw new IllegalArgumentException("工作流没有步骤");
         }
+        if (sourceSessionId != null) {
+            chatApi.requireSessionAccess(workspaceId, userId, sourceSessionId,
+                    io.github.xiaou61.plugento.kernel.api.chat.SessionRole.EDITOR);
+        }
         Instant now = Instant.now();
         WorkflowRunRow run = new WorkflowRunRow();
         run.workspaceId = workspaceId;
         run.workflowId = workflowId;
         run.workflowName = definition.name;
         run.triggeredBy = userId;
+        run.sourceSessionId = sourceSessionId;
         run.inputText = text;
         run.status = "PENDING";
         run.currentStepIndex = 0;
@@ -447,8 +453,11 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             throw new IllegalStateException("Agent 不存在或已停用：" + agentId);
         }
         String prompt = renderPrompt(step.promptText, run.inputText, previousOutput(steps, step.stepIndex));
-        SessionView session = chatApi.createSession(run.workspaceId, run.triggeredBy,
-                Texts.truncate("工作流「" + run.workflowName + "」· " + step.stepName, 120), agentId);
+        String sessionTitle = Texts.truncate("工作流「" + run.workflowName + "」· " + step.stepName, 200);
+        SessionView session = run.sourceSessionId != null
+                ? chatApi.createBranch(run.workspaceId, run.triggeredBy, run.sourceSessionId, null, sessionTitle, null,
+                        agentId)
+                : chatApi.createSession(run.workspaceId, run.triggeredBy, sessionTitle, agentId);
         step.sessionId = session.id();
         if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
             return;
@@ -735,7 +744,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 step.conditionText, step.trueStep, step.falseStep)).toList();
         return new WorkflowRunView(run.id, run.workflowId, run.workflowName, run.triggeredBy, run.inputText,
                 run.status, run.currentStepIndex == null ? 0 : run.currentStepIndex, run.errorMessage,
-                run.createdAt, run.updatedAt, run.finishedAt, views);
+                run.createdAt, run.updatedAt, run.finishedAt, views, run.sourceSessionId);
     }
 
     private static String serializeSteps(List<StepInput> steps) {

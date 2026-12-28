@@ -1,0 +1,137 @@
+/* 主题定制浮层：Popover 挂在 body 下，使用固定中性色，不继承工作台主题变量。 */
+.plugento-theme-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-12);
+  width: 252px;
+}
+
+.plugento-theme-panel-title {
+  font-size: var(--pl-font-md);
+  font-weight: 600;
+  color: var(--pl-ink);
+}
+
+.plugento-theme-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--pl-space-8);
+}
+
+.plugento-theme-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-8);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface);
+  color: var(--pl-ink-soft);
+  font-family: inherit;
+  font-size: var(--pl-font-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+
+.plugento-theme-preset:hover {
+  border-color: var(--pl-primary-border);
+  background: var(--pl-surface-tint);
+}
+
+.plugento-theme-preset.is-active {
+  border-color: var(--pl-primary);
+  background: var(--pl-primary-soft);
+  color: var(--pl-primary-strong);
+  font-weight: 500;
+}
+
+.plugento-theme-swatches {
+  display: inline-flex;
+  gap: var(--pl-space-4);
+}
+
+.plugento-theme-swatches span {
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 50%;
+}
+
+.plugento-theme-accent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-12);
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-soft);
+}
+
+.plugento-theme-accent-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pl-space-8);
+}
+
+.plugento-theme-accent-control input[type='color'] {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.plugento-theme-accent-control code {
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-theme-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-8);
+  padding-top: var(--pl-space-8);
+  border-top: 1px solid var(--pl-border-soft);
+  font-size: var(--pl-font-xs);
+  color: var(--pl-ink-faint);
+}
+
+.plugento-theme-foot .ant-btn {
+  height: 24px;
+  padding: 0 var(--pl-space-4);
+  font-size: var(--pl-font-sm);
+}
+
+/* 用户菜单（ADR-0059）：头部用户信息 + 主题定制 + 退出登录 */
+.plugento-user-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pl-space-8);
+  padding-bottom: var(--pl-space-8);
+  border-bottom: 1px solid var(--pl-border-soft);
+}
+
+.plugento-user-menu-name {
+  font-size: var(--pl-font-md);
+  font-weight: 600;
+  color: var(--pl-ink);
+}
+
+.plugento-user-menu-role {
+  font-size: var(--pl-font-xs);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-user-menu-logout {
+  padding-top: var(--pl-space-8);
+  border-top: 1px solid var(--pl-border-soft);
+}

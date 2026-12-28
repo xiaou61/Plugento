@@ -4,7 +4,7 @@
 
 ## 1. 数据表总览（rc.4 共 68 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite；当前代码已建 68 张）
 
-MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张 + `trace_*` 3 张）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列）、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 27 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支）、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
 ### 1.1 账号与工作区（`plugento-account`，9 张）
 
@@ -20,7 +20,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `external_identities` | id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at；唯一键 `(provider_kind, issuer, subject)` | 外部身份与本地用户映射（首次登录可按配置自动开通 MEMBER） |
 | `sso_login_states` | state_hash(PK), provider_id, return_to, redirect_uri, code_verifier, expires_at, created_at | SSO 登录一次性 state（10 分钟过期）与 PKCE verifier，回调校验后立即删除 |
 
-### 1.2 内核业务与扩展（`plugento-kernel`，26 张，含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets`；`audit_logs` 与 3 张 `trace_*` 另见 1.3/1.4）
+### 1.2 内核业务与扩展（`plugento-kernel`，26 张，含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets`；`audit_logs` 见 1.3，3 张 `trace_*` 归 `plugento-observability` 见 1.4）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -33,12 +33,12 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `extension_runtime_settings` | extension_id(PK), isolation_mode(`WORKSPACE`/`GLOBAL`, 默认 `WORKSPACE`), updated_at | 插件运行隔离模式（全局按 extension_id 唯一）；迁移 `V20261223120000__extension_runtime_isolation.sql` |
 | `extension_global_configs` | extension_id, config_key, value_enc, is_secret, updated_at；主键 `(extension_id, config_key)` | `GLOBAL` 模式插件的全局配置；与工作区 `extension_configs` 互不影响 |
 | `capability_bindings` | id, workspace_id, slot, extension_id, config_json, priority, enabled, created_at | 槽位绑定记录；按工作区生效并在启动时由 `SlotBindingLoader` 回读到 `SlotRegistry` |
-| `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`）；`knowledge_base_keys_json` 存可用知识库 key 列表（`NULL`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库），知识检索按 Agent 过滤（迁移 `V20261222160000__agent_knowledge_and_webhook_limit.sql`）（Token 配额迁出到 `agent_token_quotas`，见 ADR-0033） |
+| `agent_profiles` | id, workspace_id, name, icon(emoji 或上传 URL，VARCHAR 255), avatar_style_json(NULL=默认外观), description, category(默认 '通用'), runtime_kind(默认 'NATIVE'，或运行底座 key 如 `claude-code`/`codex`/`pi`), system_prompt, model_profile_id, skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, created_at, updated_at | 多 Agent 配置；`runtime_kind` 选择运行底座（NATIVE 走内置 Harness，其余由可选模块执行）；`avatar_style_json` 存动效头像外观 `{shape,color,material,expression}`（Bloub 预设值，读取时非法/缺失字段回退默认蓝色圆形扁平；迁移 `V20261228200000__agent_avatar_style.sql`，ADR-0056）；`skill_keys_json` 存技能组合；`plugin_keys_json` 存可用插件 id 列表（`NULL` 兼容旧行为=全部已启用插件，`[]`=不授予任何插件工具），用于运行时工具过滤与调用前校验（迁移 `V20261221100000__agent_plugin_keys.sql`）；`knowledge_base_keys_json` 存可用知识库 key 列表（`NULL`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库），知识检索按 Agent 过滤（迁移 `V20261222160000__agent_knowledge_and_webhook_limit.sql`）（Token 配额迁出到 `agent_token_quotas`，见 ADR-0033） |
 | `agent_token_quotas` | id, workspace_id, agent_profile_id, scope(SHARED/USER), user_id(0=共享或用户默认，>0=单用户覆盖), window_type(FIVE_HOUR/WEEKLY/MONTHLY), limit_m DECIMAL(12,3), created_at, updated_at；唯一键 `(workspace_id, agent_profile_id, scope, user_id, window_type)` | 每 Agent 多窗口 Token 配额（单位 M）：共享额度与用户默认额度同时生效，单用户覆盖替换该用户对应窗口的默认额度；5 小时滚动窗口、自然周、自然月；任一窗口达到限额拒绝新 Run（迁移 `V20261223160000__agent_multi_window_token_quotas.sql`，ADR-0033）；升级时现有 Agent 统一授予 `SHARED/MONTHLY=100.000`（1 亿 tokens 月额度） |
 | `skills` | id, workspace_id, skill_key, name, description, prompt_md, enabled, created_at；唯一键 `(workspace_id, skill_key)` | 工作区自定义技能；与插件技能合并展示 |
 | `scheduled_tasks` | id, workspace_id, session_id, name, cron_expression, prompt, enabled, created_by, last_run_at, last_error, created_at, updated_at；索引 `(workspace_id, enabled)`、`(enabled)` | 定时触发器：按 cron（UTC）周期自动向 session 发起 Run；`last_run_at` 原子 claim 防多副本重复；Run 异步，终态后回写 last_run_at/last_error，会话不存在时停用任务 |
 | `webhook_triggers` | id, workspace_id, name, token_hash, token_prefix, session_id, prompt, rate_limit_per_minute, enabled, created_by, last_triggered_at, last_error, created_at, updated_at；唯一键 `(token_hash)` | Webhook 事件触发器：URL token（只存 SHA-256 哈希与 prefix）POST 触发生成会话 Run；`rate_limit_per_minute` 为单触发器限流覆盖（NULL=跟随平台设置 `webhook.rateLimitPerMin`，0=关闭限流，0~600） |
-| `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, context_clear_message_id(最近一次上下文清空/压缩的消息边界，NULL 表示不截断), chat_heard_event_id(rc.3，Agent 已听到的最大 CHAT_MESSAGE 事件 id，NULL=0), created_at, updated_at | 会话；`user_id` 为所有者（Owner）；`agent_kind` 记录创建时的运行底座；`context_clear_message_id` 之后的消息才进入原生模型历史；`chat_heard_event_id` 见 ADR-0034；按 `updated_at DESC, id DESC` 排序 |
+| `sessions` | id, workspace_id, user_id, agent_profile_id, agent_kind(运行时底座 kind，如 NATIVE / claude-code), external_runtime_id(旧字段，兼容保留未使用), title, context_clear_message_id(最近一次上下文清空/压缩的消息边界，NULL 表示不截断), chat_heard_event_id(rc.3，Agent 已听到的最大 CHAT_MESSAGE 事件 id，NULL=0), parent_session_id(rc.4，分支所属主线会话，NULL=主线), base_event_id(rc.4，分叉事件点), branch_status(rc.4，ACTIVE/MERGED，NULL=主线), merged_at(rc.4，采纳时间), branch_token_limit_m(rc.4，分支独立 Token 配额 M，NULL/0=不限，ADR-0055), created_at, updated_at | 会话；`user_id` 为所有者（Owner）；`agent_kind` 记录创建时的运行底座；`context_clear_message_id` 之后的消息才进入原生模型历史；`chat_heard_event_id` 见 ADR-0034；分支字段见 ADR-0054/0055（索引 `idx_sessions_parent(parent_session_id)`，删除主线时解除子分支父子关系使其成为普通会话；分支创建时继承父会话成员并随父会话成员变更传播）；按 `updated_at DESC, id DESC` 排序 |
 | `session_members`（rc.3 新增） | id, session_id, user_id, role(VARCHAR(16)：EDITOR/PARTICIPANT/VIEWER), invited_by, created_at, updated_at；唯一键 `(session_id, user_id)`、索引 `(user_id, session_id)` | 会话共享成员（不含 Owner，Owner 由 `sessions.user_id` 表示）；rc.3 支持跨工作区成员（目录 `scope=all`，ADR-0037）；被移除时取消其未终态/排队 Run 并记 `NOTICE(kind=cancelled, reason=member-removed)`；会话删除时级联清理（迁移 `V20261224100000__session_collaboration.sql`，ADR-0034） |
 | `notifications`（rc.3 新增） | id, workspace_id, user_id, type(mention/session.shared), title, content, session_id, event_id, actor_id, read_at, created_at；索引 `(user_id, read_at, id)` | 站内通知中心：Chat mode `@成员` 提及与会话共享写入，按用户隔离，已读回执纯展示（迁移 `V20261224190000__notifications.sql`，ADR-0037） |
 | `session_share_links`（rc.3 新增） | id, session_id, workspace_id, created_by, token_hash(唯一), token_prefix, expires_at, revoked_at, created_at | 免登录公开分享链接：只存 token 的 SHA-256 哈希与前缀，明文仅创建时返回一次；撤销/过期后公开接口统一 404（迁移 `V20261224200000__share_links_and_acl.sql`，ADR-0037） |
@@ -55,7 +55,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 
 `audit_logs`：id, workspace_id（`0` 表示全局认证事件）, actor_id, actor_username, actor_display_name, actor_role, action, description, http_method, path, request_json, changes_json, target_type, target_id, status_code, success, error_message, ip, user_agent, created_at；索引 `(workspace_id, created_at)`、`(workspace_id, actor_id)`、`(workspace_id, action)`。`request_json`/`changes_json` 存脱敏后内容。
 
-### 1.4 运行追踪（`plugento-kernel` TraceJdbc，3 张）
+### 1.4 运行追踪（`plugento-observability` TraceJdbc，3 张）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -140,6 +140,7 @@ agent_profiles 1 ── N sessions (agent_profile_id 可空→默认 Agent 回�
 agent_profiles.runtime_kind ──► agent_runtimes.runtime_key（非 NATIVE 时选择外部运行底座）
 agent_runtimes 1 ── N agent_profiles (runtime_kind=runtime_key)
 sessions 1 ── N messages
+sessions 1 ── N sessions（parent_session_id，rc.4 分支协作 ADR-0054：子分支仍为独立会话）
 sessions 1 ── N session_members N ── 1 users（rc.3 共享成员；Owner = sessions.user_id）
 sessions 1 ── N runs ── N run_steps (旧) / trace_spans / trace_events / usage_records
 runs.initiator_user_id ──► users.id（rc.3 Run 发起人，与 sessions.user_id 可不同）
@@ -228,5 +229,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   24. `V20261223150000__agent_token_quota.sql` — `agent_profiles.token_quota_m`（随后即被 ADR-0033 迁移 DROP）
   25. `V20261223160000__agent_multi_window_token_quotas.sql` — `agent_token_quotas`，并 DROP `agent_profiles.token_quota_m`
   26. `V20261224100000__session_collaboration.sql` — rc.3（ADR-0034，已落地）新建 `session_members`；`runs` 加 `initiator_user_id`（回填 `sessions.user_id`）并加索引 `(session_id, initiator_user_id)` 与 `(initiator_user_id)`；`sessions` 加 `chat_heard_event_id`（ADR-0034）。渐进披露（ADR-0035）只读写 `workspace_settings` 白名单与内存态，**不需要数据库迁移**。
+  27. `V20261228200000__agent_avatar_style.sql` — `agent_profiles.avatar_style_json`（动效头像外观，ADR-0056）
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

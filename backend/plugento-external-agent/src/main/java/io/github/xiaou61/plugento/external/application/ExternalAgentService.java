@@ -488,8 +488,9 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
 
     /** 首次访问时为工作区补齐内置运行底座（claude-code / codex / pi），默认启用并使用 Docker 沙箱。 */
     private void ensureBuiltinBases(long workspaceId) {
+        java.util.Set<String> existingKeys = new java.util.HashSet<>(mapper.listRuntimeKeysByWorkspace(workspaceId));
         for (TemplateDef def : TEMPLATE_DEFS) {
-            if (mapper.findByRuntimeKey(workspaceId, def.key()).isPresent()) {
+            if (existingKeys.contains(def.key())) {
                 continue;
             }
             Instant now = Instant.now();

@@ -18,6 +18,7 @@ import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigRow;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionInstallationRow;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionRuntimeSettingMapper;
+import io.github.xiaou61.plugento.kernel.persistence.ExtensionRuntimeSettingRow;
 import io.github.xiaou61.plugento.kernel.security.SecretBox;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
@@ -63,13 +64,15 @@ public class ExtensionAdminService implements ExtensionAdminApi {
     @Transactional
     public PageResult<ExtensionView> list(long workspaceId, PageQuery query) {
         Map<String, ExtensionInstallationRow> rows = sync(workspaceId);
+        // 一次读取全部运行隔离模式，避免每个扩展各查一次 extension_runtime_settings
+        Map<String, String> modes = runtimeModes();
         List<ExtensionView> out = new ArrayList<>();
         for (ExtensionManifest manifest : extensionManager.list()) {
             ExtensionInstallationRow row = rows.get(manifest.id());
             if (row == null) {
                 continue;
             }
-            out.add(toView(manifest, row));
+            out.add(toView(manifest, row, modes));
         }
         out.sort(java.util.Comparator.comparing(ExtensionView::id));
         return PageResult.slice(out, query);
@@ -107,6 +110,10 @@ public class ExtensionAdminService implements ExtensionAdminApi {
             throw new NotFoundException("扩展尚未安装：" + extensionId);
         }
         String beforeMode = runtimeIsolationOf(extensionId);
+        if (mode.equals(beforeMode)) {
+            // 隔离模式未变化：不重复写库、不重启插件连接
+            return toView(manifest, row);
+        }
         runtimeSettingMapper.upsert(extensionId, mode, Instant.now());
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("extensionId", extensionId);
@@ -125,9 +132,10 @@ public class ExtensionAdminService implements ExtensionAdminApi {
     public ExtensionConfigView getConfig(long workspaceId, String extensionId) {
         ExtensionManifest manifest = extensionManager.find(extensionId)
                 .orElseThrow(() -> new NotFoundException("扩展不存在：" + extensionId));
-        sync(workspaceId);
-        ExtensionInstallationRow installation = installationMapper.find(workspaceId, extensionId)
-                .orElseThrow(() -> new NotFoundException("扩展尚未安装：" + extensionId));
+        ExtensionInstallationRow installation = sync(workspaceId).get(extensionId);
+        if (installation == null) {
+            throw new NotFoundException("扩展尚未安装：" + extensionId);
+        }
         List<ExtensionConfigField> fields = ExtensionConfigSchema.parse(manifest.configSchemaJson());
         Map<String, ExtensionConfigRow> saved = new LinkedHashMap<>();
         List<ExtensionConfigRow> storedRows = isGlobal(extensionId)
@@ -158,9 +166,10 @@ public class ExtensionAdminService implements ExtensionAdminApi {
     public void saveConfig(long workspaceId, String extensionId, Map<String, String> values) {
         ExtensionManifest manifest = extensionManager.find(extensionId)
                 .orElseThrow(() -> new NotFoundException("扩展不存在：" + extensionId));
-        sync(workspaceId);
-        ExtensionInstallationRow installation = installationMapper.find(workspaceId, extensionId)
-                .orElseThrow(() -> new NotFoundException("扩展尚未安装：" + extensionId));
+        ExtensionInstallationRow installation = sync(workspaceId).get(extensionId);
+        if (installation == null) {
+            throw new NotFoundException("扩展尚未安装：" + extensionId);
+        }
         Map<String, String> incoming = values == null ? Map.of() : values;
         boolean global = isGlobal(extensionId);
         Map<String, ExtensionConfigRow> saved = new LinkedHashMap<>();
@@ -172,6 +181,7 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         }
         Map<String, String> beforeConfig = new LinkedHashMap<>();
         Map<String, String> afterConfig = new LinkedHashMap<>();
+        boolean changed = false;
         for (ExtensionConfigField field : ExtensionConfigSchema.parse(manifest.configSchemaJson())) {
             ExtensionConfigRow existing = saved.get(field.key());
             if (existing != null && existing.valueEnc != null && !existing.valueEnc.isBlank()) {
@@ -195,6 +205,12 @@ public class ExtensionAdminService implements ExtensionAdminApi {
             if (field.secret() && value.isBlank()) {
                 continue;
             }
+            if (!field.secret() && value.equals(beforeConfig.get(field.key()))) {
+                // 非密文值未变化：不重复写库、不触发插件重连
+                afterConfig.put(field.key(), value);
+                continue;
+            }
+            changed = true;
             if (field.secret()) {
                 afterConfig.put(field.key(), "******（已更新）");
             } else {
@@ -212,7 +228,7 @@ public class ExtensionAdminService implements ExtensionAdminApi {
                 configMapper.upsert(row);
             }
         }
-        if (!beforeConfig.equals(afterConfig)) {
+        if (changed) {
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("extensionId", extensionId);
             before.put("values", beforeConfig);
@@ -220,8 +236,9 @@ public class ExtensionAdminService implements ExtensionAdminApi {
             after.put("extensionId", extensionId);
             after.put("values", afterConfig);
             AuditChanges.record("config", before, after);
+            // 配置确有变化才重置插件连接（MCP 插件重置会重启子进程，约 150ms）
+            toolRegistry.resetProvider(extensionId);
         }
-        toolRegistry.resetProvider(extensionId);
     }
 
     @Override
@@ -281,15 +298,36 @@ public class ExtensionAdminService implements ExtensionAdminApi {
 
     private String runtimeIsolationOf(String extensionId) {
         String stored = runtimeSettingMapper.findMode(extensionId);
+        return normalizeMode(stored);
+    }
+
+    private static String normalizeMode(String stored) {
         return stored == null || stored.isBlank()
                 ? ExtensionConfigResolver.ISOLATION_WORKSPACE
                 : ExtensionConfigResolver.normalizeMode(stored);
     }
 
+    private Map<String, String> runtimeModes() {
+        Map<String, String> modes = new LinkedHashMap<>();
+        for (ExtensionRuntimeSettingRow row : runtimeSettingMapper.listAll()) {
+            if (row.extensionId != null) {
+                modes.put(row.extensionId, normalizeMode(row.isolationMode));
+            }
+        }
+        return modes;
+    }
+
     private ExtensionView toView(ExtensionManifest manifest, ExtensionInstallationRow row) {
+        return toView(manifest, row, null);
+    }
+
+    private ExtensionView toView(ExtensionManifest manifest, ExtensionInstallationRow row, Map<String, String> modes) {
         ExtensionManager.LoadedPlugin loaded = extensionManager.loadedPlugin(manifest.id()).orElse(null);
         TrustLevel trust = loaded == null ? TrustLevel.BUILTIN : loaded.trustLevel();
         String serverRef = loaded == null || loaded.mcp() == null ? null : loaded.mcp().serverRef();
+        String runtimeIsolation = modes == null
+                ? runtimeIsolationOf(manifest.id())
+                : modes.getOrDefault(manifest.id(), ExtensionConfigResolver.ISOLATION_WORKSPACE);
         return new ExtensionView(
                 manifest.id(),
                 manifest.name(),
@@ -303,6 +341,6 @@ public class ExtensionAdminService implements ExtensionAdminApi {
                 serverRef,
                 loaded != null && !extensionManager.isBuiltin(manifest.id())
                         && extensionManager.isInstalled(manifest.id()),
-                runtimeIsolationOf(manifest.id()));
+                runtimeIsolation);
     }
 }

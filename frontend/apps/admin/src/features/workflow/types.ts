@@ -60,6 +60,7 @@ export type WorkflowRunView = {
   workflowId: number;
   workflowName: string;
   triggeredBy: number;
+  sourceSessionId?: number | null;
   input: string;
   status: string;
   currentStepIndex: number;

@@ -31,9 +31,9 @@ export function AgentIconUpload({ value, onChange }: { value?: string; onChange?
   }
 
   return (
-    <Flex align="center" gap={14}>
+    <Flex align="center" gap="var(--pl-space-12)">
       <AgentIcon icon={value} size={48} />
-      <Flex vertical gap={6}>
+      <Flex vertical gap="var(--pl-space-8)">
         <Space>
           <Upload
             accept="image/png,image/jpeg,image/webp,image/gif"
@@ -49,7 +49,7 @@ export function AgentIconUpload({ value, onChange }: { value?: string; onChange?
           </Upload>
           {value && value !== '🤖' && <Button onClick={() => onChange?.('🤖')}>恢复默认</Button>}
         </Space>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
           支持 PNG / JPG / WebP / GIF，建议正方形，不超过 1MB
         </Typography.Text>
       </Flex>

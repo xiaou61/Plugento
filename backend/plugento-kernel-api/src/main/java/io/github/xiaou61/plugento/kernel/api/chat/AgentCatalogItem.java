@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.api.chat;
 
+import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import java.util.List;
 
 /**
@@ -18,6 +19,7 @@ public record AgentCatalogItem(
         boolean isDefault,
         boolean enabled,
         String icon,
+        AgentProfileApi.AgentAvatar avatar,
         String category,
         List<String> skillKeys,
         String protocol,
@@ -28,5 +30,6 @@ public record AgentCatalogItem(
     public AgentCatalogItem {
         skillKeys = skillKeys == null ? List.of() : List.copyOf(skillKeys);
         runtimeKind = runtimeKind == null || runtimeKind.isBlank() ? "NATIVE" : runtimeKind;
+        avatar = avatar == null ? AgentProfileApi.defaultAvatar() : avatar;
     }
 }

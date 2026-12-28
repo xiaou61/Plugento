@@ -14,7 +14,7 @@ import {
 import { fetchPaged } from '../../shared/api';
 import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
-import { ListPanel } from '../../shared/ui';
+import { BulkActionBar, ListPanel } from '../../shared/ui';
 import { membersApi } from './api';
 import type { MemberForm, MemberView } from './types';
 
@@ -22,6 +22,7 @@ export default function MembersPage() {
   const { message } = AntApp.useApp();
   const refreshToken = useAdminRefreshToken();
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const reload = () => setReloadKey((key) => key + 1);
 
   async function deleteMember(id: number) {
@@ -32,6 +33,17 @@ export default function MembersPage() {
     } catch (e) {
       message.error(errorText(e, '删除失败'));
     }
+  }
+
+  async function removeSelected() {
+    const results = await Promise.allSettled(selectedIds.map((id) => membersApi.remove(id)));
+    const ok = results.filter((result) => result.status === 'fulfilled').length;
+    const failed = results.length - ok;
+    if (failed === 0) message.success(`已移除 ${ok} 个成员`);
+    else if (ok > 0) message.warning(`已移除 ${ok} 个，${failed} 个失败`);
+    else message.error('移除失败');
+    setSelectedIds([]);
+    reload();
   }
 
   const memberColumns: ProColumns<MemberView>[] = [
@@ -104,11 +116,22 @@ export default function MembersPage() {
         </ModalForm>
       }
     >
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+        <Popconfirm title={`确认移除选中的 ${selectedIds.length} 个成员？`} onConfirm={() => void removeSelected()}>
+          <Button size="small" danger>
+            批量移除
+          </Button>
+        </Popconfirm>
+      </BulkActionBar>
       <PagedTable<MemberView>
         rowKey="id"
         columns={memberColumns}
         search={false}
         options={false}
+        rowSelection={{
+          selectedRowKeys: selectedIds,
+          onChange: (keys) => setSelectedIds(keys.map(Number)),
+        }}
         params={{ refreshToken, reload: reloadKey }}
         request={(params) => fetchPaged<MemberView>('/api/v1/members', params, [], (msg) => message.error(msg))}
         scroll={{ x: 760 }}

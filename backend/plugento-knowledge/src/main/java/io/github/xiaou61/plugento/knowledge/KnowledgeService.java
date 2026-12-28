@@ -38,6 +38,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +46,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,6 +83,28 @@ public class KnowledgeService implements KnowledgeApi {
     private final KnowledgeSourceMapper sourceMapper;
     private final DocumentSourceConnector sourceConnector;
     private final Path storageRoot;
+
+    // 外部 Embedding 单次调用约 150ms；查询/分块向量按内容做短期 LRU 缓存并对相同查询做单飞合并。
+    private static final long EMBED_CACHE_TTL_MS = 5 * 60_000L;
+    private static final int EMBED_CACHE_MAX = 1024;
+    private static final long PROFILE_CACHE_TTL_MS = 30_000L;
+    private static final int EMBED_CONCURRENCY = 4;
+    private final Map<String, CachedEmbedding> embeddingCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedEmbedding> eldest) {
+                    return size() > EMBED_CACHE_MAX;
+                }
+            });
+    private final Map<String, CompletableFuture<float[]>> embeddingInFlight = new ConcurrentHashMap<>();
+    private final Map<Long, CachedEmbeddingProfile> profileCache = new ConcurrentHashMap<>();
+
+    private record CachedEmbedding(float[] vector, long expiresAt) {}
+
+    private record CachedEmbeddingProfile(long id, String baseUrl, String model, Integer dimensions, String apiKey,
+            long expiresAt) {}
+
+    private record EmbeddingProfileView(long id, String baseUrl, String model, Integer dimensions, String apiKey) {}
 
     public KnowledgeService(KnowledgeBaseMapper baseMapper, KnowledgeDocumentMapper documentMapper,
             KnowledgeChunkMapper chunkMapper, KnowledgeCitationMapper citationMapper,
@@ -353,7 +382,7 @@ public class KnowledgeService implements KnowledgeApi {
             if (chunks.isEmpty()) {
                 throw new IllegalArgumentException("未解析到可用文本内容");
             }
-            EmbeddingProfileRow embedding = embeddingMapper.findDefault(row.workspaceId).orElse(null);
+            EmbeddingProfileView embedding = embeddingProfile(row.workspaceId);
             String embeddingModel = null;
             List<byte[]> vectors = null;
             boolean lexicalOnly = true;
@@ -362,15 +391,10 @@ public class KnowledgeService implements KnowledgeApi {
                     row.status = "EMBEDDING";
                     row.updatedAt = Instant.now();
                     documentMapper.updateStatus(row);
-                    String apiKey = decryptApiKey(embedding);
-                    vectors = new ArrayList<>();
-                    for (TextChunker.Chunk chunk : chunks) {
-                        vectors.add(EmbeddingClient.toBytes(EmbeddingClient.embed(
-                                embedding.baseUrl, embedding.model, apiKey, chunk.text())));
-                    }
-                    embeddingModel = embedding.model;
+                    vectors = embedChunks(embedding, chunks);
+                    embeddingModel = embedding.model();
                     lexicalOnly = false;
-                } catch (RuntimeException e) {
+                } catch (Exception e) {
                     log.warn("知识文档向量化失败，降级为关键词索引（doc={}）：{}", row.id, e.getMessage());
                     vectors = null;
                     embeddingModel = null;
@@ -449,13 +473,18 @@ public class KnowledgeService implements KnowledgeApi {
     }
 
     public List<Hit> search(long workspaceId, List<Long> kbIds, String query, int topK) {
+        return search(workspaceId, kbIds, query, topK, settingsApi.effectiveValues(workspaceId));
+    }
+
+    private List<Hit> search(long workspaceId, List<Long> kbIds, String query, int topK,
+            Map<String, Object> settings) {
         String cleaned = query == null ? "" : query.trim();
         if (cleaned.isEmpty() || kbIds == null || kbIds.isEmpty()) {
             return List.of();
         }
         int limit = Math.max(1, Math.min(topK <= 0 ? 5 : topK, 20));
         Map<Long, Hit> merged = new LinkedHashMap<>();
-        for (String variant : enhancer.rewriteQueries(workspaceId, cleaned)) {
+        for (String variant : enhancer.rewriteQueries(workspaceId, cleaned, settings)) {
             for (Hit hit : searchCore(workspaceId, kbIds, variant, limit)) {
                 merged.putIfAbsent(hit.chunkId(), hit);
             }
@@ -464,7 +493,7 @@ public class KnowledgeService implements KnowledgeApi {
         if (hits.size() > limit) {
             hits = new ArrayList<>(hits.subList(0, limit));
         }
-        return enhancer.rerank(workspaceId, cleaned, hits);
+        return enhancer.rerank(workspaceId, cleaned, hits, settings);
     }
 
     private List<Hit> searchCore(long workspaceId, List<Long> kbIds, String cleanedQuery, int limit) {
@@ -489,11 +518,10 @@ public class KnowledgeService implements KnowledgeApi {
                     .lexicalRank = i + 1;
         }
 
-        EmbeddingProfileRow embedding = embeddingMapper.findDefault(workspaceId).orElse(null);
+        EmbeddingProfileView embedding = embeddingProfile(workspaceId);
         if (embedding != null) {
             try {
-                String apiKey = decryptApiKey(embedding);
-                float[] queryVector = EmbeddingClient.embed(embedding.baseUrl, embedding.model, apiKey, cleanedQuery, embedding.dimensions);
+                float[] queryVector = embedCached(embedding, cleanedQuery);
                 List<VectorIndex.Match> matches = vectorIndex.search(workspaceId, kbIds, queryVector, 30);
                 if (!matches.isEmpty()) {
                     List<Long> ids = matches.stream().map(VectorIndex.Match::chunkId).toList();
@@ -628,8 +656,97 @@ public class KnowledgeService implements KnowledgeApi {
             embeddingMapper.update(row);
         }
         AuditChanges.record(before, embeddingSnapshot(row));
+        profileCache.remove(workspaceId);
+        embeddingCache.clear();
         return new EmbeddingView(row.id, row.name, row.baseUrl, row.model, row.dimensions,
                 row.apiKeyEnc != null && !row.apiKeyEnc.isBlank(), row.enabled == null || row.enabled);
+    }
+
+    private EmbeddingProfileView embeddingProfile(long workspaceId) {
+        long now = System.currentTimeMillis();
+        CachedEmbeddingProfile cached = profileCache.get(workspaceId);
+        if (cached != null && cached.expiresAt() > now) {
+            return new EmbeddingProfileView(cached.id(), cached.baseUrl(), cached.model(), cached.dimensions(),
+                    cached.apiKey());
+        }
+        EmbeddingProfileRow row = embeddingMapper.findDefault(workspaceId).orElse(null);
+        if (row == null) {
+            profileCache.remove(workspaceId);
+            return null;
+        }
+        CachedEmbeddingProfile fresh = new CachedEmbeddingProfile(row.id, row.baseUrl, row.model, row.dimensions,
+                decryptApiKey(row), now + PROFILE_CACHE_TTL_MS);
+        profileCache.put(workspaceId, fresh);
+        return new EmbeddingProfileView(fresh.id(), fresh.baseUrl(), fresh.model(), fresh.dimensions(),
+                fresh.apiKey());
+    }
+
+    /** 带 LRU/TTL 缓存与单飞合并的 Embedding 调用：相同文本只请求外部服务一次。 */
+    private float[] embedCached(EmbeddingProfileView profile, String text) {
+        String key = profile.id() + "|" + profile.model() + "|" + text;
+        long now = System.currentTimeMillis();
+        CachedEmbedding cached = embeddingCache.get(key);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.vector();
+        }
+        CompletableFuture<float[]> mine = new CompletableFuture<>();
+        CompletableFuture<float[]> existing = embeddingInFlight.putIfAbsent(key, mine);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (RuntimeException ignored) {
+                // 并发请求失败时回退为自行重试一次
+            }
+        } else {
+            try {
+                float[] vector = EmbeddingClient.embed(profile.baseUrl(), profile.model(), profile.apiKey(), text,
+                        profile.dimensions());
+                embeddingCache.put(key, new CachedEmbedding(vector, now + EMBED_CACHE_TTL_MS));
+                mine.complete(vector);
+                return vector;
+            } catch (RuntimeException e) {
+                mine.completeExceptionally(e);
+                throw e;
+            } finally {
+                embeddingInFlight.remove(key, mine);
+            }
+        }
+        float[] vector = EmbeddingClient.embed(profile.baseUrl(), profile.model(), profile.apiKey(), text,
+                profile.dimensions());
+        embeddingCache.put(key, new CachedEmbedding(vector, now + EMBED_CACHE_TTL_MS));
+        return vector;
+    }
+
+    private List<byte[]> embedChunks(EmbeddingProfileView profile, List<TextChunker.Chunk> chunks) throws Exception {
+        Semaphore permits = new Semaphore(EMBED_CONCURRENCY);
+        List<Future<byte[]>> futures = new ArrayList<>();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (TextChunker.Chunk chunk : chunks) {
+                futures.add(executor.submit(() -> {
+                    permits.acquire();
+                    try {
+                        return EmbeddingClient.toBytes(embedCached(profile, chunk.text()));
+                    } finally {
+                        permits.release();
+                    }
+                }));
+            }
+            List<byte[]> out = new ArrayList<>();
+            for (Future<byte[]> future : futures) {
+                try {
+                    out.add(future.get());
+                } catch (ExecutionException e) {
+                    for (Future<byte[]> pending : futures) {
+                        pending.cancel(true);
+                    }
+                    if (e.getCause() instanceof RuntimeException runtime) {
+                        throw runtime;
+                    }
+                    throw new IllegalStateException(e.getCause() == null ? e : e.getCause());
+                }
+            }
+            return out;
+        }
     }
 
     private EmbeddingView toEmbeddingView(EmbeddingProfileRow row) {
@@ -677,13 +794,12 @@ public class KnowledgeService implements KnowledgeApi {
         if (text == null || text.isBlank()) {
             return null;
         }
-        EmbeddingProfileRow embedding = embeddingMapper.findDefault(workspaceId).orElse(null);
+        EmbeddingProfileView embedding = embeddingProfile(workspaceId);
         if (embedding == null) {
             return null;
         }
         try {
-            return EmbeddingClient.embed(embedding.baseUrl, embedding.model, decryptApiKey(embedding), text,
-                    embedding.dimensions);
+            return embedCached(embedding, text);
         } catch (RuntimeException e) {
             log.debug("Embedding 调用失败，降级为无提示：{}", e.getMessage());
             return null;
@@ -778,6 +894,9 @@ public class KnowledgeService implements KnowledgeApi {
     @Override
     public EvalResult evaluate(long workspaceId, String kbKey, List<EvalCaseInput> cases, int topK) {
         int k = Math.max(1, Math.min(topK <= 0 ? 5 : topK, 20));
+        KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
+        List<Long> kbIds = List.of(base.id);
+        Map<String, Object> settings = settingsApi.effectiveValues(workspaceId);
         List<EvalCaseResult> results = new ArrayList<>();
         int top1 = 0;
         int recall = 0;
@@ -787,7 +906,10 @@ public class KnowledgeService implements KnowledgeApi {
                 if (item == null || item.query() == null || item.query().isBlank()) {
                     continue;
                 }
-                List<SearchHit> hits = search(workspaceId, kbKey, item.query(), k);
+                List<SearchHit> hits = search(workspaceId, kbIds, item.query(), k, settings).stream()
+                        .map(hit -> new SearchHit(hit.chunkId(), hit.documentId(), hit.documentName(), hit.anchor(),
+                                truncate(hit.text(), 500), hit.score()))
+                        .toList();
                 String expected = item.expectedDocumentName() == null ? "" : item.expectedDocumentName().trim();
                 int rank = 0;
                 if (!expected.isEmpty()) {

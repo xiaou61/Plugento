@@ -24,7 +24,7 @@ export function CitationDrawer({
         list.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无引用" />
         ) : (
-          <Flex vertical gap={12}>
+          <Flex vertical gap="var(--pl-space-12)">
             {list.map((citation) => (
               <Card
                 key={citation.id}
@@ -35,14 +35,14 @@ export function CitationDrawer({
                   [{citation.rankNo}] {citation.documentName}
                 </Typography.Text>
                 <div>
-                  <Space size={6} wrap style={{ marginTop: 4 }}>
+                  <Space size={6} wrap style={{ marginTop: 'var(--pl-space-4)' }}>
                     {citation.anchor && <Tag>{citation.anchor}</Tag>}
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                       score {citation.score.toFixed(3)}
                     </Typography.Text>
                   </Space>
                 </div>
-                <Typography.Paragraph style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap', fontSize: 13 }}>
+                <Typography.Paragraph style={{ margin: 'var(--pl-space-8) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-md)' }}>
                   {citation.snippet}
                 </Typography.Paragraph>
               </Card>

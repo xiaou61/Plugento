@@ -96,7 +96,7 @@ export function MemoryDrawer({
           保存记忆
         </Button>
       </Form>
-      <div style={{ marginTop: 18 }}>
+      <div style={{ marginTop: 'var(--pl-space-16)' }}>
         <List
           loading={memoryLoading}
           dataSource={memoryItems}

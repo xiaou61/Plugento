@@ -86,7 +86,7 @@ export default function OrgPage() {
   }
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap="var(--pl-space-16)">
       <ListPanel
         title="组织单元"
         hint="SCIM Groups 同步映射为组织单元；也可手工维护层级结构与成员"
@@ -267,7 +267,7 @@ export default function OrgPage() {
               title: '设置项',
               ellipsis: true,
               render: (_, r) => (
-                <Typography.Text code style={{ fontSize: 12 }}>
+                <Typography.Text code style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {r.settingsJson.replace(/\s+/g, ' ').slice(0, 140)}
                 </Typography.Text>
               ),
@@ -305,7 +305,7 @@ export default function OrgPage() {
           showIcon
           message="请立即复制保存，此令牌不会再次显示"
           description={
-            <Typography.Paragraph copyable code style={{ marginTop: 8, wordBreak: 'break-all' }}>
+            <Typography.Paragraph copyable code style={{ marginTop: 'var(--pl-space-8)', wordBreak: 'break-all' }}>
               {createdToken ?? ''}
             </Typography.Paragraph>
           }

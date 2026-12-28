@@ -19,6 +19,9 @@ public interface ExternalAgentMapper {
     @Select("SELECT COUNT(*) FROM agent_runtimes WHERE workspace_id = #{workspaceId}")
     long countByWorkspace(@Param("workspaceId") long workspaceId);
 
+    @Select("SELECT runtime_key FROM agent_runtimes WHERE workspace_id = #{workspaceId}")
+    java.util.List<String> listRuntimeKeysByWorkspace(@Param("workspaceId") long workspaceId);
+
     @Select("SELECT " + COLUMNS + " FROM agent_runtimes WHERE workspace_id = #{workspaceId} "
             + "ORDER BY id ASC LIMIT #{limit} OFFSET #{offset}")
     List<ExternalAgentRow> listPageByWorkspace(@Param("workspaceId") long workspaceId,

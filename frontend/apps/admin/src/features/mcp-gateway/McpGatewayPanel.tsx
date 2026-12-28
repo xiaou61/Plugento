@@ -190,9 +190,9 @@ function serverPath(index: number, count: number): string {
 }
 
 function flowColor(stage: FlowStage): string {
-  if (stage === 'done') return '#16a34a';
-  if (stage === 'failed') return '#dc2626';
-  return '#2563eb';
+  if (stage === 'done') return 'var(--pl-success)';
+  if (stage === 'failed') return 'var(--pl-error)';
+  return 'var(--pl-primary)';
 }
 
 function toolCountLabel(server: McpServerView): string {
@@ -840,26 +840,26 @@ export function McpGatewayPanel({
     .slice(0, 4);
 
   return (
-    <Flex vertical gap={24}>
+    <Flex vertical gap="var(--pl-space-24)">
       <div className="plugento-flow-panel">
         <div className="plugento-flow-head">
           <div>
-            <Flex align="center" gap={8} wrap>
+            <Flex align="center" gap="var(--pl-space-8)" wrap>
               <span className="plugento-flow-heading">实时流转</span>
               <span className="plugento-flow-live">
                 <span className={`plugento-flow-dot${live ? ' is-live' : ''}`} />
                 {live ? '实时 · 工具调用轨迹' : '连接中…'}
               </span>
             </Flex>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               每次 tools/call 依次经过 Plugento Agent → MCP 网关 → MCP Server，再带结果与产物返回
             </Typography.Text>
           </div>
           <Space size={14} wrap>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               活跃调用 {activeFlows.length}
             </Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               已登记 Server {servers?.length ?? 0}
             </Typography.Text>
           </Space>
@@ -868,16 +868,16 @@ export function McpGatewayPanel({
           <svg viewBox="0 0 1000 320" className="plugento-flow-svg" role="img" aria-label="MCP 工具调用实时流转图">
             <defs>
               <marker id="mcp-flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 0 L 10 5 L 0 10 z" fill="#cbd5e1" />
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--pl-border-strong)" />
               </marker>
             </defs>
-            <path d={FLOW_LEFT_PATH} className="plugento-flow-edge" stroke="#cbd5e1" markerEnd="url(#mcp-flow-arrow)" />
+            <path d={FLOW_LEFT_PATH} className="plugento-flow-edge" stroke="var(--pl-border-strong)" markerEnd="url(#mcp-flow-arrow)" />
             {serverNodes.map((_, index) => (
               <path
                 key={`base-s-${index}`}
                 d={serverPath(index, serverNodes.length)}
                 className="plugento-flow-edge"
-                stroke="#cbd5e1"
+                stroke="var(--pl-border-strong)"
                 markerEnd="url(#mcp-flow-arrow)"
               />
             ))}
@@ -909,8 +909,8 @@ export function McpGatewayPanel({
                 width={190}
                 height={90}
                 rx={12}
-                fill={animatingFlows.length > 0 ? '#eff6ff' : '#ffffff'}
-                stroke={animatingFlows.length > 0 ? '#2563eb' : '#e2e8f0'}
+                fill={animatingFlows.length > 0 ? 'var(--pl-primary-soft)' : 'var(--pl-surface)'}
+                stroke={animatingFlows.length > 0 ? 'var(--pl-primary)' : 'var(--pl-border)'}
                 strokeWidth={animatingFlows.length > 0 ? 1.6 : 1}
               />
               <text x={48} y={148} className="plugento-flow-svg-title">
@@ -930,8 +930,8 @@ export function McpGatewayPanel({
                 width={240}
                 height={110}
                 rx={18}
-                fill={activeFlows.length > 0 ? '#eff6ff' : '#f8fafc'}
-                stroke={activeFlows.length > 0 ? '#2563eb' : '#b5d4f4'}
+                fill={activeFlows.length > 0 ? 'var(--pl-primary-soft)' : 'var(--pl-surface-subtle)'}
+                stroke={activeFlows.length > 0 ? 'var(--pl-primary)' : 'var(--pl-primary-border)'}
                 strokeWidth={activeFlows.length > 0 ? 2 : 1.3}
                 className={activeFlows.length > 0 ? 'plugento-flow-pulse' : undefined}
               />
@@ -954,7 +954,7 @@ export function McpGatewayPanel({
             </g>
             {serverNodes.length === 0 ? (
               <g>
-                <rect x={750} y={132} width={220} height={56} rx={12} fill="#f8fafc" stroke="#cbd5e1" strokeDasharray="4 4" />
+                <rect x={750} y={132} width={220} height={56} rx={12} fill="var(--pl-surface-subtle)" stroke="var(--pl-border-strong)" strokeDasharray="4 4" />
                 <text x={860} y={155} textAnchor="middle" className="plugento-flow-svg-sub">
                   还没有登记 MCP Server
                 </text>
@@ -969,19 +969,19 @@ export function McpGatewayPanel({
                 const nodeFlows = [...flows].reverse().filter((flow) => flow.serverRef === node.ref);
                 const latest = nodeFlows[0];
                 const stroke = active
-                  ? '#2563eb'
+                  ? 'var(--pl-primary)'
                   : latest?.stage === 'failed'
-                    ? '#dc2626'
+                    ? 'var(--pl-error)'
                     : latest?.stage === 'done'
-                      ? '#16a34a'
-                      : '#e2e8f0';
+                      ? 'var(--pl-success)'
+                      : 'var(--pl-border)';
                 const fill = active
-                  ? '#eff6ff'
+                  ? 'var(--pl-primary-soft)'
                   : latest?.stage === 'failed'
-                    ? '#fef2f2'
+                    ? 'var(--pl-error-soft)'
                     : latest?.stage === 'done'
-                      ? '#f0fdf4'
-                      : '#ffffff';
+                      ? 'var(--pl-success-soft)'
+                      : 'var(--pl-surface)';
                 let sub = node.transport
                   ? `${node.transport.toUpperCase()}${node.toolCount > 0 ? ` · ${node.toolCount} 个工具` : ''}`
                   : 'MCP Server';
@@ -1038,7 +1038,7 @@ export function McpGatewayPanel({
           </div>
         </div>
         {servers === null ? (
-          <Flex justify="center" style={{ padding: 40 }}>
+          <Flex justify="center" style={{ padding: 'var(--pl-space-40)' }}>
             <Spin />
           </Flex>
         ) : servers.length === 0 ? (
@@ -1113,7 +1113,7 @@ export function McpGatewayPanel({
                       </div>
                     )}
                     {server.lastError && (
-                      <Typography.Text type="danger" style={{ fontSize: 12 }} ellipsis={{ tooltip: server.lastError }}>
+                      <Typography.Text type="danger" style={{ fontSize: 'var(--pl-font-sm)' }} ellipsis={{ tooltip: server.lastError }}>
                         最近错误：{server.lastError}
                       </Typography.Text>
                     )}
@@ -1167,7 +1167,7 @@ export function McpGatewayPanel({
             <span className="plugento-section-hint">记录最近经网关代理的 tools/call 元数据、耗时与错误</span>
           </div>
         </div>
-        <Flex gap={8} wrap style={{ marginBottom: 12 }}>
+        <Flex gap="var(--pl-space-8)" wrap style={{ marginBottom: 'var(--pl-space-12)' }}>
           <Input.Search
             allowClear
             placeholder="按 runId 筛选"
@@ -1276,7 +1276,7 @@ export function McpGatewayPanel({
           >
             <Input.Password placeholder={oauthHasSecret ? '已配置，留空保持不变' : '请输入 Client Secret'} autoComplete="new-password" />
           </Form.Item>
-          <Flex gap={16} wrap>
+          <Flex gap="var(--pl-space-16)" wrap>
             <Form.Item name="scope" label="Scope" style={{ flex: 1, minWidth: 180 }}>
               <Input placeholder="例如 mcp.read" />
             </Form.Item>
@@ -1369,7 +1369,7 @@ export function McpGatewayPanel({
             if ('transport' in changed && changed.transport) setTransport(changed.transport);
           }}
         >
-          <Flex gap={16} wrap>
+          <Flex gap="var(--pl-space-16)" wrap>
             <Form.Item
               name="ref"
               label="serverRef"
@@ -1390,7 +1390,7 @@ export function McpGatewayPanel({
               <Input placeholder="例如 Excel 表格" />
             </Form.Item>
           </Flex>
-          <Flex gap={16} wrap>
+          <Flex gap="var(--pl-space-16)" wrap>
             <Form.Item name="transport" label="传输方式" style={{ flex: 1, minWidth: 160 }} rules={[{ required: true }]}>
               <Select
                 options={[
@@ -1481,21 +1481,21 @@ export function McpGatewayPanel({
         }
       >
         {toolsServer && toolsServer.transport === 'openapi' ? (
-          <Flex vertical gap={12}>
+          <Flex vertical gap="var(--pl-space-12)">
             <Alert
               type="info"
               showIcon
               message="OpenAPI 源默认不暴露任何操作；勾选后才会出现在数据面 tools/list，写操作与高风险路径请谨慎开启。"
             />
             {openApiOps === null ? (
-              <Flex justify="center" style={{ padding: 24 }}>
+              <Flex justify="center" style={{ padding: 'var(--pl-space-24)' }}>
                 <Spin />
               </Flex>
             ) : openApiOps.length === 0 ? (
               <Empty description="尚未拉取到 OpenAPI 操作，请点击右上角「刷新工具」" />
             ) : (
               <>
-                <Flex vertical gap={8}>
+                <Flex vertical gap="var(--pl-space-8)">
                   {openApiOps.map((op) => (
                     <Card
                       key={op.name}
@@ -1535,13 +1535,13 @@ export function McpGatewayPanel({
           </Flex>
         ) : toolsServer && (
           <>
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Paragraph type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               共 {toolsServer.toolCount} 个工具 · 最近刷新：{formatTime(toolsServer.toolsFetchedAt)}。点击「试调用」会走与 Agent 相同的网关链路（限流 / 熔断 / 凭据 / OAuth），并写入调用日志与实时流转图。
             </Typography.Paragraph>
             {toolsServer.tools.length === 0 ? (
               <Empty description="尚未拉取工具清单，请点击右上角「刷新工具」" />
             ) : (
-              <Flex vertical gap={10}>
+              <Flex vertical gap="var(--pl-space-8)">
                 {toolsServer.tools.map((tool) => (
                   <Card
                     key={tool.name}
@@ -1560,13 +1560,13 @@ export function McpGatewayPanel({
                       </Button>
                     }
                   >
-                    <div className="plugento-market-desc" style={{ marginBottom: 8 }}>
+                    <div className="plugento-market-desc" style={{ marginBottom: 'var(--pl-space-8)' }}>
                       {tool.description || '（无描述）'}
                     </div>
                     {tool.inputSchema !== undefined && tool.inputSchema !== null && (
                       <details>
-                        <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--pl-ink-soft)' }}>入参 Schema</summary>
-                        <pre style={{ margin: '8px 0 0', padding: 10, borderRadius: 8, background: '#f8fafc', fontSize: 12, overflow: 'auto', maxHeight: 220 }}>
+                        <summary style={{ cursor: 'pointer', fontSize: 'var(--pl-font-sm)', color: 'var(--pl-ink-soft)' }}>入参 Schema</summary>
+                        <pre style={{ margin: 'var(--pl-space-8) 0 0', padding: 'var(--pl-space-8)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface-subtle)', fontSize: 'var(--pl-font-sm)', overflow: 'auto', maxHeight: 220 }}>
                           {JSON.stringify(tool.inputSchema, null, 2)}
                         </pre>
                       </details>
@@ -1615,7 +1615,7 @@ export function McpGatewayPanel({
           >
             <Input.TextArea rows={5} placeholder='{"text": "hello"}' style={{ fontFamily: 'monospace' }} />
           </Form.Item>
-          <Flex gap={16} wrap>
+          <Flex gap="var(--pl-space-16)" wrap>
             <Form.Item
               name="workspaceId"
               label="工作区 ID（可选）"
@@ -1642,7 +1642,7 @@ export function McpGatewayPanel({
           </Form.Item>
         </Form>
         {tryResult && (
-          <Flex vertical gap={8}>
+          <Flex vertical gap="var(--pl-space-8)">
             {tryResult.kind === 'success' && (
               <Alert
                 type="success"
@@ -1658,30 +1658,30 @@ export function McpGatewayPanel({
             )}
             {tryResult.content && (
               <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   返回内容
                 </Typography.Text>
-                <pre style={{ margin: '4px 0 0', padding: 10, borderRadius: 8, background: '#f8fafc', fontSize: 12, overflow: 'auto', maxHeight: 200, whiteSpace: 'pre-wrap' }}>
+                <pre style={{ margin: 'var(--pl-space-4) 0 0', padding: 'var(--pl-space-8)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface-subtle)', fontSize: 'var(--pl-font-sm)', overflow: 'auto', maxHeight: 200, whiteSpace: 'pre-wrap' }}>
                   {tryResult.content}
                 </pre>
               </div>
             )}
             {tryResult.structuredContent !== undefined && tryResult.structuredContent !== null && (
               <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   structuredContent
                 </Typography.Text>
-                <pre style={{ margin: '4px 0 0', padding: 10, borderRadius: 8, background: '#f8fafc', fontSize: 12, overflow: 'auto', maxHeight: 220 }}>
+                <pre style={{ margin: 'var(--pl-space-4) 0 0', padding: 'var(--pl-space-8)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface-subtle)', fontSize: 'var(--pl-font-sm)', overflow: 'auto', maxHeight: 220 }}>
                   {JSON.stringify(tryResult.structuredContent, null, 2)}
                 </pre>
               </div>
             )}
             {tryResult.artifacts && tryResult.artifacts.length > 0 && (
               <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   产物
                 </Typography.Text>
-                <div style={{ marginTop: 4 }}>
+                <div style={{ marginTop: 'var(--pl-space-4)' }}>
                   <Space wrap>
                     {tryResult.artifacts.map((artifact) => (
                       <Tag key={artifact.file} color="green">

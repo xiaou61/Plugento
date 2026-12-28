@@ -182,6 +182,7 @@
 - **Agent 运行追踪**：独立 `trace_runs` / `trace_spans` / `trace_events`（Trace 连接池可独立库）；热路径 `TraceRecorder` 入队（Redis Streams 或内存队列）→ `TraceWorker` 批量写库；Redis Streams 周期 `XAUTOCLAIM` 接管 pending 消息（默认 30s）。
 - **OTLP**：HTTP JSON / Protobuf 入口 `POST /v1/traces` 与 gRPC 4317；分级采样（默认 0.2，错误/Run 摘要/确认事件始终保留）；7/30/90 天分级清理。
 - **运行详情**：步骤瀑布图、事件时间线、关联审计日志三 Tabs，与审计详情互链。
+- **可观测可选模块（rc.4）**：运行追踪/OTLP/实时指标已拆为独立可选模块 `plugento-observability`（`features.observability` 默认开启）；管理端新增「监控大盘」实时大屏（KPI、运行/Token/调用趋势、工具 Top、最近运行与追踪管线状态，每 3 秒刷新）。
 - **操作审计**：登录/失败/登出与所有写操作通过 `@AuditAction` 统一入 `audit_logs`；请求参数与 before/after 变更自动脱敏（密码、令牌、密钥等打码）；支持按关键字/动作/结果筛选与详情抽屉。
 - **审计保留清理**：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 `0`=不清理）>0 时定时清理过期日志。
 - **用量统计**：按模型调用记录 Prompt/Completion Tokens 与耗时汇总及明细。
@@ -208,7 +209,7 @@
               └────┬─────┴────┬─────┘
        MySQL 8（业务）    Trace 存储（MySQL + Redis Streams）
        + 可选外部模块：plugento-external-agent（ACP + Docker 沙箱）
-       + 可选业务模块：plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆） / plugento-code-sandbox（代码执行） / plugento-intent（意图与澄清）
+       + 可选业务模块：plugento-observability（运行追踪与监控大盘） / plugento-channel-wecom（企业微信渠道） / plugento-knowledge（知识库与记忆） / plugento-code-sandbox（代码执行） / plugento-intent（意图与澄清）
        + 可选 Go 服务：gateway（模型路由） / mcp-gateway（MCP 代理）
 ```
 

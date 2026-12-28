@@ -13,6 +13,7 @@ export const ADMIN_TABS = [
   'gateway',
   'mcp-gateway',
   'external',
+  'observability',
   'runs',
   'scheduled',
   'webhooks',

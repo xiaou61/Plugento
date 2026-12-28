@@ -76,6 +76,7 @@ export function LoginShell({
             </div>
           )}
 
+          {/* 品牌插画固定配色：深蓝 hero 上的装饰图形，不随主题令牌变化，保留字面值 */}
           <svg className="plugento-login-flow" viewBox="0 0 440 120" aria-hidden="true">
             {FLOW_PATHS.map((d, index) => (
               <path key={`base-${index}`} d={d} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="1.4" />
@@ -140,8 +141,8 @@ export function SsoLoginButtons({ returnTo = '/' }: { returnTo?: string }) {
   }, []);
   if (providers.length === 0) return null;
   return (
-    <div style={{ marginTop: 14 }}>
-      <Divider plain style={{ fontSize: 12, color: '#94a3b8', margin: '6px 0 12px' }}>
+    <div style={{ marginTop: 'var(--pl-space-12)' }}>
+      <Divider plain style={{ fontSize: 'var(--pl-font-sm)', color: 'var(--pl-ink-faint)', margin: 'var(--pl-space-8) 0 var(--pl-space-12)' }}>
         或使用企业账号登录
       </Divider>
       {providers.map((provider) => (
@@ -151,7 +152,7 @@ export function SsoLoginButtons({ returnTo = '/' }: { returnTo?: string }) {
           size="large"
           href={`/api/v1/auth/sso/${encodeURIComponent(provider.key)}/login?returnTo=${encodeURIComponent(returnTo)}`}
           icon={provider.kind === 'wecom' ? <WechatOutlined /> : <SafetyCertificateOutlined />}
-          style={{ marginBottom: 8 }}
+          style={{ marginBottom: 'var(--pl-space-8)' }}
         >
           {provider.kind === 'wecom' ? '企业微信登录' : '企业 SSO 登录'} · {provider.name}
         </Button>

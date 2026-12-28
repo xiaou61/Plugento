@@ -62,6 +62,23 @@ public interface FileMapper {
             """)
     List<FileRow> listUploadsByRun(@Param("runId") long runId, @Param("workspaceId") long workspaceId);
 
+    @Select("""
+            SELECT id, workspace_id, session_id, run_id, kind, name, mime_type, size,
+                   sha256, storage_key, created_at
+            FROM files WHERE workspace_id = #{workspaceId} AND session_id = #{sessionId} AND kind = 'ARTIFACT'
+            ORDER BY id ASC
+            """)
+    List<FileRow> listArtifactsBySession(@Param("workspaceId") long workspaceId, @Param("sessionId") long sessionId);
+
+    /** 冲突策略 REPLACE：用分支产物内容覆盖主线同名产物登记（ADR-0055）。 */
+    @Update("""
+            UPDATE files SET run_id = #{runId}, size = #{size}, sha256 = #{sha256}, mime_type = #{mimeType},
+                   storage_key = #{storageKey}
+            WHERE id = #{id} AND kind = 'ARTIFACT'
+            """)
+    int updateArtifactContent(@Param("id") long id, @Param("runId") Long runId, @Param("size") Long size,
+            @Param("sha256") String sha256, @Param("mimeType") String mimeType, @Param("storageKey") String storageKey);
+
     /** 重新生成时把上一轮 Run 的附件上传文件转到新 Run（产物文件保留在原 Run）。 */
     @Update("""
             UPDATE files SET run_id = #{newRunId}

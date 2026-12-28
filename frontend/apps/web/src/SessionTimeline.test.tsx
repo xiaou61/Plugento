@@ -82,7 +82,7 @@ describe('TimelineView', () => {
       />,
     );
     expect(screen.getByRole('button', { name: '回退到这里' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '从此分叉' }));
+    fireEvent.click(screen.getByRole('button', { name: '从此创建分支' }));
     expect(onFork).toHaveBeenCalledWith(6);
   });
 

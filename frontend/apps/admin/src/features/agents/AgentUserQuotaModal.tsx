@@ -207,11 +207,11 @@ export function AgentUserQuotaModal({
         <Tag>{money(quota.userMonthlyM)}</Tag>
       </div>
       <Form<OverrideForm> form={form} layout="vertical" onFinish={(values) => void save(values)}>
-        <Flex gap={12} wrap align="flex-end">
+        <Flex gap="var(--pl-space-12)" wrap align="flex-end">
           <Form.Item
             name="userId"
             label="用户"
-            style={{ flex: '1 1 220px', marginBottom: 12 }}
+            style={{ flex: '1 1 220px', marginBottom: 'var(--pl-space-12)' }}
             rules={[{ required: true, message: '请选择用户' }]}
           >
             <Select
@@ -221,16 +221,16 @@ export function AgentUserQuotaModal({
               options={memberOptions}
             />
           </Form.Item>
-          <Form.Item name="fiveHourM" label="5 小时（M）" style={{ flex: '0 1 130px', marginBottom: 12 }}>
+          <Form.Item name="fiveHourM" label="5 小时（M）" style={{ flex: '0 1 130px', marginBottom: 'var(--pl-space-12)' }}>
             <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="继承默认" />
           </Form.Item>
-          <Form.Item name="weeklyM" label="周（M）" style={{ flex: '0 1 130px', marginBottom: 12 }}>
+          <Form.Item name="weeklyM" label="周（M）" style={{ flex: '0 1 130px', marginBottom: 'var(--pl-space-12)' }}>
             <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="继承默认" />
           </Form.Item>
-          <Form.Item name="monthlyM" label="月（M）" style={{ flex: '0 1 130px', marginBottom: 12 }}>
+          <Form.Item name="monthlyM" label="月（M）" style={{ flex: '0 1 130px', marginBottom: 'var(--pl-space-12)' }}>
             <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="继承默认" />
           </Form.Item>
-          <Form.Item style={{ marginBottom: 12 }}>
+          <Form.Item style={{ marginBottom: 'var(--pl-space-12)' }}>
             <Button type="primary" htmlType="submit" loading={saving}>
               保存覆盖
             </Button>

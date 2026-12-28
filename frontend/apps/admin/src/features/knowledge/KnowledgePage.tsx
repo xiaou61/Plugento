@@ -417,7 +417,7 @@ export default function KnowledgePage() {
   }
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap="var(--pl-space-16)">
       <ListPanel
         title="知识库"
         hint="工作区知识库：上传文档自动解析分块，Run 时按问题检索并注入参考片段，生成可追溯引用"
@@ -541,7 +541,7 @@ export default function KnowledgePage() {
               return result;
             }}
           />
-          <Flex gap={8} style={{ marginTop: 16 }}>
+          <Flex gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-16)' }}>
             <Input
               placeholder="召回测试：输入一个问题，查看命中的知识片段"
               value={knowledgeSearchQuery}
@@ -552,7 +552,7 @@ export default function KnowledgePage() {
           </Flex>
           {knowledgeSearchHits.length > 0 && (
             <List
-              style={{ marginTop: 12 }}
+              style={{ marginTop: 'var(--pl-space-12)' }}
               size="small"
               bordered
               dataSource={knowledgeSearchHits}
@@ -571,14 +571,14 @@ export default function KnowledgePage() {
             />
           )}
 
-          <Flex vertical gap={12} style={{ marginTop: 20 }}>
+          <Flex vertical gap="var(--pl-space-12)" style={{ marginTop: 'var(--pl-space-20)' }}>
             <div>
               <Typography.Text strong>文档源同步</Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)', marginLeft: 'var(--pl-space-8)' }}>
                 http-json：GET url 读取 JSON 数组；confluence：baseUrl/spaceKey +
                 email/apiToken；feishu-docx：documentIds + appId/appSecret
               </Typography.Text>
-              <Flex gap={8} style={{ marginTop: 8 }} wrap>
+              <Flex gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }} wrap>
                 <Select
                   value={sourceConnectorType}
                   style={{ width: 140 }}
@@ -622,7 +622,7 @@ export default function KnowledgePage() {
                 <List
                   size="small"
                   bordered
-                  style={{ marginTop: 8 }}
+                  style={{ marginTop: 'var(--pl-space-8)' }}
                   dataSource={sources}
                   renderItem={(source) => (
                     <List.Item
@@ -637,7 +637,7 @@ export default function KnowledgePage() {
                         </Popconfirm>,
                       ]}
                     >
-                      <Flex align="center" gap={8} wrap>
+                      <Flex align="center" gap="var(--pl-space-8)" wrap>
                         <Typography.Text strong>{source.name}</Typography.Text>
                         <Tag>{source.connectorType}</Tag>
                         <Tag
@@ -651,7 +651,7 @@ export default function KnowledgePage() {
                         >
                           {source.status}
                         </Tag>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                           已同步 {source.lastSyncedCount} 篇
                           {(source.configuredSecrets?.length ?? 0) > 0
                             ? ` · 凭据 ${source.configuredSecrets?.join('/')}`
@@ -659,7 +659,7 @@ export default function KnowledgePage() {
                           {source.lastSyncAt ? ` · ${new Date(source.lastSyncAt).toLocaleString()}` : ' · 未同步'}
                         </Typography.Text>
                         {source.lastError && (
-                          <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                          <Typography.Text type="danger" style={{ fontSize: 'var(--pl-font-sm)' }}>
                             {source.lastError}
                           </Typography.Text>
                         )}
@@ -671,7 +671,7 @@ export default function KnowledgePage() {
             </div>
             <div>
               <Typography.Text strong>召回质量评测</Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)', marginLeft: 'var(--pl-space-8)' }}>
                 每行一条：查询 =&gt; 期望命中文档名
               </Typography.Text>
               <Input.TextArea
@@ -679,15 +679,15 @@ export default function KnowledgePage() {
                 value={evalText}
                 onChange={(event) => setEvalText(event.target.value)}
                 placeholder={'报销制度 => 财务报销制度.md\n差旅标准 => 差旅管理办法.md'}
-                style={{ marginTop: 8 }}
+                style={{ marginTop: 'var(--pl-space-8)' }}
               />
-              <Flex gap={8} style={{ marginTop: 8 }}>
+              <Flex gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }}>
                 <Button loading={evalLoading} onClick={() => void runEvaluate()}>
                   运行评测
                 </Button>
               </Flex>
               {evalResult && (
-                <div style={{ marginTop: 8 }}>
+                <div style={{ marginTop: 'var(--pl-space-8)' }}>
                   <Space wrap size={8}>
                     <Tag color="blue">用例 {evalResult.total}</Tag>
                     <Tag>Top1 {(evalResult.top1Accuracy * 100).toFixed(1)}%</Tag>
@@ -698,8 +698,8 @@ export default function KnowledgePage() {
                     size="small"
                     dataSource={evalResult.cases}
                     renderItem={(item) => (
-                      <List.Item style={{ padding: '4px 0' }}>
-                        <Typography.Text style={{ fontSize: 12 }}>
+                      <List.Item style={{ padding: 'var(--pl-space-4) 0' }}>
+                        <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>
                           {item.top1Hit ? '✓' : item.recallHit ? '△' : '✗'} {item.query} → {item.expectedDocumentName}
                           {item.rank > 0 ? `（第 ${item.rank} 位）` : '（未命中）'}
                         </Typography.Text>
@@ -803,11 +803,11 @@ export default function KnowledgePage() {
                 <Tag color={chunk.hasEmbedding ? 'green' : 'default'}>
                   {chunk.hasEmbedding ? '已向量化' : '仅关键词'}
                 </Tag>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {chunk.tokenCount} tokens
                 </Typography.Text>
               </Space>
-              <Typography.Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', fontSize: 13 }}>
+              <Typography.Paragraph style={{ margin: 'var(--pl-space-8) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-md)' }}>
                 {chunk.text}
               </Typography.Paragraph>
             </List.Item>

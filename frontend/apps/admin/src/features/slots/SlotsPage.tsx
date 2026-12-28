@@ -41,7 +41,7 @@ export default function SlotsPage() {
   }
 
   return (
-    <Flex vertical gap={24}>
+    <Flex vertical gap="var(--pl-space-24)">
       <Alert
         type="info"
         showIcon
@@ -59,23 +59,23 @@ export default function SlotsPage() {
                 return (
                   <Col key={slot.slot} xs={24} lg={12} xl={8}>
                     <Card size="small" className="plugento-slot-card">
-                      <Flex vertical gap={10}>
+                      <Flex vertical gap="var(--pl-space-8)">
                         <div>
-                          <Flex align="center" gap={8} wrap>
+                          <Flex align="center" gap="var(--pl-space-8)" wrap>
                             <Typography.Text strong>{slot.label || slot.slot}</Typography.Text>
                             <Tag>{slot.slot}</Tag>
                             <Tag color={switchable ? 'blue' : 'default'}>{switchable ? '可切换' : '仅内置实现'}</Tag>
                           </Flex>
-                          <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 0' }}>
+                          <Typography.Paragraph type="secondary" style={{ fontSize: 'var(--pl-font-sm)', margin: 'var(--pl-space-4) 0 0' }}>
                             {slot.description}
                           </Typography.Paragraph>
                         </div>
                         <div className="plugento-slot-current">
                           <span className="plugento-slot-label">当前实现</span>
-                          <Flex align="center" gap={8} wrap>
+                          <Flex align="center" gap="var(--pl-space-8)" wrap>
                             <Tag color="blue">{current?.name ?? slot.currentExtensionId ?? '未绑定'}</Tag>
                             {slot.currentExtensionId && (
-                              <Typography.Text code style={{ fontSize: 12 }}>
+                              <Typography.Text code style={{ fontSize: 'var(--pl-font-sm)' }}>
                                 {slot.currentExtensionId}
                               </Typography.Text>
                             )}
@@ -84,7 +84,7 @@ export default function SlotsPage() {
                         {switchable && (
                           <div className="plugento-slot-switch">
                             <span className="plugento-slot-label">切换为</span>
-                            <Flex wrap gap={6}>
+                            <Flex wrap gap="var(--pl-space-8)">
                               {slot.options.map((option) => {
                                 const active = option.extensionId === slot.currentExtensionId;
                                 return (

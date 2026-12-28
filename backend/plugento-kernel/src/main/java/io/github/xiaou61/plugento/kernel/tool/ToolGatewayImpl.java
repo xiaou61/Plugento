@@ -22,7 +22,7 @@ import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
-import io.github.xiaou61.plugento.kernel.trace.TraceIds;
+import io.github.xiaou61.plugento.kernel.api.trace.TraceIds;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;

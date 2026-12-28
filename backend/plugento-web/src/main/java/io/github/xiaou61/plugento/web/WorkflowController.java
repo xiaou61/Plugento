@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class WorkflowController {
 
-    public record RunRequest(String input) {}
+    public record RunRequest(String input, Long sourceSessionId) {}
 
     public record DecisionRequest(Boolean approve) {}
 
@@ -94,7 +94,8 @@ public class WorkflowController {
             @RequestBody RunRequest request,
             HttpServletRequest http) {
         WorkflowApi.WorkflowRunView run = api(user.workspaceId()).startRun(user.workspaceId(), user.userId(), id,
-                request == null ? null : request.input());
+                request == null ? null : request.input(),
+                request == null ? null : request.sourceSessionId());
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(run.id()));
         return run;
     }

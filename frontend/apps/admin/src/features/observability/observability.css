@@ -1,0 +1,500 @@
+.plugento-obs-screen {
+  --obs-panel: rgba(13, 30, 64, 0.78);
+  --obs-panel-border: rgba(96, 165, 250, 0.16);
+  --obs-text: #e2e8f0;
+  --obs-muted: #8aa0c0;
+  --obs-dim: #5f7796;
+  position: relative;
+  overflow: hidden;
+  padding: var(--pl-space-20);
+  border-radius: var(--pl-radius-lg);
+  color: var(--obs-text);
+  background:
+    radial-gradient(1100px 420px at 8% -12%, rgba(37, 99, 235, 0.32), transparent 62%),
+    radial-gradient(900px 380px at 100% 0%, rgba(34, 211, 238, 0.13), transparent 60%),
+    linear-gradient(180deg, #081a38 0%, #061024 100%);
+  border: 1px solid rgba(59, 130, 246, 0.22);
+  box-shadow: 0 18px 48px rgba(7, 18, 38, 0.24);
+}
+
+.plugento-obs-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(96, 165, 250, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 165, 250, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.plugento-obs-screen > * {
+  position: relative;
+  z-index: 1;
+}
+
+.plugento-obs-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.plugento-obs-head-main {
+  min-width: 0;
+}
+
+.plugento-obs-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plugento-obs-title.ant-typography {
+  margin: 0;
+  color: #f1f5ff;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.plugento-obs-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.45);
+  animation: plugento-obs-pulse 1.8s ease-out infinite;
+}
+
+.plugento-obs-live-label {
+  padding: 1px 8px;
+  border-radius: var(--pl-radius-pill);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.plugento-obs-subtitle {
+  margin-top: 6px;
+  color: var(--obs-muted);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-obs-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.plugento-obs-screen .plugento-obs-segmented.ant-segmented {
+  background: rgba(15, 32, 68, 0.85);
+  border: 1px solid var(--obs-panel-border);
+  color: #cbd5e1;
+}
+
+.plugento-obs-screen .plugento-obs-segmented .ant-segmented-item {
+  color: #9fb3d1;
+}
+
+.plugento-obs-screen .plugento-obs-segmented .ant-segmented-item-selected {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.plugento-obs-screen .plugento-obs-refresh.ant-btn {
+  color: #cfe0ff;
+  background: rgba(15, 32, 68, 0.85);
+  border-color: var(--obs-panel-border);
+}
+
+.plugento-obs-screen .plugento-obs-refresh.ant-btn:hover {
+  color: #ffffff;
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(37, 99, 235, 0.35);
+}
+
+.plugento-obs-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 360px;
+  color: var(--obs-muted);
+}
+
+.plugento-obs-state .ant-empty-description {
+  color: var(--obs-muted);
+}
+
+.plugento-obs-warn {
+  padding: 8px 12px;
+  border-radius: var(--pl-radius-sm);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.1);
+  color: #fcd34d;
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-obs-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.plugento-obs-kpi {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--obs-panel-border);
+  background: linear-gradient(180deg, rgba(19, 43, 88, 0.72), rgba(10, 24, 52, 0.72));
+}
+
+.plugento-obs-kpi-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plugento-obs-kpi-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.18);
+}
+
+.plugento-obs-kpi[data-tone='green'] .plugento-obs-kpi-icon {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.15);
+}
+
+.plugento-obs-kpi[data-tone='cyan'] .plugento-obs-kpi-icon {
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.14);
+}
+
+.plugento-obs-kpi[data-tone='violet'] .plugento-obs-kpi-icon {
+  color: #c4b5fd;
+  background: rgba(167, 139, 250, 0.16);
+}
+
+.plugento-obs-kpi[data-tone='amber'] .plugento-obs-kpi-icon {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.plugento-obs-kpi-label {
+  color: var(--obs-muted);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-obs-kpi-value {
+  margin-top: 10px;
+  color: #f8fbff;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.plugento-obs-kpi-hint {
+  margin-top: 6px;
+  color: var(--obs-dim);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plugento-obs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.plugento-obs-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  gap: 14px;
+}
+
+.plugento-obs-panel {
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--obs-panel-border);
+  background: var(--obs-panel);
+}
+
+.plugento-obs-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.plugento-obs-panel-title {
+  color: #dbe7ff;
+  font-size: var(--pl-font-md);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.plugento-obs-panel-sub {
+  color: var(--obs-dim);
+  font-size: 11px;
+  text-align: right;
+}
+
+.plugento-obs-chart {
+  width: 100%;
+}
+
+.plugento-obs-empty-chart {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 230px;
+}
+
+.plugento-obs-empty-chart .ant-empty-description {
+  color: var(--obs-dim);
+}
+
+.plugento-obs-table-wrap {
+  overflow-x: auto;
+}
+
+.plugento-obs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-obs-table th {
+  padding: 8px 8px;
+  color: var(--obs-dim);
+  font-weight: 500;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  white-space: nowrap;
+}
+
+.plugento-obs-table td {
+  padding: 9px 8px;
+  color: #cbd8ec;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  white-space: nowrap;
+}
+
+.plugento-obs-table tbody tr {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.plugento-obs-table tbody tr:hover {
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.plugento-obs-run-id {
+  color: #93c5fd;
+  font-variant-numeric: tabular-nums;
+}
+
+.plugento-obs-run-error {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fca5a5;
+}
+
+.plugento-obs-status {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--pl-radius-pill);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.plugento-obs-status.is-ok {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.14);
+}
+
+.plugento-obs-status.is-bad {
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.plugento-obs-status.is-run {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.18);
+}
+
+.plugento-obs-status.is-warn {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.15);
+}
+
+.plugento-obs-status.is-muted {
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.plugento-obs-pipe-badge {
+  padding: 1px 9px;
+  border-radius: var(--pl-radius-pill);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.plugento-obs-pipe-badge.is-ok {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+}
+
+.plugento-obs-pipe-badge.is-warn {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.plugento-obs-pipe-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-top: 10px;
+}
+
+.plugento-obs-pipe-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(8, 20, 44, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+.plugento-obs-pipe-grid span {
+  color: var(--obs-dim);
+  font-size: 11px;
+}
+
+.plugento-obs-pipe-grid strong {
+  color: #dbe7ff;
+  font-size: var(--pl-font-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.plugento-obs-pipe-grid .is-bad strong {
+  color: #fca5a5;
+}
+
+.plugento-obs-pipe-note {
+  margin-top: 10px;
+  color: var(--obs-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@keyframes plugento-obs-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(52, 211, 153, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
+@media (max-width: 1400px) {
+  .plugento-obs-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  .plugento-obs-grid,
+  .plugento-obs-bottom {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .plugento-obs-head {
+    flex-direction: column;
+  }
+
+  .plugento-obs-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugento-obs-live-dot {
+    animation: none;
+  }
+}
+
+.plugento-obs-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 4px 6px;
+}
+
+.plugento-obs-tool-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 110px;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-obs-tool-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cbd5e1;
+}
+
+.plugento-obs-tool-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--pl-radius-pill);
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.plugento-obs-tool-bar {
+  height: 100%;
+  border-radius: var(--pl-radius-pill);
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+}
+
+.plugento-obs-tool-bar.is-error {
+  background: linear-gradient(90deg, #fb7185, #f43f5e);
+}
+
+.plugento-obs-tool-meta {
+  color: var(--obs-dim);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

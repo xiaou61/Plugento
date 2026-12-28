@@ -28,11 +28,13 @@
    | 审计/脱敏/运行追踪/采样/OTLP/Trace UI | [spec/operations/audit-and-tracing.md](spec/operations/audit-and-tracing.md) |
    | 认证授权/密钥加密/上传校验/环境变量 | [spec/operations/security-and-config.md](spec/operations/security-and-config.md) |
    | 测试/CI/构建/部署/发布 | [spec/operations/testing-and-delivery.md](spec/operations/testing-and-delivery.md) |
+   | 改动触及语义图节点/共享点的 `codeSeeds` 或影响半径 | [spec/architecture/semantic-graph.yaml](spec/architecture/semantic-graph.yaml)：复核该节点并更新 `verifiedAt` |
 
 3. **有取舍就写 ADR**：架构、数据模型、技术选型、协议、UI 方向、安全边界、保留/采样策略等决策，在 `spec/adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [spec/adr/README.md](spec/adr/README.md)）并更新索引；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **图随架构更新**：架构、数据流、追踪流程变化时同步更新 `spec/architecture/diagrams/` 下对应 SVG。
 5. **公开仓库脱敏（红线）**：任何被 Git 跟踪的文件（源码、配置、文档、`spec/`、`.agent/`、提交信息、PR/Issue 正文、截图）一律不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串。只允许写**环境变量名**与占位符/示例值；真实值只放服务器本机或被 `.gitignore` 忽略的本地文件（`.env.local`、`application-local.yml`、`.secrets/`、`backend/config/test-db.local.env` 等）。提交前扫描 `git diff --cached`。
 6. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 开发中、未发布），已发布最新 Release 为 `0.0.1-rc.3`；按 `0.0.1-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
+7. **语义图同步**：[spec/architecture/semantic-graph.yaml](spec/architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核其 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核），再跑 `python scripts/render-graph.py` 重新生成离线视图 [spec/architecture/semantic-graph.html](spec/architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
 
 ### 1.2 工作流
 
@@ -94,5 +96,6 @@ cd docs && pnpm install && pnpm build
 - 产品概览：[spec/product/overview.md](spec/product/overview.md)
 - 架构总览：[spec/architecture/overview.md](spec/architecture/overview.md)
 - ADR 索引：[spec/adr/README.md](spec/adr/README.md)
+- 语义图（改动影响索引）：[spec/architecture/semantic-graph.yaml](spec/architecture/semantic-graph.yaml)
 - 插件开发指南：[docs/plugin-development.md](docs/plugin-development.md)
 - 文档站：[docs/architecture/](docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](docs/manual/)（业务使用手册）；线上地址 https://xiaou61.github.io/Plugento/ 与 https://xiaou61.github.io/Plugento/manual/

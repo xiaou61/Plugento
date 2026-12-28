@@ -15,8 +15,16 @@ public interface AgentProfileApi {
     record AgentQuotaInput(BigDecimal sharedFiveHourM, BigDecimal sharedWeeklyM, BigDecimal sharedMonthlyM,
             BigDecimal userFiveHourM, BigDecimal userWeeklyM, BigDecimal userMonthlyM) {}
 
+    /** Agent 动效头像外观（Bloub 预设值：形状 / 颜色 / 材质 / 表情）；缺省字段保存时回退默认。 */
+    record AgentAvatar(String shape, String color, String material, String expression) {}
+
+    /** 默认动效头像外观：蓝色圆形扁平、自然表情。 */
+    static AgentAvatar defaultAvatar() {
+        return new AgentAvatar("circle", "blue", "flat", "natural");
+    }
+
     record AgentProfileView(long id, String name, String description, String systemPrompt,
-            Long modelProfileId, boolean isDefault, boolean enabled, String icon, String category,
+            Long modelProfileId, boolean isDefault, boolean enabled, String icon, AgentAvatar avatar, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
             List<String> knowledgeBaseKeys, AgentQuotaView quota) {
         public AgentProfileView {
@@ -25,12 +33,13 @@ public interface AgentProfileApi {
             // pluginKeys / knowledgeBaseKeys 保持可空：null 表示不限制（全部已启用），[] 表示不授予任何
             pluginKeys = pluginKeys == null ? null : List.copyOf(pluginKeys);
             knowledgeBaseKeys = knowledgeBaseKeys == null ? null : List.copyOf(knowledgeBaseKeys);
+            avatar = avatar == null ? AgentProfileApi.defaultAvatar() : avatar;
             quota = quota == null ? new AgentQuotaView(null, null, null, null, null, null) : quota;
         }
     }
 
     record AgentProfileInput(String name, String description, String systemPrompt,
-            Long modelProfileId, Boolean isDefault, Boolean enabled, String icon, String category,
+            Long modelProfileId, Boolean isDefault, Boolean enabled, String icon, AgentAvatar avatar, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
             List<String> knowledgeBaseKeys, AgentQuotaInput quota) {}
 

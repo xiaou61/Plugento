@@ -33,7 +33,7 @@ public interface WorkflowApi {
 
     record WorkflowRunView(long id, long workflowId, String workflowName, long triggeredBy, String input,
             String status, int currentStepIndex, String errorMessage, Instant createdAt, Instant updatedAt,
-            Instant finishedAt, List<RunStepView> steps) {}
+            Instant finishedAt, List<RunStepView> steps, Long sourceSessionId) {}
 
     PageResult<WorkflowView> listWorkflows(long workspaceId, PageQuery query);
 
@@ -45,7 +45,12 @@ public interface WorkflowApi {
 
     void deleteWorkflow(long workspaceId, long id);
 
-    WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input);
+    default WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input) {
+        return startRun(workspaceId, userId, workflowId, input, null);
+    }
+
+    /** sourceSessionId 可空：非空时每个 Agent 步骤从该主线会话自动创建分支并在分支中执行（ADR-0055）。 */
+    WorkflowRunView startRun(long workspaceId, long userId, long workflowId, String input, Long sourceSessionId);
 
     PageResult<WorkflowRunView> listRuns(long workspaceId, Long workflowId, PageQuery query);
 

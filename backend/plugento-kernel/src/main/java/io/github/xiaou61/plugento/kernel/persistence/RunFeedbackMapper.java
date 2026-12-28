@@ -57,4 +57,14 @@ public interface RunFeedbackMapper {
             WHERE s.workspace_id = #{workspaceId} AND f.rating = #{rating}
             """)
     long countByWorkspaceAndRating(@Param("workspaceId") long workspaceId, @Param("rating") String rating);
+
+    /** 一次聚合返回工作区 UP/DOWN 反馈数（键 up/down），避免两次 COUNT 查询。 */
+    @Select("""
+            SELECT COALESCE(SUM(f.rating = 'UP'), 0) AS up, COALESCE(SUM(f.rating = 'DOWN'), 0) AS down
+            FROM run_feedback f
+            JOIN runs r ON r.id = f.run_id
+            JOIN sessions s ON s.id = r.session_id
+            WHERE s.workspace_id = #{workspaceId}
+            """)
+    java.util.Map<String, Object> countSummaryByWorkspace(@Param("workspaceId") long workspaceId);
 }

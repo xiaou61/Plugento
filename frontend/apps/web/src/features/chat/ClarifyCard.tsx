@@ -52,13 +52,13 @@ const ClarifyCard = memo(function ClarifyCard({
       title={
         <Space size={6}>
           <Tag color="blue">澄清提问</Tag>
-          <Typography.Text strong style={{ fontSize: 13 }}>
+          <Typography.Text strong style={{ fontSize: 'var(--pl-font-md)' }}>
             Agent 想先确认一下
           </Typography.Text>
         </Space>
       }
     >
-      <Flex vertical gap={10}>
+      <Flex vertical gap="var(--pl-space-8)">
         {questions.map((question, questionIndex) => {
           const chosen = selected[questionIndex] ?? [];
           const directSend = interactive && questions.length === 1 && !question.multiSelect;
@@ -66,11 +66,11 @@ const ClarifyCard = memo(function ClarifyCard({
             .filter((option) => option.description)
             .map((option) => `${option.label}：${option.description}`);
           return (
-            <Flex vertical gap={6} key={`${cardKey}-${questionIndex}`}>
+            <Flex vertical gap="var(--pl-space-8)" key={`${cardKey}-${questionIndex}`}>
               {question.header && <Tag className="plugento-clarify-header">{question.header}</Tag>}
               <Typography.Text strong>{question.question}</Typography.Text>
               {question.options && (
-                <Flex wrap gap={6}>
+                <Flex wrap gap="var(--pl-space-8)">
                   {question.options.map((option) => (
                     <Button
                       key={option.label}
@@ -87,7 +87,7 @@ const ClarifyCard = memo(function ClarifyCard({
                 </Flex>
               )}
               {descriptions.length > 0 && (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {descriptions.join('；')}
                 </Typography.Text>
               )}
@@ -111,7 +111,7 @@ const ClarifyCard = memo(function ClarifyCard({
             </Button>
           </Flex>
         ) : (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             已回答，或等待有发言权限的成员在下方输入框回答。
           </Typography.Text>
         )}

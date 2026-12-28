@@ -43,6 +43,13 @@ class AskUserQuestionToolProviderTest {
         }
 
         @Override
+        public Map<String, Object> effectiveValues(long workspaceId) {
+            Map<String, Object> out = new HashMap<>(ints);
+            out.putAll(bools);
+            return out;
+        }
+
+        @Override
         public SettingsView getSettings(long workspaceId) {
             throw new UnsupportedOperationException();
         }

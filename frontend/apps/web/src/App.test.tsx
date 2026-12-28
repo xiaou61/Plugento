@@ -15,10 +15,29 @@ vi.mock('@plugento/ui/markdown', async () => {
   };
 });
 
+vi.mock('@plugento/ui/avatar', async () => {
+  const React = await import('react');
+  return {
+    AnimatedAgentAvatar: ({ icon, state }: { icon?: string; state?: string }) =>
+      React.createElement('span', { 'data-avatar-state': state }, icon ?? ''),
+  };
+});
+
 vi.mock('@plugento/ui', async () => {
   const React = await import('react');
   type Props = Record<string, unknown> & { children?: React.ReactNode };
+  // Popover 模拟真实行为：点击触发区后才渲染浮层内容
+  const MockPopover = (props: Props) => {
+    const [open, setOpen] = React.useState(false);
+    return React.createElement(
+      'div',
+      null,
+      React.createElement('div', { onClick: () => setOpen((value) => !value) }, props.children as React.ReactNode),
+      open ? (props.content as React.ReactNode) : null,
+    );
+  };
   const make = (name: string) => {
+    if (name === 'Popover') return MockPopover;
     const C = (props: Props) => {
       if (name === 'Sender') {
         return React.createElement(
@@ -39,6 +58,31 @@ vi.mock('@plugento/ui', async () => {
               onClick: () => (props.onSubmit as (value: string) => void)?.(String(props.value ?? '')),
             },
             'send',
+          ),
+        );
+      }
+      if (name === 'Dropdown') {
+        const menu = props.menu as
+          | {
+              items?: Array<{ key: string; label?: React.ReactNode; disabled?: boolean }>;
+              onClick?: (info: { key: string }) => void;
+            }
+          | undefined;
+        return React.createElement(
+          'div',
+          null,
+          props.children as React.ReactNode,
+          (menu?.items ?? []).map((item) =>
+            React.createElement(
+              'button',
+              {
+                key: item.key,
+                type: 'button',
+                disabled: Boolean(item.disabled),
+                onClick: () => menu?.onClick?.({ key: item.key }),
+              },
+              item.label as React.ReactNode,
+            ),
           ),
         );
       }
@@ -100,11 +144,7 @@ vi.mock('@plugento/ui', async () => {
           'div',
           null,
           props.title as React.ReactNode,
-          React.createElement(
-            'button',
-            { type: 'button', onClick: props.onConfirm as () => void },
-            'popconfirm-ok',
-          ),
+          React.createElement('button', { type: 'button', onClick: props.onConfirm as () => void }, 'popconfirm-ok'),
           props.children as React.ReactNode,
         );
       }
@@ -156,6 +196,7 @@ vi.mock('@plugento/ui', async () => {
       }),
     },
     AgentIcon: make('AgentIcon'),
+    ArrowUpOutlined: make('ArrowUpOutlined'),
     Alert: make('Alert'),
     Avatar: make('Avatar'),
     Badge: make('Badge'),
@@ -182,7 +223,10 @@ vi.mock('@plugento/ui', async () => {
     LikeOutlined: make('LikeOutlined'),
     LockOutlined: make('LockOutlined'),
     LoginShell: make('LoginShell'),
-    Modal: make('Modal'),
+    Modal: attach('Modal', { confirm: () => undefined }),
+    Dropdown: make('Dropdown'),
+    EllipsisOutlined: make('EllipsisOutlined'),
+    ShareAltOutlined: make('ShareAltOutlined'),
     SsoLoginButtons: make('SsoLoginButtons'),
     LogoutOutlined: make('LogoutOutlined'),
     PaperClipOutlined: make('PaperClipOutlined'),
@@ -465,6 +509,29 @@ describe('App 路由与深链', () => {
   });
 });
 
+describe('App 工作台改版交互（ADR-0059）', () => {
+  it('空态开场提示点击后只填入输入框，不自动发送', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    render(<App />);
+    await screen.findByText('开始一次 Agent 任务');
+    fireEvent.click(await screen.findByText('分析 Excel 并生成图表'));
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('分析 Excel 并生成图表');
+    expect(apiRequestMock.mock.calls.some(([path]) => String(path).endsWith('/runs'))).toBe(false);
+  });
+
+  it('侧栏用户菜单包含主题定制与退出登录，智能体分组标题为中文', async () => {
+    window.history.replaceState({}, '', '/');
+    mockApi();
+    render(<App />);
+    expect(await screen.findByText('智能体')).toBeTruthy();
+    expect(screen.queryByText('Agents')).toBeNull();
+    fireEvent.click(screen.getByLabelText('用户菜单'));
+    expect(await screen.findByText('退出登录')).toBeTruthy();
+    expect(screen.getByText('主题定制')).toBeTruthy();
+  });
+});
+
 describe('App 会话角色与共享', () => {
   const sharedViewer = {
     ...sessionA,
@@ -524,6 +591,7 @@ describe('App 会话角色与共享', () => {
     render(<App />);
     await waitFor(() => expect(screen.queryByLabelText('message')).toBeNull());
     expect(screen.queryByText('清空上下文')).toBeNull();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
     expect(screen.queryByText('分享')).toBeNull();
   });
 
@@ -533,15 +601,20 @@ describe('App 会话角色与共享', () => {
     render(<App />);
     await waitFor(() => expect(screen.queryByText('清空上下文')).toBeNull());
     expect(screen.getByLabelText('message')).toBeTruthy();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
     expect(screen.queryByText('分享')).toBeNull();
   });
 
-  it('Owner 显示上下文操作与分享入口', async () => {
+  it('Owner 显示分享入口，上下文操作收进「更多」菜单', async () => {
     window.history.replaceState({}, '', '/chat/1');
     mockApi();
     render(<App />);
+    expect(await screen.findByText('分享')).toBeTruthy();
+    expect(screen.queryByText('清空上下文')).toBeNull();
+    fireEvent.click(screen.getByLabelText('更多操作'));
     expect(await screen.findByText('清空上下文')).toBeTruthy();
-    expect(screen.getByText('分享')).toBeTruthy();
+    expect(screen.getByText('压缩上下文')).toBeTruthy();
+    expect(screen.getByText('创建分支')).toBeTruthy();
   });
 
   it('Owner 分享弹窗：搜索成员、改角色、添加与移除', async () => {
@@ -647,7 +720,8 @@ describe('App 会话角色与共享', () => {
     render(<App />);
     fireEvent.click(await screen.findByText('分享'));
     expect(await screen.findByText('李四')).toBeTruthy();
-    expect(screen.getByText('管理员')).toBeTruthy();
+    // 侧栏用户行与分享弹窗所有者行各出现一次「管理员」
+    expect(screen.getAllByText('管理员').length).toBeGreaterThanOrEqual(2);
     const popconfirm = screen.getByText('设为所有者').parentElement!;
     fireEvent.click(within(popconfirm).getByText('popconfirm-ok'));
     await waitFor(() =>
@@ -864,7 +938,7 @@ describe('App Chat mode、提及与会话 SSE', () => {
     render(<App />);
     expect(await screen.findByText('第一条聊天')).toBeTruthy();
     expect(screen.getByText('聊天')).toBeTruthy();
-    expect(await screen.findByText('在线 1')).toBeTruthy();
+    expect(await screen.findByText('1 人在线')).toBeTruthy();
     expect(screen.getAllByText('管理员').length).toBeGreaterThanOrEqual(2);
     await waitFor(() =>
       expect(streamSseMock).toHaveBeenCalledWith(
@@ -881,7 +955,7 @@ describe('App Chat mode、提及与会话 SSE', () => {
 
     // 在场更新
     act(() => sessionHandler?.('presence.updated', { count: 2, names: ['管理员', '张三'] }));
-    expect(await screen.findByText('在线 2')).toBeTruthy();
+    expect(await screen.findByText('2 人在线')).toBeTruthy();
 
     // 新聊天实时并入时间线并高亮 @ 提及
     act(() =>
@@ -964,5 +1038,74 @@ describe('App Chat mode、提及与会话 SSE', () => {
     );
     expect(await screen.findByText('分享')).toBeTruthy();
     expect(detailCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it('侧栏把分支会话缩进挂在所属主线会话下并标记分支', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    const branch = {
+      id: 12,
+      title: '会话A · 分支',
+      agentProfileId: 9,
+      createdAt: now,
+      updatedAt: now,
+      parentSessionId: 1,
+      baseEventId: 5,
+      branchStatus: 'ACTIVE' as const,
+    };
+    mockApi({
+      '/api/v1/sessions?page=1&size=100': { items: [sessionA, branch], total: 2, page: 1, size: 100 },
+    });
+    render(<App />);
+    expect(await screen.findByText('会话A · 分支')).toBeTruthy();
+    const branches = document.querySelector('.plugento-session-branches');
+    expect(branches?.textContent).toContain('会话A · 分支');
+    expect(branches?.textContent).toContain('分支');
+  });
+
+  it('分支会话显示来源主线、返回主线与采纳到主线；采纳后回到主线', async () => {
+    window.history.replaceState({}, '', '/chat/12');
+    const parent = { ...sessionA, role: 'OWNER' as const, ownerUserId: 1, memberCount: 1 };
+    const branch = {
+      id: 12,
+      title: '会话A · 分支',
+      agentProfileId: 9,
+      createdAt: now,
+      updatedAt: now,
+      role: 'OWNER' as const,
+      parentSessionId: 1,
+      baseEventId: 5,
+      branchStatus: 'ACTIVE' as const,
+      ownerUserId: 1,
+      memberCount: 1,
+    };
+    mockApi({
+      '/api/v1/sessions?page=1&size=100': { items: [parent, branch], total: 2, page: 1, size: 100 },
+      '/api/v1/sessions/12': { session: branch, messages: [], events: [] },
+      '/api/v1/sessions/1': { session: parent, messages: [], events: [] },
+    });
+    const calls: Array<{ path: string; method: string }> = [];
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (path === '/api/v1/sessions/12/merge' && method === 'POST') {
+        calls.push({ path, method });
+        return { ...branch, branchStatus: 'MERGED' };
+      }
+      return base(path, token, init);
+    });
+    render(<App />);
+    expect(await screen.findByText('返回主线')).toBeTruthy();
+    expect(screen.getByText('采纳到主线')).toBeTruthy();
+    expect(screen.getByText(/来自主线「会话A」/)).toBeTruthy();
+    const popconfirm = screen.getByText('采纳到主线').closest('div')! as HTMLElement;
+    fireEvent.click(within(popconfirm).getByText('popconfirm-ok'));
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === 'POST' && call.path === '/api/v1/sessions/12/merge')).toBe(true),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe('/chat/1'));
   });
 });

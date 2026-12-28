@@ -218,6 +218,44 @@ class WorkflowIntegrationTest {
         assertThat(backward.statusCode()).isEqualTo(400);
     }
 
+    @Test
+    @DisplayName("工作流关联主线会话：每个 Agent 步骤自动从主线创建分支并在分支内执行（ADR-0055）")
+    void workflowAutoCreatesBranchesFromSourceSession() throws Exception {
+        String access = login();
+        updateSettings(access, Map.of("features.workflow", true));
+        long agentId = createAgent(access, "分支工作流 Agent");
+        HttpResponse<String> sessionResp = send("POST", "/api/v1/sessions",
+                Map.of("title", "工作流主线 " + System.nanoTime(), "agentProfileId", agentId), access);
+        assertThat(sessionResp.statusCode()).as(sessionResp.body()).isEqualTo(200);
+        long sourceId = JSON.readTree(sessionResp.body()).path("id").asLong();
+        HttpResponse<String> created = send("POST", "/api/v1/admin/workflows", Map.of(
+                "name", "分支工作流 " + System.nanoTime(),
+                "steps", List.of(Map.of("name", "分支步骤", "type", "agent", "agentProfileId", agentId,
+                        "prompt", "处理：{{input}}"))), access);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+        long workflowId = JSON.readTree(created.body()).path("id").asLong();
+
+        script.add(req -> new ModelChunk("分支结果", List.of(), true, 3, 5));
+        HttpResponse<String> started = send("POST", "/api/v1/admin/workflows/" + workflowId + "/run",
+                Map.of("input", "分支输入", "sourceSessionId", sourceId), access);
+        assertThat(started.statusCode()).as(started.body()).isEqualTo(200);
+        JsonNode startView = JSON.readTree(started.body());
+        assertThat(startView.path("sourceSessionId").asLong()).isEqualTo(sourceId);
+        JsonNode completed = awaitRunStatus(access, startView.path("id").asLong(), "COMPLETED");
+        long branchId = completed.path("steps").get(0).path("sessionId").asLong();
+        assertThat(branchId).isNotEqualTo(sourceId);
+        HttpResponse<String> branchResp = send("GET", "/api/v1/sessions/" + branchId, null, access);
+        assertThat(branchResp.statusCode()).as(branchResp.body()).isEqualTo(200);
+        JsonNode branch = JSON.readTree(branchResp.body());
+        assertThat(branch.path("session").path("parentSessionId").asLong()).isEqualTo(sourceId);
+        assertThat(branch.path("session").path("branchStatus").asText()).isEqualTo("ACTIVE");
+        assertThat(branch.path("messages").toString()).contains("分支输入");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM messages WHERE session_id = ?", Integer.class,
+                sourceId)).isZero();
+        send("DELETE", "/api/v1/sessions/" + branchId, null, access);
+        send("DELETE", "/api/v1/sessions/" + sourceId, null, access);
+    }
+
     private long startRun(String access, long workflowId, String input) throws Exception {
         HttpResponse<String> started = send("POST", "/api/v1/admin/workflows/" + workflowId + "/run",
                 Map.of("input", input), access);

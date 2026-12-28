@@ -1,8 +1,8 @@
 /* 槽位卡片 */
 .plugento-slot-card {
   height: 100%;
-  border-radius: 12px !important;
-  background: #ffffff !important;
+  border-radius: var(--pl-radius-lg) !important;
+  background: var(--pl-surface) !important;
   border: 1px solid var(--pl-border) !important;
   box-shadow: var(--pl-shadow-card) !important;
 }
@@ -11,48 +11,48 @@
 .plugento-slot-switch {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #f8fafc;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-8) var(--pl-space-12);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface-subtle);
   border: 1px solid var(--pl-border-soft);
 }
 
 .plugento-slot-switch {
-  border: 1px dashed #bfdbfe;
-  background: #f8fbff;
+  border: 1px dashed var(--pl-primary-border);
+  background: var(--pl-surface-tint);
 }
 
 .plugento-slot-label {
-  color: #94a3b8;
-  font-size: 12px;
+  color: var(--pl-ink-faint);
+  font-size: var(--pl-font-sm);
 }
 
 .plugento-slot-option {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border: 1px solid #dbe3ee;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #334155;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-4) var(--pl-space-12);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface);
+  color: var(--pl-ink-soft);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--pl-font-sm);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .plugento-slot-option:hover:not(:disabled) {
-  border-color: #93c5fd;
-  color: #1d4ed8;
-  background: #f5f9ff;
+  border-color: var(--pl-primary-border-strong);
+  color: var(--pl-primary-strong);
+  background: var(--pl-surface-tint);
 }
 
 .plugento-slot-option.is-active {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-color: var(--pl-primary-border);
+  background: var(--pl-primary-soft);
+  color: var(--pl-primary-strong);
   font-weight: 600;
   cursor: default;
 }

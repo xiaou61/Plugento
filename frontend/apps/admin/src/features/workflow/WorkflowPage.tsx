@@ -11,6 +11,7 @@ import {
   PlusOutlined,
   Popconfirm,
   Select,
+  SortableList,
   Space,
   Switch,
   Tag,
@@ -23,19 +24,10 @@ import { ListPanel } from '../../shared/ui';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { workflowApi } from './api';
+import { nextStepKey, reorderSteps, type DraftStep } from './steps';
 import type { WorkflowForm, WorkflowRunStep, WorkflowRunView, WorkflowStepType, WorkflowView } from './types';
 
 type AgentOption = { id: number; name: string; enabled: boolean };
-
-type DraftStep = {
-  name: string;
-  type: WorkflowStepType;
-  agentProfileId: number | null;
-  prompt: string;
-  condition: string;
-  trueStep: number | null;
-  falseStep: number | null;
-};
 
 const ACTIVE_RUN_STATUSES = new Set(['PENDING', 'RUNNING', 'WAITING_APPROVAL']);
 
@@ -92,6 +84,7 @@ function WorkflowEditorModal({
     setSteps(
       initial && initial.steps.length > 0
         ? initial.steps.map((step) => ({
+            key: nextStepKey(),
             name: step.name,
             type: step.type,
             agentProfileId: step.agentProfileId,
@@ -102,6 +95,7 @@ function WorkflowEditorModal({
           }))
         : [
             {
+              key: nextStepKey(),
               name: '步骤 1',
               type: 'agent',
               agentProfileId: null,
@@ -180,7 +174,7 @@ function WorkflowEditorModal({
       onOk={() => void submit()}
       onCancel={onCancel}
     >
-      <Flex vertical gap={10}>
+      <Flex vertical gap="var(--pl-space-8)">
         <Input
           placeholder="工作流名称"
           value={name}
@@ -194,101 +188,120 @@ function WorkflowEditorModal({
           onChange={(e) => setDescription(e.target.value)}
           aria-label="工作流说明"
         />
-        <Flex align="center" gap={8}>
+        <Flex align="center" gap="var(--pl-space-8)">
           <Typography.Text>启用</Typography.Text>
           <Switch checked={enabled} onChange={setEnabled} aria-label="工作流启用" />
         </Flex>
-        {steps.map((step, index) => (
-          <div key={index} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 10, background: '#fcfdff' }}>
-            <Flex vertical gap={6}>
-              <Flex gap={6} align="center" wrap>
-                <Tag>{index + 1}</Tag>
-                <Select
-                  value={step.type}
-                  style={{ width: 130 }}
-                  aria-label={`第 ${index + 1} 步类型`}
-                  options={[
-                    { value: 'agent', label: 'Agent 步骤' },
-                    { value: 'approval', label: '人工审批' },
-                    { value: 'condition', label: '条件分支' },
-                  ]}
-                  onChange={(value: WorkflowStepType) => patchStep(index, { type: value })}
-                />
-                <Input
-                  style={{ flex: 1, minWidth: 160 }}
-                  placeholder="步骤名称"
-                  value={step.name}
-                  aria-label={`第 ${index + 1} 步名称`}
-                  onChange={(e) => patchStep(index, { name: e.target.value })}
-                />
-                <Button
-                  danger
-                  type="text"
-                  icon={<DeleteOutlined />}
-                  disabled={steps.length <= 1}
-                  onClick={() => setSteps((prev) => prev.filter((_, i) => i !== index))}
-                >
-                  删除
-                </Button>
-              </Flex>
-              {step.type === 'condition' && (
-                <>
-                  <Input
-                    placeholder="条件表达式，例如 {{previous}} contains 通过"
-                    value={step.condition}
-                    aria-label={`第 ${index + 1} 步条件`}
-                    onChange={(e) => patchStep(index, { condition: e.target.value })}
-                  />
-                  <Flex gap={8}>
-                    <Select
-                      allowClear
-                      style={{ flex: 1 }}
-                      placeholder="成立时跳转：下一步（默认）"
-                      value={step.trueStep ?? undefined}
-                      aria-label={`第 ${index + 1} 步成立目标`}
-                      options={branchOptions(index, steps.length)}
-                      onChange={(value) => patchStep(index, { trueStep: typeof value === 'number' ? value : null })}
-                    />
-                    <Select
-                      allowClear
-                      style={{ flex: 1 }}
-                      placeholder="不成立时跳转：下一步（默认）"
-                      value={step.falseStep ?? undefined}
-                      aria-label={`第 ${index + 1} 步不成立目标`}
-                      options={branchOptions(index, steps.length)}
-                      onChange={(value) => patchStep(index, { falseStep: typeof value === 'number' ? value : null })}
-                    />
-                  </Flex>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    支持 {'{{input}}'} / {'{{previous}}'} 加 contains / notContains / equals / startsWith /
-                    endsWith；目标只能向后跳转
-                  </Typography.Text>
-                </>
-              )}
-              {step.type === 'agent' && (
-                <>
+        <SortableList
+          items={steps}
+          getId={(step) => step.key}
+          onReorder={(next) => {
+            const result = reorderSteps(steps, next);
+            setSteps(result.steps);
+            if (result.resetTargets > 0) {
+              message.info('重排后不再向后的条件分支目标已重置为默认（下一步）');
+            }
+          }}
+          renderItem={(step, index, handle) => (
+            <div
+              style={{
+                border: '1px solid var(--pl-border)',
+                borderRadius: 'var(--pl-radius-sm)',
+                padding: 'var(--pl-space-8)',
+                background: 'var(--pl-surface-tint)',
+              }}
+            >
+              <Flex vertical gap="var(--pl-space-8)">
+                <Flex gap="var(--pl-space-8)" align="center" wrap>
+                  {handle}
+                  <Tag>{index + 1}</Tag>
                   <Select
-                    value={step.agentProfileId ?? undefined}
-                    placeholder="选择 Agent"
-                    aria-label={`第 ${index + 1} 步 Agent`}
-                    options={agents.map((agent) => ({
-                      value: agent.id,
-                      label: agent.enabled ? agent.name : `${agent.name}（已停用）`,
-                    }))}
-                    onChange={(value: number) => patchStep(index, { agentProfileId: value })}
+                    value={step.type}
+                    style={{ width: 130 }}
+                    aria-label={`第 ${index + 1} 步类型`}
+                    options={[
+                      { value: 'agent', label: 'Agent 步骤' },
+                      { value: 'approval', label: '人工审批' },
+                      { value: 'condition', label: '条件分支' },
+                    ]}
+                    onChange={(value: WorkflowStepType) => patchStep(index, { type: value })}
                   />
-                  <Input.TextArea
-                    rows={2}
-                    placeholder="提示词模板：{{input}} 为运行输入，{{previous}} 为上一步输出；留空直接使用运行输入"
-                    value={step.prompt}
-                    aria-label={`第 ${index + 1} 步提示词`}
-                    onChange={(e) => patchStep(index, { prompt: e.target.value })}
+                  <Input
+                    style={{ flex: 1, minWidth: 160 }}
+                    placeholder="步骤名称"
+                    value={step.name}
+                    aria-label={`第 ${index + 1} 步名称`}
+                    onChange={(e) => patchStep(index, { name: e.target.value })}
                   />
-                </>
-              )}
-            </Flex>
-          </div>
-        ))}
+                  <Button
+                    danger
+                    type="text"
+                    icon={<DeleteOutlined />}
+                    disabled={steps.length <= 1}
+                    onClick={() => setSteps((prev) => prev.filter((_, i) => i !== index))}
+                  >
+                    删除
+                  </Button>
+                </Flex>
+                {step.type === 'condition' && (
+                  <>
+                    <Input
+                      placeholder="条件表达式，例如 {{previous}} contains 通过"
+                      value={step.condition}
+                      aria-label={`第 ${index + 1} 步条件`}
+                      onChange={(e) => patchStep(index, { condition: e.target.value })}
+                    />
+                    <Flex gap="var(--pl-space-8)">
+                      <Select
+                        allowClear
+                        style={{ flex: 1 }}
+                        placeholder="成立时跳转：下一步（默认）"
+                        value={step.trueStep ?? undefined}
+                        aria-label={`第 ${index + 1} 步成立目标`}
+                        options={branchOptions(index, steps.length)}
+                        onChange={(value) => patchStep(index, { trueStep: typeof value === 'number' ? value : null })}
+                      />
+                      <Select
+                        allowClear
+                        style={{ flex: 1 }}
+                        placeholder="不成立时跳转：下一步（默认）"
+                        value={step.falseStep ?? undefined}
+                        aria-label={`第 ${index + 1} 步不成立目标`}
+                        options={branchOptions(index, steps.length)}
+                        onChange={(value) => patchStep(index, { falseStep: typeof value === 'number' ? value : null })}
+                      />
+                    </Flex>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                      支持 {'{{input}}'} / {'{{previous}}'} 加 contains / notContains / equals / startsWith /
+                      endsWith；目标只能向后跳转
+                    </Typography.Text>
+                  </>
+                )}
+                {step.type === 'agent' && (
+                  <>
+                    <Select
+                      value={step.agentProfileId ?? undefined}
+                      placeholder="选择 Agent"
+                      aria-label={`第 ${index + 1} 步 Agent`}
+                      options={agents.map((agent) => ({
+                        value: agent.id,
+                        label: agent.enabled ? agent.name : `${agent.name}（已停用）`,
+                      }))}
+                      onChange={(value: number) => patchStep(index, { agentProfileId: value })}
+                    />
+                    <Input.TextArea
+                      rows={2}
+                      placeholder="提示词模板：{{input}} 为运行输入，{{previous}} 为上一步输出；留空直接使用运行输入"
+                      value={step.prompt}
+                      aria-label={`第 ${index + 1} 步提示词`}
+                      onChange={(e) => patchStep(index, { prompt: e.target.value })}
+                    />
+                  </>
+                )}
+              </Flex>
+            </div>
+          )}
+        />
         <Button
           icon={<PlusOutlined />}
           disabled={steps.length >= 10}
@@ -296,6 +309,7 @@ function WorkflowEditorModal({
             setSteps((prev) => [
               ...prev,
               {
+                key: nextStepKey(),
                 name: `步骤 ${prev.length + 1}`,
                 type: 'agent',
                 agentProfileId: null,
@@ -373,8 +387,8 @@ function RunDetailDrawer({
       }
     >
       {run && (
-        <Flex vertical gap={12}>
-          <Flex gap={8} align="center" wrap>
+        <Flex vertical gap="var(--pl-space-12)">
+          <Flex gap="var(--pl-space-8)" align="center" wrap>
             <Tag color={statusColor(run.status)}>{run.status}</Tag>
             <Typography.Text type="secondary">触发人 #{run.triggeredBy}</Typography.Text>
             <Typography.Text type="secondary">创建 {formatTime(run.createdAt)}</Typography.Text>
@@ -397,10 +411,15 @@ function RunDetailDrawer({
             return (
               <div
                 key={step.index}
-                style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 10, background: '#fcfdff' }}
+                style={{
+                  border: '1px solid var(--pl-border)',
+                  borderRadius: 'var(--pl-radius-sm)',
+                  padding: 'var(--pl-space-8)',
+                  background: 'var(--pl-surface-tint)',
+                }}
               >
-                <Flex vertical gap={6}>
-                  <Flex align="center" gap={6} wrap>
+                <Flex vertical gap="var(--pl-space-8)">
+                  <Flex align="center" gap="var(--pl-space-8)" wrap>
                     <Tag>{step.index + 1}</Tag>
                     <Typography.Text strong>{step.name}</Typography.Text>
                     <Tag color={step.type === 'approval' ? 'purple' : step.type === 'condition' ? 'orange' : 'blue'}>
@@ -413,17 +432,17 @@ function RunDetailDrawer({
                     <Tag color={statusColor(step.status)}>{step.status}</Tag>
                   </Flex>
                   {step.type === 'condition' && step.condition && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                       条件：{step.condition}
                     </Typography.Text>
                   )}
                   {step.type === 'agent' && step.prompt && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                       提示词：{step.prompt}
                     </Typography.Text>
                   )}
                   {(step.sessionId || step.childRunId) && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                       {step.sessionId ? `子会话 #${step.sessionId}` : ''}
                       {step.childRunId ? ` · 子运行 #${step.childRunId}` : ''}
                     </Typography.Text>
@@ -465,6 +484,7 @@ export default function WorkflowPage() {
   const [editing, setEditing] = useState<WorkflowView | null>(null);
   const [runTarget, setRunTarget] = useState<WorkflowView | null>(null);
   const [runInput, setRunInput] = useState('');
+  const [runSourceSessionId, setRunSourceSessionId] = useState('');
   const [running, setRunning] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detail, setDetail] = useState<WorkflowRunView | null>(null);
@@ -525,12 +545,19 @@ export default function WorkflowPage() {
       message.error('请输入运行输入');
       return;
     }
+    const sourceIdText = runSourceSessionId.trim();
+    const sourceSessionId = sourceIdText ? Number(sourceIdText) : null;
+    if (sourceIdText && (!Number.isInteger(sourceSessionId) || (sourceSessionId as number) <= 0)) {
+      message.error('关联主线会话 ID 必须是正整数');
+      return;
+    }
     setRunning(true);
     try {
-      const run = await workflowApi.run(runTarget.id, runInput.trim());
+      const run = await workflowApi.run(runTarget.id, runInput.trim(), sourceSessionId);
       message.success(`已触发工作流运行 #${run.id}`);
       setRunTarget(null);
       setRunInput('');
+      setRunSourceSessionId('');
       setRunsReload((key) => key + 1);
       setDetail(run);
       setDetailOpen(true);
@@ -592,6 +619,7 @@ export default function WorkflowPage() {
             onClick={() => {
               setRunTarget(record);
               setRunInput('');
+              setRunSourceSessionId('');
             }}
           >
             运行
@@ -641,7 +669,7 @@ export default function WorkflowPage() {
   ];
 
   return (
-    <Flex vertical gap={12}>
+    <Flex vertical gap="var(--pl-space-12)">
       <ListPanel
         title="工作流定义"
         hint="固定步骤串行（Agent 步骤 + 人工审批节点）；每个 Agent 步骤创建独立会话与普通 Run，沿用确认卡、配额与审计，支持 {{input}} / {{previous}} 占位符"
@@ -715,6 +743,13 @@ export default function WorkflowPage() {
           value={runInput}
           onChange={(e) => setRunInput(e.target.value)}
           aria-label="工作流运行输入"
+        />
+        <Input
+          style={{ marginTop: 'var(--pl-space-12)' }}
+          placeholder="关联主线会话 ID（可选；填写后每个 Agent 步骤自动从该会话创建分支）"
+          value={runSourceSessionId}
+          onChange={(e) => setRunSourceSessionId(e.target.value)}
+          aria-label="关联主线会话 ID"
         />
       </Modal>
 

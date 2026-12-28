@@ -14,7 +14,7 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface AgentProfileMapper {
 
-    String COLUMNS = "id, workspace_id, name, icon, description, category, runtime_kind, system_prompt, model_profile_id, "
+    String COLUMNS = "id, workspace_id, name, icon, avatar_style_json, description, category, runtime_kind, system_prompt, model_profile_id, "
             + "skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, created_at, updated_at";
 
     @Select("SELECT COUNT(*) FROM agent_profiles WHERE workspace_id = #{workspaceId}")
@@ -40,10 +40,10 @@ public interface AgentProfileMapper {
     Optional<AgentProfileRow> findDefaultByWorkspace(@Param("workspaceId") long workspaceId);
 
     @Insert("""
-            INSERT INTO agent_profiles (workspace_id, name, icon, description, category, runtime_kind, system_prompt,
+            INSERT INTO agent_profiles (workspace_id, name, icon, avatar_style_json, description, category, runtime_kind, system_prompt,
                                         model_profile_id, skill_keys_json, plugin_keys_json, knowledge_base_keys_json,
                                         is_default, enabled, created_at, updated_at)
-            VALUES (#{workspaceId}, #{name}, #{icon}, #{description}, #{category}, #{runtimeKind}, #{systemPrompt},
+            VALUES (#{workspaceId}, #{name}, #{icon}, #{avatarStyleJson}, #{description}, #{category}, #{runtimeKind}, #{systemPrompt},
                     #{modelProfileId}, #{skillKeysJson}, #{pluginKeysJson}, #{knowledgeBaseKeysJson},
                     #{isDefault}, #{enabled}, #{createdAt}, #{updatedAt})
             """)
@@ -51,7 +51,7 @@ public interface AgentProfileMapper {
     int insert(AgentProfileRow row);
 
     @Update("""
-            UPDATE agent_profiles SET name = #{name}, icon = #{icon}, description = #{description},
+            UPDATE agent_profiles SET name = #{name}, icon = #{icon}, avatar_style_json = #{avatarStyleJson}, description = #{description},
                    category = #{category}, runtime_kind = #{runtimeKind}, system_prompt = #{systemPrompt}, model_profile_id = #{modelProfileId},
                    skill_keys_json = #{skillKeysJson}, plugin_keys_json = #{pluginKeysJson},
                    knowledge_base_keys_json = #{knowledgeBaseKeysJson},

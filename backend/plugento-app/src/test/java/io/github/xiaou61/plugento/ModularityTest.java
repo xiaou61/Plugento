@@ -54,6 +54,7 @@ class ModularityTest {
             "plugento-workflow",
             "plugento-org",
             "plugento-eval",
+            "plugento-observability",
             "plugento-app");
 
     private static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
@@ -76,6 +77,7 @@ class ModularityTest {
             Map.entry("plugento-workflow", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-org", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-eval", Set.of("plugento-common", "plugento-kernel-api")),
+            Map.entry("plugento-observability", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-app", Set.of(
                     "plugento-common",
                     "plugento-kernel-api",
@@ -95,7 +97,8 @@ class ModularityTest {
                     "plugento-intent",
                     "plugento-workflow",
                     "plugento-org",
-                    "plugento-eval")));
+                    "plugento-eval",
+                    "plugento-observability")));
 
     private static final Map<String, String> PACKAGE_ROOT_TO_MODULE = Map.ofEntries(
             Map.entry("common", "plugento-common"),
@@ -116,7 +119,8 @@ class ModularityTest {
             Map.entry("intent", "plugento-intent"),
             Map.entry("workflow", "plugento-workflow"),
             Map.entry("org", "plugento-org"),
-            Map.entry("eval", "plugento-eval"));
+            Map.entry("eval", "plugento-eval"),
+            Map.entry("observability", "plugento-observability"));
 
     private static final Pattern IMPORT = Pattern.compile(
             "^\\s*import\\s+(?:static\\s+)?io\\.github\\.xiaou61\\.plugento\\.([A-Za-z0-9_.]+)\\s*;");

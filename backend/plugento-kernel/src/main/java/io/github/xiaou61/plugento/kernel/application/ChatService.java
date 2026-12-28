@@ -7,6 +7,7 @@ import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.common.util.Texts;
 import io.github.xiaou61.plugento.common.util.TokenEstimates;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
+import io.github.xiaou61.plugento.kernel.api.chat.BranchMergeResult;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
@@ -85,7 +86,7 @@ import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import io.github.xiaou61.plugento.kernel.tool.ConfirmationGate;
 import io.github.xiaou61.plugento.kernel.tool.ToolDisclosureRegistry;
 import io.github.xiaou61.plugento.kernel.tool.ToolRegistry;
-import io.github.xiaou61.plugento.kernel.trace.TraceIds;
+import io.github.xiaou61.plugento.kernel.api.trace.TraceIds;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.DayOfWeek;
@@ -158,6 +159,7 @@ public class ChatService implements ChatApi {
     private final RunFeedbackMapper runFeedbackMapper;
     private final TraceRecorder traceRecorder;
     private final FileMapper fileMapper;
+    private final ArtifactCollector artifactCollector;
     private final SlotRegistry slotRegistry;
     private final ModelGateway modelGateway;
     private final ToolGateway toolGateway;
@@ -190,6 +192,7 @@ public class ChatService implements ChatApi {
             RunFeedbackMapper runFeedbackMapper,
             TraceRecorder traceRecorder,
             FileMapper fileMapper,
+            ArtifactCollector artifactCollector,
             SlotRegistry slotRegistry,
             ModelGateway modelGateway,
             ToolGateway toolGateway,
@@ -230,6 +233,7 @@ public class ChatService implements ChatApi {
         this.runFeedbackMapper = runFeedbackMapper;
         this.traceRecorder = traceRecorder;
         this.fileMapper = fileMapper;
+        this.artifactCollector = artifactCollector;
         this.slotRegistry = slotRegistry;
         this.modelGateway = modelGateway;
         this.toolGateway = toolGateway;
@@ -364,6 +368,7 @@ public class ChatService implements ChatApi {
         if (sessionMapper.deleteOwned(sessionId, workspaceId, userId) == 0) {
             throw new NotFoundException("会话不存在");
         }
+        sessionMapper.detachChildBranches(sessionId);
     }
 
     @Override
@@ -461,8 +466,29 @@ public class ChatService implements ChatApi {
     }
 
     @Override
-    public SessionView forkSession(long workspaceId, long userId, long sessionId, Long throughEventId) {
+    public SessionView createBranch(long workspaceId, long userId, long sessionId, Long throughEventId, String title,
+            BigDecimal tokenLimitM, Long agentProfileId) {
         SessionRow source = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR).session();
+        AgentProfileRow branchAgent = null;
+        if (agentProfileId != null) {
+            branchAgent = agentProfileMapper.findById(agentProfileId, workspaceId)
+                    .orElseThrow(() -> new NotFoundException("Agent 不存在"));
+            if (branchAgent.enabled != null && !branchAgent.enabled) {
+                throw new IllegalArgumentException("Agent 已停用");
+            }
+            if (!aclApi.isAllowed(workspaceId, "agent", branchAgent.id, userId, null, "USE")) {
+                throw new AccessDeniedException("当前用户无权使用该 Agent");
+            }
+        }
+        String branchRuntimeKind = branchAgent == null
+                ? source.agentKind
+                : AgentProfileService.normalizeRuntimeKind(branchAgent.runtimeKind);
+        if (branchAgent != null && !"NATIVE".equals(branchRuntimeKind)) {
+            AgentExecutionPort port = findExecutionPort(branchRuntimeKind);
+            if (port == null || !port.isAvailable(workspaceId, branchRuntimeKind)) {
+                throw new IllegalArgumentException("运行底座未启用或不存在：" + branchRuntimeKind);
+            }
+        }
         List<SessionEventRow> sourceEvents = sessionEventMapper.listBySession(sessionId);
         List<SessionEventRow> copyEvents = new ArrayList<>();
         boolean foundThrough = throughEventId == null;
@@ -488,11 +514,19 @@ public class ChatService implements ChatApi {
         SessionRow target = new SessionRow();
         target.workspaceId = workspaceId;
         target.userId = userId;
-        target.agentProfileId = source.agentProfileId;
-        target.agentKind = source.agentKind;
+        target.agentProfileId = branchAgent == null ? source.agentProfileId : branchAgent.id;
+        target.agentKind = branchRuntimeKind;
         target.externalRuntimeId = null;
         String baseTitle = source.title == null || source.title.isBlank() ? "新会话" : source.title;
-        target.title = Texts.truncate(baseTitle + " · 副本", 200);
+        target.title = title != null && !title.isBlank()
+                ? Texts.truncate(title.trim(), 200)
+                : Texts.truncate(baseTitle + " · 分支", 200);
+        target.parentSessionId = source.id;
+        Long lastEventId = sourceEvents.isEmpty() ? null : sourceEvents.get(sourceEvents.size() - 1).id;
+        target.baseEventId = throughEventId != null ? throughEventId : lastEventId;
+        target.branchStatus = "ACTIVE";
+        target.mergedAt = null;
+        target.branchTokenLimitM = normalizeBranchQuota(tokenLimitM);
         target.createdAt = now;
         target.updatedAt = now;
         sessionMapper.insert(target);
@@ -549,7 +583,343 @@ public class ChatService implements ChatApi {
             // 副本把复制过来的群聊视为已读，避免首轮重播整段聊天（ADR-0034）
             sessionMapper.updateChatHeard(target.id, maxCopiedChatId);
         }
+        copyParentMembersToBranch(source, target, userId, now);
         return toView(target, SessionRole.OWNER);
+    }
+
+    @Override
+    public SessionView updateBranchQuota(long workspaceId, long userId, long sessionId, BigDecimal tokenLimitM) {
+        SessionAccess.Access access = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR);
+        SessionRow branch = access.session();
+        if (branch.parentSessionId == null) {
+            throw new IllegalArgumentException("当前会话不是分支，无法设置分支配额");
+        }
+        BigDecimal normalized = normalizeBranchQuota(tokenLimitM);
+        Instant now = Instant.now();
+        sessionMapper.updateBranchQuota(branch.id, normalized, now);
+        branch.branchTokenLimitM = normalized;
+        branch.updatedAt = now;
+        return toView(branch, access.role());
+    }
+
+    private static BigDecimal normalizeBranchQuota(BigDecimal tokenLimitM) {
+        if (tokenLimitM == null || tokenLimitM.signum() <= 0) {
+            return null;
+        }
+        return tokenLimitM.setScale(6, java.math.RoundingMode.HALF_UP);
+    }
+
+    @Override
+    public BranchMergeResult mergeBranch(long workspaceId, long userId, long sessionId, List<Long> cherryPickEventIds,
+            String artifactConflictPolicy) {
+        SessionAccess.Access branchAccess = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.EDITOR);
+        SessionRow branch = branchAccess.session();
+        if (branch.parentSessionId == null) {
+            throw new IllegalArgumentException("当前会话不是分支，无法采纳到主线");
+        }
+        if (branch.branchStatus != null && !"ACTIVE".equals(branch.branchStatus)) {
+            throw new IllegalArgumentException("分支已采纳或已关闭，无法重复操作");
+        }
+        sessionAccess.require(workspaceId, userId, branch.parentSessionId, SessionRole.EDITOR);
+        String policy = normalizeConflictPolicy(artifactConflictPolicy);
+        List<Long> pickIds = normalizeCherryPickIds(cherryPickEventIds);
+        List<SessionEventRow> branchEvents = sessionEventMapper.listBySession(sessionId);
+        Map<Long, SessionEventRow> branchEventById = new HashMap<>();
+        for (SessionEventRow event : branchEvents) {
+            if (event.id != null) {
+                branchEventById.put(event.id, event);
+            }
+        }
+        List<MessageRow> branchMessages = messageMapper.listBySession(sessionId);
+        Map<Long, MessageRow> branchMessageById = new HashMap<>();
+        for (MessageRow message : branchMessages) {
+            if (message.id != null) {
+                branchMessageById.put(message.id, message);
+            }
+        }
+        for (Long pickId : pickIds) {
+            SessionEventRow event = branchEventById.get(pickId);
+            if (event == null) {
+                throw new IllegalArgumentException("事件不存在或不属于当前分支：" + pickId);
+            }
+            if (!"USER_MESSAGE".equals(event.type) && !"ASSISTANT_MESSAGE".equals(event.type)) {
+                throw new IllegalArgumentException("仅支持 cherry-pick 用户/助手消息事件：" + pickId);
+            }
+        }
+        Instant now = Instant.now();
+        if (sessionMapper.markBranchMerged(branch.id, now) == 0) {
+            throw new IllegalArgumentException("分支已采纳或已关闭，无法重复操作");
+        }
+        String summary = "";
+        for (int i = branchMessages.size() - 1; i >= 0; i--) {
+            MessageRow message = branchMessages.get(i);
+            if ("ASSISTANT".equals(message.role) && message.content != null && !message.content.isBlank()) {
+                summary = Texts.truncate(message.content.trim(), 300);
+                break;
+            }
+        }
+        List<String> mergedArtifacts = new ArrayList<>();
+        List<String> renamedArtifacts = new ArrayList<>();
+        List<String> skippedArtifacts = new ArrayList<>();
+        List<String> conflicts = new ArrayList<>();
+        List<FileRow> branchArtifacts = fileMapper.listArtifactsBySession(workspaceId, branch.id);
+        List<FileRow> parentArtifacts = fileMapper.listArtifactsBySession(workspaceId, branch.parentSessionId);
+        Map<String, FileRow> parentByName = new LinkedHashMap<>();
+        for (FileRow row : parentArtifacts) {
+            if (row.name != null) {
+                parentByName.putIfAbsent(row.name, row);
+            }
+        }
+        for (FileRow artifact : branchArtifacts) {
+            String name = artifact.name == null || artifact.name.isBlank() ? "artifact" : artifact.name;
+            FileRow existing = parentByName.get(name);
+            if (existing == null) {
+                FileRow copy = copyArtifact(artifact, branch.parentSessionId, name, now);
+                parentByName.put(name, copy);
+                mergedArtifacts.add(name);
+            } else if (Objects.equals(existing.sha256, artifact.sha256)) {
+                skippedArtifacts.add(name);
+            } else {
+                conflicts.add(name);
+                if ("SKIP".equals(policy)) {
+                    skippedArtifacts.add(name);
+                } else if ("REPLACE".equals(policy)) {
+                    String replacementKey = copyArtifactFile(artifact, name, branch.id, now);
+                    fileMapper.updateArtifactContent(existing.id, artifact.runId, artifact.size, artifact.sha256,
+                            artifact.mimeType, replacementKey);
+                    existing.sha256 = artifact.sha256;
+                    existing.storageKey = replacementKey;
+                    mergedArtifacts.add(name);
+                } else {
+                    String renamed = uniqueArtifactName(parentByName.keySet(), name, branch.id);
+                    FileRow copy = copyArtifact(artifact, branch.parentSessionId, renamed, now);
+                    parentByName.put(renamed, copy);
+                    renamedArtifacts.add(renamed);
+                }
+            }
+        }
+        int cherryPicked = 0;
+        for (Long pickId : pickIds) {
+            SessionEventRow event = branchEventById.get(pickId);
+            Map<String, Object> payload = readPayload(event.payloadJson);
+            MessageRow sourceMessage = null;
+            if (payload.get("messageId") instanceof Number n) {
+                sourceMessage = branchMessageById.get(n.longValue());
+            }
+            String content = sourceMessage != null && sourceMessage.content != null
+                    ? sourceMessage.content
+                    : (payload.get("content") == null ? "" : String.valueOf(payload.get("content")));
+            if (content.isBlank()) {
+                throw new IllegalArgumentException("事件缺少可 cherry-pick 的消息内容：" + pickId);
+            }
+            MessageRow copy = new MessageRow();
+            copy.sessionId = branch.parentSessionId;
+            copy.role = sourceMessage != null && sourceMessage.role != null
+                    ? sourceMessage.role
+                    : ("USER_MESSAGE".equals(event.type) ? "USER" : "ASSISTANT");
+            copy.content = content;
+            copy.runId = null;
+            copy.createdAt = now;
+            messageMapper.insert(copy);
+            Map<String, Object> copyPayload = new LinkedHashMap<>(payload);
+            copyPayload.put("messageId", copy.id);
+            copyPayload.put("cherryPickedFromBranchId", branch.id);
+            copyPayload.put("cherryPickedFromEventId", event.id);
+            appendEvent(branch.parentSessionId, null, 0, event.type, copyPayload, now);
+            cherryPicked++;
+        }
+        String displayName = sessionMapper.findUserDisplayName(userId);
+        String branchTitle = branch.title == null || branch.title.isBlank() ? "分支会话" : branch.title;
+        StringBuilder notice = new StringBuilder("已采纳分支「").append(branchTitle).append("」到主线");
+        int artifactTotal = mergedArtifacts.size() + renamedArtifacts.size();
+        if (artifactTotal > 0) {
+            notice.append("，合并 ").append(artifactTotal).append(" 个产出文件");
+        }
+        if (!renamedArtifacts.isEmpty()) {
+            notice.append("（重命名 ").append(renamedArtifacts.size()).append(" 个同名冲突）");
+        }
+        if (!skippedArtifacts.isEmpty()) {
+            notice.append("（跳过 ").append(skippedArtifacts.size()).append(" 个未合并文件）");
+        }
+        if (cherryPicked > 0) {
+            notice.append("，cherry-pick ").append(cherryPicked).append(" 条消息");
+        }
+        if (!summary.isBlank()) {
+            notice.append("：").append(summary);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("kind", "branch-merged");
+        payload.put("branchSessionId", branch.id);
+        payload.put("branchTitle", branchTitle);
+        if (branch.baseEventId != null) {
+            payload.put("baseEventId", branch.baseEventId);
+        }
+        payload.put("summary", summary);
+        payload.put("mergedArtifacts", mergedArtifacts);
+        payload.put("renamedArtifacts", renamedArtifacts);
+        payload.put("skippedArtifacts", skippedArtifacts);
+        payload.put("conflicts", conflicts);
+        payload.put("cherryPickedEvents", cherryPicked);
+        payload.put("artifactConflictPolicy", policy);
+        payload.put("mergedBy", userId);
+        if (displayName != null) {
+            payload.put("mergedByName", displayName);
+        }
+        payload.put("message", Texts.truncate(notice.toString(), 1500));
+        appendEvent(branch.parentSessionId, null, 0, "NOTICE", payload, now);
+        sessionMapper.touch(branch.parentSessionId, now);
+        branch.branchStatus = "MERGED";
+        branch.mergedAt = now;
+        branch.updatedAt = now;
+        return new BranchMergeResult(toView(branch, branchAccess.role()), cherryPicked, mergedArtifacts,
+                renamedArtifacts, skippedArtifacts, conflicts);
+    }
+
+    private static String normalizeConflictPolicy(String policy) {
+        if (policy == null || policy.isBlank()) {
+            return "RENAME";
+        }
+        String normalized = policy.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("RENAME", "SKIP", "REPLACE").contains(normalized)) {
+            throw new IllegalArgumentException("不支持的产物冲突策略：" + policy);
+        }
+        return normalized;
+    }
+
+    private static List<Long> normalizeCherryPickIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<Long> unique = new LinkedHashSet<>();
+        for (Long id : ids) {
+            if (id != null) {
+                unique.add(id);
+            }
+        }
+        List<Long> out = new ArrayList<>(unique);
+        out.sort(Long::compareTo);
+        if (out.size() > 50) {
+            throw new IllegalArgumentException("单次 cherry-pick 最多 50 条事件");
+        }
+        return out;
+    }
+
+    private FileRow copyArtifact(FileRow source, long targetSessionId, String name, Instant now) {
+        String newStorageKey = copyArtifactFile(source, name, targetSessionId, now);
+        FileRow copy = new FileRow();
+        copy.workspaceId = source.workspaceId;
+        copy.sessionId = targetSessionId;
+        copy.runId = source.runId;
+        copy.kind = "ARTIFACT";
+        copy.name = name;
+        copy.mimeType = source.mimeType;
+        copy.size = source.size;
+        copy.sha256 = source.sha256;
+        copy.storageKey = newStorageKey;
+        copy.createdAt = now;
+        fileMapper.insert(copy);
+        return copy;
+    }
+
+    /** 分支产物合并到主线时复制实体文件到独立 storage_key（uk_files_storage_key 唯一约束，ADR-0055）。 */
+    private String copyArtifactFile(FileRow source, String name, long branchId, Instant now) {
+        java.nio.file.Path root = artifactCollector.artifactsRoot();
+        try {
+            java.nio.file.Path src = root.resolve(source.storageKey).normalize();
+            if (!src.startsWith(root) || !java.nio.file.Files.isRegularFile(src)) {
+                throw new java.io.IOException("产出文件不存在");
+            }
+            java.nio.file.Path dir = root.resolve("merged").resolve("branch-" + branchId);
+            java.nio.file.Files.createDirectories(dir);
+            String safeName = name == null ? "artifact" : name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (safeName.length() > 60) {
+                safeName = safeName.substring(safeName.length() - 60);
+            }
+            String fileName = java.util.UUID.randomUUID().toString().replace("-", "") + "__" + safeName;
+            java.nio.file.Path dst = dir.resolve(fileName).normalize();
+            if (!dst.startsWith(root)) {
+                throw new java.io.IOException("产出文件路径非法");
+            }
+            java.nio.file.Files.copy(src, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return root.relativize(dst).toString().replace('\\', '/');
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("复制分支产出文件失败：" + name, e);
+        }
+    }
+
+    private static String uniqueArtifactName(Set<String> existingNames, String name, long branchId) {
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        String candidate = base + " (分支" + branchId + ")" + ext;
+        int index = 2;
+        while (existingNames.contains(candidate)) {
+            candidate = base + " (分支" + branchId + "-" + index + ")" + ext;
+            index++;
+        }
+        return candidate;
+    }
+
+    private void copyParentMembersToBranch(SessionRow source, SessionRow target, long creatorUserId, Instant now) {
+        for (SessionMemberRow member : sessionMemberMapper.listBySession(source.id)) {
+            if (member.userId == null || member.userId == creatorUserId) {
+                continue;
+            }
+            SessionMemberRow copy = new SessionMemberRow();
+            copy.sessionId = target.id;
+            copy.userId = member.userId;
+            copy.role = member.role;
+            copy.invitedBy = creatorUserId;
+            copy.createdAt = now;
+            copy.updatedAt = now;
+            sessionMemberMapper.insert(copy);
+        }
+        if (source.userId != null && source.userId != creatorUserId) {
+            if (sessionMemberMapper.findBySessionAndUser(target.id, source.userId).isEmpty()) {
+                SessionMemberRow row = new SessionMemberRow();
+                row.sessionId = target.id;
+                row.userId = source.userId;
+                row.role = SessionRole.EDITOR.name();
+                row.invitedBy = creatorUserId;
+                row.createdAt = now;
+                row.updatedAt = now;
+                sessionMemberMapper.insert(row);
+            }
+        }
+    }
+
+    /** 父会话成员变更传播到所有子分支（递归）：加人/改角色/移除（ADR-0055）。 */
+    private void propagateMemberToBranches(long parentSessionId, long targetUserId, String role, boolean remove,
+            long actorUserId) {
+        List<SessionRow> children = sessionMapper.listChildSessions(parentSessionId);
+        if (children.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (SessionRow child : children) {
+            if (child.userId == null || child.userId != targetUserId) {
+                if (remove) {
+                    sessionMemberMapper.deleteBySessionAndUser(child.id, targetUserId);
+                    sessionEventHub.evictUser(child.id, targetUserId);
+                } else {
+                    SessionMemberRow existing = sessionMemberMapper.findBySessionAndUser(child.id, targetUserId)
+                            .orElse(null);
+                    if (existing == null) {
+                        SessionMemberRow row = new SessionMemberRow();
+                        row.sessionId = child.id;
+                        row.userId = targetUserId;
+                        row.role = role;
+                        row.invitedBy = actorUserId;
+                        row.createdAt = now;
+                        row.updatedAt = now;
+                        sessionMemberMapper.insert(row);
+                    } else if (role != null && !role.equals(existing.role)) {
+                        sessionMemberMapper.updateRole(child.id, targetUserId, role, now);
+                    }
+                }
+            }
+            propagateMemberToBranches(child.id, targetUserId, role, remove, actorUserId);
+        }
     }
 
     @Override
@@ -592,6 +962,7 @@ public class ChatService implements ChatApi {
             }
         }
         ensureAgentQuota(workspaceId, userId, agentProfile);
+        ensureBranchQuota(session);
         Instant now = Instant.now();
         RunRow run = new RunRow();
         run.sessionId = sessionId;
@@ -658,6 +1029,7 @@ public class ChatService implements ChatApi {
             // 新 Run 发起人取原提问发送人（ADR-0034），用户配额按发起人检查
             long initiator = lastUserPayload.get("senderId") instanceof Number n ? n.longValue() : userId;
             ensureAgentQuota(workspaceId, initiator, agentProfile);
+            ensureBranchQuota(session);
             // 取会话最新的 Run：USER_MESSAGE 事件保留首次 runId，再次重新生成时不能用它当上一轮 Run
             RunRow latestRun = runMapper.findLatestBySession(sessionId).orElse(null);
             Long previousRunId = latestRun != null ? latestRun.id : lastUser.runId;
@@ -995,6 +1367,7 @@ public class ChatService implements ChatApi {
             AgentProfileRow agentProfile = resolveAgentProfile(session.workspaceId, session);
             try {
                 ensureAgentQuota(session.workspaceId, effectiveUserId(next, session), agentProfile);
+                ensureBranchQuota(session);
             } catch (QuotaExceededException e) {
                 finishQueuedQuotaExceeded(session, next, e.getMessage());
                 return;
@@ -1051,6 +1424,21 @@ public class ChatService implements ChatApi {
                         workspaceId, agentProfile.id, uid, range.from(), range.to());
                 checkQuota(agentProfile.name, "用户", window, used, userLimit);
             }
+        }
+    }
+
+    /** 分支独立 Token 配额（ADR-0055）：仅统计该分支会话内 Run 的累计用量，不影响主线与其他分支。 */
+    private void ensureBranchQuota(SessionRow session) {
+        if (session == null || session.branchTokenLimitM == null || session.branchTokenLimitM.signum() <= 0) {
+            return;
+        }
+        long used = usageRecordMapper.sumTokensBySession(session.workspaceId, session.id);
+        BigDecimal limitTokens = session.branchTokenLimitM.movePointRight(6);
+        if (BigDecimal.valueOf(used).compareTo(limitTokens) >= 0) {
+            String title = session.title == null || session.title.isBlank() ? "分支" : session.title;
+            throw new QuotaExceededException("分支「" + title + "」Token 配额已用尽（已用 " + millionText(used)
+                    + " M / 限额 " + session.branchTokenLimitM.stripTrailingZeros().toPlainString()
+                    + " M），请调整分支配额或等待管理员处理");
         }
     }
 
@@ -2091,6 +2479,7 @@ public class ChatService implements ChatApi {
             AuditChanges.record(Map.of("userId", targetUserId, "role", existing.role),
                     Map.of("userId", targetUserId, "role", normalized));
         }
+        propagateMemberToBranches(sessionId, targetUserId, normalized, false, actorUserId);
         return new SessionMemberResult(toMembersView(access.session(), access.role()), created);
     }
 
@@ -2106,6 +2495,7 @@ public class ChatService implements ChatApi {
             AuditChanges.record(Map.of("userId", targetUserId, "role", existing.role),
                     Map.of("userId", targetUserId, "role", normalized));
         }
+        propagateMemberToBranches(sessionId, targetUserId, normalized, false, actorUserId);
         return toMembersView(access.session(), access.role());
     }
 
@@ -2115,6 +2505,7 @@ public class ChatService implements ChatApi {
         SessionMemberRow existing = sessionMemberMapper.findBySessionAndUser(sessionId, targetUserId)
                 .orElseThrow(() -> new NotFoundException("会话成员不存在"));
         detachSessionMember(access.session(), targetUserId, "成员已被移除", "member-removed");
+        propagateMemberToBranches(sessionId, targetUserId, null, true, actorUserId);
         AuditChanges.record(Map.of("userId", targetUserId, "role", existing.role), null);
     }
 
@@ -2157,6 +2548,8 @@ public class ChatService implements ChatApi {
         appendEvent(sessionId, null, 0, "NOTICE",
                 Map.of("kind", "owner-transferred", "message", notice), now);
         SessionRow updated = sessionMapper.findById(sessionId).orElseThrow(() -> new NotFoundException("会话不存在"));
+        propagateMemberToBranches(sessionId, actorUserId, SessionRole.EDITOR.name(), false, targetUserId);
+        propagateMemberToBranches(sessionId, targetUserId, SessionRole.EDITOR.name(), false, actorUserId);
         return toMembersView(updated, SessionRole.EDITOR);
     }
 
@@ -2169,6 +2562,7 @@ public class ChatService implements ChatApi {
         SessionMemberRow existing = sessionMemberMapper.findBySessionAndUser(sessionId, userId)
                 .orElseThrow(() -> new NotFoundException("会话不存在"));
         detachSessionMember(access.session(), userId, "成员已退出会话", "member-left");
+        propagateMemberToBranches(sessionId, userId, null, true, userId);
         AuditChanges.record(Map.of("userId", userId, "role", existing.role), null);
     }
 
@@ -2563,7 +2957,8 @@ public class ChatService implements ChatApi {
         int memberCount = row.id == null ? 1 : 1 + sessionMemberMapper.countBySession(row.id);
         return new SessionView(row.id, row.title, row.createdAt, row.updatedAt, row.agentProfileId,
                 row.agentKind == null ? "NATIVE" : row.agentKind, row.userId, ownerName,
-                role == null ? SessionRole.OWNER.name() : role.name(), memberCount);
+                role == null ? SessionRole.OWNER.name() : role.name(), memberCount,
+                row.parentSessionId, row.baseEventId, row.branchStatus, row.branchTokenLimitM);
     }
 
     /** 会话列表查询：ownerName/memberCount/myRole 已由 SQL 附带。 */
@@ -2571,7 +2966,8 @@ public class ChatService implements ChatApi {
         return new SessionView(row.id, row.title, row.createdAt, row.updatedAt, row.agentProfileId,
                 row.agentKind == null ? "NATIVE" : row.agentKind, row.userId, row.ownerName,
                 row.myRole == null ? SessionRole.VIEWER.name() : row.myRole,
-                row.memberCount == null ? 1 : row.memberCount);
+                row.memberCount == null ? 1 : row.memberCount,
+                row.parentSessionId, row.baseEventId, row.branchStatus, row.branchTokenLimitM);
     }
 
     private RunView toView(RunRow row) {

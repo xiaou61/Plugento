@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
 import java.time.Instant;
+import java.util.List;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -12,6 +13,9 @@ public interface ExtensionRuntimeSettingMapper {
 
     @Select("SELECT isolation_mode FROM extension_runtime_settings WHERE extension_id = #{extensionId}")
     String findMode(@Param("extensionId") String extensionId);
+
+    @Select("SELECT extension_id, isolation_mode FROM extension_runtime_settings")
+    List<ExtensionRuntimeSettingRow> listAll();
 
     @Insert("""
             INSERT INTO extension_runtime_settings (extension_id, isolation_mode, updated_at)

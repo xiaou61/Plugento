@@ -12,14 +12,14 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface WorkflowRunMapper {
 
-    String COLUMNS = "id, workspace_id, workflow_id, workflow_name, triggered_by, input_text, status, "
-            + "current_step_index, error_message, created_at, updated_at, finished_at";
+    String COLUMNS = "id, workspace_id, workflow_id, workflow_name, triggered_by, source_session_id, input_text, "
+            + "status, current_step_index, error_message, created_at, updated_at, finished_at";
 
     @Insert("""
-            INSERT INTO workflow_runs (workspace_id, workflow_id, workflow_name, triggered_by, input_text, status,
-                                       current_step_index, created_at, updated_at)
-            VALUES (#{workspaceId}, #{workflowId}, #{workflowName}, #{triggeredBy}, #{inputText}, #{status},
-                    #{currentStepIndex}, #{createdAt}, #{updatedAt})
+            INSERT INTO workflow_runs (workspace_id, workflow_id, workflow_name, triggered_by, source_session_id,
+                                       input_text, status, current_step_index, created_at, updated_at)
+            VALUES (#{workspaceId}, #{workflowId}, #{workflowName}, #{triggeredBy}, #{sourceSessionId},
+                    #{inputText}, #{status}, #{currentStepIndex}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(WorkflowRunRow row);

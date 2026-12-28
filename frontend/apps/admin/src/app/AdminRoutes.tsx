@@ -8,7 +8,7 @@ import { ADMIN_ROUTES } from './navigation';
 
 function PageLoading() {
   return (
-    <Flex align="center" justify="center" style={{ padding: 48, color: '#64748b' }}>
+    <Flex align="center" justify="center" style={{ padding: 'var(--pl-space-48)', color: 'var(--pl-ink-muted)' }}>
       加载中…
     </Flex>
   );
@@ -18,7 +18,7 @@ function AdminShell() {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <Flex align="center" justify="center" style={{ height: '100%', color: '#64748b' }}>
+      <Flex align="center" justify="center" style={{ height: '100%', color: 'var(--pl-ink-muted)' }}>
         加载中…
       </Flex>
     );

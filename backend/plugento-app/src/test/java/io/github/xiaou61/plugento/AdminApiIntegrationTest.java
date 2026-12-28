@@ -270,6 +270,7 @@ class AdminApiIntegrationTest {
         profile.put("description", "集成测试助手");
         profile.put("systemPrompt", "你是测试助手");
         profile.put("icon", "🧪");
+        profile.put("avatar", Map.of("shape", "ghost", "color", "purple", "material", "sticker", "expression", "smile"));
         profile.put("category", "财务");
         profile.put("skillKeys", List.of("excel-reconcile"));
         profile.put("pluginKeys", List.of("excel"));
@@ -279,6 +280,10 @@ class AdminApiIntegrationTest {
         JsonNode createdProfileJson = JSON.readTree(createdProfile.body());
         long profileId = createdProfileJson.get("id").asLong();
         assertThat(createdProfileJson.get("icon").asText()).isEqualTo("🧪");
+        assertThat(createdProfileJson.path("avatar").path("shape").asText()).isEqualTo("ghost");
+        assertThat(createdProfileJson.path("avatar").path("color").asText()).isEqualTo("purple");
+        assertThat(createdProfileJson.path("avatar").path("material").asText()).isEqualTo("sticker");
+        assertThat(createdProfileJson.path("avatar").path("expression").asText()).isEqualTo("smile");
         assertThat(createdProfileJson.get("category").asText()).isEqualTo("财务");
         assertThat(createdProfileJson.path("skillKeys").toString()).contains("excel-reconcile");
         assertThat(createdProfileJson.path("pluginKeys").toString()).contains("excel");
@@ -296,6 +301,13 @@ class AdminApiIntegrationTest {
                     .contains("excel-reconcile").contains("meeting-minutes");
             assertThat(patchedProfileJson.path("pluginKeys").isArray()).isTrue();
             assertThat(patchedProfileJson.path("pluginKeys").size()).isZero();
+            // PATCH 不带 avatar 时保持原外观；非法取值 400
+            assertThat(patchedProfileJson.path("avatar").path("shape").asText()).isEqualTo("ghost");
+            Map<String, Object> badAvatarPatch = new LinkedHashMap<>();
+            badAvatarPatch.put("avatar", Map.of("shape", "not-a-shape"));
+            HttpResponse<String> badAvatar = send("PATCH", "/api/v1/agent-profiles/" + profileId,
+                    badAvatarPatch, adminToken);
+            assertThat(badAvatar.statusCode()).isEqualTo(400);
             HttpResponse<String> profiles = send("GET", "/api/v1/agent-profiles?page=1&size=50", null, adminToken);
             JsonNode profilePage = JSON.readTree(profiles.body());
             assertThat(profilePage.path("total").asLong()).isGreaterThanOrEqualTo(1);

@@ -88,9 +88,11 @@ public class ModuleRegistry implements ModuleCatalog {
         if (settingsApi == null) {
             return view;
         }
+        // 一次读取全部开关，避免按模块逐个查库（每个模块一次 workspace_settings 查询）
+        Map<String, Object> settings = settingsApi.effectiveValues(workspaceId);
         List<ModuleDescriptor> enabled = new ArrayList<>();
         for (ModuleDescriptor descriptor : descriptors.values()) {
-            if (isEnabled(descriptor, workspaceId)) {
+            if (isEnabled(descriptor, settings)) {
                 enabled.add(descriptor);
             }
         }
@@ -102,13 +104,13 @@ public class ModuleRegistry implements ModuleCatalog {
         return view.capabilities().contains(capability);
     }
 
-    private boolean isEnabled(ModuleDescriptor descriptor, long workspaceId) {
-        if (descriptor.featureKey() != null && !settingsApi.getBoolean(workspaceId, descriptor.featureKey())) {
+    private boolean isEnabled(ModuleDescriptor descriptor, Map<String, Object> settings) {
+        if (descriptor.featureKey() != null && !Boolean.TRUE.equals(settings.get(descriptor.featureKey()))) {
             return false;
         }
         for (String required : descriptor.requires()) {
             ModuleDescriptor dependency = descriptors.get(required);
-            if (dependency != null && !isEnabled(dependency, workspaceId)) {
+            if (dependency != null && !isEnabled(dependency, settings)) {
                 return false;
             }
         }

@@ -7,6 +7,7 @@ public class AgentProfileRow {
     public Long workspaceId;
     public String name;
     public String icon;
+    public String avatarStyleJson;
     public String description;
     public String category;
     public String runtimeKind;

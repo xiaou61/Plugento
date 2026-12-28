@@ -33,6 +33,30 @@ export function ListPanel({
   );
 }
 
+/** 表格批量操作条（Carbon DataTable 模式，ADR-0059）：选中行后出现在表格上方，未选中不渲染。 */
+export function BulkActionBar({
+  count,
+  onClear,
+  children,
+}: {
+  count: number;
+  onClear: () => void;
+  children: ReactNode;
+}) {
+  if (count <= 0) return null;
+  return (
+    <div className="plugento-bulk-bar" role="region" aria-label="批量操作">
+      <span className="plugento-bulk-bar-count">已选 {count} 项</span>
+      <div className="plugento-bulk-bar-actions">
+        {children}
+        <Button size="small" type="text" onClick={onClear}>
+          取消选择
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** 卡片区块标题行：标题 + 说明 + 右侧操作。 */
 export function SectionHead({ title, hint, extra }: { title: ReactNode; hint?: ReactNode; extra?: ReactNode }) {
   return (
@@ -59,7 +83,7 @@ export function AuditLogDetailDrawer({
   return (
     <Drawer open={log != null} title={`操作详情：${log?.description ?? ''}`} width={720} onClose={onClose}>
       {log && (
-        <Flex vertical gap={16}>
+        <Flex vertical gap="var(--pl-space-16)">
           <Descriptions column={2} size="small" bordered>
             <Descriptions.Item label="操作人">{log.actorDisplayName || log.actorUsername || '—'}</Descriptions.Item>
             <Descriptions.Item label="角色">{log.actorRole ?? '—'}</Descriptions.Item>
@@ -90,7 +114,7 @@ export function AuditLogDetailDrawer({
             )}
             {log.userAgent && (
               <Descriptions.Item label="User-Agent" span={2}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {log.userAgent}
                 </Typography.Text>
               </Descriptions.Item>

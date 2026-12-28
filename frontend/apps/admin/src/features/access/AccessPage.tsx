@@ -100,7 +100,7 @@ export default function AccessPage() {
   }
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap="var(--pl-space-16)">
       <ListPanel
         title="企业接入"
         hint="企业单点登录：OIDC（Authorization Code + PKCE）与企业微信网页授权；启用后登录页出现对应入口，首次登录可按配置自动开通 MEMBER 成员"
@@ -159,7 +159,7 @@ export default function AccessPage() {
               title: '回调路径',
               width: 250,
               render: (_, record) => (
-                <Typography.Text code copyable style={{ fontSize: 12 }}>
+                <Typography.Text code copyable style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {`/api/v1/auth/sso/${record.key}/callback`}
                 </Typography.Text>
               ),
@@ -246,7 +246,7 @@ export default function AccessPage() {
               title: '回调路径',
               width: 280,
               render: (_, record) => (
-                <Typography.Text code copyable style={{ fontSize: 12 }}>
+                <Typography.Text code copyable style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {`/api/v1/channels/wecom/${record.channelKey}/callback`}
                 </Typography.Text>
               ),
@@ -335,7 +335,7 @@ export default function AccessPage() {
                 title: '回调路径',
                 width: 300,
                 render: (_, record) => (
-                  <Typography.Text code copyable style={{ fontSize: 12 }}>
+                  <Typography.Text code copyable style={{ fontSize: 'var(--pl-font-sm)' }}>
                     {`/api/v1/channels/${record.channelType}/${record.channelKey}/callback`}
                   </Typography.Text>
                 ),

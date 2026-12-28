@@ -23,6 +23,9 @@ public interface PlatformSettingsApi {
 
     int getInt(long workspaceId, String key);
 
+    /** 一次读取该工作区全部设置项的生效值（仅查一次库），供单请求内多处读取复用。 */
+    Map<String, Object> effectiveValues(long workspaceId);
+
     SettingsView getSettings(long workspaceId);
 
     SettingsView updateSettings(long workspaceId, Map<String, Object> values);

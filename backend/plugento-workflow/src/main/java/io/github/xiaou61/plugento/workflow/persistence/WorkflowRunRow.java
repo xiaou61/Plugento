@@ -8,6 +8,7 @@ public class WorkflowRunRow {
     public Long workflowId;
     public String workflowName;
     public Long triggeredBy;
+    public Long sourceSessionId;
     public String inputText;
     public String status;
     public Integer currentStepIndex;

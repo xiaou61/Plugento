@@ -1,6 +1,6 @@
 # 07 · 审计与运行追踪
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-28
 
 审计与追踪是两条**相互独立**的管线：审计回答“谁在什么时候做了什么、结果如何、改了什么”（合规与操作追溯，同步强一致、长期保留）；追踪回答“一次 Agent 运行内部每一步花了多久、模型与工具做了什么、为什么失败”（诊断与性能，异步高吞吐、分级保留并兼容 OTLP）。
 
@@ -63,6 +63,7 @@ HTTP 请求
 4. **批量落库**：Worker 批量消费（默认 200 条 / 200ms），`TraceStoreWriter` 批量 `INSERT IGNORE`（span/event 幂等）与 UPSERT `trace_runs`；同一批写入连续失败达到 `plugento.trace.max-write-retries`（默认 3）后记录错误并 `XACK` 丢弃该毒丸批次，避免阻塞后续 Trace 消费。
 5. **标准兼容**：内部模型字段对齐 OpenTelemetry `trace_id/span_id/parent_span_id` 与 GenAI 语义约定，对外提供 OTLP 接收端点。
 6. **分级保留 + 采样**：原始明细 7 天 / 步骤摘要 30 天 / Run 汇总 90 天；健康成功 span 采样，摘要、关键事件、非成功 span 始终保留。
+7. **模块归属（rc.4，ADR-0058）**：采集端口与埋点留在内核（`kernel-api`/`kernel`），实现、队列、存储、OTLP 接入、查询与实时指标全部在可选模块 `plugento-observability`（`features.observability` 默认开启，关闭后管理端接口 404 且停止采集新 Trace）。
 
 ### 5. 架构图与业务流程图
 
@@ -74,21 +75,25 @@ HTTP 请求
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| `TraceRecorder`（API） | `plugento-kernel-api` `kernel.api.trace` | 槽位无关接口：`startRun`、`span`、`event`、`finishRun` 等 |
-| `TraceRecorderImpl` | `kernel.trace` | 采样决策、组装消息、入队；维护 `sampledOutCount()` 丢弃计数 |
-| `TraceTransport` / `RedisStreamTraceTransport` / `MemoryTraceTransport` | `kernel.trace` | 生产 XADD/消费组；无 Redis 时有界内存队列 |
-| `TraceTransportConfiguration` | `kernel.trace` | 根据 `PLUGENTO_TRACE_REDIS_URL` 选择实现 |
-| `TraceWorker` | `kernel.trace` | 虚拟线程后台消费，批量交给 Writer |
-| `TraceStoreWriter` | `kernel.trace` | 批量 `INSERT IGNORE` span/event，UPSERT `trace_runs`；单批默认 200（分片原则 ≤1000） |
-| `TraceJdbc` / `TraceProperties` | `kernel.trace` | 独立 Hikari 连接池与配置 |
-| `TraceQueryService` | `kernel.trace` | 管理端读：Run trace 聚合、步骤（优先 span，回退 `run_steps`） |
-| `TraceRetentionService` / `TraceRetentionScheduler` | `kernel.trace` | 7/30/90 分级清理，默认每 30 分钟 |
-| `TraceOtlpIngestor` + HTTP 控制器 + gRPC `TraceService` | `plugento-web` | OTLP JSON/Protobuf/gRPC 接收、鉴权、映射到 `TraceRecorder` |
-| `ChatService` / `ToolGatewayImpl` | `kernel.application` | 热路径埋点：LLM_CALL / TOOL_CALL span；run.started / confirmation.required / confirmation.decided / run.finished 事件 |
+| `TraceRecorder`（API）+ `TraceIds` | `plugento-kernel-api` `kernel.api.trace` | 槽位无关接口：`recordSpan`、`recordEvent`、`recordRun`、`nextSeq`、`newSpanId` |
+| `NoopTraceRecorder` / `TraceFallbackConfiguration` | `plugento-kernel` `kernel.trace` | 可观测模块未装配时的兜底：保留 seq/spanId 语义，不落任何追踪数据 |
+| `TraceRecorderImpl` | `plugento-observability` `observability.trace` | 开关检查（5 秒缓存）、实时指标累计、采样决策、组装消息、入队；维护入队/丢弃/采样丢弃计数 |
+| `TraceTransport` / `RedisStreamTraceTransport` / `MemoryTraceTransport` | `plugento-observability` `observability.trace` | 生产 XADD/消费组；无 Redis 时有界内存队列 |
+| `TraceTransportConfiguration` | `plugento-observability` `observability.trace` | 根据 `PLUGENTO_TRACE_REDIS_URL` 选择实现 |
+| `TraceWorker` | `plugento-observability` `observability.trace` | 虚拟线程后台消费，批量交给 Writer；维护已写入/失败批次数 |
+| `TraceStoreWriter` | `plugento-observability` `observability.trace` | 批量 `INSERT IGNORE` span/event，UPSERT `trace_runs`；单批默认 200（分片原则 ≤1000） |
+| `TraceJdbc` / `TraceProperties` | `plugento-observability` `observability.trace` | 独立 Hikari 连接池与配置 |
+| `TraceQueryService` | `plugento-observability` `observability.trace` | 管理端读：Run trace 聚合、步骤（优先 span，回退 `run_steps`） |
+| `TraceRetentionService` / `TraceRetentionScheduler` | `plugento-observability` `observability.trace` | 7/30/90 分级清理，默认每 30 分钟 |
+| `RealtimeMetricsAggregator` | `plugento-observability` `observability.metrics` | 入队前（采样前）按工作区分钟桶累计 Run/LLM/工具指标，供实时监控大盘读取 |
+| `ObservabilityService`（实现 `ObservabilityApi`） | `plugento-observability` `observability.application` | Run trace 查询（含旧 `run_steps` 回退）与 `overview` 窗口聚合 |
+| `ObservabilityController` | `plugento-web` | 管理端薄壳：`/api/v1/admin/runs/{id}/trace`、`/steps` 与 `/api/v1/admin/observability/overview`，`features.observability` 关闭时 404 |
+| `TraceOtlpIngestor` + HTTP 控制器 + gRPC `TraceService` | `plugento-observability` `observability.otlp` | OTLP JSON/Protobuf/gRPC 接收、鉴权、映射到 `TraceRecorder` |
+| `ChatService` / `ToolGatewayImpl` | `kernel.application` | 热路径埋点：LLM_CALL / TOOL_CALL span；run.started / confirmation.required / confirmation.decided / run.finished 事件；仅依赖 `TraceRecorder` 端口 |
 
 ### 7. 数据模型、状态与保留
 
-表结构与索引见 [architecture/data-model.md](../architecture/data-model.md#14-运行追踪plugento-kernel-tracejdbc3-张)。
+表结构与索引见 [architecture/data-model.md](../architecture/data-model.md#14-运行追踪plugento-observability-tracejdbc3-张)。
 
 - `trace_runs`：每次 Run 一行摘要（状态、模型、tokens、耗时、错误、trace_id、起止时间）。
 - `trace_spans`：LLM_CALL、TOOL_CALL 及 OTLP_SPAN；`seq` 内存递增用于排序，确认 stepId 使用 seq；`request_summary/response_summary/attributes_json` 存截断摘要。
@@ -127,15 +132,28 @@ HTTP 请求
   2. **事件**：`trace_events` 时间线（类型、名称、状态、payload 摘要）；
   3. **审计日志**：关联操作日志列表，可打开审计详情；审计详情抽屉中也可“查看运行追踪”互链。
 
+### 10.1 实时监控大盘与模块拆分（rc.4，ADR-0058）
+
+- **可选模块**：`plugento-observability`（仅依赖 `common`、`kernel-api`、`account`）；`PlatformModule` 能力 `observability`、`featureKey=features.observability`（默认开启）；管理端「监控大盘」页（运行治理分组，`capability=observability`）。`features.observability=false` 时能力清单移除、菜单隐藏、`/api/v1/admin/observability/**` 与 `/api/v1/admin/runs/{id}/trace|steps` 返回 404，`TraceRecorderImpl` 停止入队与新指标累计（已有数据保留）。
+- **实时指标**：`RealtimeMetricsAggregator` 在 `TraceRecorderImpl` 入队前（采样之前）按工作区 + 分钟桶累计：Run 完成/失败/取消、耗时样本、Token、LLM/工具调用与错误、按工具统计；保留 65 分钟，每分钟每类最多 400 个耗时样本估算 P95。
+- **概览接口**：`GET /api/v1/admin/observability/overview?window=5|15|60` → `OverviewView{windowMinutes, generatedAt, summary, series, topTools, recentRuns, pipeline}`：
+  - `summary`：totalRuns/completedRuns/failedRuns/cancelledRuns/successRate、activeRuns（RUNNING + WAITING_CONFIRMATION）、waitingConfirmation、avgDurationMs/p95DurationMs、prompt/completionTokens、llmCalls/llmErrors/toolCalls/toolErrors、p95LlmMs/p95ToolMs；
+  - `series`：按分钟补齐的 `{minute, completed, failed, cancelled, llmCalls, llmErrors, toolCalls, toolErrors, promptTokens, completionTokens, avgDurationMs}`；
+  - `topTools`：调用次数 Top 8（调用数、错误数、平均耗时）；`recentRuns`：最近 8 条 Run（`RunAdminApi.list`）；
+  - `pipeline`：traceEnabled、transport（`redis-stream`/`memory`）、samplingEnabled/samplingRate、enqueued/dropped/sampledOut、written/failedBatches、storeAvailable。
+- **管理端页面**：深蓝大屏样式，KPI 6 卡（活跃 Run、成功率、平均耗时、Token、LLM 调用、工具调用）+ 3 张 ECharts 折线图（运行趋势、Token 趋势、调用与错误趋势）+ 工具 Top CSS 条形排行 + 最近运行表（点击跳 `/runs?runId=` 打开追踪抽屉）+ 追踪管线状态面板；窗口 5/15/60 分钟，每 3 秒轮询（页面不可见时暂停）。运行记录详情按钮仅在具备 `observability` 能力时显示。
+- **限制**：指标为进程内内存分钟桶，重启后重新累计，多实例部署时仅统计本实例流量；暂无告警规则与通知（后续 P2）；暂无 SSE 推送。
+
 ### 11. 已验证项与当前限制
 
 已由自动化测试与生产自测验证：
-- `TraceIntegrationTest`（4 项）：OTLP JSON 入库、Protobuf 入库、采样（成功 span 丢弃/失败 span 保留）、保留清理；`TraceGrpcIntegrationTest`：gRPC 鉴权与入库；`ChatFlowIntegrationTest` 验证真实 Run 追踪异步落库。
+- `TraceIntegrationTest`（4 项）：OTLP JSON 入库、Protobuf 入库、采样（成功 span 丢弃/失败 span 保留）、保留清理；`TraceGrpcIntegrationTest`：gRPC 鉴权与入库；`ChatFlowIntegrationTest` 验证真实 Run 追踪异步落库与实时监控大盘 `overview` 接口；模块单测 `RealtimeMetricsAggregatorTest`、`TraceRecorderFeatureGateTest`、`TraceWorkerReclaimTest`、`TraceWorkerPoisonBatchTest`。
 - 生产 smoke（不含地址与密钥）：外部 `/v1/traces` JSON 上报采样行为、错误 key 401、Stream 消费组运行、管理端运行详情 Tabs 与瀑布图渲染、gRPC 端口监听。
 
 当前限制（后续专题）：
-- 采样率未接入管理端设置页；缺少丢弃/延迟指标面板。
+- 采样率未接入管理端设置页（仍由 `PLUGENTO_TRACE_SAMPLING_RATE` 控制）；监控大盘已展示入队/丢弃/采样丢弃/写入失败等管线计数。
 - Trace UI 为步骤序列 + 瀑布图，未做多层 span 树（`parent_span_id` 已入库）。
 - Redis 不可用时入队失败计入丢弃计数。
 - 压测脚本、基线与 SLO 尚未落地（计划：平台压测隔离模型波动 + 端到端压测，覆盖 50/200/500/1000 活跃 Run 与持续运行）。
 - 原始大字段仅摘要/截断，尚无对象存储引用（`object_key` 预留）。
+- 实时指标为进程内内存态：重启清空、多实例按实例本地统计；告警规则与通知渠道（`AlertNotifier` 槽位）尚未实现。

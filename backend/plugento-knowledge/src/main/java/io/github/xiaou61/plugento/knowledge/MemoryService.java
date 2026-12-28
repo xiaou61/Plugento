@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
+import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.knowledge.MemoryApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
@@ -102,7 +103,8 @@ public class MemoryService implements MemoryApi {
     @Override
     public SessionSummaryView getSessionSummary(long workspaceId, long userId, long sessionId) {
         ChatApi chatApi = requireChatApi();
-        chatApi.getSession(workspaceId, userId, sessionId);
+        // 只做可见性校验，不再拉取整份会话详情（消息/事件/反馈）来鉴权
+        chatApi.requireSessionAccess(workspaceId, userId, sessionId, SessionRole.VIEWER);
         return toSummaryView(sessionId, summaryMapper.find(sessionId).orElse(null));
     }
 

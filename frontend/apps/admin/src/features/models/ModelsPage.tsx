@@ -46,7 +46,7 @@ export default function ModelsPage() {
         <Typography.Text
           code
           ellipsis={{ tooltip: record.baseUrl }}
-          style={{ maxWidth: 320, display: 'inline-block', verticalAlign: 'bottom', fontSize: 12 }}
+          style={{ maxWidth: 320, display: 'inline-block', verticalAlign: 'bottom', fontSize: 'var(--pl-font-sm)' }}
         >
           {record.baseUrl}
         </Typography.Text>

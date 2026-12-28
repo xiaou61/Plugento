@@ -245,7 +245,7 @@ export function queuedEvents(events: SessionEvent[]): { eventId: number; runId: 
 function noticeType(kind: string): 'success' | 'info' | 'warning' | 'error' {
   if (kind === 'error') return 'error';
   if (kind === 'cancelled' || kind === 'interrupted') return 'warning';
-  if (kind === 'resume') return 'success';
+  if (kind === 'resume' || kind === 'branch-merged') return 'success';
   return 'info';
 }
 
@@ -334,14 +334,14 @@ const ChatRow = memo(function ChatRow({
     <div className={`plugento-chat-row${mine ? ' is-mine' : ''}${recalled ? ' is-recalled' : ''}`}>
       <div className="plugento-chat-meta">
         <Avatar size={20}>{item.senderName.slice(0, 1)}</Avatar>
-        <Typography.Text strong style={{ fontSize: 12 }}>
+        <Typography.Text strong style={{ fontSize: 'var(--pl-font-sm)' }}>
           {item.senderName}
         </Typography.Text>
         <Tag className="plugento-chat-badge">聊天</Tag>
         {item.editedAt && !recalled && <Tag>已编辑</Tag>}
       </div>
       {editing ? (
-        <Flex vertical gap={4} style={{ minWidth: 260 }}>
+        <Flex vertical gap="var(--pl-space-4)" style={{ minWidth: 260 }}>
           <Input.TextArea
             size="small"
             autoSize={{ minRows: 1, maxRows: 4 }}
@@ -457,8 +457,8 @@ const AssistantRow = memo(function AssistantRow({
         {item.partial && <Tag color="warning">已中断</Tag>}
       </Space>
       {citations && citations.length > 0 && common.canCite && (
-        <Flex wrap gap={4} align="center" style={{ marginTop: 4, paddingLeft: 4 }}>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <Flex wrap gap="var(--pl-space-4)" align="center" style={{ marginTop: 'var(--pl-space-4)', paddingLeft: 'var(--pl-space-4)' }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             引用：
           </Typography.Text>
           {citations.map((citation) => (
@@ -466,7 +466,7 @@ const AssistantRow = memo(function AssistantRow({
               key={citation.id}
               size="small"
               type="link"
-              style={{ padding: 0, height: 'auto', fontSize: 12 }}
+              style={{ padding: 0, height: 'auto', fontSize: 'var(--pl-font-sm)' }}
               onClick={() => common.handlers.openCitation(runId as number, citation.rankNo)}
             >
               [{citation.rankNo}] {citation.documentName}
@@ -522,7 +522,7 @@ const AssistantRow = memo(function AssistantRow({
               disabled={common.actionsDisabled}
               onClick={() => common.handlers.fork(item.eventId as number)}
             >
-              从此分叉
+              从此创建分支
             </Button>
           )}
         </div>
@@ -543,9 +543,9 @@ const ThoughtRow = memo(function ThoughtRow({ item }: { item: ThoughtItem }) {
 const PlanRow = memo(function PlanRow({ item }: { item: PlanItem }) {
   return (
     <Card size="small" className="plugento-plan-card" title="计划">
-      <Flex vertical gap={4}>
+      <Flex vertical gap="var(--pl-space-4)">
         {item.entries.map((entry, index) => (
-          <Typography.Text key={`${item.key}-${index}`} style={{ fontSize: 13 }}>
+          <Typography.Text key={`${item.key}-${index}`} style={{ fontSize: 'var(--pl-font-md)' }}>
             {planSymbol(entry.status)} {entry.content}
           </Typography.Text>
         ))}
@@ -564,7 +564,7 @@ const ToolRow = memo(function ToolRow({ item, workMode }: { item: ToolItem; work
           <Tag color={item.status === 'error' ? 'red' : item.status === 'running' ? 'blue' : 'green'}>
             {item.status === 'running' ? '执行中' : item.status === 'error' ? '失败' : '完成'}
           </Tag>
-          <Typography.Text strong style={{ fontSize: 13 }}>
+          <Typography.Text strong style={{ fontSize: 'var(--pl-font-md)' }}>
             {workMode === 'office' ? toolDisplayTitle(item.toolName) : item.toolName}
           </Typography.Text>
         </Space>
@@ -724,7 +724,7 @@ export function TimelineView({
   const unansweredLastUser = lastUserIndex > lastAssistantIndex;
 
   return (
-    <Flex vertical gap={12}>
+    <Flex vertical gap="var(--pl-space-12)">
       {items.map((item, index) => {
         let row: React.ReactNode;
         switch (item.kind) {

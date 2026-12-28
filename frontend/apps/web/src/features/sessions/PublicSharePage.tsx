@@ -53,15 +53,15 @@ export function PublicSharePage() {
   }, [detail]);
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f5f7fb', padding: '32px 16px' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--pl-bg)', padding: 'var(--pl-space-32) var(--pl-space-16)' }}>
       <div
         style={{
           maxWidth: 860,
           margin: '0 auto',
-          background: '#fff',
-          border: '1px solid #e2e8f0',
-          borderRadius: 12,
-          padding: '24px 28px',
+          background: 'var(--pl-surface)',
+          border: '1px solid var(--pl-border)',
+          borderRadius: 'var(--pl-radius-lg)',
+          padding: 'var(--pl-space-24)',
         }}
       >
         {loading ? (
@@ -74,11 +74,11 @@ export function PublicSharePage() {
           </Flex>
         ) : detail ? (
           <>
-            <Flex align="center" justify="space-between" style={{ marginBottom: 4 }}>
+            <Flex align="center" justify="space-between" style={{ marginBottom: 'var(--pl-space-4)' }}>
               <Typography.Title level={4} style={{ margin: 0 }}>
                 {detail.title || '共享会话'}
               </Typography.Title>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                 只读分享 · 更新于 {new Date(detail.updatedAt).toLocaleString()}
               </Typography.Text>
             </Flex>
@@ -86,7 +86,7 @@ export function PublicSharePage() {
               type="info"
               showIcon
               message="这是只读分享页面：内容由会话所有者公开分享，无法在此继续对话。"
-              style={{ marginBottom: 16 }}
+              style={{ marginBottom: 'var(--pl-space-16)' }}
             />
             <TimelineView items={items} workMode="office" />
           </>

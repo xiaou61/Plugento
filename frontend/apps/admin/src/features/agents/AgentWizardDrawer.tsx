@@ -16,7 +16,9 @@ import {
   Tag,
   Typography,
 } from '@plugento/ui';
+import { DEFAULT_AGENT_AVATAR } from '@plugento/ui/avatar';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
+import { AgentAvatarStyleField } from './AgentAvatarStyleField';
 import { AgentIconUpload } from './AgentIconUpload';
 import { AGENT_CATEGORIES } from './constants';
 import type { AgentForm, AgentProfileView } from './types';
@@ -75,6 +77,7 @@ export function AgentWizardDrawer({
             description: editingAgent.description,
             systemPrompt: editingAgent.systemPrompt,
             icon: editingAgent.icon,
+            avatar: editingAgent.avatar ?? { ...DEFAULT_AGENT_AVATAR },
             category: editingAgent.category,
             skillKeys: editingAgent.skillKeys,
             pluginKeys:
@@ -90,6 +93,7 @@ export function AgentWizardDrawer({
             name: '',
             systemPrompt: '',
             icon: '🤖',
+            avatar: { ...DEFAULT_AGENT_AVATAR },
             category: '通用',
             skillKeys: [],
             pluginKeys: toolPlugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id),
@@ -172,7 +176,7 @@ export function AgentWizardDrawer({
   const summary = step === 2 ? (form.getFieldsValue(true) as AgentForm) : null;
   const isNative = runtimeKind === 'NATIVE';
   const stepHint = [
-    '设置图标、名称与运行底座，确定 Agent 的身份。',
+    '设置图标、动效头像外观、名称与运行底座，确定 Agent 的身份。',
     isNative
       ? '选择需要组合的技能与可用插件，编写系统提示词，并按需配置共享/用户 Token 限额。'
       : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词；可按需配置 Token 限额。',
@@ -187,7 +191,7 @@ export function AgentWizardDrawer({
       onClose={onClose}
       destroyOnHidden
       footer={
-        <Flex justify="flex-end" gap={8}>
+        <Flex justify="flex-end" gap="var(--pl-space-8)">
           <Button onClick={onClose} disabled={saving}>
             取消
           </Button>
@@ -233,10 +237,13 @@ export function AgentWizardDrawer({
           <Form.Item name="icon" label="图标">
             <AgentIconUpload />
           </Form.Item>
+          <Form.Item name="avatar" label="动效头像外观">
+            <AgentAvatarStyleField />
+          </Form.Item>
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入 Agent 名称' }]}>
             <Input placeholder="例如：研发助手" />
           </Form.Item>
-          <Flex gap={16} wrap>
+          <Flex gap="var(--pl-space-16)" wrap>
             <Form.Item
               name="category"
               label="分类"
@@ -331,7 +338,7 @@ export function AgentWizardDrawer({
             </Typography.Paragraph>
             <div className="plugento-agent-quota-block">
               <Typography.Text strong>全站共享额度（所有用户共用）</Typography.Text>
-              <Flex gap={12} wrap>
+              <Flex gap="var(--pl-space-12)" wrap>
                 <Form.Item name={['quota', 'sharedFiveHourM']} label="5 小时（M）">
                   <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
                 </Form.Item>
@@ -345,7 +352,7 @@ export function AgentWizardDrawer({
             </div>
             <div className="plugento-agent-quota-block">
               <Typography.Text strong>每用户默认额度（每个用户各自计算）</Typography.Text>
-              <Flex gap={12} wrap>
+              <Flex gap="var(--pl-space-12)" wrap>
                 <Form.Item name={['quota', 'userFiveHourM']} label="5 小时（M）">
                   <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="不限" />
                 </Form.Item>
@@ -363,13 +370,13 @@ export function AgentWizardDrawer({
         <div hidden={step !== 2}>
           {summary && (
             <div className="plugento-agent-wizard-summary">
-              <Flex align="center" gap={12}>
+              <Flex align="center" gap="var(--pl-space-12)">
                 <AgentIcon icon={summary.icon} size={44} />
                 <div style={{ minWidth: 0 }}>
-                  <Typography.Text strong style={{ fontSize: 15 }}>
+                  <Typography.Text strong style={{ fontSize: 'var(--pl-font-lg)' }}>
                     {summary.name}
                   </Typography.Text>
-                  <div style={{ marginTop: 4 }}>
+                  <div style={{ marginTop: 'var(--pl-space-4)' }}>
                     <Space size={6} wrap>
                       <Tag>{summary.category}</Tag>
                       <Tag color={isNative ? 'blue' : 'purple'}>
@@ -381,7 +388,7 @@ export function AgentWizardDrawer({
                 </div>
               </Flex>
               {summary.description && (
-                <Typography.Paragraph style={{ margin: '12px 0 0' }}>{summary.description}</Typography.Paragraph>
+                <Typography.Paragraph style={{ margin: 'var(--pl-space-12) 0 0' }}>{summary.description}</Typography.Paragraph>
               )}
               <div className="plugento-agent-wizard-summary-row">
                 <span className="plugento-agent-wizard-summary-label">Token 限额（M）</span>
@@ -442,7 +449,7 @@ export function AgentWizardDrawer({
               )}
             </div>
           )}
-          <Flex gap={24}>
+          <Flex gap="var(--pl-space-24)">
             <Form.Item name="isDefault" label="设为默认 Agent" valuePropName="checked">
               <Switch />
             </Form.Item>

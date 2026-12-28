@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Message, SessionEvent } from '@plugento/core';
+import type { Agent, Message, SessionEvent } from '@plugento/core';
 import {
   Alert,
   Button,
@@ -7,12 +7,11 @@ import {
   CheckOutlined,
   ExclamationCircleOutlined,
   Flex,
-  RobotOutlined,
   Space,
   Typography,
-  Welcome,
   theme,
 } from '@plugento/ui';
+import { AnimatedAgentAvatar } from '@plugento/ui/avatar';
 import { TimelineView, buildTimeline, type TimelineItem } from '../../SessionTimeline';
 import type { Citation, PendingConfirmation, PlanEntry, SessionSummaryView, ToolCard } from '../../shared/types';
 import { summarizeToolCall, toolDisplayTitle, type WorkMode } from '../../shared/workMode';
@@ -20,6 +19,14 @@ import { SessionSummaryCard } from '../summary/SessionSummaryCard';
 import './chat.css';
 
 const LIVE_OVERLAY_TYPES = new Set(['THOUGHT', 'PLAN', 'TOOL_CALL', 'TOOL_RESULT', 'NOTICE', 'ASSISTANT_MESSAGE']);
+
+// 空态开场提示（ADR-0059）：点击只填入输入框，不自动发送
+const STARTER_PROMPTS = [
+  { key: 'excel', label: '分析 Excel 并生成图表' },
+  { key: 'meeting', label: '把会议纪要整理成待办' },
+  { key: 'weekly', label: '起草周报并汇总进展' },
+  { key: 'contract', label: '审查合同条款并标出风险' },
+];
 
 function legacyEvents(messages: Message[]): SessionEvent[] {
   return messages.map((message, index) => ({
@@ -64,6 +71,8 @@ export function MessageList({
   onClarifyAnswer,
   canManageChat,
   currentUserId,
+  currentAgent,
+  onPickPrompt,
 }: {
   messages: Message[];
   events: SessionEvent[];
@@ -100,6 +109,10 @@ export function MessageList({
   canManageChat?: boolean;
   /** 当前登录用户（聊天消息左右/头像样式与发送人标识用） */
   currentUserId?: number | null;
+  /** 当前 Agent（空态展示动效头像） */
+  currentAgent?: Agent;
+  /** 点击空态开场提示：把提示文字填入输入框 */
+  onPickPrompt?: (text: string) => void;
 }) {
   const { token: antdToken } = theme.useToken();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -185,18 +198,34 @@ export function MessageList({
         )}
         {allItems.length === 0 && !pendingConfirmation ? (
           <Flex align="center" justify="center" style={{ height: '100%' }}>
-            <Welcome
-              icon={<RobotOutlined style={{ fontSize: 48, color: antdToken.colorPrimary }} />}
-              title="开始一次 Agent 任务"
-              description={
-                currentAgentIsExternal
+            <div className="plugento-welcome">
+              <span className="plugento-welcome-avatar" aria-hidden="true">
+                <AnimatedAgentAvatar icon={currentAgent?.icon ?? '🤖'} size={44} state="idle" />
+              </span>
+              <h1>开始一次 Agent 任务</h1>
+              <p>
+                {currentAgentIsExternal
                   ? '输入任务描述，外部 Agent 会在独立沙箱中执行并流式返回结果。'
-                  : '上传 Excel 等文件，选择技能后用一句话描述任务；Plugento 会调用插件工具，并在写入前请你确认。'
-              }
-            />
+                  : '上传 Excel 等文件，选择技能后用一句话描述任务；Plugento 会调用插件工具，并在写入前请你确认。'}
+              </p>
+              {onPickPrompt && (
+                <div className="plugento-welcome-prompts">
+                  {STARTER_PROMPTS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className="plugento-welcome-prompt"
+                      onClick={() => onPickPrompt(item.label)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </Flex>
         ) : (
-          <Flex vertical gap={12}>
+          <Flex vertical gap="var(--pl-space-12)">
             <TimelineView
               items={allItems}
               actionsDisabled={actionsDisabled}
@@ -228,7 +257,7 @@ export function MessageList({
                   </Space>
                 }
               >
-                <Flex vertical gap={8}>
+                <Flex vertical gap="var(--pl-space-8)">
                   <Typography.Text type="secondary">该工具会修改或生成文件，确认后才执行：</Typography.Text>
                   {workMode === 'office' ? (
                     <Typography.Text type="secondary" className="plugento-tool-summary">
@@ -239,7 +268,7 @@ export function MessageList({
                     <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
                   )}
                   {canConfirmRun && !canConfirmRun(pendingConfirmation.runId) ? (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                       等待发起人或编辑者确认
                     </Typography.Text>
                   ) : (
@@ -255,7 +284,7 @@ export function MessageList({
             )}
           </Flex>
         )}
-        {error && <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} />}
+        {error && <Alert type="error" showIcon message={error} style={{ marginTop: 'var(--pl-space-12)' }} />}
       </div>
       {!atBottom && allItems.length > 0 && (
         <Button size="small" className="plugento-jump-bottom" onClick={scrollToBottom}>

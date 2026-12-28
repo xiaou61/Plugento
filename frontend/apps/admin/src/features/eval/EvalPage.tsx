@@ -134,7 +134,7 @@ export default function EvalPage() {
   }
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap="var(--pl-space-16)">
       <ListPanel
         title="评测集"
         hint="为指定 Agent 建立回归用例（包含 / 精确 / 正则匹配），一键执行并统计通过率"
@@ -347,8 +347,8 @@ export default function EvalPage() {
         onClose={() => setRunOpen(false)}
       >
         {runDetail && (
-          <Flex vertical gap={12}>
-            <Flex gap={8} align="center" wrap>
+          <Flex vertical gap="var(--pl-space-12)">
+            <Flex gap="var(--pl-space-8)" align="center" wrap>
               <Tag color={statusColor(runDetail.status)}>{runDetail.status}</Tag>
               <Typography.Text>
                 通过 {runDetail.passedCases} / {runDetail.totalCases}

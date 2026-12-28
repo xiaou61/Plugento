@@ -1,9 +1,9 @@
 /* MCP 网关：SSE 实时流转图 */
 .plugento-flow-panel {
-  padding: 16px;
+  padding: var(--pl-space-16);
   border: 1px solid var(--pl-border);
-  border-radius: 14px;
-  background: #ffffff;
+  border-radius: var(--pl-radius-lg);
+  background: var(--pl-surface);
   box-shadow: var(--pl-shadow-card);
 }
 
@@ -11,13 +11,13 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pl-space-12);
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: var(--pl-space-12);
 }
 
 .plugento-flow-heading {
-  font-size: 15px;
+  font-size: var(--pl-font-lg);
   font-weight: 600;
   color: var(--pl-ink);
 }
@@ -25,20 +25,20 @@
 .plugento-flow-live {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #64748b;
+  gap: var(--pl-space-8);
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
 }
 
 .plugento-flow-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--pl-ink-faint);
 }
 
 .plugento-flow-dot.is-live {
-  background: #16a34a;
+  background: var(--pl-success);
   box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
 }
 
@@ -70,26 +70,26 @@
 }
 
 .plugento-flow-svg-title {
-  font-size: 13px;
+  font-size: var(--pl-font-md);
   font-weight: 600;
-  fill: #0f172a;
+  fill: var(--pl-ink);
 }
 
 .plugento-flow-svg-title-lg {
-  font-size: 16px;
+  font-size: var(--pl-font-lg);
   font-weight: 600;
-  fill: #0f172a;
+  fill: var(--pl-ink);
 }
 
 .plugento-flow-svg-sub {
-  font-size: 11px;
-  fill: #64748b;
+  font-size: var(--pl-font-xs);
+  fill: var(--pl-ink-muted);
 }
 
 .plugento-flow-svg-decision {
-  font-size: 12px;
+  font-size: var(--pl-font-sm);
   font-weight: 500;
-  fill: #1d4ed8;
+  fill: var(--pl-primary-strong);
 }
 
 @keyframes plugento-flow-dash {

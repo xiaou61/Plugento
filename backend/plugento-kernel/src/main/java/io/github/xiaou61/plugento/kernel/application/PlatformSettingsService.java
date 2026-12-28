@@ -47,6 +47,9 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     public PlatformSettingsService(WorkspaceSettingMapper mapper, Environment environment) {
         this.mapper = mapper;
         this.definitions = List.of(
+                boolDef("features.observability", GROUP_FEATURES, "运行监控与可观测",
+                        "启用运行追踪、OTLP 接入与实时监控大盘；关闭后管理端监控接口返回 404、停止采集新 Trace（已有数据保留）",
+                        environment.getProperty("plugento.trace.enabled", Boolean.class, true)),
                 boolDef("features.knowledge", GROUP_FEATURES, "知识库与记忆",
                         "启用知识库文档管理、检索注入、引用与长期记忆、会话纪要；关闭只隐藏入口并停止处理，不删除已有数据",
                         environment.getProperty("plugento.knowledge.enabled", Boolean.class, false)),
@@ -161,6 +164,16 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     public int getInt(long workspaceId, String key) {
         Def def = requireDef(key, Type.INT);
         return (Integer) effective(def, rawValues(workspaceId));
+    }
+
+    @Override
+    public Map<String, Object> effectiveValues(long workspaceId) {
+        Map<String, Object> raw = rawValues(workspaceId);
+        Map<String, Object> out = new HashMap<>();
+        for (Def def : definitions) {
+            out.put(def.key(), effective(def, raw));
+        }
+        return out;
     }
 
     @Override

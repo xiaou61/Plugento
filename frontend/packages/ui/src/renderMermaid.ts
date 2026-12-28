@@ -14,6 +14,7 @@ function ensureInitialized() {
     suppressErrorRendering: true,
     theme: 'base',
     fontFamily: "'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif",
+    // Mermaid 需要具体色值做派生（调色/描边），不能用 CSS 变量，保留与 --pl-* 同值的字面量
     themeVariables: {
       background: '#ffffff',
       primaryColor: '#eff4ff',

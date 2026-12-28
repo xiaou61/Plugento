@@ -1,4 +1,4 @@
-import type { Agent, AgentQuota } from '@plugento/core';
+import type { Agent, AgentAvatarStyle, AgentQuota } from '@plugento/core';
 
 export type AgentProfileView = Agent;
 
@@ -7,6 +7,7 @@ export type AgentForm = {
   description?: string;
   systemPrompt: string;
   icon?: string;
+  avatar?: AgentAvatarStyle;
   category?: string;
   skillKeys?: string[];
   pluginKeys?: string[];

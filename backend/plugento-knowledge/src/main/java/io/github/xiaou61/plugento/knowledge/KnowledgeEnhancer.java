@@ -7,6 +7,7 @@ import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -30,8 +31,13 @@ public class KnowledgeEnhancer {
     }
 
     public List<String> rewriteQueries(long workspaceId, String query) {
+        return rewriteQueries(workspaceId, query, settingsApi.effectiveValues(workspaceId));
+    }
+
+    /** 复用调用方已读取的设置快照，避免一次检索重复查 workspace_settings。 */
+    public List<String> rewriteQueries(long workspaceId, String query, Map<String, Object> settings) {
         String original = query == null ? "" : query.trim();
-        if (original.isEmpty() || !settingsApi.getBoolean(workspaceId, "knowledge.queryRewrite")) {
+        if (original.isEmpty() || !Boolean.TRUE.equals(settings.get("knowledge.queryRewrite"))) {
             return List.of(original);
         }
         try {
@@ -55,8 +61,14 @@ public class KnowledgeEnhancer {
 
     /** 对候选结果按模型相关性重排；失败时保持原顺序。 */
     public List<KnowledgeService.Hit> rerank(long workspaceId, String query, List<KnowledgeService.Hit> hits) {
+        return rerank(workspaceId, query, hits, settingsApi.effectiveValues(workspaceId));
+    }
+
+    /** 复用调用方已读取的设置快照，避免一次检索重复查 workspace_settings。 */
+    public List<KnowledgeService.Hit> rerank(long workspaceId, String query, List<KnowledgeService.Hit> hits,
+            Map<String, Object> settings) {
         if (hits == null || hits.size() <= 1 || query == null || query.isBlank()
-                || !settingsApi.getBoolean(workspaceId, "knowledge.rerank")) {
+                || !Boolean.TRUE.equals(settings.get("knowledge.rerank"))) {
             return hits;
         }
         try {

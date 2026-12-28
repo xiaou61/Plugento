@@ -31,7 +31,7 @@ export default function LogsPage() {
       title: '时间',
       dataIndex: 'createdAt',
       width: 165,
-      render: (_, record) => <Typography.Text style={{ fontSize: 12 }}>{formatTime(record.createdAt)}</Typography.Text>,
+      render: (_, record) => <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>{formatTime(record.createdAt)}</Typography.Text>,
     },
     {
       title: '操作人',
@@ -40,7 +40,7 @@ export default function LogsPage() {
       render: (_, record) => (
         <Space direction="vertical" size={0}>
           <Typography.Text>{record.actorDisplayName || record.actorUsername || '—'}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             {record.actorUsername ?? `#${record.actorId ?? '-'}`} · {record.actorRole ?? '—'}
           </Typography.Text>
         </Space>
@@ -79,7 +79,7 @@ export default function LogsPage() {
         <Typography.Text
           code
           ellipsis={{ tooltip: `${record.httpMethod ?? ''} ${record.path ?? ''}` }}
-          style={{ display: 'inline-block', verticalAlign: 'bottom', maxWidth: 220, fontSize: 12 }}
+          style={{ display: 'inline-block', verticalAlign: 'bottom', maxWidth: 220, fontSize: 'var(--pl-font-sm)' }}
         >
           {record.httpMethod} {record.path}
         </Typography.Text>

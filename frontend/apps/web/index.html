@@ -7,6 +7,16 @@
     <link rel="alternate icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Plugento</title>
+    <script>
+      // 首屏前应用用户保存的工作台主题（ADR-0053），避免先闪现默认白蓝主题
+      try {
+        var t = JSON.parse(localStorage.getItem('plugento.workbench.theme') || '{}');
+        if (t.preset === 'warm') document.documentElement.dataset.wbTheme = 'warm';
+        if (t.accent && /^#[0-9a-fA-F]{6}$/.test(t.accent)) {
+          document.documentElement.style.setProperty('--wb-user-accent', t.accent);
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

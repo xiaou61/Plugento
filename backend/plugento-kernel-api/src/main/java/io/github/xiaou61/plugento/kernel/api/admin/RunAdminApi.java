@@ -1,8 +1,8 @@
 package io.github.xiaou61.plugento.kernel.api.admin;
 
-import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi.AuditLogView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.observability.ObservabilityApi.RunStepView;
 import java.time.Instant;
 import java.util.List;
 
@@ -15,20 +15,12 @@ public interface RunAdminApi {
     /** 管理端反馈统计：有帮助 / 没帮助数量与好评率（百分比，0–100 四舍五入）。 */
     record RunFeedbackSummaryView(long up, long down, long total, int upRate) {}
 
-    record RunStepView(long id, int seq, String type, String toolName, String requestJson,
-            String responseJson, String status, String errorMessage, Instant startedAt, Instant finishedAt) {}
-
-    record TraceEventView(long id, String eventId, Long runId, String traceId, String spanId, Integer seq,
-            String type, String name, String status, String payloadJson, Instant createdAt) {}
-
-    record RunTraceView(String traceId, RunAdminView run, List<RunStepView> steps,
-            List<TraceEventView> events, List<AuditLogView> auditLogs) {}
-
     PageResult<RunAdminView> list(long workspaceId, String status, Long sessionId, PageQuery query);
 
     RunFeedbackSummaryView feedbackSummary(long workspaceId);
 
-    List<RunStepView> steps(long workspaceId, long runId);
+    RunAdminView get(long workspaceId, long runId);
 
-    RunTraceView trace(long workspaceId, long runId);
+    /** 旧 run_steps 兼容读取：新 Run 的步骤只写 Trace 库，无 Trace 数据时由可观测模块回退使用。 */
+    List<RunStepView> legacySteps(long runId);
 }

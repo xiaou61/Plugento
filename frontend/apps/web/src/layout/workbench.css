@@ -1,17 +1,152 @@
+/* 工作台默认白蓝企业风；可选主题（暖白）与自定义强调色通过 html[data-wb-theme] / --wb-user-accent 覆盖（ADR-0053）。 */
 .plugento-web-shell {
+  --wb-bg: #ffffff;
+  --wb-sidebar: #f5f7fb;
+  --wb-surface: #ffffff;
+  --wb-surface-soft: #eef3fa;
+  --wb-surface-subtle: #f5f8fc;
+  --wb-surface-hover: rgba(15, 23, 42, 0.045);
+  --wb-active-bg: #e8f0fd;
+  --wb-panel: #f8fafc;
+  --wb-bubble: #eef4ff;
+  --wb-bubble-alt: #e4edfc;
+  --wb-ink: #0f172a;
+  --wb-ink-2: #475569;
+  --wb-ink-3: #64748b;
+  --wb-line: #e2e8f0;
+  --wb-line-soft: #eef2f7;
+  --wb-border-strong: #cbd5e1;
+  --wb-accent-default: #2563eb;
+  --wb-accent: var(--wb-user-accent, var(--wb-accent-default));
+  --wb-accent-ink: color-mix(in srgb, var(--wb-accent) 82%, #000);
+  --wb-accent-soft: color-mix(in srgb, var(--wb-accent) 11%, #fff);
+  --wb-accent-border: color-mix(in srgb, var(--wb-accent) 36%, #fff);
+  --wb-on-accent: #ffffff;
+  --wb-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --wb-shadow-md: 0 2px 6px rgba(15, 23, 42, 0.06), 0 14px 34px rgba(15, 23, 42, 0.08);
+  --wb-shadow-composer: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 22px rgba(15, 23, 42, 0.06);
   height: 100vh;
-  background: #f5f7fb;
+  background: var(--wb-bg);
+  color: var(--wb-ink);
+}
+
+/* 可选主题：暖白（原 ADR-0052 的 Claude 风格配色），仅当用户在主题定制中切换时生效 */
+html[data-wb-theme='warm'] .plugento-web-shell {
+  --wb-bg: #faf9f6;
+  --wb-sidebar: #f4f2ed;
+  --wb-surface: #ffffff;
+  --wb-surface-soft: #f1eee7;
+  --wb-surface-subtle: #f5f2ec;
+  --wb-surface-hover: rgba(31, 30, 28, 0.045);
+  --wb-active-bg: #e9e5dc;
+  --wb-panel: #f7f5f0;
+  --wb-bubble: #eceae3;
+  --wb-bubble-alt: #e6e1d6;
+  --wb-ink: #1f1e1c;
+  --wb-ink-2: #57544e;
+  --wb-ink-3: #8a857c;
+  --wb-line: #e6e2d8;
+  --wb-line-soft: #eeebe4;
+  --wb-border-strong: #d8d2c6;
+  --wb-accent-default: #c2603f;
+  --wb-shadow-sm: 0 1px 2px rgba(31, 30, 28, 0.05);
+  --wb-shadow-md: 0 2px 6px rgba(31, 30, 28, 0.05), 0 14px 34px rgba(31, 30, 28, 0.07);
+  --wb-shadow-composer: 0 1px 2px rgba(31, 30, 28, 0.04), 0 10px 28px rgba(31, 30, 28, 0.06);
+}
+
+.plugento-web-shell ::selection {
+  background: color-mix(in srgb, var(--wb-accent) 20%, transparent);
+}
+
+.plugento-web-shell ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.plugento-web-shell ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--pl-radius-pill);
+  background-clip: content-box;
+  background-color: color-mix(in srgb, var(--wb-ink-3) 36%, transparent);
+}
+
+.plugento-web-shell ::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--wb-ink-3) 56%, transparent);
+}
+
+.plugento-web-shell :is(button, a, [role='button'], input, textarea, summary):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--wb-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.plugento-web-shell .ant-typography-secondary {
+  color: var(--wb-ink-3) !important;
+}
+
+.plugento-web-shell .ant-btn-primary {
+  background: var(--wb-accent);
+  box-shadow: none;
+}
+
+.plugento-web-shell .ant-btn-primary:not(:disabled):hover {
+  background: var(--wb-accent-ink) !important;
+}
+
+.plugento-web-shell .ant-btn-default {
+  border-color: var(--wb-line);
+  color: var(--wb-ink);
+}
+
+.plugento-web-shell .ant-btn-default:not(:disabled):hover {
+  border-color: var(--wb-accent-border) !important;
+  color: var(--wb-accent-ink) !important;
+}
+
+.plugento-web-shell .ant-tag-blue {
+  border-color: var(--wb-accent-border);
+  background: var(--wb-accent-soft);
+  color: var(--wb-accent-ink);
+}
+
+.plugento-web-shell .ant-card {
+  border-color: var(--wb-line);
+  border-radius: var(--pl-radius-lg);
+  background: var(--wb-surface);
+  box-shadow: none;
+}
+
+.plugento-web-shell .ant-card .ant-card-head {
+  border-bottom-color: var(--wb-line-soft);
+}
+
+.plugento-web-shell .ant-input,
+.plugento-web-shell .ant-input-affix-wrapper {
+  border-color: var(--wb-line);
+}
+
+.plugento-web-shell .ant-input:focus,
+.plugento-web-shell .ant-input-focused,
+.plugento-web-shell .ant-input-affix-wrapper-focused {
+  border-color: color-mix(in srgb, var(--wb-accent) 55%, var(--pl-surface)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wb-accent) 12%, transparent) !important;
+}
+
+.plugento-web-shell .plugento-agent-icon {
+  border-color: var(--wb-line);
+  background: var(--wb-surface);
+  color: var(--wb-ink-2);
 }
 
 .plugento-web-sider {
   height: 100vh !important;
-  background: #ffffff !important;
-  border-right: 1px solid var(--pl-border);
+  background: var(--wb-sidebar) !important;
+  border-right: 1px solid var(--wb-line);
   overflow: hidden;
+  transition: none !important;
 }
 
 .plugento-web-sider.ant-layout-sider-light {
-  background: #ffffff !important;
+  background: var(--wb-sidebar) !important;
 }
 
 .plugento-web-sider .ant-layout-sider-children {
@@ -21,33 +156,30 @@
 .plugento-web-body {
   height: 100vh;
   min-width: 0;
-  background: #f5f7fb !important;
+  background: var(--wb-bg) !important;
 }
 
 .plugento-web-header {
   display: flex !important;
   align-items: center;
   justify-content: space-between;
-  height: 64px !important;
-  padding: 0 24px !important;
-  background: #ffffff !important;
-  border-bottom: 1px solid var(--pl-border);
-  line-height: 1.5 !important;
+  gap: var(--pl-space-16);
+  height: 56px !important;
+  padding: 0 var(--pl-space-20) !important;
+  background: var(--wb-bg) !important;
+  border-bottom: 1px solid var(--wb-line-soft);
+  line-height: 1.4 !important;
 }
 
 .plugento-web-content {
   display: flex;
   flex: 1;
   min-height: 0;
-  background: #ffffff;
+  background: var(--wb-bg);
   overflow: hidden;
 }
 
-.plugento-web-sider {
-  transition: none !important;
-}
-
-/* 工作台三栏拖拽分隔条 */
+/* 工作台三栏拖拽分隔条：静止时隐形，悬停/聚焦才出现 */
 .plugento-pane-resizer {
   flex: 0 0 6px;
   width: 6px;
@@ -66,15 +198,17 @@
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--pl-border);
-  transition: background 0.15s ease, width 0.15s ease;
+  background: transparent;
+  transition:
+    background 0.15s ease,
+    width 0.15s ease;
 }
 
 .plugento-pane-resizer:hover::before,
 .plugento-pane-resizer:focus-visible::before {
   left: 1px;
   width: 4px;
-  background: var(--pl-primary);
+  background: color-mix(in srgb, var(--wb-accent) 55%, transparent);
 }
 
 body.plugento-pane-resizing,

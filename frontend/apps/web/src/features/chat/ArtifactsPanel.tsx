@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HtmlWidget } from '@plugento/core';
-import { Button, DownloadOutlined, Empty, Flex, List, Tag, Typography, theme } from '@plugento/ui';
+import { Button, DownloadOutlined, Empty, Flex, List, Tag, Typography } from '@plugento/ui';
 import { formatSize } from '../../shared/format';
 import type { Artifact, Citation } from '../../shared/types';
 
@@ -56,28 +56,23 @@ export function ArtifactsPanel({
   citationRunId: number | null;
   onOpenCitation: (runId: number, rank?: number) => void;
 }) {
-  const { token: antdToken } = theme.useToken();
   const [selectedWidgetId, setSelectedWidgetId] = useState<number | null>(null);
   const activeWidget = widgets.find((widget) => widget.id === selectedWidgetId) ?? widgets[widgets.length - 1];
   return (
     <aside className="plugento-artifacts" style={{ width }}>
-      <Flex
-        align="center"
-        justify="space-between"
-        style={{ padding: '14px 16px', borderBottom: `1px solid ${antdToken.colorBorder}` }}
-      >
-        <Typography.Text strong>产出文件</Typography.Text>
+      <div className="plugento-artifacts-head">
+        <span className="plugento-artifacts-title">产出文件</span>
         {artifacts.length > 0 && <Tag color="blue">{artifacts.length}</Tag>}
-      </Flex>
+      </div>
       <List
-        style={{ padding: '8px 12px', flex: 1, overflowY: 'auto' }}
+        className="plugento-artifacts-list"
         dataSource={artifacts}
         locale={{
           emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="运行生成的文件会出现在这里。" />,
         }}
         renderItem={(artifact) => (
           <List.Item
-            style={{ padding: '10px 4px' }}
+            style={{ padding: 'var(--pl-space-8) var(--pl-space-4)' }}
             actions={[
               <Button
                 key="download"
@@ -91,26 +86,19 @@ export function ArtifactsPanel({
             ]}
           >
             <List.Item.Meta
-              title={<Typography.Text style={{ fontSize: 13 }}>{artifact.name}</Typography.Text>}
+              title={<Typography.Text style={{ fontSize: 'var(--pl-font-md)' }}>{artifact.name}</Typography.Text>}
               description={formatSize(artifact.size) || undefined}
             />
           </List.Item>
         )}
       />
       {widgets.length > 0 && (
-        <div
-          style={{
-            borderTop: `1px solid ${antdToken.colorBorder}`,
-            padding: '10px 12px',
-            maxHeight: '52%',
-            overflowY: 'auto',
-          }}
-        >
-          <Flex align="center" justify="space-between" style={{ marginBottom: 6 }}>
-            <Typography.Text strong>交互产物</Typography.Text>
+        <div className="plugento-artifacts-section" style={{ maxHeight: '52%' }}>
+          <div className="plugento-artifacts-section-title">
+            <span>交互产物</span>
             <Tag color="blue">{widgets.length}</Tag>
-          </Flex>
-          <Flex wrap gap={4} style={{ marginBottom: 8 }}>
+          </div>
+          <Flex wrap gap="var(--pl-space-4)" style={{ marginBottom: 'var(--pl-space-8)' }}>
             {widgets.map((widget) => (
               <Button
                 key={widget.id}
@@ -133,36 +121,29 @@ export function ArtifactsPanel({
         </div>
       )}
       {citations.length > 0 && (
-        <div
-          style={{
-            borderTop: `1px solid ${antdToken.colorBorder}`,
-            maxHeight: '46%',
-            overflowY: 'auto',
-            padding: '10px 12px',
-          }}
-        >
-          <Flex align="center" justify="space-between" style={{ marginBottom: 6 }}>
-            <Typography.Text strong>知识引用</Typography.Text>
+        <div className="plugento-artifacts-section" style={{ maxHeight: '46%' }}>
+          <div className="plugento-artifacts-section-title">
+            <span>知识引用</span>
             <Tag color="blue">{citations.length}</Tag>
-          </Flex>
+          </div>
           <List
             size="small"
             split={false}
             dataSource={citations}
             renderItem={(citation) => (
               <List.Item
-                style={{ padding: '6px 0', display: 'block', cursor: 'pointer' }}
+                style={{ padding: 'var(--pl-space-8) 0', display: 'block', cursor: 'pointer' }}
                 onClick={() => {
                   if (citationRunId != null) onOpenCitation(citationRunId, citation.rankNo);
                 }}
               >
-                <Typography.Text strong style={{ fontSize: 12 }}>
+                <Typography.Text strong style={{ fontSize: 'var(--pl-font-sm)' }}>
                   [{citation.rankNo}] {citation.documentName}
                   {citation.anchor ? ` · ${citation.anchor}` : ''}
                 </Typography.Text>
                 <Typography.Paragraph
                   type="secondary"
-                  style={{ margin: '4px 0 0', fontSize: 12 }}
+                  style={{ margin: 'var(--pl-space-4) 0 0', fontSize: 'var(--pl-font-sm)' }}
                   ellipsis={{ rows: 3, tooltip: citation.snippet }}
                 >
                   {citation.snippet}

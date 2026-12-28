@@ -85,7 +85,7 @@ export function LoginPage({
         {import.meta.env.DEV && (
           <Typography.Text
             type="secondary"
-            style={{ display: 'block', marginTop: 14, textAlign: 'center', fontSize: 12 }}
+            style={{ display: 'block', marginTop: 'var(--pl-space-12)', textAlign: 'center', fontSize: 'var(--pl-font-sm)' }}
           >
             开发环境种子账号：admin / plugento-dev
           </Typography.Text>

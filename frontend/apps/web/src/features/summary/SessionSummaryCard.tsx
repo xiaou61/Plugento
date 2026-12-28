@@ -14,11 +14,11 @@ export function SessionSummaryCard({
   return (
     <Card
       size="small"
-      style={{ marginBottom: 12 }}
+      style={{ marginBottom: 'var(--pl-space-12)' }}
       title={
         <Space size={8}>
           <Tag color="blue">会话纪要</Tag>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             覆盖至第 {summary.coveredUntilMessageId ?? '—'} 条消息
           </Typography.Text>
         </Space>

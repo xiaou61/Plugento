@@ -1,14 +1,20 @@
 package io.github.xiaou61.plugento;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
-import io.github.xiaou61.plugento.kernel.trace.MemoryTraceTransport;
-import io.github.xiaou61.plugento.kernel.trace.TraceProperties;
-import io.github.xiaou61.plugento.kernel.trace.TraceRecorderImpl;
-import io.github.xiaou61.plugento.kernel.trace.TraceTransport;
-import io.github.xiaou61.plugento.kernel.trace.TraceRetentionService;
+import io.github.xiaou61.plugento.observability.metrics.RealtimeMetricsAggregator;
+import io.github.xiaou61.plugento.observability.trace.MemoryTraceTransport;
+import io.github.xiaou61.plugento.observability.trace.TraceProperties;
+import io.github.xiaou61.plugento.observability.trace.TraceRecorderImpl;
+import io.github.xiaou61.plugento.observability.trace.TraceRetentionService;
+import io.github.xiaou61.plugento.observability.trace.TraceTransport;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
@@ -172,7 +178,10 @@ class TraceIntegrationTest {
         properties.setSamplingEnabled(true);
         properties.setSamplingRate(0.0);
         MemoryTraceTransport transport = new MemoryTraceTransport(20);
-        TraceRecorderImpl recorder = new TraceRecorderImpl(transport, properties);
+        PlatformSettingsApi settingsApi = mock(PlatformSettingsApi.class);
+        when(settingsApi.isFeatureEnabled(anyLong(), anyString())).thenReturn(true);
+        TraceRecorderImpl recorder = new TraceRecorderImpl(
+                transport, properties, new RealtimeMetricsAggregator(), settingsApi);
         Instant now = Instant.now();
         recorder.recordSpan(new TraceRecorder.Span(
                 1, 1L, 1L, "0123456789abcdef0123456789abcdef", "aaaaaaaaaaaaaaaa", null, 1,

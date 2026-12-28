@@ -9,6 +9,7 @@ import { logsRoute } from '../features/logs';
 import { mcpGatewayRoute } from '../features/mcp-gateway';
 import { membersRoute } from '../features/members';
 import { modelsRoute } from '../features/models';
+import { observabilityRoute } from '../features/observability';
 import { orgRoute } from '../features/org';
 import { runsRoute } from '../features/runs';
 import { scheduledRoute } from '../features/scheduled';
@@ -32,6 +33,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   gatewayRoute,
   mcpGatewayRoute,
   externalRoute,
+  observabilityRoute,
   runsRoute,
   scheduledRoute,
   webhooksRoute,

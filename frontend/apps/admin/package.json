@@ -9,12 +9,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@plugento/app-kit": "workspace:*",
+    "@plugento/core": "workspace:*",
+    "@plugento/gateway-admin": "workspace:*",
+    "@plugento/ui": "workspace:*",
+    "echarts": "^6.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "@plugento/core": "workspace:*",
-    "@plugento/ui": "workspace:*",
-    "@plugento/gateway-admin": "workspace:*",
-    "@plugento/app-kit": "workspace:*",
     "react-router-dom": "^7.18.8"
   },
   "devDependencies": {

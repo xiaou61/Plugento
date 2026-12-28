@@ -43,6 +43,11 @@ class IntentSignalAugmenterTest {
         }
 
         @Override
+        public Map<String, Object> effectiveValues(long workspaceId) {
+            return new HashMap<>(bools);
+        }
+
+        @Override
         public SettingsView getSettings(long workspaceId) {
             throw new UnsupportedOperationException();
         }

@@ -64,7 +64,7 @@ export function LlmModelPickerField() {
                   type="link"
                   size="small"
                   loading={loading}
-                  style={{ paddingInline: 4, height: 'auto' }}
+                  style={{ paddingInline: 'var(--pl-space-4)', height: 'auto' }}
                   onClick={() => void fetchModels(baseUrl as string | undefined, apiKey as string | undefined)}
                 >
                   获取模型
@@ -75,7 +75,7 @@ export function LlmModelPickerField() {
         )}
       </ProFormDependency>
       <Modal open={open} title="选择模型" footer={null} width={520} onCancel={() => setOpen(false)} destroyOnHidden>
-        <Flex vertical gap={12}>
+        <Flex vertical gap="var(--pl-space-12)">
           <Input.Search
             allowClear
             placeholder="搜索模型"
@@ -91,7 +91,7 @@ export function LlmModelPickerField() {
                 dataSource={filtered}
                 renderItem={(item) => (
                   <List.Item
-                    style={{ cursor: 'pointer', padding: '8px 6px' }}
+                    style={{ cursor: 'pointer', padding: 'var(--pl-space-8)' }}
                     onClick={() => {
                       form.setFieldValue('model', item);
                       setOpen(false);

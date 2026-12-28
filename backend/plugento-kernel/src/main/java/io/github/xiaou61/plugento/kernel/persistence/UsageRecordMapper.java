@@ -56,6 +56,15 @@ public interface UsageRecordMapper {
             @Param("from") Instant from,
             @Param("to") Instant to);
 
+    /** 指定会话（分支）的累计 Token 用量（prompt + completion），用于分支独立配额（ADR-0055）。 */
+    @Select("""
+            SELECT COALESCE(SUM(u.prompt_tokens + u.completion_tokens), 0)
+            FROM usage_records u
+            JOIN runs r ON r.id = u.run_id
+            WHERE u.workspace_id = #{workspaceId} AND r.session_id = #{sessionId}
+            """)
+    long sumTokensBySession(@Param("workspaceId") long workspaceId, @Param("sessionId") long sessionId);
+
     @Select("SELECT COUNT(*) FROM usage_records WHERE workspace_id = #{workspaceId}")
     long countByWorkspace(@Param("workspaceId") long workspaceId);
 

@@ -114,10 +114,10 @@ export default function App() {
   if (!token) {
     return (
       <div className="gw-login-page">
-        <Card className="gw-login-card" styles={{ body: { padding: 32 } }}>
-          <Flex vertical gap={20}>
-            <Flex align="center" gap={12}>
-              <Avatar shape="square" size={40} style={{ background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)' }}>
+        <Card className="gw-login-card" styles={{ body: { padding: 'var(--pl-space-32)' } }}>
+          <Flex vertical gap="var(--pl-space-20)">
+            <Flex align="center" gap="var(--pl-space-12)">
+              <Avatar shape="square" size={40} style={{ background: 'linear-gradient(135deg, var(--pl-brand-bright), var(--pl-primary-strong))' }}>
                 G
               </Avatar>
               <div>
@@ -161,7 +161,7 @@ export default function App() {
       <Layout className="gw-shell">
         <Layout.Sider className="gw-sider" width={224} theme="light">
           <div className="gw-logo">
-            <Avatar shape="square" size={30} style={{ background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)' }}>
+            <Avatar shape="square" size={30} style={{ background: 'linear-gradient(135deg, var(--pl-brand-bright), var(--pl-primary-strong))' }}>
               G
             </Avatar>
             <span>Plugento Gateway</span>
@@ -180,7 +180,7 @@ export default function App() {
             ))}
           </div>
           <div className="gw-sider-foot">
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-xs)' }}>
               Go 数据面 · OpenAI 兼容
             </Typography.Text>
           </div>
@@ -188,7 +188,7 @@ export default function App() {
         <Layout className="gw-body">
           <Layout.Header className="gw-header">
             <div>
-              <Typography.Text strong style={{ fontSize: 16 }}>
+              <Typography.Text strong style={{ fontSize: 'var(--pl-font-lg)' }}>
                 {meta.title}
               </Typography.Text>
               <div className="gw-header-sub">{meta.subtitle}</div>

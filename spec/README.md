@@ -14,6 +14,8 @@ spec/
 ├── architecture/
 │   ├── overview.md                   总体架构、20 个 Maven 模块（19 个能力模块 + app）、14 个槽位、运行时链路、前端结构、部署拓扑
 │   ├── data-model.md                 数据表、实体关系、状态机、保留与迁移规则
+│   ├── semantic-graph.yaml           语义图：共享点与高频改动域的手工索引，改动触及须复核并更新 verifiedAt
+│   ├── semantic-graph.html           语义图离线视图（scripts/render-graph.py 生成，双击即可打开）
 │   └── diagrams/                     架构图与业务流程图（4 张 SVG）
 ├── api/
 │   └── api.md                        REST / SSE / OTLP 接口、统一分页、鉴权、错误格式、审计动作
@@ -41,9 +43,10 @@ spec/
 | `product/` | [product/glossary.md](product/glossary.md) | 术语表（ubiquitous language） |
 | `architecture/` | [overview.md](architecture/overview.md) | 总体/业务架构图、模块依赖规则、14 槽位、核心运行时链路、前端包结构、部署拓扑 |
 | `architecture/` | [data-model.md](architecture/data-model.md) | 数据表、实体关系、Run/扩展/Refresh Token 状态机、保留与迁移规则 |
+| `architecture/` | [semantic-graph.yaml](architecture/semantic-graph.yaml) | 语义图：7 个横切共享点 + 10 个高频域的 `codeSeeds`/`invariants`/`reaches`/`edges`，改动前查影响面、改完复核；校验 `python scripts/validate-graph.py`；离线视图 [semantic-graph.html](architecture/semantic-graph.html)（`python scripts/render-graph.py` 生成） |
 | `architecture/` | [diagrams/](architecture/diagrams/) | 自包含 SVG 图集（整体架构、业务架构、追踪技术架构、追踪业务流程） |
 | `api/` | [api.md](api/api.md) | 认证、工作台、管理端、OTLP 接口清单与统一分页/鉴权/错误约定 |
-| `frontend/` | [ux.md](frontend/ux.md) | 简约白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
+| `frontend/` | [ux.md](frontend/ux.md) | 工作台默认白蓝 + 主题定制（ADR-0053）与管理端白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
 | `agents/` | [agents-and-skills.md](agents/agents-and-skills.md) | AgentProfile 模型、5 个 Agent 模板、技能来源与模板、技能组合逻辑、图标上传 |
 | `extensions/` | [extensions-and-slots.md](extensions/extensions-and-slots.md) | 插件 manifest、信任等级、配置加密与注入、安装/回滚、槽位、SDK |
 | `extensions/` | [mcp-gateway-plugin-spec.md](extensions/mcp-gateway-plugin-spec.md) | MCP 网关接入下的插件规范：三层职责、`mcp` 清单字段、托管 stdio、上传回调、Agent 级工具范围、P0–P2 实现记录 |
@@ -85,7 +88,9 @@ spec/
    | 测试 / CI / 构建 / 部署 / 发布 | `operations/testing-and-delivery.md` |
    | 架构/技术选型/UI 方向等取舍 | 在 `adr/` 新增 ADR 并更新 `adr/README.md` |
    | 架构图 / 数据流 / 追踪流程 | `architecture/diagrams/*.svg` |
+   | 改动触及语义图节点/共享点的 `codeSeeds` 或影响半径 | `architecture/semantic-graph.yaml`：复核该节点断言并更新 `verifiedAt`，跑 `python scripts/validate-graph.py` 与 `python scripts/render-graph.py` |
 
 3. **ADR**：影响架构、数据模型、接口契约、安全边界、UI 体系、部署方式的决策，在 `adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [adr/README.md](adr/README.md)）；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
 5. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 开发中、未发布，已发布最新 Release 为 `0.0.1-rc.3`），后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
+6. **语义图复核**：[architecture/semantic-graph.yaml](architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核）与 `python scripts/render-graph.py` 重新生成离线视图 [semantic-graph.html](architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。

@@ -37,6 +37,11 @@ class CodeSandboxToolProviderTest {
             }
 
             @Override
+            public Map<String, Object> effectiveValues(long workspaceId) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public SettingsView getSettings(long workspaceId) {
                 throw new UnsupportedOperationException();
             }

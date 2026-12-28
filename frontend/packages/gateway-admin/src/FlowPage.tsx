@@ -65,14 +65,15 @@ function providerPath(index: number, count: number): string {
   return `M 640 196 C 710 196, 710 ${py}, 760 ${py}`;
 }
 
+/** 流转阶段色：完成/失败/流式用语义令牌；选路靛蓝与开始浅蓝为阶段专用色，保留字面值。 */
 function stageColor(stage: FlowStage): string {
   switch (stage) {
     case 'done':
-      return '#16a34a';
+      return 'var(--pl-success)';
     case 'failed':
-      return '#dc2626';
+      return 'var(--pl-error)';
     case 'streaming':
-      return '#2563eb';
+      return 'var(--pl-primary)';
     case 'routed':
       return '#4f46e5';
     default:
@@ -331,7 +332,7 @@ export default function FlowPage() {
       <div className="gw-panel gw-flow-panel">
         <div className="gw-panel-head">
           <div>
-            <Flex align="center" gap={8}>
+            <Flex align="center" gap="var(--pl-space-8)">
               <Typography.Title level={5} style={{ margin: 0 }}>
                 路由流转
               </Typography.Title>
@@ -340,11 +341,11 @@ export default function FlowPage() {
                 {live ? '实时 · 网关正在做的决定' : '连接中…'}
               </span>
             </Flex>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               每个请求依次经过 客户端 → 网关决策 → Provider / Key → 上游模型
             </Typography.Text>
           </div>
-          <Flex align="center" gap={8}>
+          <Flex align="center" gap="var(--pl-space-8)">
             <Button size="small" onClick={() => void loadData()}>
               刷新
             </Button>
@@ -363,7 +364,7 @@ export default function FlowPage() {
                 markerHeight="6"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 0 L 10 5 L 0 10 z" fill="#cbd5e1" />
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--pl-border-strong)" />
               </marker>
             </defs>
 
@@ -428,8 +429,8 @@ export default function FlowPage() {
                     width={190}
                     height={60}
                     rx={12}
-                    fill={active ? '#eff6ff' : '#ffffff'}
-                    stroke={active ? '#2563eb' : '#e2e8f0'}
+                    fill={active ? 'var(--pl-primary-soft)' : 'var(--pl-surface)'}
+                    stroke={active ? 'var(--pl-primary)' : 'var(--pl-border)'}
                     strokeWidth={active ? 1.6 : 1}
                   />
                   <text x={36} y={cy - 6} className="gw-svg-title">
@@ -449,8 +450,8 @@ export default function FlowPage() {
                 width={280}
                 height={160}
                 rx={22}
-                fill={runningFlows.length > 0 ? '#eff6ff' : '#f8fafc'}
-                stroke={runningFlows.length > 0 ? '#2563eb' : '#b5d4f4'}
+                fill={runningFlows.length > 0 ? 'var(--pl-primary-soft)' : 'var(--pl-surface-subtle)'}
+                stroke={runningFlows.length > 0 ? 'var(--pl-primary)' : 'var(--pl-primary-border)'}
                 strokeWidth={runningFlows.length > 0 ? 2 : 1.3}
                 className={runningFlows.length > 0 ? 'gw-gateway-pulse' : undefined}
               />
@@ -480,8 +481,8 @@ export default function FlowPage() {
                   width={220}
                   height={64}
                   rx={12}
-                  fill="#f8fafc"
-                  stroke="#cbd5e1"
+                  fill="var(--pl-surface-subtle)"
+                  stroke="var(--pl-border-strong)"
                   strokeDasharray="4 4"
                 />
                 <text x={870} y={190} textAnchor="middle" className="gw-svg-sub">
@@ -498,8 +499,8 @@ export default function FlowPage() {
               const active = activeProviderIds.has(provider.id);
               const done = activeFlow?.stage === 'done';
               const failed = activeFlow?.stage === 'failed';
-              const stroke = failed ? '#dc2626' : done ? '#16a34a' : active ? '#2563eb' : '#e2e8f0';
-              const fill = failed ? '#fef2f2' : done ? '#f0fdf4' : active ? '#eff6ff' : '#ffffff';
+              const stroke = failed ? 'var(--pl-error)' : done ? 'var(--pl-success)' : active ? 'var(--pl-primary)' : 'var(--pl-border)';
+              const fill = failed ? 'var(--pl-error-soft)' : done ? 'var(--pl-success-soft)' : active ? 'var(--pl-primary-soft)' : 'var(--pl-surface)';
               let sub = `${provider.keys.length} 个 Key`;
               if (activeFlow?.stage === 'streaming') {
                 sub = `生成中 · 首字 ${formatDuration(activeFlow.ttftMs)}`;
@@ -542,7 +543,7 @@ export default function FlowPage() {
             <Typography.Title level={5} style={{ margin: 0 }}>
               最近请求是怎么路由的
             </Typography.Title>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               点击任意一条请求查看完整路由轨迹与上下文窗口
             </Typography.Text>
           </div>
@@ -553,7 +554,7 @@ export default function FlowPage() {
           {runningFlows.map((flow) => (
             <div key={flow.id} className="gw-flow-row is-running" onClick={() => setSelectedFlow(flow)}>
               <div className="gw-flow-row-head">
-                <Flex align="center" gap={8}>
+                <Flex align="center" gap="var(--pl-space-8)">
                   <span className="gw-status-dot is-running" />
                   <span className="gw-flow-row-title">
                     {flow.clientName} 请求 {flow.requestedModel || '…'}
@@ -574,7 +575,7 @@ export default function FlowPage() {
           {(overview?.recentRequests ?? []).map((log) => (
             <div key={log.id} className="gw-flow-row" onClick={() => void openRequest(log.id)}>
               <div className="gw-flow-row-head">
-                <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+                <Flex align="center" gap="var(--pl-space-8)" style={{ minWidth: 0 }}>
                   <span className={`gw-status-dot ${log.status === 'COMPLETED' ? 'is-ok' : 'is-error'}`} />
                   <span className="gw-flow-row-title">
                     {log.clientName || '客户端'} 请求 {log.requestedModel || '—'}：由 {log.providerName || '—'}{' '}
@@ -669,7 +670,7 @@ export default function FlowPage() {
               {selectedFlow.error && (
                 <div>
                   <span>错误</span>
-                  <strong style={{ color: '#dc2626' }}>{selectedFlow.error}</strong>
+                  <strong style={{ color: 'var(--pl-error)' }}>{selectedFlow.error}</strong>
                 </div>
               )}
             </div>
@@ -677,7 +678,7 @@ export default function FlowPage() {
               <div className="gw-context-card">
                 <div className="gw-context-head">
                   <div>
-                    <Typography.Text strong style={{ fontSize: 14 }}>
+                    <Typography.Text strong style={{ fontSize: 'var(--pl-font-base)' }}>
                       上下文窗口
                     </Typography.Text>
                     <div className="gw-context-sub">

@@ -1,6 +1,6 @@
 .plugento-admin-shell {
   min-height: 100vh;
-  background: #f5f7fb;
+  background: var(--pl-bg);
 }
 
 /* 左侧导航：白底 + 细分割线 */
@@ -8,24 +8,24 @@
   position: sticky !important;
   top: 0;
   height: 100vh !important;
-  background: #ffffff !important;
+  background: var(--pl-surface) !important;
   border-right: 1px solid var(--pl-border);
   overflow-y: auto;
   overflow-x: hidden;
 }
 
 .plugento-admin-sider.ant-layout-sider-light {
-  background: #ffffff !important;
+  background: var(--pl-surface) !important;
 }
 
 .plugento-admin-logo {
   height: 64px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 20px;
+  gap: var(--pl-space-12);
+  padding: 0 var(--pl-space-20);
   border-bottom: 1px solid var(--pl-border-soft);
-  font-size: 16px;
+  font-size: var(--pl-font-lg);
   font-weight: 600;
   color: var(--pl-ink);
   white-space: nowrap;
@@ -33,7 +33,7 @@
 }
 
 .plugento-admin-logo .ant-avatar {
-  background: #2563eb;
+  background: var(--pl-primary);
 }
 
 .plugento-admin-logo > span:not(.ant-avatar) {
@@ -53,16 +53,16 @@
 .plugento-admin-sider .ant-menu {
   background: transparent !important;
   border-inline-end: none !important;
-  padding: 8px 0 16px;
+  padding: var(--pl-space-8) 0 var(--pl-space-16);
   font-weight: 500;
 }
 
 .plugento-admin-sider .ant-menu-item-group-title {
-  padding: 14px 20px 6px !important;
-  font-size: 11px;
+  padding: var(--pl-space-16) var(--pl-space-20) var(--pl-space-8) !important;
+  font-size: var(--pl-font-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #94a3b8 !important;
+  color: var(--pl-ink-faint) !important;
 }
 
 .plugento-admin-sider .ant-menu-item {
@@ -78,8 +78,8 @@
   z-index: 20;
   height: 64px !important;
   line-height: normal !important;
-  padding: 0 24px !important;
-  background: #ffffff !important;
+  padding: 0 var(--pl-space-24) !important;
+  background: var(--pl-surface) !important;
   border-bottom: 1px solid var(--pl-border);
 }
 
@@ -91,7 +91,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--pl-space-16);
 }
 
 .plugento-admin-heading {
@@ -106,13 +106,13 @@
 }
 
 .plugento-admin-heading h4.ant-typography {
-  font-size: 19px;
+  font-size: var(--pl-font-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .plugento-admin-subtitle {
-  font-size: 12px;
+  font-size: var(--pl-font-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -126,17 +126,17 @@
 .plugento-admin-user {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pl-space-8);
   max-width: 220px;
-  padding: 4px 10px;
+  padding: var(--pl-space-4) var(--pl-space-12);
   border: 1px solid var(--pl-border);
-  border-radius: 10px;
-  background: #f8fafc;
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface-subtle);
 }
 
 .plugento-admin-user .ant-avatar {
-  background: #e8f0ff;
-  color: #2563eb;
+  background: var(--pl-primary-soft);
+  color: var(--pl-primary);
 }
 
 .plugento-admin-user-text {
@@ -155,7 +155,7 @@
 
 .plugento-admin-content {
   min-width: 0;
-  padding: 20px 24px 36px;
+  padding: var(--pl-space-20) var(--pl-space-24) var(--pl-space-32);
 }
 
 .plugento-admin-page {
@@ -171,11 +171,11 @@
   }
 
   .plugento-admin-header {
-    padding: 0 16px !important;
+    padding: 0 var(--pl-space-16) !important;
   }
 
   .plugento-admin-content {
-    padding: 16px;
+    padding: var(--pl-space-16);
   }
 
   .plugento-admin-subtitle {
@@ -190,22 +190,22 @@
 }
 
 .plugento-brand-avatar {
-  background: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
+  background: linear-gradient(135deg, var(--pl-brand-bright), var(--pl-primary-strong)) !important;
 }
 
 .plugento-admin-sider .ant-menu.plugento-admin-menu {
-  padding: 4px 8px 16px;
+  padding: var(--pl-space-4) var(--pl-space-8) var(--pl-space-16);
 }
 
 .plugento-workflow-block {
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #f8fafc;
+  margin: var(--pl-space-4) 0 0;
+  padding: var(--pl-space-8) var(--pl-space-12);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-subtle);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
-  color: #334155;
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-soft);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 260px;
@@ -214,6 +214,6 @@
 
 .plugento-workflow-summary {
   cursor: pointer;
-  font-size: 12px;
-  color: #475569;
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-soft);
 }

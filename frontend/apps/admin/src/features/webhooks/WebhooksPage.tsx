@@ -19,7 +19,7 @@ import {
 import { fetchPaged } from '../../shared/api';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
-import { ListPanel } from '../../shared/ui';
+import { BulkActionBar, ListPanel } from '../../shared/ui';
 import { webhooksApi } from './api';
 import type { WebhookTriggerForm, WebhookTriggerView } from './types';
 
@@ -28,7 +28,19 @@ export default function WebhooksPage() {
   const refreshToken = useAdminRefreshToken();
   const [reloadKey, setReloadKey] = useState(0);
   const [newWebhookToken, setNewWebhookToken] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const reload = () => setReloadKey((key) => key + 1);
+
+  async function runBulk(action: (id: number) => Promise<unknown>, verb: string) {
+    const results = await Promise.allSettled(selectedIds.map((id) => action(id)));
+    const ok = results.filter((result) => result.status === 'fulfilled').length;
+    const failed = results.length - ok;
+    if (failed === 0) message.success(`已${verb} ${ok} 项`);
+    else if (ok > 0) message.warning(`已${verb} ${ok} 项，${failed} 项失败`);
+    else message.error(`${verb}失败`);
+    setSelectedIds([]);
+    reload();
+  }
 
   async function toggleTrigger(trigger: WebhookTriggerView, enabled: boolean) {
     try {
@@ -183,11 +195,31 @@ export default function WebhooksPage() {
           </ModalForm>
         }
       >
+        <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button size="small" onClick={() => void runBulk((id) => webhooksApi.setEnabled(id, true), '启用')}>
+            批量启用
+          </Button>
+          <Button size="small" onClick={() => void runBulk((id) => webhooksApi.setEnabled(id, false), '停用')}>
+            批量停用
+          </Button>
+          <Popconfirm
+            title={`确认删除选中的 ${selectedIds.length} 个 Webhook 触发器？`}
+            onConfirm={() => void runBulk((id) => webhooksApi.remove(id), '删除')}
+          >
+            <Button size="small" danger>
+              批量删除
+            </Button>
+          </Popconfirm>
+        </BulkActionBar>
         <PagedTable<WebhookTriggerView>
           rowKey="id"
           columns={webhookColumns}
           search={false}
           options={false}
+          rowSelection={{
+            selectedRowKeys: selectedIds,
+            onChange: (keys) => setSelectedIds(keys.map(Number)),
+          }}
           params={{ refreshToken, reload: reloadKey }}
           request={(params) =>
             fetchPaged<WebhookTriggerView>('/api/v1/admin/webhook-triggers', params, [], (msg) => message.error(msg))

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
+import type { AgentAvatarMotionState } from '@plugento/ui/avatar';
 import type { SessionRole } from '@plugento/core';
 import { isExternalAgent } from './shared/agent';
 import {
@@ -38,17 +39,17 @@ import { useKnowledgeEnabled } from './features/knowledge/useKnowledgeEnabled';
 import { MemoryDrawer } from './features/memory/MemoryDrawer';
 import { sessionsApi } from './features/sessions/api';
 import { SessionSidebar } from './features/sessions/SessionSidebar';
-import { ShareModal } from './features/sessions/ShareModal';
 import { useWorkspaceSessions } from './features/sessions/useWorkspaceSessions';
 import './layout/workbench.css';
 
-// 公开分享只读页独立分包，不占工作台首屏体积预算
+// 公开分享只读页、分享弹窗与通知铃铛独立分包，不占工作台首屏体积预算
 const NotificationBell = lazy(() =>
   import('./features/notifications/NotificationBell').then((m) => ({ default: m.NotificationBell })),
 );
 const PublicSharePage = lazy(() =>
   import('./features/sessions/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
 );
+const ShareModal = lazy(() => import('./features/sessions/ShareModal').then((m) => ({ default: m.ShareModal })));
 
 export default function App() {
   return (
@@ -244,7 +245,8 @@ function Workbench() {
     try {
       await sessionsApi.leaveSession(auth.token, sessionId);
       await workspace.loadSessions(auth.token);
-      if (chat.currentSessionId === sessionId) {
+      // 以路由参数兜底：会话详情尚未加载完就退出时 currentSessionId 可能还是 null
+      if (chat.currentSessionId === sessionId || routeSessionId === sessionId) {
         chat.reset();
         navigate('/', { replace: true });
       }
@@ -327,11 +329,31 @@ function Workbench() {
     (agent) => agent.id === (currentSession?.agentProfileId ?? workspace.selectedAgentId),
   );
   const currentAgentIsExternal = isExternalAgent(currentAgent);
+  // 动效头像状态：忙时按流式输出 / 工具执行 / 思考区分，空闲回到 idle
+  const agentAvatarState: AgentAvatarMotionState = !chat.busy
+    ? 'idle'
+    : chat.streamingText
+      ? 'speak'
+      : chat.toolCards.some((card) => card.status === 'running')
+        ? 'work'
+        : 'think';
   const skillName = (key: string) => workspace.skills.find((skill) => skill.key === key)?.name ?? key;
   // 角色裁剪（ADR-0034）：Viewer 只读；Participant 可发言与自己 Run 的确认/取消；Editor+ 可管理上下文与任意 Run；Owner 另有分享
   const role: SessionRole = currentSession?.role ?? 'OWNER';
   const canEdit = role === 'OWNER' || role === 'EDITOR';
   const canParticipate = role !== 'VIEWER';
+  // 右侧产出区仅在确有内容时出现，空态不再占一列（ADR-0052）
+  const hasRightPane = chat.artifacts.length > 0 || chat.widgets.length > 0 || chat.citations.length > 0;
+  const branchParent =
+    currentSession?.parentSessionId != null
+      ? workspace.sessions.find((session) => session.id === currentSession.parentSessionId)
+      : undefined;
+  const isBranch = currentSession?.parentSessionId != null;
+  const canMergeBranch =
+    isBranch &&
+    currentSession?.branchStatus !== 'MERGED' &&
+    canEdit &&
+    (branchParent == null || !branchParent.role || branchParent.role === 'OWNER' || branchParent.role === 'EDITOR');
 
   function runInitiatorId(runId: number): number | null {
     for (const event of chat.events) {
@@ -410,6 +432,7 @@ function Workbench() {
             sessionTitle={currentSession?.title}
             currentAgent={currentAgent}
             currentAgentIsExternal={currentAgentIsExternal}
+            avatarState={agentAvatarState}
             skillName={skillName}
             knowledgeEnabled={knowledgeEnabled}
             currentSessionId={chat.currentSessionId}
@@ -419,14 +442,23 @@ function Workbench() {
             summaryRefreshing={chat.summaryRefreshing}
             busy={chat.busy}
             contextBusy={chat.contextBusy}
-            workMode={workMode}
-            onWorkModeChange={setWorkMode}
             onOpenMemory={() => setMemoryOpen(true)}
             onRefreshSummary={() => void chat.refreshSummary()}
             onResetContext={() => void chat.resetContext()}
             onCompactContext={() => void chat.compactContext()}
             onForkSession={() => void chat.forkSession()}
             onShare={() => setShareOpen(true)}
+            isBranch={isBranch}
+            branchStatus={currentSession?.branchStatus ?? null}
+            branchParentTitle={branchParent?.title}
+            branchTokenLimitM={currentSession?.branchTokenLimitM ?? null}
+            canMergeBranch={canMergeBranch}
+            onOpenParent={
+              currentSession?.parentSessionId != null
+                ? () => navigate(`/chat/${currentSession.parentSessionId}`)
+                : undefined
+            }
+            onMergeBranch={() => void chat.mergeBranch()}
             headerExtra={
               <Suspense fallback={null}>
                 <NotificationBell
@@ -495,6 +527,8 @@ function Workbench() {
                   }
                   canManageChat={canEdit}
                   currentUserId={auth.user.id}
+                  currentAgent={currentAgent}
+                  onPickPrompt={(text) => chat.setInput(text)}
                 />
                 {canParticipate && (
                   <Composer
@@ -519,47 +553,53 @@ function Workbench() {
                     onSendTargetChange={changeSendTarget}
                     searchMembers={(query) => sessionsApi.directory(activeToken, query)}
                     onMention={chat.addMention}
+                    workMode={workMode}
+                    onWorkModeChange={setWorkMode}
                   />
                 )}
               </>
             )}
           </div>
 
-          <div
-            className="plugento-pane-resizer plugento-pane-resizer-right"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="拖动调整产出文件区宽度"
-            aria-valuenow={rightPaneWidth}
-            aria-valuemin={RIGHT_PANE_MIN}
-            aria-valuemax={RIGHT_PANE_MAX}
-            tabIndex={0}
-            title="拖动调整产出文件区宽度，双击恢复默认"
-            onPointerDown={(event) => startPaneResize('right', event)}
-            onDoubleClick={() => setRightPaneWidth(RIGHT_PANE_DEFAULT)}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-              event.preventDefault();
-              setRightPaneWidth((width) =>
-                clampPaneWidth(
-                  width - (event.key === 'ArrowLeft' ? -16 : 16),
-                  RIGHT_PANE_MIN,
-                  maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width),
-                ),
-              );
-            }}
-          />
+          {hasRightPane && (
+            <>
+              <div
+                className="plugento-pane-resizer plugento-pane-resizer-right"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="拖动调整产出文件区宽度"
+                aria-valuenow={rightPaneWidth}
+                aria-valuemin={RIGHT_PANE_MIN}
+                aria-valuemax={RIGHT_PANE_MAX}
+                tabIndex={0}
+                title="拖动调整产出文件区宽度，双击恢复默认"
+                onPointerDown={(event) => startPaneResize('right', event)}
+                onDoubleClick={() => setRightPaneWidth(RIGHT_PANE_DEFAULT)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                  event.preventDefault();
+                  setRightPaneWidth((width) =>
+                    clampPaneWidth(
+                      width - (event.key === 'ArrowLeft' ? -16 : 16),
+                      RIGHT_PANE_MIN,
+                      maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width),
+                    ),
+                  );
+                }}
+              />
 
-          <ArtifactsPanel
-            width={rightPaneWidth}
-            artifacts={chat.artifacts}
-            onDownload={(fileId, name) => void chat.downloadArtifact(fileId, name)}
-            widgets={chat.widgets}
-            onWidgetMessage={(text) => chat.setInput((prev) => (prev ? `${prev} ${text}` : text))}
-            citations={chat.citations}
-            citationRunId={chat.citationRunId}
-            onOpenCitation={chat.openCitation}
-          />
+              <ArtifactsPanel
+                width={rightPaneWidth}
+                artifacts={chat.artifacts}
+                onDownload={(fileId, name) => void chat.downloadArtifact(fileId, name)}
+                widgets={chat.widgets}
+                onWidgetMessage={(text) => chat.setInput((prev) => (prev ? `${prev} ${text}` : text))}
+                citations={chat.citations}
+                citationRunId={chat.citationRunId}
+                onOpenCitation={chat.openCitation}
+              />
+            </>
+          )}
         </Layout.Content>
       </Layout>
 
@@ -580,17 +620,19 @@ function Workbench() {
       />
 
       {shareOpen && chat.currentSessionId != null && (
-        <ShareModal
-          open={shareOpen}
-          token={activeToken}
-          sessionId={chat.currentSessionId}
-          onClose={() => setShareOpen(false)}
-          onError={chat.setError}
-          onChanged={() => {
-            void workspace.loadSessions(activeToken);
-            void chat.reloadCurrent();
-          }}
-        />
+        <Suspense fallback={null}>
+          <ShareModal
+            open={shareOpen}
+            token={activeToken}
+            sessionId={chat.currentSessionId}
+            onClose={() => setShareOpen(false)}
+            onError={chat.setError}
+            onChanged={() => {
+              void workspace.loadSessions(activeToken);
+              void chat.reloadCurrent();
+            }}
+          />
+        </Suspense>
       )}
     </Layout>
   );

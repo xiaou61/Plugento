@@ -11,8 +11,11 @@ export const workflowApi = {
   remove(id: number): Promise<void> {
     return api.delete<void>(`/api/v1/admin/workflows/${id}`);
   },
-  run(id: number, input: string): Promise<WorkflowRunView> {
-    return api.post<WorkflowRunView>(`/api/v1/admin/workflows/${id}/run`, { input });
+  run(id: number, input: string, sourceSessionId?: number | null): Promise<WorkflowRunView> {
+    return api.post<WorkflowRunView>(`/api/v1/admin/workflows/${id}/run`, {
+      input,
+      sourceSessionId: sourceSessionId ?? null,
+    });
   },
   getRun(id: number): Promise<WorkflowRunView> {
     return api.get<WorkflowRunView>(`/api/v1/admin/workflow-runs/${id}`);

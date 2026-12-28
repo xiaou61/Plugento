@@ -321,7 +321,7 @@ export default function ExtensionsPage() {
           }
         />
         {pluginExtensions === null ? (
-          <Flex justify="center" style={{ padding: 40 }}>
+          <Flex justify="center" style={{ padding: 'var(--pl-space-40)' }}>
             <Spin />
           </Flex>
         ) : pluginExtensions.length === 0 ? (
@@ -342,7 +342,7 @@ export default function ExtensionsPage() {
                         <Avatar
                           shape="square"
                           size={36}
-                          style={{ background: '#eff4ff', color: '#2563eb', flex: '0 0 auto' }}
+                          style={{ background: 'var(--pl-primary-soft)', color: 'var(--pl-primary)', flex: '0 0 auto' }}
                           icon={<AppstoreOutlined />}
                         />
                         <span className="plugento-market-name" title={ext.name}>
@@ -423,7 +423,7 @@ export default function ExtensionsPage() {
         destroyOnHidden
         width={560}
       >
-        <Form layout="vertical" style={{ marginTop: 12 }}>
+        <Form layout="vertical" style={{ marginTop: 'var(--pl-space-12)' }}>
           <Form.Item
             label="运行隔离"
             extra={
@@ -496,7 +496,7 @@ export default function ExtensionsPage() {
         onClose={() => setLogsOpen(false)}
       >
         {logsData && (
-          <Flex vertical gap={12}>
+          <Flex vertical gap="var(--pl-space-12)">
             <Space wrap>
               <Badge status={logsData.enabled ? 'success' : 'default'} text={logsData.enabled ? '已启用' : '已停用'} />
               <Tag>运行状态：{logsData.runtimeState}</Tag>
@@ -596,7 +596,7 @@ export default function ExtensionsPage() {
               }))}
             />
           </Form.Item>
-          <Flex gap={16} wrap>
+          <Flex gap="var(--pl-space-16)" wrap>
             <Form.Item
               name="id"
               label="插件 ID"
@@ -668,7 +668,7 @@ export default function ExtensionsPage() {
           </Button>,
         ]}
       >
-        <Form form={draftForm} layout="vertical" style={{ marginTop: 12 }}>
+        <Form form={draftForm} layout="vertical" style={{ marginTop: 'var(--pl-space-12)' }}>
           <Form.Item
             name="id"
             label="插件 ID（小写字母/数字/连字符）"
@@ -723,7 +723,7 @@ export default function ExtensionsPage() {
             showIcon
             message="草稿预览（生成前已校验，仅展示 manifest 与 server.py）"
             description={
-              <pre style={{ maxHeight: 220, overflow: 'auto', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+              <pre style={{ maxHeight: 220, overflow: 'auto', fontSize: 'var(--pl-font-sm)', whiteSpace: 'pre-wrap' }}>
                 {draftPreview.manifestJson + '\n\n' + draftPreview.serverPy}
               </pre>
             }

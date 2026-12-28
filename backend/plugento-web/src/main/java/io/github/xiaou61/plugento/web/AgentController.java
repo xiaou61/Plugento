@@ -41,7 +41,7 @@ public class AgentController {
             boolean nativeRuntime = "NATIVE".equals(runtimeKind);
             out.add(new AgentCatalogItem(view.id(), nativeRuntime ? "NATIVE" : "EXTERNAL", null, null,
                     view.name(), view.description(), view.systemPrompt(), view.modelProfileId(),
-                    view.isDefault(), view.enabled(), view.icon(), view.category(), view.skillKeys(),
+                    view.isDefault(), view.enabled(), view.icon(), view.avatar(), view.category(), view.skillKeys(),
                     null, null, null, runtimeKind));
         }
         for (AgentCatalogContributor contributor : catalogContributors) {

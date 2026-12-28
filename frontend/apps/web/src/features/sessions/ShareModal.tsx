@@ -184,20 +184,20 @@ export function ShareModal({
 
   return (
     <Modal open={open} title="分享会话" footer={null} width={560} onCancel={onClose}>
-      <Flex vertical gap={12}>
-        <Flex gap={8} align="center">
+      <Flex vertical gap="var(--pl-space-12)">
+        <Flex gap="var(--pl-space-8)" align="center">
           <Input readOnly value={link} aria-label="分享链接" />
           <Button onClick={() => void copyLink()}>{copied ? '已复制' : '复制链接'}</Button>
         </Flex>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
           打开链接后需先登录，并被加入会话成员后才能查看；成员在会话内实时看到同一条时间线。
         </Typography.Text>
 
         <div>
           <Flex align="center" justify="space-between">
             <Typography.Text strong>添加成员</Typography.Text>
-            <Flex align="center" gap={6}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Flex align="center" gap="var(--pl-space-8)">
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                 跨工作区搜索
               </Typography.Text>
               <Switch size="small" checked={allScope} onChange={setAllScope} aria-label="跨工作区搜索" />
@@ -209,13 +209,13 @@ export function ShareModal({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={allScope ? '搜索全部工作区成员…' : '搜索本工作区成员…'}
-            style={{ marginTop: 6 }}
+            style={{ marginTop: 'var(--pl-space-8)' }}
           />
-          <Flex vertical gap={6} style={{ marginTop: 8 }}>
+          <Flex vertical gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }}>
             {addable.map((item) => (
-              <Flex key={item.id} align="center" justify="space-between" gap={8}>
+              <Flex key={item.id} align="center" justify="space-between" gap="var(--pl-space-8)">
                 <Typography.Text>{item.displayName}</Typography.Text>
-                <Flex gap={6} align="center">
+                <Flex gap="var(--pl-space-8)" align="center">
                   <Select
                     size="small"
                     value={addRoles[item.id] ?? 'PARTICIPANT'}
@@ -230,7 +230,7 @@ export function ShareModal({
               </Flex>
             ))}
             {query.trim() && addable.length === 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                 没有可添加的匹配成员
               </Typography.Text>
             )}
@@ -239,7 +239,7 @@ export function ShareModal({
 
         <div>
           <Typography.Text strong>免登录公开分享（只读）</Typography.Text>
-          <Flex gap={8} align="center" style={{ marginTop: 6 }}>
+          <Flex gap="var(--pl-space-8)" align="center" style={{ marginTop: 'var(--pl-space-8)' }}>
             <Select
               size="small"
               value={expiresHours}
@@ -252,19 +252,19 @@ export function ShareModal({
               生成分享链接
             </Button>
           </Flex>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             任何拿到链接的人无需登录即可只读查看会话时间线，可随时撤销。
           </Typography.Text>
           {createdUrl && (
-            <Flex gap={8} align="center" style={{ marginTop: 6 }}>
+            <Flex gap="var(--pl-space-8)" align="center" style={{ marginTop: 'var(--pl-space-8)' }}>
               <Input size="small" readOnly value={createdUrl} aria-label="公开分享链接" />
               <Tag color="green">{createdCopied ? '已生成并复制' : '已生成，请手动复制'}</Tag>
             </Flex>
           )}
-          <Flex vertical gap={6} style={{ marginTop: 8 }}>
+          <Flex vertical gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }}>
             {links.map((entry) => (
-              <Flex key={entry.id} align="center" justify="space-between" gap={8}>
-                <Typography.Text style={{ fontSize: 12 }}>
+              <Flex key={entry.id} align="center" justify="space-between" gap="var(--pl-space-8)">
+                <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {entry.tokenPrefix}… · 到期 {new Date(entry.expiresAt).toLocaleString()}
                 </Typography.Text>
                 <Button size="small" type="text" danger onClick={() => void revokeShareLink(entry.id)}>
@@ -273,7 +273,7 @@ export function ShareModal({
               </Flex>
             ))}
             {links.length === 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                 暂无公开分享链接
               </Typography.Text>
             )}
@@ -282,19 +282,19 @@ export function ShareModal({
 
         <div>
           <Typography.Text strong>已共享成员</Typography.Text>
-          <Flex vertical gap={6} style={{ marginTop: 8 }}>
+          <Flex vertical gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }}>
             {members && (
-              <Flex align="center" justify="space-between" gap={8}>
+              <Flex align="center" justify="space-between" gap="var(--pl-space-8)">
                 <Typography.Text>{members.owner.displayName ?? `用户 ${members.owner.userId}`}</Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {ROLE_LABELS.OWNER}
                 </Typography.Text>
               </Flex>
             )}
             {(members?.members ?? []).map((member) => (
-              <Flex key={member.userId} align="center" justify="space-between" gap={8}>
+              <Flex key={member.userId} align="center" justify="space-between" gap="var(--pl-space-8)">
                 <Typography.Text>{member.displayName ?? `用户 ${member.userId}`}</Typography.Text>
-                <Flex gap={6} align="center">
+                <Flex gap="var(--pl-space-8)" align="center">
                   <Select
                     size="small"
                     value={member.role}
@@ -317,7 +317,7 @@ export function ShareModal({
               </Flex>
             ))}
             {members && members.members.length === 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                 还没有共享给其他成员
               </Typography.Text>
             )}

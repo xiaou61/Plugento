@@ -1,15 +1,14 @@
 package io.github.xiaou61.plugento.kernel.application;
 
-import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.admin.RunAdminApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.observability.ObservabilityApi.RunStepView;
 import io.github.xiaou61.plugento.kernel.persistence.RunFeedbackMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunStepMapper;
-import io.github.xiaou61.plugento.kernel.trace.TraceQueryService;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
@@ -18,17 +17,12 @@ public class RunAdminService implements RunAdminApi {
 
     private final RunMapper runMapper;
     private final RunStepMapper runStepMapper;
-    private final TraceQueryService traceQueryService;
-    private final AuditLogApi auditLogApi;
     private final RunFeedbackMapper runFeedbackMapper;
 
     public RunAdminService(RunMapper runMapper, RunStepMapper runStepMapper,
-            TraceQueryService traceQueryService, AuditLogApi auditLogApi,
             RunFeedbackMapper runFeedbackMapper) {
         this.runMapper = runMapper;
         this.runStepMapper = runStepMapper;
-        this.traceQueryService = traceQueryService;
-        this.auditLogApi = auditLogApi;
         this.runFeedbackMapper = runFeedbackMapper;
     }
 
@@ -44,38 +38,27 @@ public class RunAdminService implements RunAdminApi {
 
     @Override
     public RunFeedbackSummaryView feedbackSummary(long workspaceId) {
-        long up = runFeedbackMapper.countByWorkspaceAndRating(workspaceId, "UP");
-        long down = runFeedbackMapper.countByWorkspaceAndRating(workspaceId, "DOWN");
+        java.util.Map<String, Object> counts = runFeedbackMapper.countSummaryByWorkspace(workspaceId);
+        long up = toLong(counts == null ? null : counts.get("up"));
+        long down = toLong(counts == null ? null : counts.get("down"));
         long total = up + down;
         int upRate = total == 0 ? 0 : (int) Math.round(up * 100.0 / total);
         return new RunFeedbackSummaryView(up, down, total, upRate);
     }
 
-    @Override
-    public List<RunStepView> steps(long workspaceId, long runId) {
-        runMapper.findByIdAndWorkspace(runId, workspaceId)
-                .orElseThrow(() -> new NotFoundException("运行记录不存在"));
-        return stepsForRun(runId);
+    private static long toLong(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     @Override
-    public RunTraceView trace(long workspaceId, long runId) {
+    public RunAdminView get(long workspaceId, long runId) {
         RunRow run = runMapper.findByIdAndWorkspace(runId, workspaceId)
                 .orElseThrow(() -> new NotFoundException("运行记录不存在"));
-        return new RunTraceView(
-                traceQueryService.findTraceId(runId),
-                toView(run),
-                stepsForRun(runId),
-                traceQueryService.listEvents(runId),
-                auditLogApi.listForRun(workspaceId, run.sessionId, runId));
+        return toView(run);
     }
 
-    private List<RunStepView> stepsForRun(long runId) {
-        List<RunStepView> spans = traceQueryService.listSpans(runId);
-        if (!spans.isEmpty()) {
-            return spans;
-        }
-        // 兼容历史 run_steps 数据；新 Run 的步骤只写入 Trace 库
+    @Override
+    public List<RunStepView> legacySteps(long runId) {
         return runStepMapper.listByRun(runId).stream()
                 .map(row -> new RunStepView(
                         row.id == null ? 0 : row.id,

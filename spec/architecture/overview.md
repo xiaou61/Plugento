@@ -14,7 +14,7 @@
 
 > 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`；rc.3 会话协作与渐进披露时序见 [diagrams/session-collaboration-flow.svg](diagrams/session-collaboration-flow.svg)。
 
-## 2. 后端 Maven 模块（20 个：19 个能力/基础模块 + plugento-app 装配）
+## 2. 后端 Maven 模块（21 个：20 个能力/基础模块 + plugento-app 装配）
 
 坐标 `groupId=io.github.xiaou61`，基础包 `io.github.xiaou61.plugento.<module>`，Java 25 + Spring Boot 4.1.1。
 
@@ -22,13 +22,13 @@
 | --- | --- | --- | --- |
 | `plugento-common` | `Json`、`Digests`、`Texts`、`Errors`、`Numbers`、`AuditChanges` 等零业务工具 | 无 | 无 |
 | `plugento-kernel-api` | 槽位契约、DTO、错误、分页、`TraceRecorder`、扩展 manifest 类型、执行/模块端口（`AgentExecutionPort`/`AgentExecutionRequest`/`ModuleCatalog`/`PlatformModule`）与 `SecretCipher`；不依赖 Spring/MyBatis | `plugento-common` | 无 |
-| `plugento-kernel` | `SlotRegistry`、`ExtensionManager`、Run 编排与状态机、ToolGateway/Policy、ModelGateway、ContextBuilder、RunEventHub、ArtifactCollector、SecretBox、持久化、Trace 管线；rc.3 增 `SessionAccess`（会话角色判定）、`SessionEventHub`（会话级 SSE/在场/事件更新广播）、`ClusterEventBus`/`ClusterLock`（可选 Redis 多实例，ADR-0038）、`NotificationService`、`AclService`、`WidgetService`/`HtmlWidgetToolProvider`（ADR-0039）、`ToolGateway.disclosedTools` 与渐进披露内置工具提供者（`tool_search`/`tool_describe`/`skill_read`） | `common`、`kernel-api` | 30 张：26 业务/扩展/会话/运行（含 rc.3 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets`）+ `audit_logs` + 3 张 `trace_*` |
+| `plugento-kernel` | `SlotRegistry`、`ExtensionManager`、Run 编排与状态机、ToolGateway/Policy、ModelGateway、ContextBuilder、RunEventHub、ArtifactCollector、SecretBox、持久化；rc.4 仅保留 `TraceRecorder` 端口调用与 `NoopTraceRecorder` 兜底（Trace 实现迁至 `plugento-observability`，ADR-0058）；rc.3 增 `SessionAccess`（会话角色判定）、`SessionEventHub`（会话级 SSE/在场/事件更新广播）、`ClusterEventBus`/`ClusterLock`（可选 Redis 多实例，ADR-0038）、`NotificationService`、`AclService`、`WidgetService`/`HtmlWidgetToolProvider`（ADR-0039）、`ToolGateway.disclosedTools` 与渐进披露内置工具提供者（`tool_search`/`tool_describe`/`skill_read`） | `common`、`kernel-api` | 27 张：26 业务/扩展/会话/运行（含 rc.3 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets`）+ `audit_logs`（3 张 `trace_*` 归 `plugento-observability`） |
 | `plugento-account` | 用户、工作区、成员角色、服务端不透明会话 + HttpOnly Cookie 认证、`LocalIdentityProvider`；rc.3 增成员目录查询（`searchDirectory` 本工作区，`searchAllDirectory` 跨工作区 `scope=all`，供 `/api/v1/member-directory` 与分享选人，只回 `id/displayName`） | `common`、`kernel-api` | 9 张：`users/workspaces/memberships/auth_sessions/refresh_tokens(旧)/workspace_settings/sso_providers/external_identities/sso_login_states` |
 | `plugento-builtin-harness` | 默认 `HarnessEngine`（薄循环）、`AcpHarnessEngine` | `common`、`kernel-api` | 无 |
 | `plugento-builtin-mcp` | `StdioMcpHost`（官方 MCP Java SDK）、`McpToolProvider`、工具懒启动/缓存/重连、stderr 日志环形缓冲 | `common`、`kernel-api` | 无 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProvider`（流式 + tool_calls 归一化） | `common`、`kernel-api` | 无 |
 | `plugento-builtin-files` | `LocalFileStorage` | `common`、`kernel-api` | 无 |
-| `plugento-web` | REST/SSE 控制器、`AuthFilter`、`AuditLogInterceptor`、CORS、OTLP HTTP/gRPC、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
+| `plugento-web` | REST/SSE 控制器（含可观测管理端薄壳 `ObservabilityController`）、`AuthFilter`、`AuditLogInterceptor`、CORS、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
 | `plugento-extension-sdk-java` | Java 扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit | `common`、`kernel-api` | 无 |
 | `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、可插拔沙箱后端（`SandboxBackend`/`SandboxSession`/`SandboxProcess`，内置 Docker 云端沙箱与测试用 LOCAL 沙箱）、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 2 张：`agent_runtimes`、`external_agent_sessions` |
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
@@ -39,6 +39,7 @@
 | `plugento-workflow` | 多 Agent 工作流编排可选模块（Bean 常驻，运行时开关 `features.workflow` 默认关闭，[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md) / [ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)）：固定步骤串行（`agent` 步骤调用指定 Agent / `approval` 人工审批节点 / `condition` 条件分支节点，提示词支持 `{{input}}`/`{{previous}}`，条件步骤支持字符串比较与向后跳转 `trueStep`/`falseStep` 并标记被跳过步骤），每个 agent 步骤为触发者创建独立会话并发起普通 Run（复用确认、配额、审计与 Trace）；无独立槽位 | `common`、`kernel-api` | 3 张：`workflow_definitions`/`workflow_runs`/`workflow_run_steps` |
 | `plugento-org`（rc.4，ADR-0047） | 组织治理可选模块（Bean 常驻，`features.org` 默认关闭）：组织单元树、SCIM 2.0 入站 Users/Groups 同步（令牌只存哈希）、组织级策略模板应用到平台设置、`OrgApi` 与 `PlatformModule` 注册 | `common`、`kernel-api`、`account` | 4 张：`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates` |
 | `plugento-eval`（rc.4，ADR-0049） | Agent 评测中心可选模块（Bean 常驻，`features.eval` 默认关闭）：评测集/用例（CONTAINS/EXACT/REGEX）、异步逐用例发起真实 Run 并统计通过率/耗时、自动清理临时会话、`EvalApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results` |
+| `plugento-observability`（rc.4，ADR-0058） | 运行监控与可观测可选模块（Bean 常驻，`features.observability` 默认开启）：运行追踪采集/队列/Worker/批量落库/保留清理、OTLP HTTP+gRPC 接入、Run trace 查询、实时指标分钟桶聚合（`RealtimeMetricsAggregator`）与监控大盘接口 `ObservabilityApi`；内核仅保留 `TraceRecorder` 端口与空实现兜底 | `common`、`kernel-api`、`account` | 3 张：`trace_runs`/`trace_spans`/`trace_events` |
 | `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移、`ModularityTest`、种子数据 | 全部模块 | 迁移脚本 |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
@@ -78,7 +79,7 @@
 Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工具，**不占用 14 个槽位**，由独立可选模块 `plugento-external-agent` 提供：
 
 - **模块注册表与能力清单**：可选模块注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`、可选功能开关 `featureKey`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 按当前工作区的功能开关（`workspace_settings` 的 `features.*`）过滤后返回能力集合与模块列表（见 [ADR-0023](../adr/ADR-0023-platform-runtime-settings.md)）。前端只按能力清单渲染菜单/入口。
-- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`ask_user_question` 不可见/不可调用，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表；`intent.fastPath` 开启时在澄清指引后附加规则快路提示（`intent.embeddingRoute` 再按工作区默认 Embedding 比对歧义/明确原型语句，未配置或失败静默跳过，均默认关闭）。工作流编排（`features.workflow`）同样 Bean 常驻：关闭时能力清单移除 `workflow`、管理端「工作流编排」菜单隐藏、`/api/v1/admin/workflows**` 与 `/api/v1/admin/workflow-runs**` 返回 404。钉钉/飞书渠道（`features.im-channel`）、组织治理（`features.org`）、Agent 评测中心（`features.eval`）同样 Bean 常驻，关闭时能力清单移除对应能力、菜单隐藏、管理接口与回调返回 404；插件草稿生成位于装配层，随扩展管理接口始终可用。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
+- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`ask_user_question` 不可见/不可调用，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表；`intent.fastPath` 开启时在澄清指引后附加规则快路提示（`intent.embeddingRoute` 再按工作区默认 Embedding 比对歧义/明确原型语句，未配置或失败静默跳过，均默认关闭）。工作流编排（`features.workflow`）同样 Bean 常驻：关闭时能力清单移除 `workflow`、管理端「工作流编排」菜单隐藏、`/api/v1/admin/workflows**` 与 `/api/v1/admin/workflow-runs**` 返回 404。钉钉/飞书渠道（`features.im-channel`）、组织治理（`features.org`）、Agent 评测中心（`features.eval`）同样 Bean 常驻，关闭时能力清单移除对应能力、菜单隐藏、管理接口与回调返回 404；运行监控与可观测（`features.observability`，默认开启）同样 Bean 常驻：关闭时能力清单移除 `observability`、监控大盘菜单隐藏、`/api/v1/admin/observability/**` 与 `/api/v1/admin/runs/{id}/trace|steps` 返回 404，`TraceRecorderImpl` 停止入队与新指标累计（已有 Trace 数据保留）；插件草稿生成位于装配层，随扩展管理接口始终可用。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
 - **平台运行设置**：`plugento-kernel-api` 定义 `PlatformSettingsApi`，内核 `PlatformSettingsService` 以白名单定义（key、类型、范围、默认值、分组、说明）读写 `workspace_settings.value_json`，读取按「管理端覆盖 > 环境变量默认 > 代码默认」直读数据库并通过 `/api/v1/admin/settings` 暴露；写入校验类型/范围/交叉字段并记录审计 `settings.update`；当前驱动知识库/记忆/Webhook/企微参数与运行时开关。
 - **运行底座（Agent 的一种属性，不是独立 Agent）**：新建/编辑 Agent 时在「运行底座」选项里选择 `自建（NATIVE）` 或某个外部底座（内置 `claude-code` / `codex` / `pi`，可自定义）；外部底座由可选模块 `plugento-external-agent` 在 Docker 云端沙箱中执行。模块开启时自动为工作区补齐 3 个内置底座（默认启用、`sandbox_mode=DOCKER`、默认镜像 `plugento-agent-runtime:latest`（定义见 `docker/agent-runtime/`，内置 OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）、`FULL_AUTO`，可在管理端「运行底座」页修改命令/镜像/权限档/env/secretEnv）。
 - **开关**：`plugento.external-agents.enabled`（默认 `false`）；关闭时不注册该模块 Bean/Mapper/PlatformModule，`/api/v1/admin/external-agents/**` 返回 404，能力清单不含 `external-agents`，管理端不显示「运行底座」菜单，Agent 的运行底座只能选 `NATIVE`；模块开启时注册 `PlatformModule`（id `external-agents`，能力 `external-agents`，管理菜单 `external`）。
@@ -180,6 +181,14 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 
 - `PluginDraftService`（装配层）按受控模板生成 `plugin.json` + 自包含 Python MCP stdio `server.py` + `README.md` 并打包 zip；`POST /api/v1/extensions/drafts/preview` 预览 manifest/server.py，`POST /api/v1/extensions/drafts/install` 经 `ExtensionInstallApi.installZip` 走现有校验/版本归档/工具注册/审计；拒绝重复 id 与非法 schema/工具名。
 
+
+### 3.14 运行监控与可观测（[ADR-0058](../adr/ADR-0058-observability-module-and-realtime-dashboard.md)）
+
+- **可选模块**：`plugento-observability`（依赖 `common`、`kernel-api`、`account`）；`PlatformModule` 能力 `observability`、`featureKey=features.observability`（默认开启），管理端「监控大盘」页（运行治理分组）；3 张表 `trace_runs`/`trace_spans`/`trace_events`。
+- **内核边界**：`kernel-api` 保留 `TraceRecorder`、`TraceIds` 与新增 `ObservabilityApi`；内核提供 `NoopTraceRecorder` 兜底。`ChatService`/`ToolGatewayImpl` 仅调用 `TraceRecorder`，不再引用任何 Trace 实现；`RunAdminApi` 只保留 Run 列表/反馈/`get`/`legacySteps`。
+- **实时指标**：`RealtimeMetricsAggregator` 在入队前（采样前）按工作区分钟桶记录 Run 完成/失败/取消、耗时、Token、LLM/工具调用与错误、工具排行；`GET /api/v1/admin/observability/overview?window=5|15|60` 返回 summary/series/topTools/recentRuns/pipeline。指标为进程内内存态（重启清空、多实例按实例本地统计）。
+- **管理端**：监控大盘为深蓝大屏（KPI 6 卡 + 3 张 ECharts 折线图 + 工具 Top CSS 条形 + 最近运行表 + 追踪管线面板），每 3 秒轮询；运行记录详情按钮按 `observability` 能力显隐。
+
 ## 4. 核心运行时链路
 
 ```
@@ -210,7 +219,7 @@ HarnessEngine（SlotRegistry.HARNESS）
    ▼
 RunEventHub（按 runId 分区 SSE） + TraceTransport（Redis Streams / 内存队列）
    ▼
-TraceWorker ──批量──► TraceJdbc(MySQL trace_runs/trace_spans/trace_events)
+TraceWorker ──批量──► TraceJdbc(MySQL trace_runs/trace_spans/trace_events)  [plugento-observability]
 ```
 
 ## 5. 前端结构

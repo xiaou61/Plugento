@@ -4,3 +4,6 @@ packages:
   - e2e
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@meowsora/bloub-core@3.0.0'
+  - '@meowsora/bloub-react@3.0.0'

@@ -55,6 +55,14 @@
 | [ADR-0049](ADR-0049-agent-evaluation-center.md) | Agent 评测中心（评测集 + 用例回归 + 通过率统计） | Accepted | 2026-12-28 |
 | [ADR-0050](ADR-0050-plugin-draft-generation.md) | 插件草稿生成（受控模板 → zip 校验 → 现有安装链路） | Accepted | 2026-12-28 |
 | [ADR-0051](ADR-0051-workflow-conditional-branches.md) | 工作流条件分支扩展（条件步骤 + 向后跳转 + 跳过标记） | Accepted | 2026-12-28 |
+| [ADR-0052](ADR-0052-workbench-warm-paper-ui.md) | 工作台视觉改版：暖白纸感 + 墨色极简（Claude / OpenDesign 风格，默认配色已被 ADR-0053 取代） | Superseded by ADR-0053 | 2026-12-28 |
+| [ADR-0053](ADR-0053-workbench-white-blue-and-theme-customization.md) | 工作台默认回归白蓝企业风 + 主题定制（白蓝/暖白预设、自定义强调色） | Accepted | 2026-12-28 |
+| [ADR-0054](ADR-0054-session-branch-collaboration.md) | 会话分支协作（主线 + 分支 + 采纳到主线；fork 升级为创建分支） | Accepted | 2026-12-28 |
+| [ADR-0055](ADR-0055-session-branch-complete-mechanism.md) | 会话分支协作完整机制（成员继承、工作流自动分支、cherry-pick/产物合并、分支配额） | Accepted | 2026-12-28 |
+| [ADR-0056](ADR-0056-animated-agent-avatar-bloub.md) | Agent 动效头像（Bloub WebGL 2，子路径懒加载 + 静态降级，顶栏单实例验证） | Accepted | 2026-12-28 |
+| [ADR-0057](ADR-0057-command-palette-and-sortable-list.md) | 命令面板与拖拽排序组件（cmdk + dnd-kit 封装进 `@plugento/ui`，不引入其余清单库） | Accepted | 2026-12-28 |
+| [ADR-0058](ADR-0058-observability-module-and-realtime-dashboard.md) | 可观测性拆分为可选模块与实时监控大盘 | Accepted | 2026-12-28 |
+| [ADR-0059](ADR-0059-fluent2-workbench-and-carbon-admin-patterns.md) | 大厂设计规范落地：工作台 Fluent 2 模式 + 管理端 Carbon 表格模式（IBM Plex 字体、命令栏收纳、空态提示、批量操作条） | Accepted | 2026-12-28 |
 
 ## 模板
 

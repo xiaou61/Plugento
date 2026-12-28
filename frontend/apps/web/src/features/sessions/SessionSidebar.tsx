@@ -1,20 +1,24 @@
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import type { Agent, Session, SessionRole, User } from '@plugento/core';
 import {
   AgentIcon,
   Avatar,
   Button,
   DownOutlined,
+  EllipsisOutlined,
   Empty,
   Flex,
   Input,
   LogoutOutlined,
   PlusOutlined,
   Popconfirm,
+  Popover,
   RightOutlined,
   Tooltip,
   Typography,
   UserOutlined,
 } from '@plugento/ui';
+import type { InputRef } from '@plugento/ui';
 import { isExternalAgent } from '../../shared/agent';
 import './sessions.css';
 import { formatRelativeTime, sortByUpdatedDesc } from '../../shared/format';
@@ -25,6 +29,11 @@ const ROLE_LABELS: Record<SessionRole, string> = {
   PARTICIPANT: '参与者',
   VIEWER: '查看者',
 };
+
+// 用户菜单（主题定制 + 退出登录）按需懒加载，不占工作台首屏体积预算
+const UserMenuPanel = lazy(() =>
+  import('../../shared/theme/UserMenuPanel').then((module) => ({ default: module.UserMenuPanel })),
+);
 
 export function SessionSidebar({
   user,
@@ -63,38 +72,79 @@ export function SessionSidebar({
   searchResults: Session[] | null;
   searching: boolean;
 }) {
-  // 我的会话按 Agent 分组；共享给我的会话单独成组并显示所有者与我的角色（ADR-0034）
-  const mySessions = sessions.filter((session) => !session.role || session.role === 'OWNER');
-  const sharedSessions = sortByUpdatedDesc(
-    sessions.filter((session) => session.role != null && session.role !== 'OWNER'),
+  const searchRef = useRef<InputRef>(null);
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // 可见会话组装为分支树：分支缩进挂在父会话下（含跨用户继承可见的分支），根会话再分「我的 / 共享给我的」分组（ADR-0034/0055）
+  const visibleIds = new Set(sessions.map((session) => session.id));
+  const branchesByParent = new Map<number, Session[]>();
+  for (const session of sessions) {
+    if (session.parentSessionId != null) {
+      const list = branchesByParent.get(session.parentSessionId) ?? [];
+      list.push(session);
+      branchesByParent.set(session.parentSessionId, list);
+    }
+  }
+  for (const [parentId, list] of branchesByParent) {
+    branchesByParent.set(parentId, sortByUpdatedDesc(list));
+  }
+  const roots = sessions.filter(
+    (session) => session.parentSessionId == null || !visibleIds.has(session.parentSessionId),
   );
+  const myRoots = roots.filter((session) => !session.role || session.role === 'OWNER');
+  const sharedRoots = sortByUpdatedDesc(roots.filter((session) => session.role != null && session.role !== 'OWNER'));
   const sessionsByAgent = new Map<number, Session[]>();
-  for (const session of mySessions) {
+  for (const session of myRoots) {
     if (session.agentProfileId != null) {
       sessionsByAgent.set(session.agentProfileId, [...(sessionsByAgent.get(session.agentProfileId) ?? []), session]);
     }
   }
-  const agentGroups = agents.map((agent) => ({
-    agent,
-    sessions: sortByUpdatedDesc(sessionsByAgent.get(agent.id) ?? []),
-  }));
+  const countTree = (session: Session): number =>
+    1 + (branchesByParent.get(session.id) ?? []).reduce((total, child) => total + countTree(child), 0);
+  const agentGroups = agents.map((agent) => {
+    const agentRoots = sortByUpdatedDesc(sessionsByAgent.get(agent.id) ?? []);
+    return {
+      agent,
+      roots: agentRoots,
+      count: agentRoots.reduce((total, root) => total + countTree(root), 0),
+    };
+  });
   const knownAgentIds = new Set(agents.map((agent) => agent.id));
-  const orphanSessions = sortByUpdatedDesc(
-    mySessions.filter((session) => session.agentProfileId == null || !knownAgentIds.has(session.agentProfileId)),
+  const orphanRoots = sortByUpdatedDesc(
+    myRoots.filter((session) => session.agentProfileId == null || !knownAgentIds.has(session.agentProfileId)),
   );
+  const orphanCount = orphanRoots.reduce((total, root) => total + countTree(root), 0);
+  const sharedCount = sharedRoots.reduce((total, root) => total + countTree(root), 0);
 
   const renderSessionRow = (session: Session) => {
     const shared = session.role != null && session.role !== 'OWNER';
+    const isBranch = session.parentSessionId != null;
+    const merged = session.branchStatus === 'MERGED';
     return (
       <div key={session.id} className="plugento-session-row">
         <button
           type="button"
-          className={`plugento-session-item${currentSessionId === session.id ? ' is-active' : ''}`}
+          className={`plugento-session-item${currentSessionId === session.id ? ' is-active' : ''}${isBranch ? ' is-branch' : ''}`}
           title={shared ? `所有者：${session.ownerName ?? '未知'}` : undefined}
           onClick={() => onOpenSession(session.id)}
         >
           <span className="plugento-session-dot" />
           <span className="plugento-session-title">{session.title || '新会话'}</span>
+          {isBranch && (
+            <span className={`plugento-session-branch-tag${merged ? ' is-merged' : ''}`}>
+              {merged ? '已采纳' : '分支'}
+            </span>
+          )}
           {shared && (
             <span className="plugento-session-role">
               {ROLE_LABELS[session.role as SessionRole]}
@@ -119,23 +169,27 @@ export function SessionSidebar({
     );
   };
 
+  const renderSessionTree = (session: Session) => {
+    const children = branchesByParent.get(session.id) ?? [];
+    return (
+      <div key={session.id} className="plugento-session-tree">
+        {renderSessionRow(session)}
+        {children.length > 0 && <div className="plugento-session-branches">{children.map(renderSessionTree)}</div>}
+      </div>
+    );
+  };
+
   return (
-    <Flex vertical gap={10} style={{ height: '100%', padding: '14px 12px' }}>
-      <Flex align="center" justify="space-between" style={{ padding: '0 4px' }}>
-        <Flex align="center" gap={10}>
-          <Avatar shape="square" size={32} style={{ background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)' }}>
+    <Flex vertical gap="var(--pl-space-8)" className="plugento-sidebar">
+      <div className="plugento-sidebar-top">
+        <div className="plugento-brand">
+          <span className="plugento-brand-mark" aria-hidden="true">
             P
-          </Avatar>
-          <Typography.Text strong style={{ fontSize: 16 }}>
-            Plugento
-          </Typography.Text>
-        </Flex>
-        <Button type="text" size="small" icon={<LogoutOutlined />} onClick={onLogout}>
-          退出
-        </Button>
-      </Flex>
+          </span>
+          <span className="plugento-brand-name">Plugento</span>
+        </div>
+      </div>
       <Button
-        type="primary"
         size="large"
         block
         className="plugento-new-session-btn"
@@ -147,22 +201,25 @@ export function SessionSidebar({
         新会话
       </Button>
       <Input
+        ref={searchRef}
         size="small"
         allowClear
+        className="plugento-search-input"
         value={searchQuery}
         onChange={(event) => onSearchChange(event.target.value)}
         placeholder="搜索会话历史…"
+        suffix={<kbd className="plugento-search-kbd">{isMac ? '⌘K' : 'Ctrl K'}</kbd>}
       />
       <Flex align="center" justify="space-between" className="plugento-agents-heading">
-        <Typography.Text className="plugento-agents-title">Agents</Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <Typography.Text className="plugento-agents-title">智能体</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
           {agents.length} 个
         </Typography.Text>
       </Flex>
       <div className="plugento-conversations">
         {searchQuery.trim() ? (
           <div className="plugento-search-results">
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
               {searching ? '搜索中…' : `找到 ${searchResults?.length ?? 0} 个会话`}
             </Typography.Text>
             {(searchResults ?? []).length > 0 ? (
@@ -171,11 +228,11 @@ export function SessionSidebar({
               <div className="plugento-session-empty">{searching ? '' : '没有匹配的会话'}</div>
             )}
           </div>
-        ) : agentGroups.length === 0 && orphanSessions.length === 0 && sharedSessions.length === 0 ? (
+        ) : agentGroups.length === 0 && orphanRoots.length === 0 && sharedRoots.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有可用的 Agent" />
         ) : (
           <>
-            {agentGroups.map(({ agent, sessions: agentSessions }) => {
+            {agentGroups.map(({ agent, roots: agentRoots, count }) => {
               const isActiveAgent = selectedAgentId === agent.id;
               const collapsed = Boolean(collapsedAgents[agent.id]);
               return (
@@ -196,13 +253,13 @@ export function SessionSidebar({
                       }
                     }}
                   >
-                    <AgentIcon icon={agent.icon} size={34} />
+                    <AgentIcon icon={agent.icon} size={26} />
                     <div className="plugento-agent-meta">
                       <span className="plugento-agent-name">
                         <span className="plugento-agent-name-text">{agent.name}</span>
                         {isExternalAgent(agent) && <span className="plugento-agent-badge">外部</span>}
                       </span>
-                      <span className="plugento-agent-count">{agentSessions.length} 个对话</span>
+                      <span className="plugento-agent-count">{count} 个对话</span>
                     </div>
                     <Tooltip title="在该 Agent 下新建会话">
                       <Button
@@ -230,8 +287,8 @@ export function SessionSidebar({
                   </div>
                   {!collapsed && (
                     <div className="plugento-agent-sessions">
-                      {agentSessions.length > 0 ? (
-                        agentSessions.map(renderSessionRow)
+                      {agentRoots.length > 0 ? (
+                        agentRoots.map(renderSessionTree)
                       ) : (
                         <div className="plugento-session-empty">还没有对话，点右上角 + 开始</div>
                       )}
@@ -240,43 +297,52 @@ export function SessionSidebar({
                 </div>
               );
             })}
-            {orphanSessions.length > 0 && (
+            {orphanRoots.length > 0 && (
               <div className="plugento-agent-group">
                 <div className="plugento-agent-card is-static">
-                  <AgentIcon icon="🤖" size={34} />
+                  <AgentIcon icon="🤖" size={26} />
                   <div className="plugento-agent-meta">
                     <span className="plugento-agent-name">
                       <span className="plugento-agent-name-text">其他对话</span>
                     </span>
-                    <span className="plugento-agent-count">{orphanSessions.length} 个对话</span>
+                    <span className="plugento-agent-count">{orphanCount} 个对话</span>
                   </div>
                 </div>
-                <div className="plugento-agent-sessions">{orphanSessions.map(renderSessionRow)}</div>
+                <div className="plugento-agent-sessions">{orphanRoots.map(renderSessionTree)}</div>
               </div>
             )}
-            {sharedSessions.length > 0 && (
+            {sharedRoots.length > 0 && (
               <div className="plugento-agent-group plugento-shared-group">
                 <div className="plugento-agent-card is-static">
-                  <AgentIcon icon="👥" size={34} />
+                  <AgentIcon icon="👥" size={26} />
                   <div className="plugento-agent-meta">
                     <span className="plugento-agent-name">
                       <span className="plugento-agent-name-text">共享给我的</span>
                     </span>
-                    <span className="plugento-agent-count">{sharedSessions.length} 个对话</span>
+                    <span className="plugento-agent-count">{sharedCount} 个对话</span>
                   </div>
                 </div>
-                <div className="plugento-agent-sessions">{sharedSessions.map(renderSessionRow)}</div>
+                <div className="plugento-agent-sessions">{sharedRoots.map(renderSessionTree)}</div>
               </div>
             )}
           </>
         )}
       </div>
-      <Flex align="center" gap={8} className="plugento-web-user-card" style={{ padding: '8px 10px' }}>
-        <Avatar size={24} icon={<UserOutlined />} />
-        <Typography.Text ellipsis style={{ fontSize: 12 }}>
-          {user.displayName} · {user.role}
-        </Typography.Text>
-      </Flex>
+      <Popover
+        trigger="click"
+        placement="topLeft"
+        content={
+          <Suspense fallback={null}>
+            <UserMenuPanel userName={user.displayName} role={user.role} onLogout={onLogout} />
+          </Suspense>
+        }
+      >
+        <button type="button" className="plugento-user-menu-trigger" aria-label="用户菜单">
+          <Avatar size={24} icon={<UserOutlined />} />
+          <span className="plugento-user-menu-trigger-name">{user.displayName}</span>
+          <EllipsisOutlined className="plugento-user-menu-trigger-more" />
+        </button>
+      </Popover>
     </Flex>
   );
 }

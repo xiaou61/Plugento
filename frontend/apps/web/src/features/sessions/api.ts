@@ -1,5 +1,7 @@
 import {
   apiRequest,
+  type BranchArtifactConflictPolicy,
+  type BranchMergeResult,
   type CreateShareLinkResult,
   type MemberDirectoryItem,
   type PageResult,
@@ -44,10 +46,38 @@ export const sessionsApi = {
       body: JSON.stringify({ eventId }),
     });
   },
-  fork(token: string, sessionId: number, throughEventId?: number): Promise<Session> {
+  fork(
+    token: string,
+    sessionId: number,
+    throughEventId?: number,
+    options?: { title?: string; tokenLimitM?: number | null },
+  ): Promise<Session> {
     return apiRequest<Session>(`/api/v1/sessions/${sessionId}/fork`, token, {
       method: 'POST',
-      body: JSON.stringify({ throughEventId: throughEventId ?? null }),
+      body: JSON.stringify({
+        throughEventId: throughEventId ?? null,
+        title: options?.title ?? null,
+        tokenLimitM: options?.tokenLimitM ?? null,
+      }),
+    });
+  },
+  mergeBranch(
+    token: string,
+    sessionId: number,
+    options?: { cherryPickEventIds?: number[]; artifactConflictPolicy?: BranchArtifactConflictPolicy },
+  ): Promise<BranchMergeResult> {
+    return apiRequest<BranchMergeResult>(`/api/v1/sessions/${sessionId}/merge`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        cherryPickEventIds: options?.cherryPickEventIds ?? null,
+        artifactConflictPolicy: options?.artifactConflictPolicy ?? 'RENAME',
+      }),
+    });
+  },
+  updateBranchQuota(token: string, sessionId: number, tokenLimitM: number | null): Promise<Session> {
+    return apiRequest<Session>(`/api/v1/sessions/${sessionId}/branch`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ tokenLimitM }),
     });
   },
   directory(token: string, query: string, scope: 'workspace' | 'all' = 'workspace'): Promise<MemberDirectoryItem[]> {

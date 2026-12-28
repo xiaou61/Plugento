@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
@@ -70,6 +71,9 @@ class SessionCollaborationIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    ArtifactCollector artifactCollector;
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final AtomicReference<String> callToolName = new AtomicReference<>();
@@ -322,16 +326,24 @@ class SessionCollaborationIntegrationTest {
             assertThat(jdbcTemplate.queryForObject("SELECT initiator_user_id FROM runs WHERE id = ?", Long.class,
                     regeneratedRunId)).isEqualTo(m2.id);
 
-            // 分叉：Editor 可执行，新会话归分叉者且不复制成员
+            // 分叉（创建分支）：Editor 可执行，分支归创建者并继承父会话成员（父 Owner 自动为分支 EDITOR，ADR-0055）
             HttpResponse<String> forked = postJson("/api/v1/sessions/" + sessionId + "/fork", Map.of(), m3.token);
             assertThat(forked.statusCode()).as(forked.body()).isEqualTo(200);
             JsonNode forkView = JSON.readTree(forked.body());
             long forkId = forkView.path("id").asLong();
             assertThat(forkView.path("ownerUserId").asLong()).isEqualTo(m3.id);
             assertThat(forkView.path("role").asText()).isEqualTo("OWNER");
-            assertThat(forkView.path("memberCount").asInt()).isEqualTo(1);
+            assertThat(forkView.path("parentSessionId").asLong()).isEqualTo(sessionId);
+            assertThat(forkView.path("branchStatus").asText()).isEqualTo("ACTIVE");
+            assertThat(forkView.path("memberCount").asInt()).isEqualTo(4);
             assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM session_members WHERE session_id = ?",
-                    Integer.class, forkId)).isZero();
+                    Integer.class, forkId)).isEqualTo(3);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT role FROM session_members WHERE session_id = ? AND user_id = ?", String.class, forkId,
+                    adminId)).isEqualTo("EDITOR");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM session_members WHERE session_id = ? AND user_id = ?", Integer.class,
+                    forkId, m3.id)).isZero();
             assertThat(delete("/api/v1/sessions/" + forkId, m3.token).statusCode()).isEqualTo(204);
 
             // 文件可见性：绑定会话的文件仅成员可下载；未绑定会话的上传件保持同工作区可下载
@@ -704,6 +716,165 @@ class SessionCollaborationIntegrationTest {
             deleteMember(admin, m2.id);
             deleteMember(admin, viewer.id);
             deleteMember(admin, outsider.id);
+        }
+    }
+
+    @Test
+    @DisplayName("会话分支：成员继承与传播、隔离、分支配额、产物合并/冲突、cherry-pick 与权限（ADR-0054/0055）")
+    void sessionBranchesCreateAndMerge() throws Exception {
+        String admin = login("admin", "plugento-dev");
+        Member owner = createMember(admin, "主线主");
+        Member editor = createMember(admin, "分支编辑");
+        Member outsider = createMember(admin, "分支外人");
+        long agentId = createAgent(admin, List.of());
+        long mainId = createSession(owner.token, agentId);
+        long branchId = -1;
+        try {
+            assertThat(startAndAwait(owner.token, mainId, "主线第一轮")).isPositive();
+            JsonNode mainDetail = JSON.readTree(get("/api/v1/sessions/" + mainId, owner.token).body());
+            assertThat(mainDetail.path("session").path("parentSessionId").isNull()).isTrue();
+            long firstEventId = mainDetail.path("events").get(0).path("id").asLong();
+            assertThat(postJson("/api/v1/sessions/" + mainId + "/members",
+                    Map.of("userId", editor.id, "role", "EDITOR"), owner.token).statusCode()).isEqualTo(200);
+
+            HttpResponse<String> forked = postJson("/api/v1/sessions/" + mainId + "/fork",
+                    Map.of("throughEventId", firstEventId), editor.token);
+            assertThat(forked.statusCode()).as(forked.body()).isEqualTo(200);
+            JsonNode branchView = JSON.readTree(forked.body());
+            branchId = branchView.path("id").asLong();
+            assertThat(branchView.path("parentSessionId").asLong()).isEqualTo(mainId);
+            assertThat(branchView.path("baseEventId").asLong()).isEqualTo(firstEventId);
+            assertThat(branchView.path("branchStatus").asText()).isEqualTo("ACTIVE");
+            assertThat(branchView.path("title").asText()).endsWith(" · 分支");
+            assertThat(branchView.path("ownerUserId").asLong()).isEqualTo(editor.id);
+            assertThat(branchView.path("memberCount").asInt()).isEqualTo(2);
+            // 成员继承与跨用户自动可见：主线 Owner 自动成为分支 Editor，可在列表中看到并访问分支
+            JsonNode ownerList = JSON.readTree(get("/api/v1/sessions?page=1&size=100", owner.token).body());
+            assertThat(ownerList.path("items").toString()).contains("\"id\":" + branchId).contains("\"role\":\"EDITOR\"");
+            assertThat(get("/api/v1/sessions/" + branchId, owner.token).statusCode()).isEqualTo(200);
+            JsonNode branchMembers = JSON.readTree(get("/api/v1/sessions/" + branchId + "/members", editor.token).body());
+            assertThat(branchMembers.path("members").toString()).contains("\"userId\":" + owner.id)
+                    .contains("\"role\":\"EDITOR\"");
+            JsonNode editorList = JSON.readTree(get("/api/v1/sessions?page=1&size=100", editor.token).body());
+            assertThat(editorList.path("items").toString()).contains("\"parentSessionId\":" + mainId)
+                    .contains("\"branchStatus\":\"ACTIVE\"");
+
+            // 父会话成员变更传播到分支：加入后可见，移除后不可见
+            assertThat(postJson("/api/v1/sessions/" + mainId + "/members",
+                    Map.of("userId", outsider.id, "role", "VIEWER"), owner.token).statusCode()).isEqualTo(200);
+            assertThat(get("/api/v1/sessions/" + branchId + "/members", editor.token).body()).contains("\"userId\":"
+                    + outsider.id).contains("\"role\":\"VIEWER\"");
+            assertThat(delete("/api/v1/sessions/" + mainId + "/members/" + outsider.id, owner.token).statusCode())
+                    .isEqualTo(204);
+            assertThat(get("/api/v1/sessions/" + branchId + "/members", editor.token).body())
+                    .doesNotContain("\"userId\":" + outsider.id);
+            assertThat(get("/api/v1/sessions/" + branchId, outsider.token).statusCode()).isEqualTo(404);
+
+            // 分支内 Run 不影响主线事件与消息
+            long mainEventsBefore = mainDetail.path("events").size();
+            assertThat(startAndAwait(editor.token, branchId, "分支内工作")).isPositive();
+            JsonNode branchDetail = JSON.readTree(get("/api/v1/sessions/" + branchId, editor.token).body());
+            assertThat(branchDetail.path("messages").toString()).contains("分支内工作").contains("回答：");
+            JsonNode mainAfter = JSON.readTree(get("/api/v1/sessions/" + mainId, owner.token).body());
+            assertThat(mainAfter.path("events").size()).isEqualTo(mainEventsBefore);
+            assertThat(mainAfter.path("messages").toString()).doesNotContain("分支内工作");
+
+            // 分支独立配额：设置极小配额后分支 Run 返回 429，清空后恢复
+            HttpResponse<String> quotaSet = sendJson("/api/v1/sessions/" + branchId + "/branch",
+                    Map.of("tokenLimitM", 0.000001), editor.token, "PATCH");
+            assertThat(quotaSet.statusCode()).as(quotaSet.body()).isEqualTo(200);
+            assertThat(JSON.readTree(quotaSet.body()).path("branchTokenLimitM").asDouble()).isEqualTo(0.000001);
+            HttpResponse<String> quotaRun = postJson("/api/v1/sessions/" + branchId + "/runs",
+                    Map.of("content", "超配额"), editor.token);
+            assertThat(quotaRun.statusCode()).as(quotaRun.body()).isEqualTo(429);
+            assertThat(quotaRun.body()).contains("分支");
+            Map<String, Object> clearQuota = new java.util.HashMap<>();
+            clearQuota.put("tokenLimitM", null);
+            HttpResponse<String> quotaClear = sendJson("/api/v1/sessions/" + branchId + "/branch", clearQuota,
+                    editor.token, "PATCH");
+            assertThat(quotaClear.statusCode()).as(quotaClear.body()).isEqualTo(200);
+            assertThat(JSON.readTree(quotaClear.body()).path("branchTokenLimitM").isNull()).isTrue();
+
+            // 构造分支产物与主线同名冲突产物（实体文件写入 artifacts 目录；storage_key 全局唯一，带本次运行后缀）
+            Long workspaceId = jdbcTemplate.queryForObject("SELECT workspace_id FROM sessions WHERE id = ?",
+                    Long.class, mainId);
+            String suffix = String.valueOf(System.nanoTime());
+            java.nio.file.Path artifactsRoot = artifactCollector.artifactsRoot();
+            java.nio.file.Path branchSrc = artifactsRoot.resolve("branch-src-" + suffix);
+            java.nio.file.Files.createDirectories(branchSrc);
+            java.nio.file.Files.writeString(branchSrc.resolve("report.txt"), "branch-report");
+            java.nio.file.Files.writeString(branchSrc.resolve("notes.txt"), "branch-notes");
+            String parentKey = "parent-src-" + suffix + "/report.txt";
+            String branchReportKey = "branch-src-" + suffix + "/report.txt";
+            String branchNotesKey = "branch-src-" + suffix + "/notes.txt";
+            String parentSha = "a".repeat(64);
+            String branchReportSha = "b".repeat(64);
+            String branchNotesSha = "c".repeat(64);
+            jdbcTemplate.update("INSERT INTO files (workspace_id, session_id, run_id, kind, name, mime_type, size, "
+                    + "sha256, storage_key, created_at) VALUES (?, ?, NULL, 'ARTIFACT', 'report.txt', 'text/plain', "
+                    + "1, ?, ?, NOW(3))", workspaceId, mainId, parentSha, parentKey);
+            jdbcTemplate.update("INSERT INTO files (workspace_id, session_id, run_id, kind, name, mime_type, size, "
+                    + "sha256, storage_key, created_at) VALUES (?, ?, NULL, 'ARTIFACT', 'report.txt', 'text/plain', "
+                    + "14, ?, ?, NOW(3))", workspaceId, branchId, branchReportSha, branchReportKey);
+            jdbcTemplate.update("INSERT INTO files (workspace_id, session_id, run_id, kind, name, mime_type, size, "
+                    + "sha256, storage_key, created_at) VALUES (?, ?, NULL, 'ARTIFACT', 'notes.txt', 'text/plain', "
+                    + "12, ?, ?, NOW(3))", workspaceId, branchId, branchNotesSha, branchNotesKey);
+
+            // cherry-pick 最近一轮用户/助手消息 + RENAME 处理同名产物冲突
+            long userIdEvent = -1;
+            long assistantEvent = -1;
+            for (JsonNode event : branchDetail.path("events")) {
+                if ("USER_MESSAGE".equals(event.path("type").asText())) {
+                    userIdEvent = event.path("id").asLong();
+                } else if ("ASSISTANT_MESSAGE".equals(event.path("type").asText())) {
+                    assistantEvent = event.path("id").asLong();
+                }
+            }
+            assertThat(userIdEvent).isPositive();
+            assertThat(assistantEvent).isPositive();
+            assertThat(postJson("/api/v1/sessions/" + branchId + "/merge", Map.of(), outsider.token).statusCode())
+                    .isEqualTo(404);
+            assertThat(postJson("/api/v1/sessions/" + mainId + "/merge", Map.of(), owner.token).statusCode())
+                    .isEqualTo(400);
+            Map<String, Object> mergeBody = new java.util.HashMap<>();
+            mergeBody.put("cherryPickEventIds", List.of(userIdEvent, assistantEvent));
+            mergeBody.put("artifactConflictPolicy", "RENAME");
+            HttpResponse<String> merged = postJson("/api/v1/sessions/" + branchId + "/merge", mergeBody, editor.token);
+            assertThat(merged.statusCode()).as(merged.body()).isEqualTo(200);
+            JsonNode mergeResult = JSON.readTree(merged.body());
+            assertThat(mergeResult.path("branch").path("branchStatus").asText()).isEqualTo("MERGED");
+            assertThat(mergeResult.path("cherryPickedEvents").asInt()).isEqualTo(2);
+            assertThat(mergeResult.path("mergedArtifacts").toString()).contains("notes.txt");
+            assertThat(mergeResult.path("renamedArtifacts").size()).isEqualTo(1);
+            assertThat(mergeResult.path("renamedArtifacts").get(0).asText()).contains("(分支" + branchId + ")");
+            assertThat(mergeResult.path("conflicts").toString()).contains("report.txt");
+            assertThat(jdbcTemplate.queryForObject("SELECT branch_status FROM sessions WHERE id = ?",
+                    String.class, branchId)).isEqualTo("MERGED");
+
+            JsonNode mainMerged = JSON.readTree(get("/api/v1/sessions/" + mainId, owner.token).body());
+            assertThat(mainMerged.path("messages").toString()).contains("分支内工作");
+            JsonNode lastEvent = mainMerged.path("events").get(mainMerged.path("events").size() - 1);
+            assertThat(lastEvent.path("type").asText()).isEqualTo("NOTICE");
+            JsonNode payload = JSON.readTree(lastEvent.path("payload").asText());
+            assertThat(payload.path("kind").asText()).isEqualTo("branch-merged");
+            assertThat(payload.path("branchSessionId").asLong()).isEqualTo(branchId);
+            assertThat(payload.path("summary").asText()).contains("分支内工作");
+            assertThat(payload.path("cherryPickedEvents").asInt()).isEqualTo(2);
+            assertThat(payload.path("message").asText()).contains("已采纳分支").contains("分支内工作");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM files WHERE session_id = ? AND kind = 'ARTIFACT'", Integer.class, mainId))
+                    .isEqualTo(3);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT sha256 FROM files WHERE session_id = ? AND name = 'report.txt'", String.class, mainId))
+                    .isEqualTo(parentSha);
+            assertThat(postJson("/api/v1/sessions/" + branchId + "/merge", Map.of(), editor.token).statusCode())
+                    .isEqualTo(400);
+        } finally {
+            jdbcTemplate.update("DELETE FROM files WHERE session_id IN (?, ?)", mainId, branchId > 0 ? branchId : mainId);
+            if (branchId > 0) {
+                delete("/api/v1/sessions/" + branchId, editor.token);
+            }
+            delete("/api/v1/sessions/" + mainId, owner.token);
         }
     }
 

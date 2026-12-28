@@ -76,7 +76,7 @@ export function NotificationBell({
 
   const content = (
     <div style={{ width: 320 }}>
-      <Flex align="center" justify="space-between" style={{ marginBottom: 6 }}>
+      <Flex align="center" justify="space-between" style={{ marginBottom: 'var(--pl-space-8)' }}>
         <Typography.Text strong>站内通知</Typography.Text>
         <Button size="small" type="link" disabled={unread === 0} onClick={() => void markAllRead()}>
           全部已读
@@ -90,13 +90,13 @@ export function NotificationBell({
         style={{ maxHeight: 360, overflowY: 'auto' }}
         renderItem={(item) => (
           <List.Item
-            style={{ cursor: 'pointer', opacity: item.read ? 0.62 : 1, padding: '8px 4px' }}
+            style={{ cursor: 'pointer', opacity: item.read ? 0.62 : 1, padding: 'var(--pl-space-8) var(--pl-space-4)' }}
             onClick={() => void markRead(item)}
           >
             <List.Item.Meta
               title={<Typography.Text strong={!item.read}>{item.title}</Typography.Text>}
               description={
-                <Typography.Paragraph style={{ margin: 0, fontSize: 12 }} ellipsis={{ rows: 2 }}>
+                <Typography.Paragraph style={{ margin: 0, fontSize: 'var(--pl-font-sm)' }} ellipsis={{ rows: 2 }}>
                   {item.content}
                 </Typography.Paragraph>
               }

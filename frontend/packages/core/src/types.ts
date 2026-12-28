@@ -26,6 +26,22 @@ export type Session = {
   ownerName?: string | null;
   role?: SessionRole;
   memberCount?: number;
+  /** rc.4 会话分支（ADR-0054/0055）：所属主线、分叉事件点、分支状态与独立 Token 配额（M） */
+  parentSessionId?: number | null;
+  baseEventId?: number | null;
+  branchStatus?: 'ACTIVE' | 'MERGED' | null;
+  branchTokenLimitM?: number | null;
+};
+
+export type BranchArtifactConflictPolicy = 'RENAME' | 'SKIP' | 'REPLACE';
+
+export type BranchMergeResult = {
+  branch: Session;
+  cherryPickedEvents: number;
+  mergedArtifacts: string[];
+  renamedArtifacts: string[];
+  skippedArtifacts: string[];
+  conflicts: string[];
 };
 
 /** 本工作区成员目录项（GET /api/v1/member-directory），只含 id 与显示名。 */
@@ -100,6 +116,14 @@ export type AgentUserQuota = {
   monthlyM?: number | null;
 };
 
+/** Agent 动效头像外观（Bloub 预设值：shape / color / material / expression；后端按白名单校验） */
+export type AgentAvatarStyle = {
+  shape: string;
+  color: string;
+  material: string;
+  expression: string;
+};
+
 export type Agent = {
   id: number;
   kind?: 'NATIVE' | 'EXTERNAL';
@@ -112,6 +136,7 @@ export type Agent = {
   isDefault: boolean;
   enabled: boolean;
   icon: string;
+  avatar?: AgentAvatarStyle | null;
   category: string;
   skillKeys: string[];
   pluginKeys?: string[] | null;

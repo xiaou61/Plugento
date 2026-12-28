@@ -83,6 +83,7 @@
 9. **Agent 评测中心（[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)）**：可选模块 `plugento-eval`（`features.eval` 默认关闭；4 张表）：评测集绑定 Agent、用例（CONTAINS/EXACT/REGEX）、逐用例真实发起 Run 并统计通过率/平均耗时，自动清理临时会话。
 10. **插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：受控模板生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），经现有 zip 校验/版本/安装/审计链路，不热改宿主。
 11. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端意图评测页（Phase C 视评测结果再评估）。
+12. **会话分支协作（[ADR-0054](../adr/ADR-0054-session-branch-collaboration.md) / [ADR-0055](../adr/ADR-0055-session-branch-complete-mechanism.md)）**：`sessions` 增加 `parent_session_id/base_event_id/branch_status/merged_at/branch_token_limit_m`，`workflow_runs` 增加 `source_session_id`；原 `fork` 升级为「创建分支」（标题 ` · 分支`、继承父会话成员并由父会话成员变更传播、父 Owner 自动为分支 EDITOR）；分支是独立会话、独立事件/上下文/Run 队列/产物，不改主线；`POST /api/v1/sessions/{id}/merge` 支持产物自动合并与冲突策略（`RENAME` 默认/`SKIP`/`REPLACE`）、可选 `cherryPickEventIds` 复制分支用户/助手消息到主线，主线追加 `NOTICE(kind=branch-merged)` 摘要并标记分支 `MERGED`；分支可设独立 Token 配额（`PATCH /sessions/{id}/branch`，用量仅统计该分支 Run，超限返回 429）；工作流 `sourceSessionId` 关联主线时每个 Agent 步骤自动建分支；前端侧栏以分支树挂载跨用户可见分支并显示「分支/已采纳」与限额，分支顶栏提供「返回主线 / 采纳到主线」，管理端工作流运行弹窗可填来源主线会话 ID。
 
 ## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 

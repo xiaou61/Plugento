@@ -77,7 +77,7 @@ export function AdminLayout() {
                 {currentRoute?.subtitle}
               </Typography.Text>
             </div>
-            <Flex align="center" gap={8} className="plugento-admin-header-actions">
+            <Flex align="center" gap="var(--pl-space-8)" className="plugento-admin-header-actions">
               <div className="plugento-admin-user" title={`${user.displayName} · ${user.role}`}>
                 <Avatar size={28} icon={<UserOutlined />} />
                 <div className="plugento-admin-user-text">

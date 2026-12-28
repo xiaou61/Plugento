@@ -666,7 +666,26 @@ export function useChatSession({
       await openSession(created.id, token);
       onNavigateSession?.(created.id);
     } catch (e) {
-      if (viewTokenRef.current === viewToken) setError(e instanceof Error ? e.message : '分叉会话失败');
+      if (viewTokenRef.current === viewToken) setError(e instanceof Error ? e.message : '创建分支失败');
+    } finally {
+      setContextBusy(false);
+    }
+  }
+
+  async function mergeBranch() {
+    if (!token || !currentSessionId || !currentSession?.parentSessionId) return;
+    const parentId = currentSession.parentSessionId;
+    const viewToken = viewTokenRef.current;
+    setContextBusy(true);
+    setError('');
+    try {
+      await sessionsApi.mergeBranch(token, currentSessionId);
+      if (viewTokenRef.current !== viewToken) return;
+      await reloadSessions(token);
+      await openSession(parentId, token);
+      onNavigateSession?.(parentId);
+    } catch (e) {
+      if (viewTokenRef.current === viewToken) setError(e instanceof Error ? e.message : '采纳分支失败');
     } finally {
       setContextBusy(false);
     }
@@ -800,6 +819,7 @@ export function useChatSession({
     compactContext,
     rewindToEvent,
     forkSession,
+    mergeBranch,
     cancelQueuedRun,
     decideConfirmation,
     downloadArtifact,
