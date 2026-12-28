@@ -71,14 +71,28 @@ public interface AuditLogMapper {
             @Param("limit") int limit,
             @Param("offset") long offset);
 
+    /**
+     * 按 Run 回查审计日志：拆成两个走索引的分支（target 索引 / action 索引）再合并，
+     * 避免 OR 条件退化为按主键倒序全表扫描（旧 Run 的记录要靠后扫描几千行才能凑够）。
+     */
     @Select("""
             SELECT id, workspace_id, actor_id, actor_username, actor_display_name, actor_role,
                    action, description, http_method, path, request_json, changes_json,
                    target_type, target_id, status_code, success, error_message, ip, user_agent, created_at
-            FROM audit_logs
-            WHERE (workspace_id = #{workspaceId} OR workspace_id = 0)
-              AND ((target_type = 'run' AND target_id = #{runId})
-                   OR (action = 'run.start' AND path = CONCAT('/api/v1/sessions/', #{sessionId}, '/runs')))
+            FROM (
+                SELECT id, workspace_id, actor_id, actor_username, actor_display_name, actor_role,
+                       action, description, http_method, path, request_json, changes_json,
+                       target_type, target_id, status_code, success, error_message, ip, user_agent, created_at
+                FROM audit_logs
+                WHERE workspace_id IN (0, #{workspaceId}) AND target_type = 'run' AND target_id = #{runId}
+                UNION
+                SELECT id, workspace_id, actor_id, actor_username, actor_display_name, actor_role,
+                       action, description, http_method, path, request_json, changes_json,
+                       target_type, target_id, status_code, success, error_message, ip, user_agent, created_at
+                FROM audit_logs
+                WHERE workspace_id IN (0, #{workspaceId}) AND action = 'run.start'
+                  AND path = CONCAT('/api/v1/sessions/', #{sessionId}, '/runs')
+            ) matched
             ORDER BY id DESC LIMIT 50
             """)
     List<AuditLogRow> listForRun(@Param("workspaceId") long workspaceId,

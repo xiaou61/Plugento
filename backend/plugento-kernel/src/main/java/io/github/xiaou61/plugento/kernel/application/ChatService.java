@@ -67,6 +67,7 @@ import io.github.xiaou61.plugento.kernel.persistence.LlmProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.LlmProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.MessageMapper;
 import io.github.xiaou61.plugento.kernel.persistence.MessageRow;
+import io.github.xiaou61.plugento.kernel.persistence.RunAccessRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunFeedbackMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunFeedbackRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
@@ -2633,10 +2634,31 @@ public class ChatService implements ChatApi {
     private record RunAccess(SessionRow session, RunRow run, SessionRole role) {}
 
     private RunAccess requireRun(long workspaceId, long userId, long runId, RunOperation operation) {
-        RunRow run = runMapper.findById(runId).orElseThrow(() -> new NotFoundException("Run 不存在"));
-        SessionRow session = sessionMapper.findById(run.sessionId)
+        RunAccessRow access = runMapper.findAccess(runId, userId)
                 .orElseThrow(() -> new NotFoundException("Run 不存在"));
-        SessionRole role = sessionAccess.roleOf(session, userId);
+        RunRow run = new RunRow();
+        run.id = access.id;
+        run.sessionId = access.sessionId;
+        run.agentProfileId = access.agentProfileId;
+        run.agentKind = access.agentKind;
+        run.externalRuntimeId = access.externalRuntimeId;
+        run.harnessExtensionId = access.harnessExtensionId;
+        run.status = access.status;
+        run.skillKey = access.skillKey;
+        run.initiatorUserId = access.initiatorUserId;
+        run.errorCode = access.errorCode;
+        run.errorMessage = access.errorMessage;
+        run.promptTokens = access.promptTokens;
+        run.completionTokens = access.completionTokens;
+        run.startedAt = access.startedAt;
+        run.finishedAt = access.finishedAt;
+        SessionRow session = new SessionRow();
+        session.id = access.sessionId;
+        session.userId = access.sessionOwnerId;
+        session.workspaceId = access.sessionWorkspaceId;
+        SessionRole role = session.userId != null && session.userId == userId
+                ? SessionRole.OWNER
+                : SessionRole.parse(access.memberRole);
         if (role == null) {
             throw new NotFoundException("Run 不存在");
         }

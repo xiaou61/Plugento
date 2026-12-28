@@ -33,6 +33,19 @@ public interface RunMapper {
     @Select("SELECT " + COLUMNS + " FROM runs WHERE id = #{id}")
     Optional<RunRow> findById(@Param("id") long id);
 
+    /** Run 访问校验单次查询：Run + 所属会话所有者/工作区 + 当前用户成员角色（替代 Run/Session/成员三次查询）。 */
+    @Select("""
+            SELECT r.id, r.session_id, r.agent_profile_id, r.agent_kind, r.external_runtime_id, r.harness_extension_id,
+                   r.status, r.skill_key, r.initiator_user_id, r.error_code, r.error_message, r.prompt_tokens,
+                   r.completion_tokens, r.started_at, r.finished_at,
+                   s.user_id AS session_owner_id, s.workspace_id AS session_workspace_id,
+                   (SELECT sm.role FROM session_members sm WHERE sm.session_id = s.id AND sm.user_id = #{userId} LIMIT 1)
+                       AS member_role
+            FROM runs r JOIN sessions s ON s.id = r.session_id
+            WHERE r.id = #{runId}
+            """)
+    Optional<RunAccessRow> findAccess(@Param("runId") long runId, @Param("userId") long userId);
+
     @Select("""
             SELECT r.id, r.session_id, r.agent_profile_id, r.agent_kind, r.external_runtime_id, r.harness_extension_id, r.status, r.skill_key,
                    r.initiator_user_id, r.error_code, r.error_message, r.prompt_tokens, r.completion_tokens,

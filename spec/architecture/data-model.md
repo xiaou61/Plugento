@@ -53,7 +53,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 
 ### 1.3 审计（`plugento-kernel`，1 张）
 
-`audit_logs`：id, workspace_id（`0` 表示全局认证事件）, actor_id, actor_username, actor_display_name, actor_role, action, description, http_method, path, request_json, changes_json, target_type, target_id, status_code, success, error_message, ip, user_agent, created_at；索引 `(workspace_id, created_at)`、`(workspace_id, actor_id)`、`(workspace_id, action)`。`request_json`/`changes_json` 存脱敏后内容。
+`audit_logs`：id, workspace_id（`0` 表示全局认证事件）, actor_id, actor_username, actor_display_name, actor_role, action, description, http_method, path, request_json, changes_json, target_type, target_id, status_code, success, error_message, ip, user_agent, created_at；索引 `(workspace_id, created_at)`、`(workspace_id, actor_id)`、`(workspace_id, action)`、`(workspace_id, target_type, target_id)`（rc.4 性能：按 Run 回查审计日志）。`request_json`/`changes_json` 存脱敏后内容。
 
 ### 1.4 运行追踪（`plugento-observability` TraceJdbc，3 张）
 

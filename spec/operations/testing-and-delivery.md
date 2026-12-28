@@ -180,6 +180,7 @@ cd backend && mvn -B -DskipTests package
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 - rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。
+- 线上接口性能基线（2026-12-28，服务端本机 8 并发逐接口 3–4s 采样 + 写接口单次调用）：已优化知识检索（Embedding 查询/分块 LRU 缓存 + 单飞合并 + 分块并行向量化）、扩展列表运行隔离模式批量查询、能力清单与知识增强单次读取设置快照、会话摘要轻量鉴权、Run 鉴权单查询（`RunMapper.findAccess`）、OIDC 发现文档缓存、`audit_logs(workspace_id, target_type, target_id)` 索引与 `listForRun` UNION 重写、配置/隔离模式未变化时不再重置插件连接；SSO 登录清理过期 state 改为尽力而为（并发下 DELETE/INSERT 偶发死锁导致 500）。固有开销不列为优化目标：BCrypt 登录/建成员（约 100ms）、外部 Embedding 服务单次调用（新查询约 100–150ms，命中缓存后 <10ms）、模型同步执行（`POST /sessions/{id}/runs` 耗时=Run 时长）、Go 网关代理（gateway / mcp-gateway）、审计日志关键字子串 LIKE 全表扫描（后续可改全文索引）。明细见 `.agent/notes/online-api-perf-20261228.md`。
 
 ## 8. 固定架构检查（防 AI 生成代码跑偏）
 
