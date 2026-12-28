@@ -22,6 +22,18 @@ public interface SessionEventMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(SessionEventRow row);
 
+    /** 批量插入（分支复制事件等场景），回填自增 id。 */
+    @Insert("""
+            <script>
+            INSERT INTO session_events (session_id, run_id, seq, type, payload_json, created_at) VALUES
+            <foreach collection="list" item="row" separator=",">
+              (#{row.sessionId}, #{row.runId}, #{row.seq}, #{row.type}, #{row.payloadJson}, #{row.createdAt})
+            </foreach>
+            </script>
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertBatch(List<SessionEventRow> rows);
+
     @Select("SELECT " + COLUMNS + " FROM session_events WHERE session_id = #{sessionId} ORDER BY id ASC")
     List<SessionEventRow> listBySession(@Param("sessionId") long sessionId);
 

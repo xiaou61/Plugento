@@ -37,6 +37,37 @@ public class RunAdminService implements RunAdminApi {
     }
 
     @Override
+    public java.util.Map<String, Long> countOpenByStatus(long workspaceId) {
+        java.util.Map<String, Object> row = runMapper.countOpenByStatus(workspaceId);
+        long running = toLong(row == null ? null : rowValue(row, "running"));
+        long waiting = toLong(row == null ? null : rowValue(row, "waiting"));
+        java.util.Map<String, Long> out = new java.util.HashMap<>();
+        out.put("RUNNING", running);
+        out.put("WAITING_CONFIRMATION", waiting);
+        return out;
+    }
+
+    @Override
+    public List<RunAdminView> recent(long workspaceId, int limit) {
+        int size = Math.max(1, Math.min(limit, 50));
+        return runMapper.listPageByWorkspace(workspaceId, null, null, size, 0).stream()
+                .map(this::toView)
+                .toList();
+    }
+
+    private static Object rowValue(java.util.Map<String, Object> row, String key) {
+        if (row.containsKey(key)) {
+            return row.get(key);
+        }
+        for (java.util.Map.Entry<String, Object> entry : row.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    @Override
     public RunFeedbackSummaryView feedbackSummary(long workspaceId) {
         java.util.Map<String, Object> counts = runFeedbackMapper.countSummaryByWorkspace(workspaceId);
         long up = toLong(counts == null ? null : counts.get("up"));

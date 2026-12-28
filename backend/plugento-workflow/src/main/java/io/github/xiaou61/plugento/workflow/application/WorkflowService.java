@@ -207,7 +207,16 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         long total = workflowId == null
                 ? runMapper.count(workspaceId)
                 : runMapper.countByWorkflow(workspaceId, workflowId);
-        List<WorkflowRunView> items = rows.stream().map(row -> toRunView(row, stepMapper.listByRun(row.id))).toList();
+        Map<Long, List<WorkflowRunStepRow>> stepsByRun = new LinkedHashMap<>();
+        if (!rows.isEmpty()) {
+            List<Long> runIds = rows.stream().map(row -> row.id).filter(java.util.Objects::nonNull).toList();
+            for (WorkflowRunStepRow step : stepMapper.listByRunIds(runIds)) {
+                stepsByRun.computeIfAbsent(step.runId, ignored -> new ArrayList<>()).add(step);
+            }
+        }
+        List<WorkflowRunView> items = rows.stream()
+                .map(row -> toRunView(row, stepsByRun.getOrDefault(row.id, List.of())))
+                .toList();
         return PageResult.of(items, total, query);
     }
 

@@ -18,6 +18,18 @@ public interface MessageMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(MessageRow row);
 
+    /** 批量插入（分支复制消息等场景），回填自增 id。 */
+    @Insert("""
+            <script>
+            INSERT INTO messages (session_id, role, content, run_id, created_at) VALUES
+            <foreach collection="list" item="row" separator=",">
+              (#{row.sessionId}, #{row.role}, #{row.content}, #{row.runId}, #{row.createdAt})
+            </foreach>
+            </script>
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertBatch(List<MessageRow> rows);
+
     @Select("""
             SELECT id, session_id, role, content, run_id, created_at
             FROM messages WHERE session_id = #{sessionId} ORDER BY id ASC

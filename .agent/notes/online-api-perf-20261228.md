@@ -44,3 +44,20 @@
 - 单测/集成：`KnowledgeIntegrationTest`、`SettingsIntegrationTest`、`ChatFlowIntegrationTest`、`ExternalAgentIntegrationTest`、`SsoIntegrationTest`、`AdminApiIntegrationTest`、`ModularityTest`、`ArchitectureGuardTest`、`MigrationVersionFormatTest`、`RegenerateAndFeedbackIntegrationTest`、`SessionAuthIntegrationTest` 均通过。
 - 部署：线上后端 jar 已替换（保留同名 `.bak-时间戳` 备份），重启后 `/actuator/health` 200，HTTPS 登录/接口正常，Flyway 迁移 `V20261228230000__audit_log_target_index.sql` 已应用。
 - 说明：线上运行包 = 949203ad 基线 + 本次性能修复（未包含同日另一会话提交的 rc4 协作/界面新功能，避免未验收功能上线）；本次改动已随提交 4649d0b7 进入仓库（`spec/architecture/data-model.md` 与 `spec/operations/testing-and-delivery.md` 已同步）。
+
+## 第二轮：新需求接口压测与优化（同日 18:15–18:30）
+
+部署包含分支协作 / 可观测模块 / 动感头像等新功能的版本后，对新接口补测：
+
+| 接口 | 优化前 p50 / p95（8 并发） | 根因 | 修复 | 结果 |
+| --- | --- | --- | --- | --- |
+| `GET /api/v1/admin/observability/overview?window=15` | 54 / 84ms | 大盘一次请求 6 次查询（RUNNING / WAITING_CONFIRMATION 各查 count+list，最近运行又查 count+list） | `RunAdminApi.countOpenByStatus` 单次聚合 + `recent` 不查总数（6→2 次查询） | p50 16ms / p95 25ms（同等负载下约 -70%） |
+| `POST /api/v1/sessions/{id}/fork`（分支复制） | 140–156ms（8 事件 2 消息） | 复制消息/事件逐行 insert，长会话线性放大 | `MessageMapper.insertBatch` / `SessionEventMapper.insertBatch` 批量插入（回填自增 id 后重映射 messageId） | 61–68ms（-55%） |
+| `GET /api/v1/admin/workflow-runs` | 列表每行各查一次步骤（N+1） | 仅 1 条 run 时 19–21ms，条数越多越慢 | `WorkflowRunStepMapper.listByRunIds` 批量取步骤并按 runId 分组 | 1 次查询 |
+| `PATCH /api/v1/sessions/{id}/branch` | 30–45ms | 单次更新 + 审计 | —（正常写操作） | — |
+| `POST /api/v1/sessions/{id}/merge` | 69–71ms | 合并标记 + 产物复制 + cherry-pick + 审计 | —（多步写操作，正常） | — |
+| `GET /api/v1/admin/runs/{id}/trace` / `steps` | 33 / 23ms（模块迁移后路径不变） | 见第一轮审计索引优化 | 已含 | — |
+| `POST /api/v1/admin/workflows/{id}/run`（`sourceSessionId`） | 69–78ms | 建 run + 逐步写步骤 + 异步提交 | — | — |
+| Agent 头像字段（`GET /agents`、`/agent-profiles`、`POST/PATCH /agent-profiles`） | 列表 20–24ms，创建 62–75ms | 仅新增 JSON 字段，无额外查询 | — | — |
+
+验证：`SessionCollaborationIntegrationTest`、`WorkflowIntegrationTest`、`TraceIntegrationTest`、`AdminApiIntegrationTest`、`ModularityTest`、`ArchitectureGuardTest` 共 20 个用例通过；线上已部署新版本（后端 jar + web/admin 前端静态资源，均保留备份），Flyway 以 out-of-order 方式补应用 `20261228170000/180000/200000` 三个迁移，健康检查 200、HTTPS 登录与页面正常。测试产生的 workflow_runs 残留已清理。

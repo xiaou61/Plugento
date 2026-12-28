@@ -534,6 +534,9 @@ public class ChatService implements ChatApi {
 
         Map<Long, Long> idMap = new HashMap<>();
         long maxCopiedChatId = 0L;
+        // 批量插入复制出来的消息/事件：长会话分支时避免逐行往返（N 次 insert → 2 次）
+        List<Long> sourceMessageIds = new ArrayList<>();
+        List<MessageRow> messageCopies = new ArrayList<>();
         for (MessageRow message : messageMapper.listBySession(sessionId)) {
             if (message.id == null || message.id > maxMessageId) {
                 continue;
@@ -544,10 +547,17 @@ public class ChatService implements ChatApi {
             copy.content = message.content;
             copy.runId = message.runId;
             copy.createdAt = message.createdAt;
-            messageMapper.insert(copy);
-            idMap.put(message.id, copy.id);
+            sourceMessageIds.add(message.id);
+            messageCopies.add(copy);
+        }
+        if (!messageCopies.isEmpty()) {
+            messageMapper.insertBatch(messageCopies);
+            for (int i = 0; i < messageCopies.size(); i++) {
+                idMap.put(sourceMessageIds.get(i), messageCopies.get(i).id);
+            }
         }
         Long copyClear = null;
+        List<SessionEventRow> eventCopies = new ArrayList<>();
         for (SessionEventRow event : copyEvents) {
             Map<String, Object> payload = readPayload(event.payloadJson);
             boolean hasMessageId = payload.containsKey("messageId");
@@ -574,9 +584,14 @@ public class ChatService implements ChatApi {
             copy.type = event.type;
             copy.payloadJson = payloadJson;
             copy.createdAt = event.createdAt;
-            sessionEventMapper.insert(copy);
-            if ("CHAT_MESSAGE".equals(event.type) && copy.id != null) {
-                maxCopiedChatId = Math.max(maxCopiedChatId, copy.id);
+            eventCopies.add(copy);
+        }
+        if (!eventCopies.isEmpty()) {
+            sessionEventMapper.insertBatch(eventCopies);
+            for (SessionEventRow copy : eventCopies) {
+                if ("CHAT_MESSAGE".equals(copy.type) && copy.id != null) {
+                    maxCopiedChatId = Math.max(maxCopiedChatId, copy.id);
+                }
             }
         }
         sessionMapper.updateContextClear(target.id, copyClear);

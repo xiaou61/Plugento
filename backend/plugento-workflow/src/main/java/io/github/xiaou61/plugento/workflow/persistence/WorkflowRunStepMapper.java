@@ -44,6 +44,12 @@ public interface WorkflowRunStepMapper {
     @Select("SELECT " + COLUMNS + " FROM workflow_run_steps WHERE run_id = #{runId} ORDER BY step_index ASC")
     List<WorkflowRunStepRow> listByRun(@Param("runId") long runId);
 
+    /** 列表页批量取步骤，避免逐条 run 各查一次（N+1）。 */
+    @Select("<script>SELECT " + COLUMNS + " FROM workflow_run_steps WHERE run_id IN "
+            + "<foreach collection='runIds' item='runId' open='(' separator=',' close=')'>#{runId}</foreach>"
+            + " ORDER BY run_id ASC, step_index ASC</script>")
+    List<WorkflowRunStepRow> listByRunIds(@Param("runIds") List<Long> runIds);
+
     @Select("SELECT " + COLUMNS + " FROM workflow_run_steps WHERE run_id = #{runId} AND step_index = #{stepIndex}")
     Optional<WorkflowRunStepRow> find(@Param("runId") long runId, @Param("stepIndex") int stepIndex);
 }

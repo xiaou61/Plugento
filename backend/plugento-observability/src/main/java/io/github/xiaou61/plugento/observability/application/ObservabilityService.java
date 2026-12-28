@@ -2,7 +2,6 @@ package io.github.xiaou61.plugento.observability.application;
 
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.admin.RunAdminApi;
-import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.observability.ObservabilityApi;
 import io.github.xiaou61.plugento.observability.metrics.RealtimeMetricsAggregator;
 import io.github.xiaou61.plugento.observability.metrics.RealtimeMetricsAggregator.WindowMetrics;
@@ -15,6 +14,7 @@ import io.github.xiaou61.plugento.observability.trace.TraceTransport;
 import io.github.xiaou61.plugento.observability.trace.TraceWorker;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /** 可观测模块默认实现：Run 追踪查询（优先 trace_spans，回退旧 run_steps）与实时监控大盘聚合。 */
@@ -80,8 +80,10 @@ public class ObservabilityService implements ObservabilityApi {
         int window = Math.max(1, Math.min(60, windowMinutes <= 0 ? 15 : windowMinutes));
         Instant now = Instant.now();
         WindowMetrics windowMetrics = metrics.snapshot(workspaceId, window, now);
-        long running = runAdminApi.list(workspaceId, "RUNNING", null, PageQuery.of(1, 1)).total();
-        long waiting = runAdminApi.list(workspaceId, "WAITING_CONFIRMATION", null, PageQuery.of(1, 1)).total();
+        // 打开状态数量单次聚合查询、最近运行不查总数（原实现 4+2 次查询，大盘 50ms+）
+        Map<String, Long> openCounts = runAdminApi.countOpenByStatus(workspaceId);
+        long running = openCounts.getOrDefault("RUNNING", 0L);
+        long waiting = openCounts.getOrDefault("WAITING_CONFIRMATION", 0L);
         long totalRuns = windowMetrics.completedRuns() + windowMetrics.failedRuns() + windowMetrics.cancelledRuns();
         int successRate = totalRuns == 0 ? 0
                 : (int) Math.round(windowMetrics.completedRuns() * 100.0 / totalRuns);
@@ -92,7 +94,7 @@ public class ObservabilityService implements ObservabilityApi {
                 windowMetrics.llmCalls(), windowMetrics.llmErrors(),
                 windowMetrics.toolCalls(), windowMetrics.toolErrors(),
                 windowMetrics.p95LlmMs(), windowMetrics.p95ToolMs());
-        List<RunAdminApi.RunAdminView> recentRuns = runAdminApi.list(workspaceId, null, null, PageQuery.of(1, 8)).items();
+        List<RunAdminApi.RunAdminView> recentRuns = runAdminApi.recent(workspaceId, 8);
         Pipeline pipeline = new Pipeline(traceProperties.isEnabled(),
                 traceTransport instanceof RedisStreamTraceTransport ? "redis-stream" : "memory",
                 traceProperties.isSamplingEnabled(), traceProperties.getSamplingRate(),
