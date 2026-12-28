@@ -15,6 +15,9 @@ public class WorkflowRunStepRow {
     public Long childRunId;
     public String outputText;
     public String errorMessage;
+    public String conditionText;
+    public Integer trueStep;
+    public Integer falseStep;
     public Instant startedAt;
     public Instant finishedAt;
 }

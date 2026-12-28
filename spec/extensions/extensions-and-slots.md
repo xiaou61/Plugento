@@ -72,6 +72,7 @@
 5. **版本历史与回滚**：`GET /extensions/{id}/versions`；`POST /versions/{version}/rollback` 校验归档在 `.versions` 内且 manifest id 一致，覆盖运行目录并切 active。审计 `extension.rollback`。
 6. **日志/健康**：`GET /extensions/{id}/logs?tail=200`、`GET /extensions/{id}/health` 供管理端抽屉展示运行状态、连接状态、lastError、stderr 日志。
 7. **卸载**：`DELETE /api/v1/extensions/{id}` 仅允许卸载非内置、非目录扫描加载的管理端安装插件；其他 workspace 仍有该扩展的安装记录时返回 400，否则删除本 workspace 的安装记录/配置/版本归档、注销工具并清理安装目录（同 id 目录插件重新加载）。审计 `extension.uninstall`。
+8. **插件草稿生成（rc.4，[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：`POST /api/v1/extensions/drafts/preview` 按受控模板生成 `plugin.json` + 自包含 `server.py`（Python MCP stdio，仅标准库，工具名/说明/JSON Schema/返回文本模板由管理员填写，占位符 `{字段}` 替换）+ `README.md`，返回 manifest/server.py 供人工检查；`POST /api/v1/extensions/drafts/install` 生成 zip 并调用上方同一 `installZip` 校验/版本归档/注册链路（审计 `extension.draft.install`）。默认 `community` 信任等级；拒绝重复 id、非法 schema/工具名；不执行任意用户代码、不热改宿主。
 
 ## 6. 槽位管理
 

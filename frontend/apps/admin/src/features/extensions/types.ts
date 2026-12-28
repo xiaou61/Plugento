@@ -50,3 +50,23 @@ export type ExtensionVersionView = {
   packagePath: string;
   installedAt: string;
 };
+
+export type PluginDraftInput = {
+  id: string;
+  name: string;
+  description?: string;
+  version?: string;
+  trustLevel?: string;
+  toolName: string;
+  toolDescription: string;
+  inputSchema?: string;
+  responseTemplate?: string;
+  readOnly?: boolean;
+};
+
+export type PluginDraftPreview = {
+  id: string;
+  manifestJson: string;
+  serverPy: string;
+  readme: string;
+};

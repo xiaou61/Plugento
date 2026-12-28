@@ -49,3 +49,20 @@
 > 以上配置只填写企业自己后台给出的值；不要把真实的回调地址、Token、密钥写进文档、截图或仓库。
 
 跨工作区的会话分享与按资源控制 Agent 使用权限（通用 ACL）见 [访问控制与跨工作区协作](/guide/admin/access-control)。
+
+## 3. 钉钉 / 飞书渠道（rc.4，需开启「钉钉/飞书渠道」功能开关）
+
+部署开启 `features.im-channel` 后，本页会出现「钉钉 / 飞书渠道」区块：
+
+- **新增渠道**：选择钉钉或飞书机器人，填写 Channel Key、名称、可选默认 Agent，以及对应凭据：钉钉填 `signingSecret`；飞书填 `appId`、`appSecret`（可选 `apiBaseUrl` 与 `encryptKey`）以及 `verificationToken`。密钥加密保存，只写不回显。
+- **回调地址**：`/api/v1/channels/dingtalk/{channelKey}/callback` 或 `/api/v1/channels/feishu/{channelKey}/callback`（页面可直接复制），填到钉钉/飞书机器人事件订阅配置中。
+- **对话体验**：用户在钉钉/飞书单聊发送文本即可触发 Run；需要确认工具执行时收到文本提示，回复「同意」或「拒绝」；支持「新会话」「取消」；澄清提问以文本 + 编号呈现，可回复编号选择选项。确认超时时间由「系统设置 → 触发与渠道 → IM 渠道确认超时」控制，超时按拒绝处理。
+- 首期仅支持单聊文本，暂不支持互动卡片、群聊与主动推送；消息/确认会写入操作日志 `channel.dingtalk.*` / `channel.feishu.*`。
+
+## 4. 组织治理与 SCIM（rc.4，需开启「组织治理与 SCIM」功能开关）
+
+开启 `features.org` 后，「组织管理 → 组织治理」页面提供：
+
+- **组织单元**：手工维护层级与成员（也可由 SCIM Groups 同步生成）。
+- **SCIM 令牌**：创建时一次性显示 `scim_...` 明文，之后只显示前缀；外部 IdP 使用 `Authorization: Bearer <令牌>` 调用 `/api/v1/scim/v2/Users` 与 `/Groups` 同步用户与组织组（过滤支持 `userName`/`displayName eq "value"`）。同步用户自动开通为工作区成员，停用（DELETE）为软停用。
+- **策略模板**：把一组「系统设置」白名单键值保存为 JSON 模板，一键「应用到工作区」，应用中走同一设置校验并写审计。

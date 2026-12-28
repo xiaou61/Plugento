@@ -76,15 +76,21 @@
 2. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端评测页（Phase C 视评测结果再评估）。
 3. **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）；前端分享弹窗「设为所有者」与共享会话行「退出会话」。
 4. **OpenSandbox 可选沙箱后端（ADR-0036 A2/B2，默认仍为 DOCKER / 本地 Docker Python）**：外部 Agent 新增 `OpenSandboxBackend`（`sandbox_mode=OPENSANDBOX`，仅配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可用）：每会话复用远程沙箱（metadata 标注、TTL 续期、删除会话销毁），镜像内置 ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`）经 `use_server_proxy` 端口代理收发 ACP 行，附件经 execd 文件 API 上传到 `/workspace`；代码执行新增 `OpenSandboxCodeSandboxRuntime`（`PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox`）：按 `(workspace, run)` 复用沙箱与 Python Jupyter 上下文（`/code/context` + `/code` SSE），超时/结束/30 分钟后销毁。管理端「运行底座」沙箱模式选项由 `/status.sandboxModes` 动态生成。
-5. **多 Agent 工作流编排（[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)）**：可选模块 `plugento-workflow`（运行时开关 `features.workflow` 默认关闭；3 张表）：固定步骤串行（`agent` 步骤调用指定 Agent、`approval` 人工审批节点；提示词模板 `{{input}}`/`{{previous}}`），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace），管理端「工作流编排」页支持定义/运行/审批/取消与步骤详情；子 Agent 委派、条件分支、DAG 留后续。
+5. **多 Agent 工作流编排（[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md) / [ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)）**：可选模块 `plugento-workflow`（运行时开关 `features.workflow` 默认关闭；3 张表）：固定步骤串行（`agent` 步骤调用指定 Agent、`approval` 人工审批节点、`condition` 条件分支节点；提示词模板 `{{input}}`/`{{previous}}`，条件步骤支持 `{{input}}/{{previous}}` + contains/notContains/equals/startsWith/endsWith 向后跳转 `trueStep/falseStep`），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace），管理端「工作流编排」页支持定义/运行/审批/取消与步骤详情；子 Agent 委派、DAG 并行留后续。
+6. **钉钉 / 飞书机器人渠道（[ADR-0046](../adr/ADR-0046-enterprise-im-channels.md)）**：可选模块 `plugento-channel-im`（`features.im-channel` 默认关闭）：单聊机器人回调验签/解密/去重、消息触发 Run、文本确认（回复同意/拒绝，超时按拒绝处理）与澄清编号问答；密钥加密保存、只写不回显；群聊与主动推送留后续。
+7. **组织治理与 SCIM（[ADR-0047](../adr/ADR-0047-org-governance-scim-and-policy-templates.md)）**：可选模块 `plugento-org`（`features.org` 默认关闭）：组织单元树、SCIM 2.0 入站 `/api/v1/scim/v2/Users` 与 `/Groups`（Bearer SCIM 令牌只存哈希）、组织级策略模板（白名单平台设置一键应用）；多租户与出站同步留后续。
+8. **知识库企业数据源连接器（[ADR-0048](../adr/ADR-0048-knowledge-enterprise-connectors.md)）**：`knowledge_sources` 新增 `secrets_enc` 加密凭据，新增 `confluence`（空间页面）与 `feishu-docx`（云文档 raw_content）连接器，与既有 `http-json` 并列，视图只回显凭据字段名。
+9. **Agent 评测中心（[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)）**：可选模块 `plugento-eval`（`features.eval` 默认关闭；4 张表）：评测集绑定 Agent、用例（CONTAINS/EXACT/REGEX）、逐用例真实发起 Run 并统计通过率/平均耗时，自动清理临时会话。
+10. **插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：受控模板生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），经现有 zip 校验/版本/安装/审计链路，不热改宿主。
+11. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端意图评测页（Phase C 视评测结果再评估）。
 
 ## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 
 - 真实外部 ACP agent（如 goose）生产联调（已有 fake ACP agent 测试与适配说明）
-- 跨用户/远程 Agent & 插件市场下载、计费、组织多租户隔离
+- 跨用户/远程 Agent & 插件市场下载、计费、组织多租户隔离（组织单元/SCIM 入站与策略模板已落地，跨租户隔离仍后置）
 - ClickHouse 追踪存储替换（TraceStore 接口已预留；当前只用 MySQL）
-- 通道与事件触发器/执行器的深度第三方实现（企业微信之外的钉钉/飞书等渠道；OpenSandbox 已作为可选沙箱后端落地）
-- 正式压测基线、SLO 拍板与前端 Playwright E2E（k6 smoke 脚本已入库）
+- 更多企业渠道与群聊/主动推送（企业微信、钉钉/飞书单聊已落地；钉钉/飞书群聊与主动推送留后续；OpenSandbox 已作为可选沙箱后端落地）
+- 正式压测基线、SLO 拍板与前端 Playwright E2E（k6 smoke 脚本已入库；Agent 评测中心已落地）
 - 管理端可视化配置采样率（当前用环境变量）
 - 扩展配置注入后动态重启已有插件进程（保存配置后懒重连已实现，运行中的长连接需下次调用生效）
 

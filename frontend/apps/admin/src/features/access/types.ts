@@ -40,6 +40,34 @@ export type WeComChannelView = {
   updatedAt: string;
 };
 
+export type ImChannelView = {
+  id: number;
+  channelType: 'dingtalk' | 'feishu';
+  channelKey: string;
+  name: string;
+  defaultAgentProfileId: number | null;
+  enabled: boolean;
+  appId: string;
+  apiBaseUrl: string;
+  hasSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ImChannelForm = {
+  channelType: 'dingtalk' | 'feishu';
+  channelKey?: string;
+  name: string;
+  defaultAgentProfileId?: number;
+  enabled?: boolean;
+  appId?: string;
+  apiBaseUrl?: string;
+  signingSecret?: string;
+  appSecret?: string;
+  verificationToken?: string;
+  encryptKey?: string;
+};
+
 export type WeComChannelForm = {
   channelKey?: string;
   name: string;

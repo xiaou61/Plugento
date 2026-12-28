@@ -29,4 +29,14 @@ public interface AccountApi {
     UserView createMember(long workspaceId, String username, String password, String displayName, String role);
 
     void deleteMember(long workspaceId, long userId);
+
+    /** 管理端/SCIM 目录同步使用的成员详情（含账号启停状态）。 */
+    record MemberDetail(long userId, String username, String displayName, String role, String status) {}
+
+    List<MemberDetail> listMemberDetails(long workspaceId);
+
+    MemberDetail getMemberDetail(long workspaceId, long userId);
+
+    /** 更新成员显示名与启停状态（status: ACTIVE / DISABLED）。 */
+    MemberDetail updateMemberDetail(long workspaceId, long userId, String displayName, boolean active);
 }

@@ -27,9 +27,26 @@ import type { WorkflowForm, WorkflowRunStep, WorkflowRunView, WorkflowStepType, 
 
 type AgentOption = { id: number; name: string; enabled: boolean };
 
-type DraftStep = { name: string; type: WorkflowStepType; agentProfileId: number | null; prompt: string };
+type DraftStep = {
+  name: string;
+  type: WorkflowStepType;
+  agentProfileId: number | null;
+  prompt: string;
+  condition: string;
+  trueStep: number | null;
+  falseStep: number | null;
+};
 
 const ACTIVE_RUN_STATUSES = new Set(['PENDING', 'RUNNING', 'WAITING_APPROVAL']);
+
+function branchOptions(index: number, total: number) {
+  const options = [];
+  for (let i = index + 1; i < total; i += 1) {
+    options.push({ value: i, label: `第 ${i + 1} 步` });
+  }
+  options.push({ value: total, label: '结束' });
+  return options;
+}
 
 function statusColor(status: string): string {
   switch (status) {
@@ -79,8 +96,21 @@ function WorkflowEditorModal({
             type: step.type,
             agentProfileId: step.agentProfileId,
             prompt: step.prompt ?? '',
+            condition: step.condition ?? '',
+            trueStep: step.trueStep ?? null,
+            falseStep: step.falseStep ?? null,
           }))
-        : [{ name: '步骤 1', type: 'agent', agentProfileId: null, prompt: '{{input}}' }],
+        : [
+            {
+              name: '步骤 1',
+              type: 'agent',
+              agentProfileId: null,
+              prompt: '{{input}}',
+              condition: '',
+              trueStep: null,
+              falseStep: null,
+            },
+          ],
     );
   }, [open, initial]);
 
@@ -103,6 +133,10 @@ function WorkflowEditorModal({
         message.error(`第 ${i + 1} 个步骤需要选择 Agent`);
         return;
       }
+      if (step.type === 'condition' && !step.condition.trim()) {
+        message.error(`第 ${i + 1} 个步骤需要填写条件表达式`);
+        return;
+      }
     }
     const payload: WorkflowForm = {
       name: name.trim(),
@@ -113,6 +147,9 @@ function WorkflowEditorModal({
         type: step.type,
         agentProfileId: step.type === 'agent' ? step.agentProfileId : null,
         prompt: step.type === 'agent' ? step.prompt : '',
+        condition: step.type === 'condition' ? step.condition.trim() : null,
+        trueStep: step.type === 'condition' ? step.trueStep : null,
+        falseStep: step.type === 'condition' ? step.falseStep : null,
       })),
     };
     setSaving(true);
@@ -173,6 +210,7 @@ function WorkflowEditorModal({
                   options={[
                     { value: 'agent', label: 'Agent 步骤' },
                     { value: 'approval', label: '人工审批' },
+                    { value: 'condition', label: '条件分支' },
                   ]}
                   onChange={(value: WorkflowStepType) => patchStep(index, { type: value })}
                 />
@@ -193,6 +231,40 @@ function WorkflowEditorModal({
                   删除
                 </Button>
               </Flex>
+              {step.type === 'condition' && (
+                <>
+                  <Input
+                    placeholder="条件表达式，例如 {{previous}} contains 通过"
+                    value={step.condition}
+                    aria-label={`第 ${index + 1} 步条件`}
+                    onChange={(e) => patchStep(index, { condition: e.target.value })}
+                  />
+                  <Flex gap={8}>
+                    <Select
+                      allowClear
+                      style={{ flex: 1 }}
+                      placeholder="成立时跳转：下一步（默认）"
+                      value={step.trueStep ?? undefined}
+                      aria-label={`第 ${index + 1} 步成立目标`}
+                      options={branchOptions(index, steps.length)}
+                      onChange={(value) => patchStep(index, { trueStep: typeof value === 'number' ? value : null })}
+                    />
+                    <Select
+                      allowClear
+                      style={{ flex: 1 }}
+                      placeholder="不成立时跳转：下一步（默认）"
+                      value={step.falseStep ?? undefined}
+                      aria-label={`第 ${index + 1} 步不成立目标`}
+                      options={branchOptions(index, steps.length)}
+                      onChange={(value) => patchStep(index, { falseStep: typeof value === 'number' ? value : null })}
+                    />
+                  </Flex>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    支持 {'{{input}}'} / {'{{previous}}'} 加 contains / notContains / equals / startsWith /
+                    endsWith；目标只能向后跳转
+                  </Typography.Text>
+                </>
+              )}
               {step.type === 'agent' && (
                 <>
                   <Select
@@ -228,6 +300,9 @@ function WorkflowEditorModal({
                 type: 'agent',
                 agentProfileId: null,
                 prompt: '{{input}}',
+                condition: '',
+                trueStep: null,
+                falseStep: null,
               },
             ])
           }
@@ -328,11 +403,20 @@ function RunDetailDrawer({
                   <Flex align="center" gap={6} wrap>
                     <Tag>{step.index + 1}</Tag>
                     <Typography.Text strong>{step.name}</Typography.Text>
-                    <Tag color={step.type === 'approval' ? 'purple' : 'blue'}>
-                      {step.type === 'approval' ? '人工审批' : `Agent #${step.agentProfileId ?? '—'}`}
+                    <Tag color={step.type === 'approval' ? 'purple' : step.type === 'condition' ? 'orange' : 'blue'}>
+                      {step.type === 'approval'
+                        ? '人工审批'
+                        : step.type === 'condition'
+                          ? '条件分支'
+                          : `Agent #${step.agentProfileId ?? '—'}`}
                     </Tag>
                     <Tag color={statusColor(step.status)}>{step.status}</Tag>
                   </Flex>
+                  {step.type === 'condition' && step.condition && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      条件：{step.condition}
+                    </Typography.Text>
+                  )}
                   {step.type === 'agent' && step.prompt && (
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                       提示词：{step.prompt}
@@ -467,9 +551,12 @@ export default function WorkflowPage() {
       render: (_, record) => (
         <Space size={4} wrap>
           {record.steps.map((step, index) => (
-            <Tag key={index} color={step.type === 'approval' ? 'purple' : 'blue'}>
+            <Tag
+              key={index}
+              color={step.type === 'approval' ? 'purple' : step.type === 'condition' ? 'orange' : 'blue'}
+            >
               {index + 1}. {step.name}
-              {step.type === 'approval' ? '（审批）' : ''}
+              {step.type === 'approval' ? '（审批）' : step.type === 'condition' ? '（条件）' : ''}
             </Tag>
           ))}
         </Space>

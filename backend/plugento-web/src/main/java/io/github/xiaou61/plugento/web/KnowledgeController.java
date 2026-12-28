@@ -36,7 +36,7 @@ public class KnowledgeController {
 
     public record EvalRequest(List<KnowledgeApi.EvalCaseInput> cases, Integer topK) {}
 
-    public record SourceInput(String name, String config) {}
+    public record SourceInput(String name, String connectorType, String config, java.util.Map<String, String> secrets) {}
 
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ChatApi chatApi;
@@ -194,7 +194,7 @@ public class KnowledgeController {
             throw new IllegalArgumentException("请求体不能为空");
         }
         return api(user.workspaceId()).createSource(user.workspaceId(), user.userId(), kbKey, input.name(),
-                input.config());
+                input.connectorType(), input.config(), input.secrets());
     }
 
     @AuditAction(action = "knowledge.source.delete", description = "删除知识文档源", targetType = "knowledge-base")

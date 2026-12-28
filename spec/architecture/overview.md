@@ -14,7 +14,7 @@
 
 > 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`；rc.3 会话协作与渐进披露时序见 [diagrams/session-collaboration-flow.svg](diagrams/session-collaboration-flow.svg)。
 
-## 2. 后端 Maven 模块（15 个已落地）
+## 2. 后端 Maven 模块（20 个：19 个能力/基础模块 + plugento-app 装配）
 
 坐标 `groupId=io.github.xiaou61`，基础包 `io.github.xiaou61.plugento.<module>`，Java 25 + Spring Boot 4.1.1。
 
@@ -32,15 +32,18 @@
 | `plugento-extension-sdk-java` | Java 扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit | `common`、`kernel-api` | 无 |
 | `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、可插拔沙箱后端（`SandboxBackend`/`SandboxSession`/`SandboxProcess`，内置 Docker 云端沙箱与测试用 LOCAL 沙箱）、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 2 张：`agent_runtimes`、`external_agent_sessions` |
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
-| `plugento-knowledge` | 知识库与长期记忆模块（Bean 常驻，运行时开关 `features.knowledge` 默认关闭）：文档解析分块、关键词/向量混合检索、Embedding 配置、上下文增强（知识引用 + 会话纪要/长期记忆）、rc.3 Phase 3（`KnowledgeEnhancer` 查询改写/Rerank、`VectorIndex` 内置/HTTP 外部向量库、`OcrClient`、http-json 文档源、召回评测，ADR-0040）、`KnowledgeApi`/`MemoryApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 8 张：`knowledge_bases`/`knowledge_documents`/`knowledge_chunks`/`run_knowledge_citations`/`embedding_profiles`/`session_summaries`/`agent_memories`/`knowledge_sources` |
+| `plugento-channel-im`（rc.4，ADR-0046） | 钉钉/飞书机器人双向渠道模块（Bean 常驻，`features.im-channel` 默认关闭）：回调验签/解密与去重、消息触发 Run、文本确认与澄清编号问答、飞书开放平台回复与钉钉会话 Webhook 回复、超时扫描、`ImChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations` |
+| `plugento-knowledge` | 知识库与长期记忆模块（Bean 常驻，运行时开关 `features.knowledge` 默认关闭）：文档解析分块、关键词/向量混合检索、Embedding 配置、上下文增强（知识引用 + 会话纪要/长期记忆）、rc.3 Phase 3（`KnowledgeEnhancer` 查询改写/Rerank、`VectorIndex` 内置/HTTP 外部向量库、`OcrClient`、http-json 文档源、召回评测，ADR-0040）、rc.4 企业连接器（Confluence / 飞书云文档 + `secrets_enc` 加密凭据，ADR-0048）、`KnowledgeApi`/`MemoryApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 8 张：`knowledge_bases`/`knowledge_documents`/`knowledge_chunks`/`run_knowledge_citations`/`embedding_profiles`/`session_summaries`/`agent_memories`/`knowledge_sources` |
 | `plugento-code-sandbox` | 代码执行可选模块（Bean 常驻，运行时开关 `features.code-sandbox` 默认关闭，[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)）：`ModuleToolProvider` 提供 `python_run`，按 Run 隔离的本地 Docker Python 容器执行（无网络、无宿主挂载、降权、超时/输出截断、Run 结束回收）；可选 `OpenSandboxCodeSandboxRuntime`（`plugento.code-sandbox.runtime=opensandbox`）按 Run 复用 OpenSandbox Code Interpreter 沙箱与 Python Jupyter 上下文 | `common`、`kernel-api` | 无 |
 | `plugento-intent` | 意图与澄清可选模块（Bean 常驻，运行时开关 `features.intent` 默认关闭，[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)）：`intent.clarify` 开启时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引（主模型内联决定是否澄清）；`intent.fastPath`/`intent.embeddingRoute` 提供规则 / Embedding 快路提示（复用 `KnowledgeApi.embedText`）；`intent.shadow` 开启时保留 v1 `ContextAugmenter`（name=`intent`）的 LLM 影子信号仅写 Trace；无数据表、无新增 REST/SSE 接口 | `common`、`kernel-api` | 无 |
-| `plugento-workflow` | 多 Agent 工作流编排可选模块（Bean 常驻，运行时开关 `features.workflow` 默认关闭，[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)）：固定步骤串行（`agent` 步骤调用指定 Agent / `approval` 人工审批节点，提示词支持 `{{input}}`/`{{previous}}`），每个 agent 步骤为触发者创建独立会话并发起普通 Run（复用确认、配额、审计与 Trace）；无独立槽位 | `common`、`kernel-api` | 3 张：`workflow_definitions`/`workflow_runs`/`workflow_run_steps` |
+| `plugento-workflow` | 多 Agent 工作流编排可选模块（Bean 常驻，运行时开关 `features.workflow` 默认关闭，[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md) / [ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)）：固定步骤串行（`agent` 步骤调用指定 Agent / `approval` 人工审批节点 / `condition` 条件分支节点，提示词支持 `{{input}}`/`{{previous}}`，条件步骤支持字符串比较与向后跳转 `trueStep`/`falseStep` 并标记被跳过步骤），每个 agent 步骤为触发者创建独立会话并发起普通 Run（复用确认、配额、审计与 Trace）；无独立槽位 | `common`、`kernel-api` | 3 张：`workflow_definitions`/`workflow_runs`/`workflow_run_steps` |
+| `plugento-org`（rc.4，ADR-0047） | 组织治理可选模块（Bean 常驻，`features.org` 默认关闭）：组织单元树、SCIM 2.0 入站 Users/Groups 同步（令牌只存哈希）、组织级策略模板应用到平台设置、`OrgApi` 与 `PlatformModule` 注册 | `common`、`kernel-api`、`account` | 4 张：`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates` |
+| `plugento-eval`（rc.4，ADR-0049） | Agent 评测中心可选模块（Bean 常驻，`features.eval` 默认关闭）：评测集/用例（CONTAINS/EXACT/REGEX）、异步逐用例发起真实 Run 并统计通过率/耗时、自动清理临时会话、`EvalApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results` |
 | `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移、`ModularityTest`、种子数据 | 全部模块 | 迁移脚本 |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
 
-- 允许方向：`app → 全部`；`web → kernel, account, kernel-api`；`account → kernel-api`；`kernel → kernel-api`；`builtin-* / extension-sdk-java / external-agent / code-sandbox → kernel-api`；`intent → kernel-api`；`workflow → kernel-api`；所有模块可依赖 `common`。
+- 允许方向：`app → 全部`；`web → kernel, account, kernel-api`；`account → kernel-api`；`kernel → kernel-api`；`builtin-* / extension-sdk-java / external-agent / channel-wecom / channel-im / knowledge / code-sandbox / intent / workflow / eval → kernel-api`；`org → account, kernel-api`；所有模块可依赖 `common`。
 - 跨模块源码只能 import 对方的 `.api.` 包（`app` 仅装配豁免）。
 - 内核不得依赖任何 builtin 模块；依赖图不得有环。
 - 每张表单一归属，跨模块取数走端口，不跨模块直接查表。
@@ -75,7 +78,7 @@
 Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工具，**不占用 14 个槽位**，由独立可选模块 `plugento-external-agent` 提供：
 
 - **模块注册表与能力清单**：可选模块注册 `PlatformModule` Bean 声明 `ModuleDescriptor`（id、名称、能力 `capabilities`、管理菜单 `adminMenus`、依赖 `requires`、可选功能开关 `featureKey`）；内核 `ModuleRegistry`（实现 `ModuleCatalog` 端口）启动时校验 id 唯一与依赖完整，并通过 `GET /api/v1/capabilities` 按当前工作区的功能开关（`workspace_settings` 的 `features.*`）过滤后返回能力集合与模块列表（见 [ADR-0023](../adr/ADR-0023-platform-runtime-settings.md)）。前端只按能力清单渲染菜单/入口。
-- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`ask_user_question` 不可见/不可调用，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表；`intent.fastPath` 开启时在澄清指引后附加规则快路提示（`intent.embeddingRoute` 再按工作区默认 Embedding 比对歧义/明确原型语句，未配置或失败静默跳过，均默认关闭）。工作流编排（`features.workflow`）同样 Bean 常驻：关闭时能力清单移除 `workflow`、管理端「工作流编排」菜单隐藏、`/api/v1/admin/workflows**` 与 `/api/v1/admin/workflow-runs**` 返回 404。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
+- **运行时功能开关**：知识库与记忆（`features.knowledge`）、企业微信渠道（`features.wecom-channel`）的模块 Bean/Mapper 常驻，由 `PlatformSettingsApi` 在运行时读取开关：关闭时能力清单移除该模块、对应 Controller 返回 404、ContextAugmenter 跳过注入、企业微信回调/通知停止处理，但已有数据保留；打开无需重启。代码执行（`features.code-sandbox`）同样 Bean 常驻：关闭时能力清单移除 `code-sandbox` 且 `python_run` 对模型不可见/不可调用，无数据表。意图与澄清（`features.intent`）同样 Bean 常驻：关闭时能力清单移除 `intent`，`ask_user_question` 不可见/不可调用，`IntentSignalAugmenter` 直接返回空（不调模型、不写 Trace、行为不变），无数据表；`intent.fastPath` 开启时在澄清指引后附加规则快路提示（`intent.embeddingRoute` 再按工作区默认 Embedding 比对歧义/明确原型语句，未配置或失败静默跳过，均默认关闭）。工作流编排（`features.workflow`）同样 Bean 常驻：关闭时能力清单移除 `workflow`、管理端「工作流编排」菜单隐藏、`/api/v1/admin/workflows**` 与 `/api/v1/admin/workflow-runs**` 返回 404。钉钉/飞书渠道（`features.im-channel`）、组织治理（`features.org`）、Agent 评测中心（`features.eval`）同样 Bean 常驻，关闭时能力清单移除对应能力、菜单隐藏、管理接口与回调返回 404；插件草稿生成位于装配层，随扩展管理接口始终可用。外部 Agent 底座、模型路由网关、MCP 网关仍以部署级环境变量控制进程/方法装配。
 - **平台运行设置**：`plugento-kernel-api` 定义 `PlatformSettingsApi`，内核 `PlatformSettingsService` 以白名单定义（key、类型、范围、默认值、分组、说明）读写 `workspace_settings.value_json`，读取按「管理端覆盖 > 环境变量默认 > 代码默认」直读数据库并通过 `/api/v1/admin/settings` 暴露；写入校验类型/范围/交叉字段并记录审计 `settings.update`；当前驱动知识库/记忆/Webhook/企微参数与运行时开关。
 - **运行底座（Agent 的一种属性，不是独立 Agent）**：新建/编辑 Agent 时在「运行底座」选项里选择 `自建（NATIVE）` 或某个外部底座（内置 `claude-code` / `codex` / `pi`，可自定义）；外部底座由可选模块 `plugento-external-agent` 在 Docker 云端沙箱中执行。模块开启时自动为工作区补齐 3 个内置底座（默认启用、`sandbox_mode=DOCKER`、默认镜像 `plugento-agent-runtime:latest`（定义见 `docker/agent-runtime/`，内置 OpenClaude/Codex/Pi 的 ACP 适配器与包装脚本）、`FULL_AUTO`，可在管理端「运行底座」页修改命令/镜像/权限档/env/secretEnv）。
 - **开关**：`plugento.external-agents.enabled`（默认 `false`）；关闭时不注册该模块 Bean/Mapper/PlatformModule，`/api/v1/admin/external-agents/**` 返回 404，能力清单不含 `external-agents`，管理端不显示「运行底座」菜单，Agent 的运行底座只能选 `NATIVE`；模块开启时注册 `PlatformModule`（id `external-agents`，能力 `external-agents`，管理菜单 `external`）。
@@ -139,8 +142,8 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 ### 3.7 多 Agent 工作流编排（[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)）
 
 - **可选模块**：`plugento-workflow`（仅依赖 `common`、`kernel-api`，`ModularityTest` 已收录）；`PlatformModule` id/能力 `workflow`、管理端菜单 `workflow`、`featureKey=features.workflow`（默认关闭）；无独立槽位。
-- **定义**：`workflow_definitions.steps_json` 保存 1–10 个有序步骤，类型 `agent`（指定 `agentProfileId`，提示词模板支持 `{{input}}` / `{{previous}}`，留空直接用运行输入）或 `approval`（人工审批）；运行输入非空且 ≤8000 字符。
-- **执行**：`WorkflowService` 在虚拟线程中串行推进；每个 `agent` 步骤以触发者身份 `ChatApi.createSession` + `ChatApi.startRun` 发起普通 Run（标题「工作流「…」· 步骤名」），轮询 `getRun` 至终态后取最后一条 ASSISTANT 消息作为输出传给下一步（`WAITING_CONFIRMATION` 继续等待）；子运行失败/取消/30 分钟超时或工作流取消时同步取消子运行。`approval` 步骤将运行置 `WAITING_APPROVAL`，由 `POST /api/v1/admin/workflow-runs/{id}/steps/{stepIndex}/decision` 通过或拒绝。
+- **定义**：`workflow_definitions.steps_json` 保存 1–10 个有序步骤，类型 `agent`（指定 `agentProfileId`，提示词模板支持 `{{input}}` / `{{previous}}`，留空直接用运行输入）、`approval`（人工审批）或 `condition`（条件分支，`condition` 表达式 + 可选 `trueStep`/`falseStep`）；运行输入非空且 ≤8000 字符。
+- **执行**：`WorkflowService` 在虚拟线程中串行推进；每个 `agent` 步骤以触发者身份 `ChatApi.createSession` + `ChatApi.startRun` 发起普通 Run（标题「工作流「…」· 步骤名」），轮询 `getRun` 至终态后取最后一条 ASSISTANT 消息作为输出传给下一步（`WAITING_CONFIRMATION` 继续等待）；子运行失败/取消/30 分钟超时或工作流取消时同步取消子运行。`approval` 步骤将运行置 `WAITING_APPROVAL`，由 `POST /api/v1/admin/workflow-runs/{id}/steps/{stepIndex}/decision` 通过或拒绝。`condition` 步骤按 `{{input}}/{{previous}}` + `contains|notContains|equals|startsWith|endsWith` 比较文本求值，跳到 `trueStep/falseStep`（缺省下一步，须大于当前索引且 ≤ 步骤数，步骤数表示结束），被跳过步骤置 `CANCELLED`（errorMessage=条件分支跳过）；`{{previous}}` 跳过条件步骤取最近非条件步骤输出。
 - **状态与数据**：`workflow_runs.status`：`PENDING/RUNNING/WAITING_APPROVAL/COMPLETED/FAILED/CANCELLED`；`workflow_run_steps.status`：`PENDING/RUNNING/WAITING_APPROVAL/COMPLETED/FAILED/CANCELLED/REJECTED`；3 张表 `workflow_definitions` / `workflow_runs` / `workflow_run_steps`（迁移 `V20261227120000__workflow_orchestration.sql`）。
 - **入口与权限**：v1 仅管理端（`/api/v1/admin/workflows**`、`/api/v1/admin/workflow-runs**`，仅 ADMIN，写接口 `@AuditAction`），管理端「工作流编排」页面支持定义、运行、审批、取消与运行详情；定时、Webhook、企业微信触发工作流留后续。
 
@@ -149,6 +152,33 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 - **外部 Agent 远程沙箱（A2）**：`OpenSandboxBackend`（id `OPENSANDBOX`，仅配置 `plugento.external-agents.opensandbox-url` 后 `available()` 为真，`SandboxLauncher.modes()/supportsMode()` 与 `/api/v1/admin/external-agents/status.sandboxModes` 据此动态包含 OPENSANDBOX）。每个 `(workspaceId, sessionId)` 复用一个 OpenSandbox 沙箱：metadata 标注 `source=plugento/kind=external-agent/plugentoWorkspaceId/plugentoSessionId`，TTL 由 `opensandbox-timeout-seconds` 决定并在每次 `open` 续期，缓存失效时按列表 metadata 认领复用的 Running 沙箱，删除会话时按缓存/列表销毁。沙箱 entrypoint 为 `sh -lc "mkdir -p /workspace && exec node /usr/local/bin/plugento-acp-ws-bridge.mjs --host 0.0.0.0 --port <bridgePort>"`（容器内监听 0.0.0.0 供 OpenSandbox 端口代理访问）（`docker/agent-runtime/` 已内置无依赖 Node 桥）；附件经 execd `POST /files/upload`（multipart metadata+file）上传到 `/workspace/<文件名>`；每 Run 将 `{command,env,cwd}` 写入 `/workspace/.plugento-acp.json`（mode 600），解析 `GET /v1/sandboxes/{id}/endpoints/{bridgePort}?use_server_proxy=true` 后以 JDK `java.net.http.WebSocket` 连接（连接头补 `OPEN-SANDBOX-API-KEY`；server proxy 在后端桥未监听时会先 accept 再以 1011 关闭，客户端观察 600ms 发现连接立即关闭则按未就绪每 500ms 重试），文本帧按行映射 ACP JSON-RPC，`\u0001` 前缀帧分流到 `stderr()`。
 - **代码执行 OpenSandbox Code Interpreter（B2）**：`OpenSandboxCodeSandboxRuntime`（`plugento.code-sandbox.runtime=opensandbox` 时由 `CodeSandboxConfiguration` 的 `@Primary` 选择器启用，默认仍为 `DockerCodeSandboxRuntime`）：按 `(workspaceId, runId)` 懒创建并复用沙箱（镜像 `opensandbox-image`，entrypoint `/opt/code-interpreter/code-interpreter.sh`（镜像默认入口，启动 Jupyter；OpenSandbox 要求带 image 时显式传 entrypoint），metadata 标注 code-sandbox/runId），解析 execd 端点（44772）后 `POST /code/context {language:python}` 建立持久 Jupyter 上下文（沙箱 Running 时镜像内 Jupyter 可能尚未就绪，临时超时/5xx 每 500ms 重试至 60 秒），`POST /code` 以 SSE 读取 `stdout/stderr/result/error` 事件并映射为 `ExecutionResult`（输出截断沿用 `maxOutputChars`）；超时销毁沙箱并返回 `TimeoutError`，后台回收线程按 Run 状态与 30 分钟寿命销毁，`close()` 清理全部沙箱。
 - **客户端与配置**：两个模块各自内置最小 `java.net.http` REST 客户端（不引入官方 SDK），强制 HTTP/1.1（规避 OpenSandbox 1.3.x uvicorn 对 h2c upgrade 下 POST body 丢失返回 400）；鉴权头 `OPEN-SANDBOX-API-KEY`（配置了 Key 且端点 `headers` 未带时，execd/文件上传/WebSocket 数据面请求自动补上）；`use_server_proxy=true` 返回的端点缺少端口时（如 `[server] eip` 只写裸 IP），若 host 与配置 base URL 相同则沿用 base URL 的显式端口。配置见 `spec/operations/security-and-config.md`（`PLUGENTO_EXTERNAL_OPENSANDBOX_*` 与 `PLUGENTO_CODE_SANDBOX_OPENSANDBOX_*`）。
+
+### 3.9 钉钉 / 飞书机器人渠道（[ADR-0046](../adr/ADR-0046-enterprise-im-channels.md)）
+
+- **可选模块**：`plugento-channel-im`（仅依赖 `common`、`kernel-api`）；`PlatformModule` 能力 `im-channel`、`featureKey=features.im-channel`（默认关闭），开关关闭时管理接口与回调 404。
+- **回调**：`POST /api/v1/channels/dingtalk/{channelKey}/callback`（`timestamp`/`sign` 按 `HmacSHA256(timestamp+"\n"+signingSecret)` 校验，`msgId` 去重，回复回调携带的 `sessionWebhook`）；`POST /api/v1/channels/feishu/{channelKey}/callback`（支持 `challenge`、`verificationToken` 校验、`encryptKey` 的 AES-256-CBC 解密与 `X-Lark-Signature` 验签，`message_id` 去重，回复调用开放平台 `tenant_access_token` 与发消息接口）。
+- **会话链路**：`im_conversations` 映射外部用户→本地成员/会话，`ExternalIdentityResolver` 按 `dingtalk`/`feishu` 自动开通；消息经 `TriggerDispatchApi.startRun` 发起 Run，`ask_user_question` 渲染为文本+编号、`confirmation.required` 写 `im_confirmations` 并文本提示回复「同意/拒绝」，支持「新会话/取消」，超时由扫描器按拒绝处理；订阅后兜底检查立即终态并回发最后助手消息。
+- **管理端**：`/api/v1/admin/im-channels` CRUD（企业接入页「钉钉 / 飞书渠道」区），密钥经 `SecretCipher` 加密只写不回显。
+
+### 3.10 组织治理与 SCIM（[ADR-0047](../adr/ADR-0047-org-governance-scim-and-policy-templates.md)）
+
+- **可选模块**：`plugento-org`（依赖 `common`、`kernel-api`、`account`）；`PlatformModule` 能力 `org`、`featureKey=features.org`（默认关闭），管理端「组织治理」页（组织管理分组）。
+- **组织单元与成员**：`org_units` 层级树 + `org_unit_members`；AccountApi 提供 `MemberDetail` 列表/查询/显示名与启停更新，组织模块通过 `.api.` 端口同步成员。
+- **SCIM 2.0 入站**：`/api/v1/scim/v2/Users`、`/Groups`（GET/POST/PUT/DELETE，`Authorization: Bearer scim_...`，令牌只存 SHA-256 哈希与前缀）；Users 经 `ExternalIdentityResolver(providerKind=scim, issuer=scim:{workspaceId})` 自动开通/复用并更新显示名与 ACTIVE/DISABLED；Groups 映射组织单元，成员替换同步到 `org_unit_members`；filter 仅支持 `field eq "value"`。
+- **策略模板**：`org_policy_templates` 保存白名单平台设置键值，`POST /api/v1/admin/org/policy-templates/{id}/apply` 调用 `PlatformSettingsApi.updateSettings` 应用并审计；不引入第二套配置。
+
+### 3.11 知识库企业数据源连接器（[ADR-0048](../adr/ADR-0048-knowledge-enterprise-connectors.md)）
+
+- `knowledge_sources` 增加 `secrets_enc`（`SecretCipher` 加密）；`DocumentSourceConnector` 支持 `http-json`、`confluence`（baseUrl/spaceKey + email/apiToken，REST 内容 API + HTML 转纯文本）与 `feishu-docx`（documentIds + appId/appSecret，tenant_access_token 缓存 + raw_content）；同步沿用同名文件 + SHA-256 幂等替换。
+
+### 3.12 Agent 评测中心（[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)）
+
+- **可选模块**：`plugento-eval`（仅依赖 `common`、`kernel-api`）；`PlatformModule` 能力 `eval`、`featureKey=features.eval`（默认关闭），管理端「评测中心」页（运行治理分组）；4 张表 `eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`。
+- **执行**：`EvalService` 异步逐用例创建临时会话并发起真实 Run（沿用配额、确认、Trace），单用例 120 秒超时自动取消，取最后助手消息按 CONTAINS（忽略大小写）/EXACT（去首尾空白）/REGEX（DOTALL）判定，完成后删除临时会话并回填通过率/平均耗时。
+
+### 3.13 插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）
+
+- `PluginDraftService`（装配层）按受控模板生成 `plugin.json` + 自包含 Python MCP stdio `server.py` + `README.md` 并打包 zip；`POST /api/v1/extensions/drafts/preview` 预览 manifest/server.py，`POST /api/v1/extensions/drafts/install` 经 `ExtensionInstallApi.installZip` 走现有校验/版本归档/工具注册/审计；拒绝重复 id 与非法 schema/工具名。
 
 ## 4. 核心运行时链路
 
@@ -243,3 +273,4 @@ pnpm workspace（`frontend/`）：
 - 沙箱后端可插拔与代码执行可选模块（A1/B1）：[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)
 - 意图与澄清 v2（内联 `ask_user_question` + 问题卡片/渠道渲染 + 快路提示 + 影子信号，rc.4 开发中）：[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)（取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）
 - 多 Agent 工作流编排（固定步骤串行 + 人工审批，rc.4 开发中）：[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)
+- 企业 IM 渠道（钉钉/飞书）、组织治理/SCIM、知识库企业连接器、Agent 评测中心、插件草稿生成、工作流条件分支（rc.4）：[ADR-0046](../adr/ADR-0046-enterprise-im-channels.md)、[ADR-0047](../adr/ADR-0047-org-governance-scim-and-policy-templates.md)、[ADR-0048](../adr/ADR-0048-knowledge-enterprise-connectors.md)、[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)、[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)、[ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)

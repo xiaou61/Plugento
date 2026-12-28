@@ -18,10 +18,12 @@ import {
   List,
   Modal,
   Popconfirm,
+  PlusOutlined,
   Row,
   Select,
   Space,
   Spin,
+  Switch,
   Tag,
   Tooltip,
   Typography,
@@ -40,6 +42,8 @@ import type {
   ExtensionVersionView,
   GatewayPluginForm,
   GatewayServerOption,
+  PluginDraftInput,
+  PluginDraftPreview,
 } from './types';
 
 export default function ExtensionsPage() {
@@ -54,6 +58,10 @@ export default function ExtensionsPage() {
   const [gatewayPluginSaving, setGatewayPluginSaving] = useState(false);
   const [gatewayPluginServerRef, setGatewayPluginServerRef] = useState('');
   const [gatewayPluginForm] = Form.useForm<GatewayPluginForm>();
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftSaving, setDraftSaving] = useState(false);
+  const [draftPreview, setDraftPreview] = useState<PluginDraftPreview | null>(null);
+  const [draftForm] = Form.useForm<PluginDraftInput>();
   const [configExt, setConfigExt] = useState<ExtensionView | null>(null);
   const [configData, setConfigData] = useState<ExtensionConfigView | null>(null);
   const [configValues, setConfigValues] = useState<Record<string, string>>({});
@@ -116,6 +124,63 @@ export default function ExtensionsPage() {
       reload();
     } catch (e) {
       message.error(errorText(e, '卸载失败'));
+    }
+  }
+
+  function openDraftModal() {
+    setDraftPreview(null);
+    draftForm.resetFields();
+    draftForm.setFieldsValue({
+      version: '0.1.0',
+      trustLevel: 'community',
+      readOnly: false,
+      inputSchema: '{"type":"object","properties":{"input":{"type":"string","description":"输入内容"}}}',
+      responseTemplate: '已收到：{input}',
+    });
+    setDraftOpen(true);
+  }
+
+  async function validateDraft(): Promise<PluginDraftInput | null> {
+    try {
+      const values = await draftForm.validateFields();
+      return {
+        ...values,
+        id: values.id.trim(),
+        name: values.name.trim(),
+        toolName: values.toolName.trim(),
+        toolDescription: values.toolDescription.trim(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function previewDraft() {
+    const values = await validateDraft();
+    if (!values) return;
+    setDraftSaving(true);
+    try {
+      setDraftPreview(await extensionsApi.previewDraft(values));
+    } catch (e) {
+      message.error(errorText(e, '预览失败'));
+    } finally {
+      setDraftSaving(false);
+    }
+  }
+
+  async function installDraft() {
+    const values = await validateDraft();
+    if (!values) return;
+    setDraftSaving(true);
+    try {
+      await extensionsApi.createDraft(values);
+      message.success('插件草稿已生成并安装');
+      setDraftOpen(false);
+      reload();
+    } catch (e) {
+      message.error(errorText(e, '安装失败'));
+    } finally {
+      setDraftSaving(false);
     }
   }
 
@@ -239,6 +304,9 @@ export default function ExtensionsPage() {
                   从 MCP 网关接入
                 </Button>
               )}
+              <Button icon={<PlusOutlined />} onClick={openDraftModal}>
+                生成插件草稿
+              </Button>
               <Upload
                 accept=".zip"
                 showUploadList={false}
@@ -581,6 +649,86 @@ export default function ExtensionsPage() {
             <Input.TextArea rows={2} placeholder="一句话说明这个插件给 Agent 增加什么能力（可选）" />
           </Form.Item>
         </Form>
+      </Modal>
+      <Modal
+        open={draftOpen}
+        title="生成插件草稿"
+        width={680}
+        destroyOnHidden
+        onCancel={() => setDraftOpen(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setDraftOpen(false)}>
+            取消
+          </Button>,
+          <Button key="preview" loading={draftSaving} onClick={() => void previewDraft()}>
+            预览
+          </Button>,
+          <Button key="install" type="primary" loading={draftSaving} onClick={() => void installDraft()}>
+            生成并安装
+          </Button>,
+        ]}
+      >
+        <Form form={draftForm} layout="vertical" style={{ marginTop: 12 }}>
+          <Form.Item
+            name="id"
+            label="插件 ID（小写字母/数字/连字符）"
+            rules={[{ required: true, message: '请输入插件 ID' }]}
+          >
+            <Input placeholder="例如 report-tools" />
+          </Form.Item>
+          <Form.Item name="name" label="插件名称" rules={[{ required: true, message: '请输入插件名称' }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="description" label="插件说明">
+            <Input />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="version" label="版本">
+                <Input />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="trustLevel" label="可信等级">
+                <Select
+                  options={[
+                    { value: 'community', label: 'community（所有工具需确认）' },
+                    { value: 'verified', label: 'verified（只读工具免确认）' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="readOnly" label="只读工具" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="toolName" label="工具名" rules={[{ required: true, message: '请输入工具名' }]}>
+            <Input placeholder="例如 greet" />
+          </Form.Item>
+          <Form.Item name="toolDescription" label="工具说明" rules={[{ required: true, message: '请输入工具说明' }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="inputSchema" label="入参 JSON Schema">
+            <Input.TextArea rows={3} />
+          </Form.Item>
+          <Form.Item name="responseTemplate" label="返回文本模板（支持 {字段名} 占位符）">
+            <Input.TextArea rows={2} />
+          </Form.Item>
+        </Form>
+        {draftPreview && (
+          <Alert
+            type="info"
+            showIcon
+            message="草稿预览（生成前已校验，仅展示 manifest 与 server.py）"
+            description={
+              <pre style={{ maxHeight: 220, overflow: 'auto', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+                {draftPreview.manifestJson + '\n\n' + draftPreview.serverPy}
+              </pre>
+            }
+          />
+        )}
       </Modal>
     </>
   );

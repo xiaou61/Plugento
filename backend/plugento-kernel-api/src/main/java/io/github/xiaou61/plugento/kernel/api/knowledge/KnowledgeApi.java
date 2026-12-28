@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** 知识库模块（可选能力）对 Web 层暴露的管理与引用查询端口。 */
 public interface KnowledgeApi {
@@ -85,7 +86,12 @@ public interface KnowledgeApi {
     record EvalResult(int total, double top1Accuracy, double recall, double mrr, List<EvalCaseResult> cases) {}
 
     record KnowledgeSourceView(long id, long kbId, String name, String connectorType, String configJson,
-            String status, String lastError, Instant lastSyncAt, int lastSyncedCount, Instant createdAt) {}
+            String status, String lastError, Instant lastSyncAt, int lastSyncedCount, Instant createdAt,
+            List<String> configuredSecrets) {
+        public KnowledgeSourceView {
+            configuredSecrets = configuredSecrets == null ? List.of() : List.copyOf(configuredSecrets);
+        }
+    }
 
     record SourceSyncResult(int synced, String status, String lastError) {}
 
@@ -93,7 +99,8 @@ public interface KnowledgeApi {
 
     List<KnowledgeSourceView> listSources(long workspaceId, String kbKey);
 
-    KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name, String config);
+    KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name,
+            String connectorType, String config, Map<String, String> secrets);
 
     void deleteSource(long workspaceId, String kbKey, long sourceId);
 

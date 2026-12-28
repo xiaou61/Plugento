@@ -49,6 +49,12 @@
 | [ADR-0043](ADR-0043-intent-signal-and-clarification.md) | 意图与澄清信号层（v1 前置分类设计，已被 ADR-0044 取代） | Superseded by ADR-0044 | 2026-12-25 |
 | [ADR-0044](ADR-0044-intent-clarification-v2-inline-clarify.md) | 意图与澄清 v2：主模型内联澄清工具 `ask_user_question` + 可选影子信号（v2-A 已落地） | Accepted | 2026-12-26 |
 | [ADR-0045](ADR-0045-multi-agent-workflow-orchestration.md) | 多 Agent 工作流编排（固定步骤串行：Agent 步骤 + 人工审批节点，v1 已落地） | Accepted | 2026-12-27 |
+| [ADR-0046](ADR-0046-enterprise-im-channels.md) | 企业 IM 渠道扩展：钉钉与飞书机器人（文本确认 + 澄清编号问答） | Accepted | 2026-12-28 |
+| [ADR-0047](ADR-0047-org-governance-scim-and-policy-templates.md) | 组织治理：组织单元、SCIM 2.0 入站目录同步与组织级策略模板 | Accepted | 2026-12-28 |
+| [ADR-0048](ADR-0048-knowledge-enterprise-connectors.md) | 知识库企业数据源连接器扩展（Confluence / 飞书云文档 + 凭据加密） | Accepted | 2026-12-28 |
+| [ADR-0049](ADR-0049-agent-evaluation-center.md) | Agent 评测中心（评测集 + 用例回归 + 通过率统计） | Accepted | 2026-12-28 |
+| [ADR-0050](ADR-0050-plugin-draft-generation.md) | 插件草稿生成（受控模板 → zip 校验 → 现有安装链路） | Accepted | 2026-12-28 |
+| [ADR-0051](ADR-0051-workflow-conditional-branches.md) | 工作流条件分支扩展（条件步骤 + 向后跳转 + 跳过标记） | Accepted | 2026-12-28 |
 
 ## 模板
 

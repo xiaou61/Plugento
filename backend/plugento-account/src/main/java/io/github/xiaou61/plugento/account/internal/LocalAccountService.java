@@ -24,6 +24,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -171,6 +172,52 @@ public class LocalAccountService implements AccountApi {
                 .map(row -> new UserView(row.userId, row.username, row.displayName, row.role, workspaceId))
                 .toList();
         return PageResult.of(items, total, query);
+    }
+
+    @Override
+    public List<MemberDetail> listMemberDetails(long workspaceId) {
+        List<MemberDetail> out = new ArrayList<>();
+        long total = membershipMapper.countMembers(workspaceId);
+        long offset = 0;
+        while (offset < total) {
+            List<MemberRow> rows = membershipMapper.listMembers(workspaceId, 100, offset);
+            if (rows.isEmpty()) {
+                break;
+            }
+            for (MemberRow row : rows) {
+                UserRow user = userMapper.findById(row.userId).orElse(null);
+                if (user != null) {
+                    out.add(new MemberDetail(row.userId, row.username, row.displayName, row.role, user.status));
+                }
+            }
+            offset += rows.size();
+        }
+        return out;
+    }
+
+    @Override
+    public MemberDetail getMemberDetail(long workspaceId, long userId) {
+        MembershipRow membership = membershipMapper.findByUserAndWorkspace(userId, workspaceId)
+                .orElseThrow(() -> new io.github.xiaou61.plugento.kernel.api.chat.NotFoundException("成员不存在：" + userId));
+        UserRow user = userMapper.findById(userId)
+                .orElseThrow(() -> new io.github.xiaou61.plugento.kernel.api.chat.NotFoundException("成员不存在：" + userId));
+        return new MemberDetail(user.id, user.username, user.displayName, membership.role, user.status);
+    }
+
+    @Override
+    @Transactional
+    public MemberDetail updateMemberDetail(long workspaceId, long userId, String displayName, boolean active) {
+        MembershipRow membership = membershipMapper.findByUserAndWorkspace(userId, workspaceId)
+                .orElseThrow(() -> new io.github.xiaou61.plugento.kernel.api.chat.NotFoundException("成员不存在：" + userId));
+        UserRow user = userMapper.findById(userId)
+                .orElseThrow(() -> new io.github.xiaou61.plugento.kernel.api.chat.NotFoundException("成员不存在：" + userId));
+        if (displayName != null && !displayName.isBlank()) {
+            user.displayName = displayName.trim().length() > 100 ? displayName.trim().substring(0, 100) : displayName.trim();
+        }
+        user.status = active ? "ACTIVE" : "DISABLED";
+        user.updatedAt = Instant.now();
+        userMapper.updateProfile(user.id, user.displayName, user.status, user.updatedAt);
+        return new MemberDetail(user.id, user.username, user.displayName, membership.role, user.status);
     }
 
     @Override

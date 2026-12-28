@@ -93,6 +93,7 @@ export type KnowledgeSourceView = {
   lastSyncAt: string | null;
   lastSyncedCount: number;
   createdAt: string;
+  configuredSecrets?: string[];
 };
 
 export type SourceSyncResult = { synced: number; status: string; lastError: string | null };

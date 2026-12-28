@@ -180,13 +180,13 @@
 | POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
 | PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
 | DELETE | `/api/v1/admin/scheduled-tasks/{id}` | 删除定时触发器；审计 `scheduled-task.delete` |
-| GET | `/api/v1/admin/workflows?page=&size=` | 工作流定义分页：`WorkflowView{id,name,description,steps:[{index,name,type,agentProfileId,prompt}],enabled,createdBy,createdAt,updatedAt}`（能力 `workflow` 未启用时 404） |
+| GET | `/api/v1/admin/workflows?page=&size=` | 工作流定义分页：`WorkflowView{id,name,description,steps:[{index,name,type,agentProfileId,prompt,condition,trueStep,falseStep}],enabled,createdBy,createdAt,updatedAt}`（能力 `workflow` 未启用时 404） |
 | GET | `/api/v1/admin/workflows/{id}` | 工作流定义详情 |
-| POST | `/api/v1/admin/workflows` | 新建工作流 `{name,description?,steps:[{name,type(agent/approval),agentProfileId?,prompt?}],enabled?}`（1–10 步；agent 步骤需选择可用 Agent；提示词 ≤4000 字符）；审计 `workflow.create` |
+| POST | `/api/v1/admin/workflows` | 新建工作流 `{name,description?,steps:[{name,type(agent/approval/condition),agentProfileId?,prompt?,condition?,trueStep?,falseStep?}],enabled?}`（1–10 步；agent 步骤需选择可用 Agent、提示词 ≤4000 字符；condition 步骤需 `condition` ≤500 字符且符合 `{{input}}|{{previous}} contains|notContains|equals|startsWith|endsWith 文本`，`trueStep/falseStep` 为 0-based 步骤索引且必须大于当前索引、≤ 步骤数）；审计 `workflow.create` |
 | PUT | `/api/v1/admin/workflows/{id}` | 修改工作流（整体替换 name/description/steps/enabled）；审计 `workflow.update` |
 | DELETE | `/api/v1/admin/workflows/{id}` | 删除工作流（已有运行记录保留）；审计 `workflow.delete` |
 | POST | `/api/v1/admin/workflows/{id}/run` | 触发工作流运行 `{input}`（非空且 ≤8000 字符；工作流需启用）；返回 `WorkflowRunView`；异步入队串行执行；审计 `workflow.run` |
-| GET | `/api/v1/admin/workflow-runs?workflowId=&page=&size=` | 工作流运行分页：`WorkflowRunView{id,workflowId,workflowName,triggeredBy,input,status,currentStepIndex,errorMessage,createdAt,updatedAt,finishedAt,steps:[RunStepView{index,name,type,agentProfileId,prompt,status,sessionId,childRunId,output,errorMessage,startedAt,finishedAt}]}` |
+| GET | `/api/v1/admin/workflow-runs?workflowId=&page=&size=` | 工作流运行分页：`WorkflowRunView{id,workflowId,workflowName,triggeredBy,input,status,currentStepIndex,errorMessage,createdAt,updatedAt,finishedAt,steps:[RunStepView{index,name,type,agentProfileId,prompt,condition,trueStep,falseStep,status,sessionId,childRunId,output,errorMessage,startedAt,finishedAt}]}` |
 | GET | `/api/v1/admin/workflow-runs/{id}` | 工作流运行详情（含各步骤状态、输出与子会话/子运行 id） |
 | POST | `/api/v1/admin/workflow-runs/{id}/steps/{stepIndex}/decision` | 审批等待中的 approval 步骤 `{approve:boolean}`：通过则步骤 `COMPLETED` 并继续后续步骤，拒绝则步骤 `REJECTED`、运行 `FAILED`；审计 `workflow.run.decide` |
 | POST | `/api/v1/admin/workflow-runs/{id}/cancel` | 取消未终态工作流运行（同步取消进行中的子运行）；审计 `workflow.run.cancel` |
@@ -196,7 +196,7 @@
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
 | POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；原始请求体上限 1MB（超限/非 JSON 对象 400，在解析前按字节截断读取）；token 校验通过且 enabled 则经 `TriggerDispatchApi` 对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404；超限 429（每分钟上限优先取触发器 `rate_limit_per_minute` 覆盖，否则取平台设置 `webhook.rateLimitPerMin`，0 关闭）；成功/失败均尽力写 `webhook-trigger.fire` 审计（失败状态码按真实异常映射，审计写入失败不影响 Run） |
 
-**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`features.code-sandbox`（代码执行模块运行时开关，bool，默认 `false`）、`features.workflow`（工作流编排模块运行时开关，bool，默认 `false`，rc.4/ADR-0045）、`tools.progressive`（rc.3 工具渐进披露开关，bool，默认 `false`，仅影响 NATIVE Run）、`skills.progressive`（rc.3 技能大纲/按需读取开关，bool，默认 `false`，仅影响 NATIVE Run）、`tools.catalogMaxTokens`（rc.3 `【可用工具目录】`段 token 上限，int，200~8000，默认 1500，ADR-0035）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）；意图与澄清（v2-A 已落地，默认关闭，ADR-0044）`features.intent`（意图与澄清模块运行时开关，bool，默认 `false`）、`intent.clarify`（是否向 NATIVE Run 提供内置只读工具 `ask_user_question` 与澄清指引，bool，默认 `false`）、`intent.maxClarifyQuestions`（1~3 默认 1）、`intent.shadow`（LLM 影子信号，bool，默认 `false`，仅写 Trace 不注入）、`intent.fastPath`（规则快路提示，bool，默认 `false`，需同时开启内联澄清）、`intent.embeddingRoute`（Embedding 路由提示，bool，默认 `false`，需同时开启内联澄清，复用工作区默认 Embedding，未配置/失败静默跳过）；`intent.minConfidence` 已废弃并移出白名单。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
+**平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`features.code-sandbox`（代码执行模块运行时开关，bool，默认 `false`）、`features.workflow`（工作流编排模块运行时开关，bool，默认 `false`，rc.4/ADR-0045）、`features.im-channel`（钉钉/飞书渠道，默认 `false`，ADR-0046）、`features.org`（组织治理与 SCIM，默认 `false`，ADR-0047）、`features.eval`（Agent 评测中心，默认 `false`，ADR-0049）、`tools.progressive`（rc.3 工具渐进披露开关，bool，默认 `false`，仅影响 NATIVE Run）、`skills.progressive`（rc.3 技能大纲/按需读取开关，bool，默认 `false`，仅影响 NATIVE Run）、`tools.catalogMaxTokens`（rc.3 `【可用工具目录】`段 token 上限，int，200~8000，默认 1500，ADR-0035）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）、`channels.confirmTimeoutSeconds`（钉钉/飞书文本确认超时，60~540 默认 540）；意图与澄清（v2-A 已落地，默认关闭，ADR-0044）`features.intent`（意图与澄清模块运行时开关，bool，默认 `false`）、`intent.clarify`（是否向 NATIVE Run 提供内置只读工具 `ask_user_question` 与澄清指引，bool，默认 `false`）、`intent.maxClarifyQuestions`（1~3 默认 1）、`intent.shadow`（LLM 影子信号，bool，默认 `false`，仅写 Trace 不注入）、`intent.fastPath`（规则快路提示，bool，默认 `false`，需同时开启内联澄清）、`intent.embeddingRoute`（Embedding 路由提示，bool，默认 `false`，需同时开启内联澄清，复用工作区默认 Embedding，未配置/失败静默跳过）；`intent.minConfidence` 已废弃并移出白名单。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
 
 **知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，按当前 Agent 绑定的知识库检索并把引用写入 `run_knowledge_citations`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为**当前 Run 发起人**的个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
 
@@ -205,6 +205,46 @@
 **意图与澄清 v2（v2-A/B/C 已落地，默认关闭，ADR-0044）**：可选模块 `plugento-intent` 不新增 REST/SSE 接口与数据表。`features.intent=true` 且 `intent.clarify=true` 时，NATIVE Run 的工具目录增加内置只读工具 `ask_user_question{questions:[{header?,question,options?[{label,description?}],multiSelect?}]}`（`questions` 1..`intent.maxClarifyQuestions` 条，免确认，不参与 `PolicyProvider`/`ConfirmationGate`），并在 system prompt 追加 ≤100 tokens 澄清指引；工具调用走现有工具事件/Trace，Run 正常结束，用户回答作为下一条消息复用现有 `POST /api/v1/sessions/{id}/messages` 等既有发消息接口（不新增澄清接口、不改变 Run 状态）；同一 Run 第二次调用被拒绝。Web 工作台把该工具调用渲染为澄清问题卡片（选项按钮/多选/自由文本，回答调现有发消息接口）；企业微信渠道把问题渲染为文本 + 编号并支持编号回复映射。`intent.fastPath=true` 时按规则快路（`intent.embeddingRoute=true` 规则未命中再用工作区默认 Embedding 比对原型语句）在指引后追加提示并写 Trace `context.augmented`（fastPath 属性）；仅 `intent.shadow=true` 时同增强器写影子信号 Trace（属性见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md)），不注入 prompt。`features.intent` 关闭时能力清单不含 `intent`，无行为变化。
 
 **渐进披露内置工具（rc.3，ADR-0035，内核注册 `ModuleToolProvider`，`requiresPluginGrant=false`，对模型工具名不加 `__` 前缀）**：`tool_search{query,namespace?,limit?}`（只读，`tools.progressive=true` 时可用，按当前 Agent `pluginKeys` 与工作区启停过滤检索，返回完整 `ToolDescriptor` 并登记进本 Run 已披露集）、`tool_describe{names[]}`（只读，`tools.progressive=true` 时可用，单次 ≤10 个，未授权/不存在统一提示不可见，登记进已披露集）由 `ToolDiscoveryToolProvider` 提供；`skill_read{skillKey,section?}`（只读，`skills.progressive=true` 时可用，只能读取当前 Agent `skillKeys` ∪ 本 Run `skill_key` 内的插件/自定义技能，返回大纲或指定二级标题章节，单次 ≤12000 字符）由内置技能读取提供者提供。三者 `trustLevel=builtin` 且 `readOnly=true`，默认策略下免确认；关闭对应开关或在外部底座运行时不对模型可见/调用返回工具不可用。普通插件工具调用链（`resolve` 启停 → `pluginKeys` `TOOL_NOT_ALLOWED` → `PolicyProvider` 确认 → `ConfirmationGate`）完全不变。
+
+### 4.3.1 rc.4 扩展模块接口（渠道、组织/SCIM、评测、插件草稿、知识连接器）
+
+**钉钉 / 飞书渠道（`features.im-channel` 未启用时 404）**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/channels/dingtalk/{channelKey}/callback` | 公开回调（header `timestamp`/`sign`）：按 `HmacSHA256(timestamp+"\n"+signingSecret)` 校验；`msgId` 去重；文本消息异步触发 Run，返回 `{}` |
+| POST | `/api/v1/channels/feishu/{channelKey}/callback` | 公开回调：支持 `challenge`、`verificationToken` 校验、`encryptKey` AES-256-CBC 解密与 `X-Lark-Signature` 验签；`im.message.receive_v1` 文本事件异步触发 Run，返回 challenge 或 `{}` |
+| GET/POST/PATCH/DELETE | `/api/v1/admin/im-channels[/{id}]` | 渠道 CRUD：`ChannelInput{channelType(dingtalk/feishu),channelKey,name,defaultAgentProfileId?,enabled?,appId?,apiBaseUrl?,appSecret?,verificationToken?,encryptKey?,signingSecret?}`；返回 `ChannelView` 只含 `hasSecret` 不含密钥；写接口审计 `im-channel.create/update/delete` |
+
+**组织治理与 SCIM（`features.org` 未启用时管理接口 404）**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/POST/PUT/DELETE | `/api/v1/admin/org/units[/{id}]` | 组织单元树 CRUD（`OrgUnitInput{externalId?,name,parentId?}`）；审计 `org.unit.create/update/delete` |
+| GET/POST/DELETE | `/api/v1/admin/org/units/{id}/members[/{userId}]` | 查看/添加/移除组织单元成员；审计 `org.unit.member.add/remove` |
+| GET/POST/DELETE | `/api/v1/admin/org/scim-tokens[/{id}]` | SCIM 令牌列表/创建（创建响应含一次性 `rawToken`，列表只含 `tokenPrefix`）/删除；审计 `org.scim-token.create/delete` |
+| GET/POST/PUT/DELETE | `/api/v1/admin/org/policy-templates[/{id}]` | 策略模板 CRUD（`settingsJson` 为白名单平台设置键值对象）；审计 `org.policy.create/update/delete` |
+| POST | `/api/v1/admin/org/policy-templates/{id}/apply` | 将模板设置应用到当前工作区，返回 `{applied}`；审计 `org.policy.apply` + `settings.update` |
+| GET/POST/PUT/DELETE | `/api/v1/scim/v2/Users[/{id}]` | SCIM 2.0 Users（Bearer SCIM 令牌；GET 支持 `filter`/`startIndex`/`count`，过滤仅支持 `userName/displayName eq "value"`）；POST 自动开通成员，PUT 更新显示名/启停，DELETE 软停用；审计 `scim.user.*` |
+| GET/POST/PUT/DELETE | `/api/v1/scim/v2/Groups[/{id}]` | SCIM 2.0 Groups（映射组织单元与成员）；审计 `scim.group.*` |
+
+**Agent 评测中心（`features.eval` 未启用时 404）**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/POST/PUT/DELETE | `/api/v1/admin/eval/datasets[/{id}]` | 评测集 CRUD（`{name,description?,agentProfileId}`）；分页返回 `caseCount`；审计 `eval.dataset.*` |
+| GET/POST/PUT/DELETE | `/api/v1/admin/eval/datasets/{id}/cases[/{caseId}]` | 评测用例 CRUD（`{name?,input,expected,matchMode(CONTAINS/EXACT/REGEX)}`）；审计 `eval.case.*` |
+| POST | `/api/v1/admin/eval/datasets/{id}/runs` | 启动评测运行（异步逐用例发起真实 Run，单用例 120 秒超时取消并删除临时会话）；审计 `eval.run.start` |
+| GET | `/api/v1/admin/eval/runs?datasetId=&page=&size=`、`/api/v1/admin/eval/runs/{id}` | 评测运行列表/详情（详情含逐用例 `results`：actual/passed/latency/error） |
+
+**插件草稿生成**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/extensions/drafts/preview` | 预览插件草稿：`DraftInput{id,name,description?,version?,trustLevel?,toolName,toolDescription,inputSchema?,responseTemplate?,readOnly?}` → `DraftPreview{id,manifestJson,serverPy,readme}`；审计 `extension.draft.preview` |
+| POST | `/api/v1/extensions/drafts/install` | 生成 zip 并调用现有 `installZip` 校验/安装；审计 `extension.draft.install` |
+
+**知识库文档源变更**：`POST /api/v1/admin/knowledge-bases/{kbKey}/sources` 请求体扩展为 `{name,connectorType?(http-json/confluence/feishu-docx),config,secrets?}`；`KnowledgeSourceView` 增加 `configuredSecrets`（仅字段名）；同步由对应连接器拉取（ADR-0048）。
 
 ### 4.4 外部 Agent（可选模块，默认关闭）
 
@@ -313,7 +353,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 7. 审计动作清单
 
-`agent.create`、`agent.delete`、`agent.icon.upload`、`agent.quota.user.delete`、`agent.quota.user.update`、`agent.update`、`auth.login`、`auth.login.failed`、`auth.logout`、`auth.sso.login`、`auth.sso.login.failed`、`channel.wecom.confirm`、`channel.wecom.inbound`、`extension.config.update`、`extension.install`、`extension.rollback`、`extension.runtime-isolation`、`extension.uninstall`、`extension.update`、`external.create`、`external.delete`、`external.install`、`external.update`、`file.upload`、`gateway.config`、`knowledge.create`、`knowledge.delete`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.document.upload`、`knowledge.embedding.test`、`knowledge.evaluate`、`knowledge.source.create`、`knowledge.source.delete`、`knowledge.source.sync`、`knowledge.embedding.update`、`knowledge.update`、`llm.create`、`llm.delete`、`llm.models.fetch`、`llm.update`、`mcp-gateway.artifact`、`mcp-gateway.config`、`member.create`、`member.delete`、`memory.create`、`memory.delete`、`memory.summary.refresh`、`acl.grant`、`acl.revoke`、`run.cancel`、`run.confirm`、`run.feedback`、`run.feedback.clear`、`run.regenerate`、`run.start`、`scheduled-task.create`、`scheduled-task.delete`、`scheduled-task.update`、`session.compact`、`session.context.reset`、`session.create`、`session.delete`、`session.fork`、`session.member.add`、`session.member.leave`、`session.member.remove`、`session.member.update`、`session.owner.transfer`、`session.rewind`、`session.share-link.create`、`session.share-link.revoke`、`settings.update`、`skill.create`、`skill.delete`、`skill.update`、`slot.bind`、`sso.create`、`sso.delete`、`sso.update`、`webhook-trigger.create`、`webhook-trigger.delete`、`webhook-trigger.fire`、`webhook-trigger.update`、`wecom-channel.create`、`wecom-channel.delete`、`wecom-channel.update`、`workflow.create`、`workflow.delete`、`workflow.run`、`workflow.run.cancel`、`workflow.run.decide`、`workflow.update`。
+`agent.create`、`agent.delete`、`agent.icon.upload`、`agent.quota.user.delete`、`agent.quota.user.update`、`agent.update`、`auth.login`、`auth.login.failed`、`auth.logout`、`auth.sso.login`、`auth.sso.login.failed`、`channel.wecom.confirm`、`channel.wecom.inbound`、`extension.config.update`、`extension.install`、`extension.rollback`、`extension.runtime-isolation`、`extension.uninstall`、`extension.update`、`external.create`、`external.delete`、`external.install`、`external.update`、`file.upload`、`gateway.config`、`knowledge.create`、`knowledge.delete`、`knowledge.document.delete`、`knowledge.document.reindex`、`knowledge.document.upload`、`knowledge.embedding.test`、`knowledge.evaluate`、`knowledge.source.create`、`knowledge.source.delete`、`knowledge.source.sync`、`knowledge.embedding.update`、`knowledge.update`、`llm.create`、`llm.delete`、`llm.models.fetch`、`llm.update`、`mcp-gateway.artifact`、`mcp-gateway.config`、`member.create`、`member.delete`、`memory.create`、`memory.delete`、`memory.summary.refresh`、`acl.grant`、`acl.revoke`、`run.cancel`、`run.confirm`、`run.feedback`、`run.feedback.clear`、`run.regenerate`、`run.start`、`scheduled-task.create`、`scheduled-task.delete`、`scheduled-task.update`、`session.compact`、`session.context.reset`、`session.create`、`session.delete`、`session.fork`、`session.member.add`、`session.member.leave`、`session.member.remove`、`session.member.update`、`session.owner.transfer`、`session.rewind`、`session.share-link.create`、`session.share-link.revoke`、`settings.update`、`skill.create`、`skill.delete`、`skill.update`、`slot.bind`、`sso.create`、`sso.delete`、`sso.update`、`webhook-trigger.create`、`webhook-trigger.delete`、`webhook-trigger.fire`、`webhook-trigger.update`、`wecom-channel.create`、`wecom-channel.delete`、`wecom-channel.update`、`workflow.create`、`workflow.delete`、`workflow.run`、`workflow.run.cancel`、`workflow.run.decide`、`workflow.update`、`channel.dingtalk.confirm`、`channel.dingtalk.inbound`、`channel.feishu.confirm`、`channel.feishu.inbound`、`im-channel.create`、`im-channel.update`、`im-channel.delete`、`org.unit.create`、`org.unit.update`、`org.unit.delete`、`org.unit.member.add`、`org.unit.member.remove`、`org.scim-token.create`、`org.scim-token.delete`、`org.policy.create`、`org.policy.update`、`org.policy.delete`、`org.policy.apply`、`scim.user.create`、`scim.user.update`、`scim.user.delete`、`scim.group.create`、`scim.group.update`、`scim.group.delete`、`eval.dataset.create`、`eval.dataset.update`、`eval.dataset.delete`、`eval.case.create`、`eval.case.update`、`eval.case.delete`、`eval.run.start`、`extension.draft.preview`、`extension.draft.install`。
 
 ## 8. 错误与审计注意点
 

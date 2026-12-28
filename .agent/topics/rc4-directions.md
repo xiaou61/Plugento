@@ -1,7 +1,8 @@
 # 专题：0.0.1-rc.4 候选方向总表
 
 > 状态：方向构思 / 讨论稿（2026-12-27）。rc.4 当前已推送 `origin/rc4`（`6b7357f5`）的内容 = 意图与澄清 v2-A/B/C（默认关闭）+ 会话所有者转移与成员自离；以下 R4-7～R4-13 为追加的「大模块」候选，**未拍板、未进 `spec/`、未开 ADR**；R4-1～R4-6 为原意愿识别方向的编号（R4-1/R4-2/R4-6 已收口为 [ADR-0044](../../spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，R4-3/R4-4/R4-5 未纳入）。
-> 2026-12-27 更新：方案 A（R4-7 + R4-8）已开始落地——R4-7 OpenSandbox 可选后端（A2/B2）与 R4-8 多 Agent 工作流编排 v1（固定步骤串行 + 人工审批）已实现（ADR-0045、迁移、测试、管理端页面）；其余候选仍为讨论稿。
+> 2026-12-27 更新：方案 A（R4-7 + R4-8）已开始落地——R4-7 OpenSandbox 可选后端（A2/B2）与 R4-8 多 Agent 工作流编排 v1（固定步骤串行 + 人工审批）已实现（ADR-0045、迁移、测试、管理端页面）。
+> 2026-12-28 更新：R4-7 已在真实 OpenSandbox 1.3.1 上验证并修复兼容问题；R4-8 扩展条件分支（ADR-0051）；R4-9 钉钉/飞书、R4-10 组织治理/SCIM、R4-11 知识库企业连接器、R4-12 Agent 评测中心、R4-13 插件草稿生成均已完成首期落地（ADR-0046～0050、迁移、测试与管理端页面）；群聊/主动推送、多租户、出站目录同步、Playwright E2E 等后续项仍留待后续。
 > 相关：[rc4-willingness-recognition.md](rc4-willingness-recognition.md)、[agent-runtime-sandbox.md](agent-runtime-sandbox.md)、[knowledge-and-context.md](knowledge-and-context.md)、[agent-run-tracing.md](agent-run-tracing.md)、[rc3-directions.md](rc3-directions.md)、[spec/product/overview.md](../../spec/product/overview.md) §3.3/§4
 
 ## 1. 一页结论

@@ -14,14 +14,14 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface KnowledgeSourceMapper {
 
-    String COLUMNS = "id, workspace_id, kb_id, name, connector_type, config_json, status, last_error, last_sync_at, "
-            + "last_synced_count, created_by, created_at, updated_at";
+    String COLUMNS = "id, workspace_id, kb_id, name, connector_type, config_json, secrets_enc, status, last_error, "
+            + "last_sync_at, last_synced_count, created_by, created_at, updated_at";
 
     @Insert("""
-            INSERT INTO knowledge_sources (workspace_id, kb_id, name, connector_type, config_json, status,
-                                           last_synced_count, created_by, created_at, updated_at)
-            VALUES (#{workspaceId}, #{kbId}, #{name}, #{connectorType}, #{configJson}, #{status},
-                    #{lastSyncedCount}, #{createdBy}, #{createdAt}, #{updatedAt})
+            INSERT INTO knowledge_sources (workspace_id, kb_id, name, connector_type, config_json, secrets_enc,
+                                           status, last_synced_count, created_by, created_at, updated_at)
+            VALUES (#{workspaceId}, #{kbId}, #{name}, #{connectorType}, #{configJson}, #{secretsEnc},
+                    #{status}, #{lastSyncedCount}, #{createdBy}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(KnowledgeSourceRow row);

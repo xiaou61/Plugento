@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface UserMapper {
@@ -28,4 +29,8 @@ public interface UserMapper {
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(UserRow row);
+
+    @Update("UPDATE users SET display_name = #{displayName}, status = #{status}, updated_at = #{updatedAt} WHERE id = #{id}")
+    int updateProfile(@Param("id") long id, @Param("displayName") String displayName,
+            @Param("status") String status, @Param("updatedAt") java.time.Instant updatedAt);
 }

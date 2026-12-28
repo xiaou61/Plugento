@@ -6,6 +6,8 @@ import type {
   ExtensionVersionView,
   GatewayPluginForm,
   GatewayServerOption,
+  PluginDraftInput,
+  PluginDraftPreview,
 } from './types';
 
 export const extensionsApi = {
@@ -44,6 +46,12 @@ export const extensionsApi = {
   },
   loadMcpServers(): Promise<GatewayServerOption[]> {
     return api.get<{ items: GatewayServerOption[] }>('/api/v1/admin/mcp-gateway/servers').then((data) => data.items);
+  },
+  previewDraft(values: PluginDraftInput): Promise<PluginDraftPreview> {
+    return api.post<PluginDraftPreview>('/api/v1/extensions/drafts/preview', values);
+  },
+  createDraft(values: PluginDraftInput): Promise<ExtensionView> {
+    return api.post<ExtensionView>('/api/v1/extensions/drafts/install', values);
   },
   createGatewayPlugin(values: GatewayPluginForm): Promise<unknown> {
     return api.post('/api/v1/extensions/gateway', {

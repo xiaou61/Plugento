@@ -165,6 +165,59 @@ class WorkflowIntegrationTest {
         assertThat(send("GET", "/api/v1/admin/workflows?page=1&size=10", null, access).statusCode()).isEqualTo(404);
     }
 
+
+    @Test
+    @DisplayName("工作流编排：条件分支按上一步输出跳转，跳过步骤标记 CANCELLED，非法跳转拒绝")
+    void workflowConditionBranch() throws Exception {
+        String access = login();
+        updateSettings(access, Map.of("features.workflow", true));
+        long firstAgent = createAgent(access, "条件分析 Agent");
+        long summaryAgent = createAgent(access, "条件汇总 Agent");
+        HttpResponse<String> created = send("POST", "/api/v1/admin/workflows", Map.of(
+                "name", "条件工作流 " + System.nanoTime(),
+                "steps", List.of(
+                        Map.of("name", "分析", "type", "agent", "agentProfileId", firstAgent, "prompt", "分析：{{input}}"),
+                        Map.of("name", "是否汇总", "type", "condition",
+                                "condition", "{{previous}} contains 需要汇总", "falseStep", 3),
+                        Map.of("name", "汇总", "type", "agent", "agentProfileId", summaryAgent,
+                                "prompt", "汇总：{{previous}}"))), access);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+        long workflowId = JSON.readTree(created.body()).path("id").asLong();
+
+        // 1) 条件成立：执行第 3 步（汇总），{{previous}} 跳过条件步骤取分析输出
+        script.add(req -> new ModelChunk("需要汇总", List.of(), true, 3, 4));
+        script.add(req -> new ModelChunk("汇总完成", List.of(), true, 3, 5));
+        long trueRun = startRun(access, workflowId, "输入A");
+        JsonNode completed = awaitRunStatus(access, trueRun, "COMPLETED");
+        assertThat(completed.path("steps").get(1).path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(completed.path("steps").get(1).path("output").asText()).contains("条件成立").contains("步骤 3");
+        assertThat(completed.path("steps").get(2).path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(completed.path("steps").get(2).path("output").asText()).isEqualTo("汇总完成");
+        assertThat(lastUserMessage()).contains("汇总：需要汇总");
+
+        // 2) 条件不成立：跳到结束（步骤数 3），汇总步骤被跳过并标记 CANCELLED
+        script.add(req -> new ModelChunk("无需汇总", List.of(), true, 3, 4));
+        int requestsBefore = mainRequests.size();
+        long falseRun = startRun(access, workflowId, "输入B");
+        JsonNode skipped = awaitRunStatus(access, falseRun, "COMPLETED");
+        assertThat(skipped.path("steps").get(1).path("output").asText()).contains("条件不成立").contains("结束");
+        assertThat(skipped.path("steps").get(2).path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(skipped.path("steps").get(2).path("errorMessage").asText()).contains("跳过");
+        assertThat(mainRequests.size()).isEqualTo(requestsBefore + 1);
+
+        // 3) 非法条件与向后跳转被拒绝
+        HttpResponse<String> invalidCondition = send("POST", "/api/v1/admin/workflows", Map.of(
+                "name", "非法条件", "steps", List.of(
+                        Map.of("name", "判断", "type", "condition", "condition", "bad expression"))),
+                access);
+        assertThat(invalidCondition.statusCode()).isEqualTo(400);
+        HttpResponse<String> backward = send("POST", "/api/v1/admin/workflows", Map.of(
+                "name", "向后跳转", "steps", List.of(
+                        Map.of("name", "判断", "type", "condition", "condition", "{{input}} contains x", "trueStep", 0),
+                        Map.of("name", "结束", "type", "approval"))), access);
+        assertThat(backward.statusCode()).isEqualTo(400);
+    }
+
     private long startRun(String access, long workflowId, String input) throws Exception {
         HttpResponse<String> started = send("POST", "/api/v1/admin/workflows/" + workflowId + "/run",
                 Map.of("input", input), access);

@@ -59,6 +59,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{(input|previous)\\}\\}");
     private static final String TYPE_AGENT = "agent";
     private static final String TYPE_APPROVAL = "approval";
+    private static final String TYPE_CONDITION = "condition";
+    private static final int MAX_CONDITION_CHARS = 500;
+    private static final Pattern CONDITION_PATTERN = Pattern.compile(
+            "^\\s*\\{\\{(input|previous)\\}\\}\\s+(contains|notContains|equals|startsWith|endsWith)\\s+(.+?)\\s*$");
 
     private final WorkflowDefinitionMapper definitionMapper;
     private final WorkflowRunMapper runMapper;
@@ -179,6 +183,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             row.stepType = step.type();
             row.agentProfileId = step.agentProfileId();
             row.promptText = step.prompt();
+            row.conditionText = step.condition();
+            row.trueStep = step.trueStep();
+            row.falseStep = step.falseStep();
             row.status = "PENDING";
             stepMapper.insert(row);
         }
@@ -358,6 +365,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 return;
             }
             WorkflowRunStepRow step = steps.get(index);
+            if (TYPE_CONDITION.equals(step.stepType)) {
+                executeConditionStep(run, step, steps);
+                continue;
+            }
             if (TYPE_APPROVAL.equals(step.stepType)) {
                 Instant now = Instant.now();
                 if (runMapper.transition(runId, run.status, "WAITING_APPROVAL", index, null, now, null) == 0) {
@@ -369,6 +380,49 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             executeAgentStep(run, step, steps);
         }
+    }
+
+    private void executeConditionStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
+        Instant now = Instant.now();
+        if (runMapper.transition(run.id, run.status, "RUNNING", step.stepIndex, null, now, null) == 0) {
+            return;
+        }
+        step.status = "RUNNING";
+        step.startedAt = now;
+        step.errorMessage = null;
+        if (stepMapper.updateIfStatus(step, "PENDING") == 0) {
+            return;
+        }
+        boolean matched = evaluateCondition(step.conditionText, run.inputText, previousOutput(steps, step.stepIndex));
+        int target = matched
+                ? (step.trueStep != null ? step.trueStep : step.stepIndex + 1)
+                : (step.falseStep != null ? step.falseStep : step.stepIndex + 1);
+        if (target > steps.size()) {
+            target = steps.size();
+        }
+        if (target <= step.stepIndex) {
+            throw new IllegalStateException("条件分支目标必须大于当前步骤：" + step.stepIndex);
+        }
+        step.status = "COMPLETED";
+        step.outputText = "条件" + (matched ? "成立" : "不成立") + " → "
+                + (target >= steps.size() ? "结束" : "步骤 " + (target + 1));
+        step.finishedAt = Instant.now();
+        if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+            return;
+        }
+        // 被条件分支跳过的中间步骤标记为 CANCELLED，避免运行详情停留在 PENDING。
+        Instant skippedAt = Instant.now();
+        for (int i = step.stepIndex + 1; i < target; i++) {
+            stepMapper.find(run.id, i).ifPresent(skipped -> {
+                if ("PENDING".equals(skipped.status)) {
+                    skipped.status = "CANCELLED";
+                    skipped.errorMessage = "条件分支跳过";
+                    skipped.finishedAt = skippedAt;
+                    stepMapper.updateIfStatus(skipped, "PENDING");
+                }
+            });
+        }
+        runMapper.transition(run.id, "RUNNING", "RUNNING", target, null, Instant.now(), null);
     }
 
     private void executeAgentStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
@@ -501,7 +555,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private static String previousOutput(List<WorkflowRunStepRow> steps, int currentIndex) {
         for (int i = Math.min(currentIndex - 1, steps.size() - 1); i >= 0; i--) {
             WorkflowRunStepRow row = steps.get(i);
-            if ("COMPLETED".equals(row.status) && row.outputText != null && !row.outputText.isBlank()) {
+            if ("COMPLETED".equals(row.status) && !TYPE_CONDITION.equals(row.stepType)
+                    && row.outputText != null && !row.outputText.isBlank()) {
                 return row.outputText;
             }
         }
@@ -621,11 +676,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 throw new IllegalArgumentException(prefix + "名称过长（最多 " + MAX_NAME_CHARS + " 字符）");
             }
             String type = step.type() == null ? "" : step.type().trim().toLowerCase(java.util.Locale.ROOT);
-            if (!TYPE_AGENT.equals(type) && !TYPE_APPROVAL.equals(type)) {
-                throw new IllegalArgumentException(prefix + "类型只支持 agent 或 approval");
+            if (!TYPE_AGENT.equals(type) && !TYPE_APPROVAL.equals(type) && !TYPE_CONDITION.equals(type)) {
+                throw new IllegalArgumentException(prefix + "类型只支持 agent、approval 或 condition");
             }
             Long agentProfileId = step.agentProfileId();
             String prompt = step.prompt() == null ? "" : step.prompt().trim();
+            String conditionText = null;
+            Integer trueStep = null;
+            Integer falseStep = null;
             if (TYPE_AGENT.equals(type)) {
                 if (agentProfileId == null) {
                     throw new IllegalArgumentException(prefix + "需要选择 Agent");
@@ -645,11 +703,21 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 if (prompt.length() > MAX_PROMPT_CHARS) {
                     throw new IllegalArgumentException(prefix + "提示词过长（最多 " + MAX_PROMPT_CHARS + " 字符）");
                 }
+            } else if (TYPE_APPROVAL.equals(type)) {
+                agentProfileId = null;
+                prompt = "";
             } else {
                 agentProfileId = null;
                 prompt = "";
+                conditionText = step.condition() == null ? "" : step.condition().trim();
+                if (conditionText.isEmpty() || conditionText.length() > MAX_CONDITION_CHARS) {
+                    throw new IllegalArgumentException(prefix + "条件不能为空且最多 " + MAX_CONDITION_CHARS + " 字符");
+                }
+                validateCondition(conditionText, prefix);
+                trueStep = validateBranchTarget(step.trueStep(), i, steps.size(), prefix + "成立目标");
+                falseStep = validateBranchTarget(step.falseStep(), i, steps.size(), prefix + "不成立目标");
             }
-            cleaned.add(new StepInput(stepName, type, agentProfileId, prompt));
+            cleaned.add(new StepInput(stepName, type, agentProfileId, prompt, conditionText, trueStep, falseStep));
         }
         return cleaned;
     }
@@ -663,7 +731,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private WorkflowRunView toRunView(WorkflowRunRow run, List<WorkflowRunStepRow> steps) {
         List<RunStepView> views = steps.stream().map(step -> new RunStepView(step.stepIndex, step.stepName,
                 step.stepType, step.agentProfileId, step.promptText, step.status, step.sessionId, step.childRunId,
-                step.outputText, step.errorMessage, step.startedAt, step.finishedAt)).toList();
+                step.outputText, step.errorMessage, step.startedAt, step.finishedAt,
+                step.conditionText, step.trueStep, step.falseStep)).toList();
         return new WorkflowRunView(run.id, run.workflowId, run.workflowName, run.triggeredBy, run.inputText,
                 run.status, run.currentStepIndex == null ? 0 : run.currentStepIndex, run.errorMessage,
                 run.createdAt, run.updatedAt, run.finishedAt, views);
@@ -677,6 +746,15 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             item.put("type", step.type());
             item.put("agentProfileId", step.agentProfileId());
             item.put("prompt", step.prompt());
+            if (step.condition() != null) {
+                item.put("condition", step.condition());
+            }
+            if (step.trueStep() != null) {
+                item.put("trueStep", step.trueStep());
+            }
+            if (step.falseStep() != null) {
+                item.put("falseStep", step.falseStep());
+            }
             out.add(item);
         }
         return Json.stringify(out);
@@ -696,8 +774,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             for (JsonNode item : root) {
                 Long agentId = item.has("agentProfileId") && item.get("agentProfileId").isNumber()
                         ? item.get("agentProfileId").asLong() : null;
+                String condition = item.has("condition") && item.get("condition").isString()
+                        ? item.get("condition").asText("") : null;
+                Integer trueStep = item.has("trueStep") && item.get("trueStep").isNumber()
+                        ? item.get("trueStep").asInt() : null;
+                Integer falseStep = item.has("falseStep") && item.get("falseStep").isNumber()
+                        ? item.get("falseStep").asInt() : null;
                 out.add(new StepView(index++, item.path("name").asText(""), item.path("type").asText(""),
-                        agentId, item.path("prompt").asText("")));
+                        agentId, item.path("prompt").asText(""), condition, trueStep, falseStep));
             }
         } catch (Exception e) {
             throw new IllegalStateException("工作流步骤配置损坏", e);
@@ -712,6 +796,62 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         map.put("enabled", view.enabled());
         map.put("steps", view.steps().size());
         return map;
+    }
+
+    private static Integer validateBranchTarget(Integer target, int currentIndex, int stepCount, String label) {
+        if (target == null) {
+            return null;
+        }
+        if (target <= currentIndex || target > stepCount) {
+            throw new IllegalArgumentException(label + "必须是当前步骤之后的有效步骤序号（" + (currentIndex + 2)
+                    + "~" + stepCount + "，或 " + stepCount + " 表示结束）");
+        }
+        return target;
+    }
+
+    private static final class ConditionExpr {
+        final boolean useInput;
+        final String op;
+        final String right;
+
+        ConditionExpr(boolean useInput, String op, String right) {
+            this.useInput = useInput;
+            this.op = op;
+            this.right = right;
+        }
+    }
+
+    private static ConditionExpr parseCondition(String expression, String prefix) {
+        Matcher matcher = CONDITION_PATTERN.matcher(expression == null ? "" : expression);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException(prefix + "条件格式应为：{{input}} 或 {{previous}} 后接 contains/notContains/equals/startsWith/endsWith 与比较文本");
+        }
+        String right = matcher.group(3).trim();
+        if (right.length() >= 2 && ((right.startsWith("\"") && right.endsWith("\""))
+                || (right.startsWith("'") && right.endsWith("'")))) {
+            right = right.substring(1, right.length() - 1);
+        }
+        if (right.isEmpty()) {
+            throw new IllegalArgumentException(prefix + "条件比较文本不能为空");
+        }
+        return new ConditionExpr("input".equals(matcher.group(1)), matcher.group(2), right);
+    }
+
+    private static void validateCondition(String expression, String prefix) {
+        parseCondition(expression, prefix);
+    }
+
+    static boolean evaluateCondition(String expression, String input, String previous) {
+        ConditionExpr cond = parseCondition(expression, "条件");
+        String left = cond.useInput ? (input == null ? "" : input) : (previous == null ? "" : previous);
+        return switch (cond.op) {
+            case "contains" -> left.contains(cond.right);
+            case "notContains" -> !left.contains(cond.right);
+            case "equals" -> left.equals(cond.right);
+            case "startsWith" -> left.startsWith(cond.right);
+            case "endsWith" -> left.endsWith(cond.right);
+            default -> false;
+        };
     }
 
     private static String trimToNull(String value) {

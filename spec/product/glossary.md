@@ -39,3 +39,10 @@
 | 内联澄清工具 | `ask_user_question` | ADR-0044 的内置只读工具：入参 `questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`；工具调用走现有工具事件/Trace；Web 渲染澄清问题卡片（选项按钮/多选/自由文本），企业微信渲染为文本 + 编号并支持编号回复映射；同一 Run 第二次调用被拒绝 |
 | 工作流编排 | Workflow Orchestration（`plugento-workflow`） | rc.4 可选模块（`features.workflow` 默认关闭，ADR-0045）：固定步骤串行的多 Agent 流程，步骤为 `agent`（调用指定 AgentProfile，`{{input}}`/`{{previous}}` 模板）或 `approval`（人工审批节点）；每个 agent 步骤以触发者身份创建独立会话并起普通 Run，复用确认、配额、审计与 Trace；与 Run 状态机、确认门无关 |
 | OpenSandbox 沙箱后端 | OpenSandbox Backend（`OPENSANDBOX`） | rc.4 可选远程沙箱后端（ADR-0036 A2/B2，默认仍 DOCKER / 本地 Docker）：外部 Agent 每会话复用 OpenSandbox 沙箱并经镜像内置 ACP WebSocket 桥通信；代码执行 `runtime=opensandbox` 时按 Run 复用 Code Interpreter 沙箱与 Python Jupyter 上下文；需配置 `PLUGENTO_*_OPENSANDBOX_URL` |
+
+- **IM 渠道（IM Channel）**：钉钉 / 飞书单聊机器人双向渠道（rc.4，ADR-0046），回调验签/解密、消息触发 Run、文本确认与澄清编号问答。
+- **SCIM 2.0 入站同步**：外部 IdP 通过 `/api/v1/scim/v2/Users` 与 `/Groups`（Bearer SCIM 令牌）推送用户与组织组（rc.4，ADR-0047）。
+- **组织级策略模板**：一组白名单平台设置键值，可一键应用到当前工作区并写审计（rc.4，ADR-0047）。
+- **Agent 评测中心**：评测集 + 用例 + 真实 Run 回归，按 CONTAINS/EXACT/REGEX 统计通过率与平均耗时（rc.4，ADR-0049）。
+- **插件草稿生成**：受控模板生成 MCP 工具插件 manifest/server.py 并走现有 zip 安装链路（rc.4，ADR-0050）。
+- **工作流条件分支**：工作流 `condition` 步骤按 `{{input}}/{{previous}}` 字符串比较向后跳转 `trueStep/falseStep`（rc.4，ADR-0051）。

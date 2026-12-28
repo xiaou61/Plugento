@@ -42,3 +42,7 @@ rc.3 的这两项运行能力开关都在管理端「组织管理 → 系统设�
 - **代码执行**：设置 `PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox` 与 `PLUGENTO_CODE_SANDBOX_OPENSANDBOX_URL`（以及按需的 `API_KEY` / `IMAGE` / `CPU` / `MEMORY`）；每个 Run 复用同一 Code Interpreter 沙箱与 Python 上下文，Run 结束、超时或 30 分钟后销毁。
 - **外部 Agent 运行底座**：设置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL`（以及按需的 `API_KEY` / `BRIDGE_PORT` / `CPU` / `MEMORY` / `TIMEOUT_SECONDS`）后，「运行底座」页的沙箱模式会多出 `OPENSANDBOX`；每个会话复用同一远程沙箱，删除会话时销毁，镜像需使用内置桥脚本的 `plugento-agent-runtime` 镜像。
 - 管理端「系统设置 → 功能开关」的「工作流编排」开启后，可进入「智能体 → 工作流编排」创建固定步骤串行的多 Agent 流程（Agent 步骤 + 人工审批节点）并手动触发，详见页面提示与 [工作台使用指南](/guide/workbench)。
+## 评测中心与工作流条件分支（rc.4）
+
+- **Agent 评测中心**：开启「Agent 评测中心」功能开关后，可在「运行治理 → 评测中心」创建绑定 Agent 的评测集与用例（输入/期望输出/匹配方式：包含、精确、正则），点击「运行评测」逐条发起真实 Run 并查看通过率、平均耗时与逐条结果；评测完成后自动清理临时会话。
+- **工作流条件分支**：管理端「工作流编排」编辑步骤时可选「条件分支」，填写表达式（例如 `{{previous}} contains 通过`，支持 contains / notContains / equals / startsWith / endsWith），并选择成立/不成立时跳转的后续步骤或「结束」；被跳过的步骤在运行详情中标记为「已取消（条件分支跳过）」。条件只能向后跳转，最多 10 个步骤。

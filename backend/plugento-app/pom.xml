@@ -59,6 +59,10 @@
     </dependency>
     <dependency>
       <groupId>io.github.xiaou61</groupId>
+      <artifactId>plugento-channel-im</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.xiaou61</groupId>
       <artifactId>plugento-knowledge</artifactId>
     </dependency>
     <dependency>
@@ -72,6 +76,14 @@
     <dependency>
       <groupId>io.github.xiaou61</groupId>
       <artifactId>plugento-workflow</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.xiaou61</groupId>
+      <artifactId>plugento-org</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.xiaou61</groupId>
+      <artifactId>plugento-eval</artifactId>
     </dependency>
 
     <dependency>

@@ -5,6 +5,7 @@ export const ADMIN_TABS = [
   'agents',
   'skills',
   'workflow',
+  'eval',
   'knowledge',
   'models',
   'slots',
@@ -18,6 +19,7 @@ export const ADMIN_TABS = [
   'usage',
   'logs',
   'members',
+  'org',
   'access',
   'settings',
 ] as const;

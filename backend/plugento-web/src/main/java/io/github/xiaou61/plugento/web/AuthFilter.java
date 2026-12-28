@@ -158,6 +158,9 @@ public class AuthFilter extends OncePerRequestFilter {
     private static boolean isServerCallback(String path) {
         return path.startsWith("/api/v1/triggers/webhook/")
                 || path.startsWith("/api/v1/channels/wecom/")
+                || path.startsWith("/api/v1/channels/dingtalk/")
+                || path.startsWith("/api/v1/channels/feishu/")
+                || path.startsWith("/api/v1/scim/v2/")
                 || "/api/v1/internal/mcp-gateway/artifacts".equals(path);
     }
 
@@ -169,6 +172,9 @@ public class AuthFilter extends OncePerRequestFilter {
                 || ("POST".equalsIgnoreCase(method) && path.startsWith("/api/v1/triggers/webhook/"))
                 || (("GET".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method))
                         && path.startsWith("/api/v1/channels/wecom/"))
+                || ("POST".equalsIgnoreCase(method) && (path.startsWith("/api/v1/channels/dingtalk/")
+                        || path.startsWith("/api/v1/channels/feishu/")))
+                || path.startsWith("/api/v1/scim/v2/")
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/agent-icons/"))
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/public/shares/"));
     }

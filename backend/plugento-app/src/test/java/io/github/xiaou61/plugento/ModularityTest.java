@@ -47,10 +47,13 @@ class ModularityTest {
             "plugento-extension-sdk-java",
             "plugento-external-agent",
             "plugento-channel-wecom",
+            "plugento-channel-im",
             "plugento-knowledge",
             "plugento-code-sandbox",
             "plugento-intent",
             "plugento-workflow",
+            "plugento-org",
+            "plugento-eval",
             "plugento-app");
 
     private static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
@@ -66,10 +69,13 @@ class ModularityTest {
             Map.entry("plugento-extension-sdk-java", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-external-agent", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-channel-wecom", Set.of("plugento-common", "plugento-kernel-api")),
+            Map.entry("plugento-channel-im", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-knowledge", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-code-sandbox", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-intent", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-workflow", Set.of("plugento-common", "plugento-kernel-api")),
+            Map.entry("plugento-org", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
+            Map.entry("plugento-eval", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-app", Set.of(
                     "plugento-common",
                     "plugento-kernel-api",
@@ -83,10 +89,13 @@ class ModularityTest {
                     "plugento-extension-sdk-java",
                     "plugento-external-agent",
                     "plugento-channel-wecom",
+                    "plugento-channel-im",
                     "plugento-knowledge",
                     "plugento-code-sandbox",
                     "plugento-intent",
-                    "plugento-workflow")));
+                    "plugento-workflow",
+                    "plugento-org",
+                    "plugento-eval")));
 
     private static final Map<String, String> PACKAGE_ROOT_TO_MODULE = Map.ofEntries(
             Map.entry("common", "plugento-common"),
@@ -101,10 +110,13 @@ class ModularityTest {
             Map.entry("sdk", "plugento-extension-sdk-java"),
             Map.entry("external", "plugento-external-agent"),
             Map.entry("channel.wecom", "plugento-channel-wecom"),
+            Map.entry("channel.im", "plugento-channel-im"),
             Map.entry("knowledge", "plugento-knowledge"),
             Map.entry("codesandbox", "plugento-code-sandbox"),
             Map.entry("intent", "plugento-intent"),
-            Map.entry("workflow", "plugento-workflow"));
+            Map.entry("workflow", "plugento-workflow"),
+            Map.entry("org", "plugento-org"),
+            Map.entry("eval", "plugento-eval"));
 
     private static final Pattern IMPORT = Pattern.compile(
             "^\\s*import\\s+(?:static\\s+)?io\\.github\\.xiaou61\\.plugento\\.([A-Za-z0-9_.]+)\\s*;");

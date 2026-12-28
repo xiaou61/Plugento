@@ -828,17 +828,22 @@ public class KnowledgeService implements KnowledgeApi {
 
     @Override
     @Transactional
-    public KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name, String config) {
+    public KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name,
+            String connectorType, String config, Map<String, String> secrets) {
         KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
         String cleanName = requireText(name, "name", 100);
-        normalizeSourceConfig(config);
+        String type = DocumentSourceConnector.normalizeType(connectorType);
+        String cleanConfig = config == null || config.isBlank() ? "{}" : config.trim();
+        Map<String, String> cleanSecrets = cleanSourceSecrets(secrets);
+        DocumentSourceConnector.validate(type, cleanConfig, cleanSecrets);
         Instant now = Instant.now();
         KnowledgeSourceRow row = new KnowledgeSourceRow();
         row.workspaceId = workspaceId;
         row.kbId = base.id;
         row.name = cleanName;
-        row.connectorType = "http-json";
-        row.configJson = config;
+        row.connectorType = type;
+        row.configJson = cleanConfig;
+        row.secretsEnc = cleanSecrets.isEmpty() ? null : secretCipher.encrypt(Json.stringify(cleanSecrets));
         row.status = "IDLE";
         row.lastSyncedCount = 0;
         row.createdBy = actorId;
@@ -876,7 +881,8 @@ public class KnowledgeService implements KnowledgeApi {
                 .orElseThrow(() -> new NotFoundException("文档源不存在：" + sourceId));
         Instant now = Instant.now();
         try {
-            List<DocumentSourceConnector.SourceDoc> docs = sourceConnector.fetch(row.configJson);
+            List<DocumentSourceConnector.SourceDoc> docs = sourceConnector.fetch(row.connectorType, row.configJson,
+                    readSourceSecrets(row.secretsEnc));
             int synced = 0;
             for (DocumentSourceConnector.SourceDoc doc : docs) {
                 String fileName = sanitizeFileName(doc.title()) + ".md";
@@ -904,23 +910,56 @@ public class KnowledgeService implements KnowledgeApi {
         }
     }
 
-    private void normalizeSourceConfig(String config) {
-        try {
-            var node = Json.mapper().readTree(config == null || config.isBlank() ? "{}" : config);
-            String url = node.path("url").asText("").trim();
-            if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                throw new IllegalArgumentException("文档源 url 仅支持 http/https");
-            }
-        } catch (IllegalArgumentException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("文档源配置不是合法 JSON");
+    private static Map<String, String> cleanSourceSecrets(Map<String, String> secrets) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (secrets == null) {
+            return out;
         }
+        for (Map.Entry<String, String> entry : secrets.entrySet()) {
+            String key = entry.getKey() == null ? "" : entry.getKey().trim();
+            String value = entry.getValue() == null ? "" : entry.getValue().trim();
+            if (key.isEmpty() || value.isEmpty()) {
+                continue;
+            }
+            if (!key.matches("^[A-Za-z0-9_]{1,64}$") || out.size() >= 20) {
+                throw new IllegalArgumentException("文档源凭据字段不合法或过多");
+            }
+            out.put(key, value);
+        }
+        return out;
+    }
+
+    private Map<String, String> readSourceSecrets(String secretsEnc) {
+        if (secretsEnc == null || secretsEnc.isBlank()) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        try {
+            var node = Json.mapper().readTree(secretCipher.decrypt(secretsEnc));
+            if (node != null && node.isObject()) {
+                node.properties().forEach(entry -> out.put(entry.getKey(), entry.getValue().asText("")));
+            }
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("文档源凭据解密失败");
+        }
+        return out;
     }
 
     private KnowledgeSourceView toSourceView(KnowledgeSourceRow row) {
+        java.util.List<String> secretNames = new java.util.ArrayList<>();
+        if (row.secretsEnc != null && !row.secretsEnc.isBlank()) {
+            try {
+                var node = Json.mapper().readTree(secretCipher.decrypt(row.secretsEnc));
+                if (node != null && node.isObject()) {
+                    node.properties().forEach(entry -> secretNames.add(entry.getKey()));
+                }
+            } catch (RuntimeException ignored) {
+                // 无法解密的凭据名称不回显
+            }
+            java.util.Collections.sort(secretNames);
+        }
         return new KnowledgeSourceView(row.id, row.kbId == null ? 0L : row.kbId, row.name, row.connectorType,
                 row.configJson, row.status, row.lastError, row.lastSyncAt,
-                row.lastSyncedCount == null ? 0 : row.lastSyncedCount, row.createdAt);
+                row.lastSyncedCount == null ? 0 : row.lastSyncedCount, row.createdAt, secretNames);
     }
 }

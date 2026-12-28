@@ -60,8 +60,14 @@ export const knowledgeApi = {
   listSources(key: string): Promise<KnowledgeSourceView[]> {
     return api.get<KnowledgeSourceView[]>(`${basePath(key)}/sources`).then((list) => (Array.isArray(list) ? list : []));
   },
-  createSource(key: string, name: string, config: string): Promise<KnowledgeSourceView> {
-    return api.post<KnowledgeSourceView>(`${basePath(key)}/sources`, { name, config });
+  createSource(
+    key: string,
+    name: string,
+    connectorType: string,
+    config: string,
+    secrets: Record<string, string>,
+  ): Promise<KnowledgeSourceView> {
+    return api.post<KnowledgeSourceView>(`${basePath(key)}/sources`, { name, connectorType, config, secrets });
   },
   deleteSource(key: string, id: number): Promise<void> {
     return api.delete<void>(`${basePath(key)}/sources/${id}`);

@@ -105,7 +105,8 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | --- | --- | --- |
 | 智能体 | `agents` | Agent 市场 |
 | 智能体 | `skills` | 技能市场 |
-| 智能体（条件显示） | `workflow` | 工作流编排（仅当能力清单含 `workflow` 时显示） |
+| 智能体（条件显示） | `workflow` | 工作流编排（仅当能力清单含 `workflow` 时显示；rc.4 起支持条件分支步骤） |
+| 运行治理（条件显示） | `eval` | 评测中心（仅当能力清单含 `eval` 时显示） |
 | 能力接入 | `models` | 模型配置 |
 | 能力接入 | `slots` | 槽位绑定 |
 | 能力接入 | `extensions` | 插件管理 |
@@ -117,6 +118,7 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | 运行治理 | `logs` | 操作日志 |
 | 智能体 | `knowledge` | 知识库（仅能力清单含 `knowledge` 时显示） |
 | 组织管理 | `members` | 成员管理 |
+| 组织管理（条件显示） | `org` | 组织治理（仅当能力清单含 `org` 时显示） |
 | 组织管理 | `access` | 企业接入 |
 | 组织管理 | `settings` | 系统设置 |
 | 能力接入（条件显示） | `gateway` | 路由网关（仅当能力清单含 `model-gateway` 时出现在导航中；页面复用 `@plugento/gateway-admin`） |
@@ -146,6 +148,16 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | 路由网关（条件显示） | 能力清单含 `model-gateway` 时可见：顶部内部子导航（流转图 / Provider 与 Key / 模型路由 / 客户端 Key / 请求日志）+ 对应页面；无独立登录，复用 Plugento 管理端 JWT，经 `/api/v1/admin/gateway/**` 代理到内网 Go 网关 | `@plugento/gateway-admin` 的 `GatewayAdminPanel` + `GatewayClientProvider`（`baseUrl=/api/v1/admin/gateway`）；菜单显隐由 `GET /api/v1/capabilities` 的 `model-gateway` 能力决定 |
 | MCP 网关（条件显示） | 能力清单含 `mcp-gateway` 时可见：顶部「实时流转」SVG（Plugento Agent → MCP 网关 → MCP Server 节点，进行中/成功/失败三色流动虚线与光点，完成/失败保留 9s；Server 节点显示调用中/完成耗时/产物数/失败原因；SSE 断线重连）+ MCP Server 卡片网格（名称/transport/serverRef、URL 或命令、超时、工具标签、密钥 key、最近错误、启停状态；操作：查看工具（N）/刷新工具/工作区凭据/OAuth-OBO/编辑/删除；卡片显示「熔断中」「OAuth · flow」标签；「工作区凭据」弹窗保存/清除工作区密钥覆盖；「OAuth/OBO」弹窗配置流量模式（client_credentials/token_exchange/obo）、Token URL、Client ID/Secret、Scope/Audience 与 obo 用户 ID 参数；「查看工具」抽屉按工具展示名称、只读/写操作/破坏性标签、描述与可展开入参 Schema，每个工具带「试调用」弹窗（JSON 参数 + 可选工作区 ID / 用户 ID / 用户令牌 userToken，展示成功/工具错误/请求失败、返回内容、structuredContent 与产物））+「登记 MCP Server」弹窗（http：URL/请求头/密钥请求头；stdio：命令每行一个参数/工作目录/环境变量/密钥环境变量；超时/启用；secret 只写不回显）+ 工具调用日志分页（时间/Server/工具/状态/耗时/运行 + 「追踪」跳转 Plugento 运行记录详情/错误，支持按 runId/toolCallId 筛选，随调用完成自动刷新）；无独立登录，经 `/api/v1/admin/mcp-gateway/**` 代理到内网 Go MCP 网关（`/stream` SSE 透传） | `SectionHead`、`plugento-market-card` 卡片网格、Modal + Form、`PagedTable`；菜单显隐由 `GET /api/v1/capabilities` 的 `mcp-gateway` 能力决定 |
 | 运行底座（条件显示） | 模块开启时可见：运行底座分页（名称/Key、协议与沙箱、权限档、命令/镜像、状态、编辑/删除）；新增/编辑底座弹窗（底座 Key/名称/图标/分类/简介/Docker 容器内启动命令/沙箱模式（来自 `/status.sandboxModes`，默认 DOCKER，配置 OpenSandbox 后可选择 OPENSANDBOX）/沙箱镜像/权限档/env/secretEnv/启用） | `ListPanel` + `PagedTable` + `ModalForm`；菜单显隐由 `GET /api/v1/capabilities` 的 `external-agents` 能力决定；仅能力存在时加载运行底座与 `/status` |
+
+### 5.2.1 rc.4 扩展页面（沿用白蓝企业风，只从 `@plugento/ui` 导入）
+
+- **工作流条件分支**：「工作流编排」编辑弹窗步骤类型新增「条件分支」（表达式输入框 + 成立/不成立跳转选择：后续步骤号或「结束」）；运行详情展示条件结果与被跳过步骤（状态 CANCELLED / 条件分支跳过）。
+- **钉钉 / 飞书渠道**：「企业接入」页在能力含 `im-channel` 时展示「钉钉 / 飞书渠道」区：类型 Tag、名称、Channel Key、配置摘要（appId · apiBaseUrl）、状态、回调路径（可复制）与新增/编辑/删除弹窗（选择钉钉/飞书、密钥只写不回显）；回调路径为 `/api/v1/channels/{type}/{channelKey}/callback`。
+- **组织治理**：组织管理分组新增「组织治理」页：组织单元表格（名称/外部 ID/上级/成员数/添加成员/删除）、SCIM 令牌表格（令牌前缀、创建弹窗一次性展示 rawToken）、策略模板表格（设置项 JSON、创建、应用到工作区、删除）。
+- **评测中心**：运行治理分组新增「评测中心」页：评测集表格（绑定的 Agent、用例数、用例抽屉内增删用例：输入/期望/匹配方式 CONTAINS/EXACT/REGEX、运行评测、删除）、评测运行表格（通过率、平均耗时、每 4 秒自动刷新）与结果抽屉（逐用例期望/实际输出/耗时/错误，运行中每 1.5 秒刷新）。
+- **知识库企业连接器**：知识库文档源登记行新增连接器类型选择（http-json / Confluence / 飞书云文档）、按类型提示的配置 JSON 与凭据 JSON 密码输入框；文档源列表展示 `configuredSecrets` 字段名（不显示值）与 SYNCED/ERROR 状态。
+- **插件草稿生成**：插件管理页「生成插件草稿」按钮打开弹窗（插件 ID/名称/说明/版本/可信等级/只读开关、工具名/说明、入参 JSON Schema、返回模板），支持「预览」（展示 manifest + server.py）与「生成并安装」。
+- **系统设置**：功能开关新增「钉钉/飞书渠道」「组织治理与 SCIM」「Agent 评测中心」，触发与渠道分组新增「IM 渠道确认超时（秒）」。
 
 ### 5.3 统一版式规范（管理端）
 

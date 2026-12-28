@@ -10,6 +10,7 @@ public class KnowledgeSourceRow {
     public String name;
     public String connectorType;
     public String configJson;
+    public String secretsEnc;
     public String status;
     public String lastError;
     public Instant lastSyncAt;

@@ -1,5 +1,6 @@
 import { accessRoute } from '../features/access';
 import { agentsRoute } from '../features/agents';
+import { evalRoute } from '../features/eval';
 import { externalRoute } from '../features/external';
 import { extensionsRoute } from '../features/extensions';
 import { gatewayRoute } from '../features/gateway';
@@ -8,6 +9,7 @@ import { logsRoute } from '../features/logs';
 import { mcpGatewayRoute } from '../features/mcp-gateway';
 import { membersRoute } from '../features/members';
 import { modelsRoute } from '../features/models';
+import { orgRoute } from '../features/org';
 import { runsRoute } from '../features/runs';
 import { scheduledRoute } from '../features/scheduled';
 import { settingsRoute } from '../features/settings';
@@ -22,6 +24,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   agentsRoute,
   skillsRoute,
   workflowRoute,
+  evalRoute,
   knowledgeRoute,
   modelsRoute,
   slotsRoute,
@@ -35,6 +38,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   usageRoute,
   logsRoute,
   membersRoute,
+  orgRoute,
   accessRoute,
   settingsRoute,
 ];

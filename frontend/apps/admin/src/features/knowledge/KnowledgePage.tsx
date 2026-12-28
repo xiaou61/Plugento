@@ -15,6 +15,7 @@ import {
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
+  Select,
   Space,
   Table,
   Tag,
@@ -63,7 +64,9 @@ export default function KnowledgePage() {
   const [memories, setMemories] = useState<MemoryView[]>([]);
   const [sources, setSources] = useState<KnowledgeSourceView[]>([]);
   const [sourceName, setSourceName] = useState('');
+  const [sourceConnectorType, setSourceConnectorType] = useState('http-json');
   const [sourceConfig, setSourceConfig] = useState('');
+  const [sourceSecrets, setSourceSecrets] = useState('');
   const [sourceCreating, setSourceCreating] = useState(false);
   const [evalText, setEvalText] = useState('');
   const [evalLoading, setEvalLoading] = useState(false);
@@ -331,12 +334,28 @@ export default function KnowledgePage() {
       message.warning('配置需为合法 JSON，例如 {"url":"https://docs.example.com/list.json"}');
       return;
     }
+    let secrets: Record<string, string> = {};
+    if (sourceSecrets.trim()) {
+      try {
+        const parsed = JSON.parse(sourceSecrets) as Record<string, unknown>;
+        if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('not object');
+        secrets = Object.fromEntries(
+          Object.entries(parsed)
+            .filter(([, value]) => typeof value === 'string' && String(value).trim() !== '')
+            .map(([key, value]) => [key, String(value).trim()]),
+        );
+      } catch {
+        message.warning('凭据 JSON 需为键值对象，例如 {"email":"...","apiToken":"..."}');
+        return;
+      }
+    }
     setSourceCreating(true);
     try {
-      await knowledgeApi.createSource(knowledgeBaseKey, sourceName.trim(), config);
+      await knowledgeApi.createSource(knowledgeBaseKey, sourceName.trim(), sourceConnectorType, config, secrets);
       message.success('文档源已登记');
       setSourceName('');
       setSourceConfig('');
+      setSourceSecrets('');
       await refreshSources();
     } catch (e) {
       message.error(errorText(e, '登记文档源失败'));
@@ -556,20 +575,44 @@ export default function KnowledgePage() {
             <div>
               <Typography.Text strong>文档源同步</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
-                http-json：GET 配置的 url，读取 JSON 数组（或 documents 字段）中的 title/content 写入知识库
+                http-json：GET url 读取 JSON 数组；confluence：baseUrl/spaceKey +
+                email/apiToken；feishu-docx：documentIds + appId/appSecret
               </Typography.Text>
               <Flex gap={8} style={{ marginTop: 8 }} wrap>
+                <Select
+                  value={sourceConnectorType}
+                  style={{ width: 140 }}
+                  aria-label="文档源连接器类型"
+                  options={[
+                    { value: 'http-json', label: 'http-json' },
+                    { value: 'confluence', label: 'Confluence' },
+                    { value: 'feishu-docx', label: '飞书云文档' },
+                  ]}
+                  onChange={(value) => setSourceConnectorType(String(value))}
+                />
                 <Input
                   placeholder="来源名称"
                   value={sourceName}
                   onChange={(event) => setSourceName(event.target.value)}
-                  style={{ width: 180 }}
+                  style={{ width: 160 }}
                 />
                 <Input
-                  placeholder='{"url":"https://docs.example.com/list.json"}'
+                  placeholder={
+                    sourceConnectorType === 'http-json'
+                      ? '{"url":"https://docs.example.com/list.json"}'
+                      : sourceConnectorType === 'confluence'
+                        ? '{"baseUrl":"https://wiki.example.com","spaceKey":"ENG"}'
+                        : '{"documentIds":["doxcn..."]}'
+                  }
                   value={sourceConfig}
                   onChange={(event) => setSourceConfig(event.target.value)}
-                  style={{ flex: 1, minWidth: 260 }}
+                  style={{ flex: 1, minWidth: 240 }}
+                />
+                <Input.Password
+                  placeholder='凭据 JSON（按类型必需），如 {"email":"...","apiToken":"..."}'
+                  value={sourceSecrets}
+                  onChange={(event) => setSourceSecrets(event.target.value)}
+                  style={{ width: 260 }}
                 />
                 <Button loading={sourceCreating} onClick={() => void createSource()}>
                   登记来源
@@ -597,11 +640,22 @@ export default function KnowledgePage() {
                       <Flex align="center" gap={8} wrap>
                         <Typography.Text strong>{source.name}</Typography.Text>
                         <Tag>{source.connectorType}</Tag>
-                        <Tag color={source.status === 'OK' ? 'green' : source.status === 'FAILED' ? 'red' : 'default'}>
+                        <Tag
+                          color={
+                            source.status === 'SYNCED' || source.status === 'OK'
+                              ? 'green'
+                              : source.status === 'ERROR' || source.status === 'FAILED'
+                                ? 'red'
+                                : 'default'
+                          }
+                        >
                           {source.status}
                         </Tag>
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                           已同步 {source.lastSyncedCount} 篇
+                          {(source.configuredSecrets?.length ?? 0) > 0
+                            ? ` · 凭据 ${source.configuredSecrets?.join('/')}`
+                            : ''}
                           {source.lastSyncAt ? ` · ${new Date(source.lastSyncAt).toLocaleString()}` : ' · 未同步'}
                         </Typography.Text>
                         {source.lastError && (

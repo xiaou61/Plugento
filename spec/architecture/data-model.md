@@ -1,10 +1,10 @@
 # 02 · 领域与数据模型
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4） · 更新：2026-12-28
 
-## 1. 数据表总览（rc.4 共 56 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite；当前代码已建 56 张）
+## 1. 数据表总览（rc.4 共 68 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite；当前代码已建 68 张）
 
-MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张 + `trace_*` 3 张）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-knowledge` 8 张（含 rc.3 新增 `knowledge_sources`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，见 §1.9）。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张 + `trace_*` 3 张）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列）、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
 ### 1.1 账号与工作区（`plugento-account`，9 张）
 
@@ -90,7 +90,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `embedding_profiles` | id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, is_default, enabled, created_at, updated_at | 工作区 Embedding 配置（OpenAI 兼容 `/embeddings`，API Key 加密只写不回显） |
 | `session_summaries` | session_id(PK), workspace_id, summary, covered_until_message_id, created_at, updated_at | 滚动会话摘要：默认消息超过 10 条时异步把较早消息（保留最近 4 条）交给当前默认模型压缩，后续 Run 注入并只带摘要覆盖点之后消息；支持工作台查看与 `POST /api/v1/sessions/{id}/summary/refresh` 手动刷新；阈值/保留条数/自动摘要开关由平台设置 `memory.summaryThreshold`/`memory.keepRecent`/`memory.autoSummarize` 控制 |
 | `agent_memories` | id, workspace_id, agent_profile_id NULL, user_id NULL, title, content, status(ACTIVE/DELETED), source_session_id, created_by, created_at, updated_at | 长期记忆：`user_id NULL`=工作区共享（仅 ADMIN 可建/删），非空=个人；每轮按**当前 Run 发起人**（rc.3 `ContextRequest.userId` 取发起人）+ Agent 注入 ACTIVE 记忆（默认最多 10 条，由平台设置 `memory.maxInjected` 控制），共享会话下成员个人记忆互不可见 |
-| `knowledge_sources`（rc.3 新增） | id, workspace_id, kb_id, name, connector_type(http-json), config_json, status, last_error, last_sync_at, last_synced_count, created_by, created_at, updated_at | 企业文档源同步：http-json GET 配置 url 读取 `{title,content}` 数组写入知识库文档（迁移 `V20261224210000__knowledge_phase3.sql`，ADR-0040） |
+| `knowledge_sources` | id, workspace_id, kb_id, name, connector_type(http-json/confluence/feishu-docx), config_json, secrets_enc, status, last_error, last_sync_at, last_synced_count, created_by, created_at, updated_at | 企业文档源同步：http-json / Confluence / 飞书云文档连接器（迁移 `V20261224210000__knowledge_phase3.sql` + rc.4 `V20261228090000__rc4_extended_modules.sql` 加 `secrets_enc`，ADR-0040/0048）；凭据加密保存、只回显字段名 |
 
 ### 1.8 模型路由网关（`gateway/` 独立 SQLite，6 张）
 
@@ -102,6 +102,33 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `model_routes` | id, model_id(FK CASCADE), provider_id(FK CASCADE), upstream_model, priority(数字越小越先，默认 100), weight, enabled | 别名到 Provider/上游模型的路由行；失败按优先级与 Key 权重自动回退 |
 | `client_keys` | id, name, key_hash(唯一，SHA-256), key_prefix, allowed_models_json, enabled, created_at, updated_at | 虚拟客户端 Key（`sk-plg-...`），明文仅创建时返回一次；`allowed_models_json` 为空表示全部模型 |
 | `request_logs` | id(请求 ID), ts, path, client_name, client_key_id, requested_model, provider_id, provider_name, key_id, key_name, upstream_model, status(COMPLETED/FAILED), http_status, error, prompt_tokens, completion_tokens, cached_tokens, ttft_ms, duration_ms, speed_tps, reroutes, stream, breakdown_json, route_trace_json；索引 `(ts DESC)` | 异步写入的请求日志；`breakdown_json` 保存上下文分块，`route_trace_json` 保存每次尝试的 Provider/Key/结果/耗时 |
+
+### 1.9 钉钉 / 飞书 IM 渠道（`plugento-channel-im`，4 张；`features.im-channel` 默认关闭，ADR-0046）
+
+| 表 | 关键列 | 说明 |
+| --- | --- | --- |
+| `im_channels` | id, workspace_id, channel_type(dingtalk/feishu), channel_key(唯一), name, default_agent_profile_id, config_json, secret_enc, enabled, created_by, created_at, updated_at | IM 渠道配置；`secret_enc` 加密保存 signingSecret/appSecret/verificationToken/encryptKey，接口只回显 `hasSecret` |
+| `im_conversations` | id, workspace_id, channel_id, external_user_id, user_id, session_id, agent_profile_id, last_run_id, reply_target, created_at, updated_at；唯一键 `(channel_id, external_user_id)` | 外部用户到本地成员/会话映射；`reply_target` 保存钉钉 sessionWebhook |
+| `im_inbound_messages` | id, channel_id, msg_id, created_at；唯一键 `(channel_id, msg_id)` | 入站消息去重 |
+| `im_confirmations` | id, task_id(唯一), channel_id, workspace_id, user_id, external_user_id, session_id, run_id, step_id, tool_name, arguments_preview, status(PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED), expires_at, decided_at, created_at | 文本确认台账（回复同意/拒绝），超时自动按拒绝处理 |
+
+### 1.10 组织治理与 SCIM（`plugento-org`，4 张；`features.org` 默认关闭，ADR-0047）
+
+| 表 | 关键列 | 说明 |
+| --- | --- | --- |
+| `org_units` | id, workspace_id, external_id(工作区唯一,可空), name, parent_id, created_at, updated_at | 组织单元树，SCIM Groups 映射 |
+| `org_unit_members` | id, workspace_id, org_unit_id, user_id, created_at；唯一键 `(org_unit_id, user_id)` | 组织单元成员 |
+| `org_scim_tokens` | id, workspace_id, name, token_hash(唯一), token_prefix, enabled, created_by, created_at, last_used_at | SCIM Bearer 令牌（只存 SHA-256 哈希与前缀，明文仅创建时返回一次） |
+| `org_policy_templates` | id, workspace_id, name, description, settings_json, created_by, created_at, updated_at | 组织级策略模板（白名单平台设置键值，一键应用到工作区） |
+
+### 1.11 Agent 评测中心（`plugento-eval`，4 张；`features.eval` 默认关闭，ADR-0049）
+
+| 表 | 关键列 | 说明 |
+| --- | --- | --- |
+| `eval_datasets` | id, workspace_id, name, description, agent_profile_id, created_by, created_at, updated_at | 评测集，绑定被测 Agent |
+| `eval_cases` | id, dataset_id, workspace_id, name, input_text, expected_text, match_mode(CONTAINS/EXACT/REGEX), created_at | 评测用例 |
+| `eval_runs` | id, workspace_id, dataset_id, agent_profile_id, triggered_by, status(PENDING/RUNNING/COMPLETED/FAILED), total_cases, passed_cases, avg_latency_ms, error_message, created_at, started_at, finished_at | 评测运行汇总 |
+| `eval_results` | id, run_id, case_id, case_name, input_text, expected_text, actual_text, passed, latency_ms, error_message, created_at | 逐用例结果（临时会话在用例完成后删除） |
 
 ## 2. 实体关系
 
@@ -168,7 +195,7 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 ### 3.7 工作流运行状态（rc.4，ADR-0045）
 
 - `workflow_runs.status`：`PENDING` → `RUNNING` →（`WAITING_APPROVAL` ↔ `RUNNING`）→ `COMPLETED` / `FAILED` / `CANCELLED`；任一未终态可 `CANCELLED`（同步取消进行中的子运行）。
-- `workflow_run_steps.status`：`PENDING` → `RUNNING` → `COMPLETED` / `FAILED` / `CANCELLED`；审批步骤 `PENDING` → `WAITING_APPROVAL` → `COMPLETED`（通过）或 `REJECTED`（拒绝）。
+- `workflow_run_steps.status`：`PENDING` → `RUNNING` → `COMPLETED` / `FAILED` / `CANCELLED`；审批步骤 `PENDING` → `WAITING_APPROVAL` → `COMPLETED`（通过）或 `REJECTED`（拒绝）；条件分支跳过的中间 `PENDING` 步骤置 `CANCELLED`（errorMessage=条件分支跳过，ADR-0051）。
 
 ## 4. 迁移规则
 

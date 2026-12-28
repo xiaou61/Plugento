@@ -31,10 +31,13 @@
     <module>plugento-extension-sdk-java</module>
     <module>plugento-external-agent</module>
     <module>plugento-channel-wecom</module>
+    <module>plugento-channel-im</module>
     <module>plugento-knowledge</module>
     <module>plugento-code-sandbox</module>
     <module>plugento-intent</module>
     <module>plugento-workflow</module>
+    <module>plugento-org</module>
+    <module>plugento-eval</module>
     <module>plugento-app</module>
   </modules>
 
@@ -110,6 +113,11 @@
       </dependency>
       <dependency>
         <groupId>io.github.xiaou61</groupId>
+        <artifactId>plugento-channel-im</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.xiaou61</groupId>
         <artifactId>plugento-knowledge</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -126,6 +134,16 @@
       <dependency>
         <groupId>io.github.xiaou61</groupId>
         <artifactId>plugento-workflow</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.xiaou61</groupId>
+        <artifactId>plugento-org</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.xiaou61</groupId>
+        <artifactId>plugento-eval</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

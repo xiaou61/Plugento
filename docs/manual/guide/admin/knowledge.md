@@ -68,3 +68,13 @@
 - 工作台运行完成后，右侧「产出文件」下方显示**知识引用**列表：排序、文档名与锚点、片段摘要。引用只来自实际命中的分块，并保存当时的快照，方便业务人员核对出处。
 - 知识库按工作区隔离；上传、删除、重建索引与配置变更都会写入操作日志，Embedding API Key 加密保存。
 - 页面下方「长期记忆」面板可查看/删除长期记忆；管理员可新增「工作区共享」记忆，个人记忆仅本人可见；Run 时自动注入相关记忆（上限由「系统设置」的 `memory.maxInjected` 控制）。
+
+## 企业文档源连接器（rc.4）
+
+「文档源同步」区域支持三种 `connectorType`：
+
+- `http-json`：GET 配置的 URL 读取 JSON 数组（或 `documents` 字段）中的 `title`/`content`。
+- `confluence`：配置 `{"baseUrl":"https://wiki.example.com","spaceKey":"ENG"}`，凭据 JSON 填 `{"email":"...","apiToken":"..."}`，按空间拉取页面正文（HTML 转为纯文本）。
+- `feishu-docx`：配置 `{"documentIds":["doxcn..."]}`（可选 `apiBaseUrl`），凭据 JSON 填 `{"appId":"...","appSecret":"..."}`，按文档 ID 拉取飞书云文档 raw_content。
+
+凭据通过密码输入框提交，经 SecretCipher 加密保存，列表只显示凭据字段名；同步仍按同名文档 + 内容校验幂等替换，状态为 `SYNCED` / `ERROR`。

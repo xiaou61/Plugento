@@ -1,4 +1,4 @@
-export type WorkflowStepType = 'agent' | 'approval';
+export type WorkflowStepType = 'agent' | 'approval' | 'condition';
 
 export type WorkflowStep = {
   index?: number;
@@ -6,6 +6,9 @@ export type WorkflowStep = {
   type: WorkflowStepType;
   agentProfileId: number | null;
   prompt: string;
+  condition?: string | null;
+  trueStep?: number | null;
+  falseStep?: number | null;
 };
 
 export type WorkflowView = {
@@ -22,7 +25,15 @@ export type WorkflowView = {
 export type WorkflowForm = {
   name: string;
   description?: string;
-  steps: Array<{ name: string; type: WorkflowStepType; agentProfileId?: number | null; prompt?: string }>;
+  steps: Array<{
+    name: string;
+    type: WorkflowStepType;
+    agentProfileId?: number | null;
+    prompt?: string;
+    condition?: string | null;
+    trueStep?: number | null;
+    falseStep?: number | null;
+  }>;
   enabled?: boolean;
 };
 
@@ -32,6 +43,9 @@ export type WorkflowRunStep = {
   type: WorkflowStepType;
   agentProfileId: number | null;
   prompt: string;
+  condition: string | null;
+  trueStep: number | null;
+  falseStep: number | null;
   status: string;
   sessionId: number | null;
   childRunId: number | null;
