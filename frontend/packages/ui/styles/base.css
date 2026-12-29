@@ -872,6 +872,83 @@ body {
   background: #dafbe1;
 }
 
+/* JSON / 文本查看器：白底细边框 + 头部类型标签与复制，配色同 Markdown 代码块（GitHub Light） */
+.plugento-json-view {
+  overflow: hidden;
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface-tint);
+}
+
+.plugento-json-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-4) var(--pl-space-8) var(--pl-space-4) var(--pl-space-12);
+  border-bottom: 1px solid var(--pl-border-soft);
+  background: var(--pl-surface-subtle);
+  color: var(--pl-ink-muted);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-json-view-kind {
+  font-family: var(--pl-font-mono);
+}
+
+.plugento-json-view-copy {
+  height: 24px;
+  padding: 0 var(--pl-space-8);
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-soft);
+}
+
+.plugento-json-view-body {
+  margin: 0;
+  padding: var(--pl-space-12);
+  background: transparent;
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-font-md);
+  line-height: 1.65;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+.plugento-json-view-body code {
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+
+.plugento-json-view .token.punctuation {
+  color: #57606a;
+}
+
+.plugento-json-view .token.property {
+  color: #cf222e;
+}
+
+.plugento-json-view .token.operator {
+  color: #0550ae;
+}
+
+.plugento-json-view .token.string {
+  color: #116329;
+}
+
+.plugento-json-view .token.number,
+.plugento-json-view .token.boolean {
+  color: #0550ae;
+}
+
+.plugento-json-view .token.keyword {
+  color: #cf222e;
+}
+
 /* 命令面板（cmdk）：⌘K 搜索面板，白底细边框，选中项浅蓝底 */
 .plugento-command {
   display: flex;

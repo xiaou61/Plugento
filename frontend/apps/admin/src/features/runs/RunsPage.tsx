@@ -11,6 +11,7 @@ import {
   Flex,
   LikeOutlined,
   List,
+  JsonView,
   PagedTable,
   Space,
   Spin,
@@ -22,7 +23,7 @@ import {
   type ProColumns,
 } from '@plugento/ui';
 import { fetchPaged } from '../../shared/api';
-import { errorText, formatNumber, formatTime, prettyJson } from '../../shared/format';
+import { errorText, formatNumber, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import type { AuditLogView } from '../../shared/types';
 import { AuditLogDetailDrawer, ListPanel } from '../../shared/ui';
@@ -300,7 +301,11 @@ export default function RunsPage() {
                             const rawWidth = waterfall ? (durationMs / waterfall.total) * 100 : 2;
                             const widthPct = Math.max(2, Math.min(rawWidth, 100 - leftPct));
                             const color =
-                              step.status === 'SUCCESS' ? 'var(--pl-primary)' : step.status === 'FAILED' ? 'var(--pl-error)' : 'var(--pl-warning)';
+                              step.status === 'SUCCESS'
+                                ? 'var(--pl-primary)'
+                                : step.status === 'FAILED'
+                                  ? 'var(--pl-error)'
+                                  : 'var(--pl-warning)';
                             return (
                               <div key={step.id} className="plugento-waterfall-row">
                                 <div className="plugento-waterfall-label">
@@ -342,16 +347,8 @@ export default function RunsPage() {
                                 {step.errorMessage && (
                                   <Typography.Text type="danger">{step.errorMessage}</Typography.Text>
                                 )}
-                                {step.requestJson && (
-                                  <pre className="plugento-log-view" style={{ maxHeight: 160 }}>
-                                    {prettyJson(step.requestJson)}
-                                  </pre>
-                                )}
-                                {step.responseJson && (
-                                  <pre className="plugento-log-view" style={{ maxHeight: 160 }}>
-                                    {prettyJson(step.responseJson)}
-                                  </pre>
-                                )}
+                                {step.requestJson && <JsonView value={step.requestJson} maxHeight={220} />}
+                                {step.responseJson && <JsonView value={step.responseJson} maxHeight={220} />}
                               </Flex>
                             ),
                           }))}
@@ -379,11 +376,7 @@ export default function RunsPage() {
                                   {formatTime(event.createdAt)}
                                 </Typography.Text>
                               </Space>
-                              {event.payloadJson && (
-                                <pre className="plugento-log-view" style={{ maxHeight: 140 }}>
-                                  {prettyJson(event.payloadJson)}
-                                </pre>
-                              )}
+                              {event.payloadJson && <JsonView value={event.payloadJson} maxHeight={200} />}
                             </Flex>
                           ),
                         }))}

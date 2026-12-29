@@ -6,6 +6,7 @@ import {
   Drawer,
   Flex,
   Input,
+  JsonView,
   Modal,
   PagedTable,
   PlusOutlined,
@@ -427,7 +428,9 @@ function RunDetailDrawer({
           </Flex>
           <div>
             <Typography.Text strong>运行输入</Typography.Text>
-            <div className="plugento-workflow-block">{run.input}</div>
+            <div style={{ marginTop: 'var(--pl-space-4)' }}>
+              <JsonView value={run.input} maxHeight={240} />
+            </div>
           </div>
           {run.errorMessage && <Typography.Text type="danger">错误：{run.errorMessage}</Typography.Text>}
           <div>
@@ -481,7 +484,9 @@ function RunDetailDrawer({
                   {step.output && (
                     <details open>
                       <summary className="plugento-workflow-summary">步骤输出</summary>
-                      <pre className="plugento-workflow-block">{step.output}</pre>
+                      <div style={{ marginTop: 'var(--pl-space-4)' }}>
+                        <JsonView value={step.output} maxHeight={260} />
+                      </div>
                     </details>
                   )}
                   {step.errorMessage && <Typography.Text type="danger">{step.errorMessage}</Typography.Text>}

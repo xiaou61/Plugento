@@ -191,7 +191,7 @@ sharedPoints:
       - "动效头像 AnimatedAgentAvatar（@plugento/ui/avatar，Bloub WebGL 2）懒加载并在无 WebGL 2 / 减少动态偏好时回退静态 AgentIcon（ADR-0056）"
     specRefs:
       - "spec/frontend/ux.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"
     rank: "must-inspect"
 
 # ---------------------------------------------------------------------------

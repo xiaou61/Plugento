@@ -209,21 +209,6 @@
   padding: var(--pl-space-4) var(--pl-space-8) var(--pl-space-16);
 }
 
-.plugento-workflow-block {
-  margin: var(--pl-space-4) 0 0;
-  padding: var(--pl-space-8) var(--pl-space-12);
-  border: 1px solid var(--pl-border);
-  border-radius: var(--pl-radius-sm);
-  background: var(--pl-surface-subtle);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: var(--pl-font-sm);
-  color: var(--pl-ink-soft);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 260px;
-  overflow: auto;
-}
-
 .plugento-workflow-summary {
   cursor: pointer;
   font-size: var(--pl-font-sm);

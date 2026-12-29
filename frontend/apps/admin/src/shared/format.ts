@@ -5,15 +5,6 @@ export function formatTime(value?: string | null): string {
   return date.toLocaleString('zh-CN', { hour12: false });
 }
 
-export function prettyJson(value?: string | null): string {
-  if (!value) return '';
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
-}
-
 export function formatNumber(value?: number | null): string {
   return (value ?? 0).toLocaleString('zh-CN');
 }

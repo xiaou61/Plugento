@@ -15,6 +15,7 @@ import {
   Flex,
   Form,
   Input,
+  JsonView,
   List,
   Modal,
   Popconfirm,
@@ -723,9 +724,10 @@ export default function ExtensionsPage() {
             showIcon
             message="草稿预览（生成前已校验，仅展示 manifest 与 server.py）"
             description={
-              <pre style={{ maxHeight: 220, overflow: 'auto', fontSize: 'var(--pl-font-sm)', whiteSpace: 'pre-wrap' }}>
-                {draftPreview.manifestJson + '\n\n' + draftPreview.serverPy}
-              </pre>
+              <Flex vertical gap="var(--pl-space-8)">
+                <JsonView value={draftPreview.manifestJson} maxHeight={180} />
+                <JsonView value={draftPreview.serverPy} maxHeight={220} />
+              </Flex>
             }
           />
         )}

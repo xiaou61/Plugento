@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, Descriptions, Drawer, Flex, Space, Tag, Typography } from '@plugento/ui';
-import { formatTime, prettyJson } from './format';
+import { Button, Descriptions, Drawer, Flex, JsonView, Space, Tag, Typography } from '@plugento/ui';
+import { formatTime } from './format';
 import type { AuditLogView } from './types';
 import './ui.css';
 
@@ -123,7 +123,7 @@ export function AuditLogDetailDrawer({
           <div>
             <Typography.Title level={5}>请求参数（已脱敏）</Typography.Title>
             {log.requestJson ? (
-              <pre className="plugento-log-view">{prettyJson(log.requestJson)}</pre>
+              <JsonView value={log.requestJson} />
             ) : (
               <Typography.Text type="secondary">无请求参数</Typography.Text>
             )}
@@ -131,7 +131,7 @@ export function AuditLogDetailDrawer({
           <div>
             <Typography.Title level={5}>变更前后差异</Typography.Title>
             {log.changesJson ? (
-              <pre className="plugento-log-view">{prettyJson(log.changesJson)}</pre>
+              <JsonView value={log.changesJson} />
             ) : (
               <Typography.Text type="secondary">该操作未记录字段级变更</Typography.Text>
             )}

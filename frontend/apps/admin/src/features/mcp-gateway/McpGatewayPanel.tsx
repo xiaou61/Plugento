@@ -14,6 +14,7 @@ import {
   Form,
   Input,
   InputNumber,
+  JsonView,
   Modal,
   PagedTable,
   PlusOutlined,
@@ -1566,9 +1567,9 @@ export function McpGatewayPanel({
                     {tool.inputSchema !== undefined && tool.inputSchema !== null && (
                       <details>
                         <summary style={{ cursor: 'pointer', fontSize: 'var(--pl-font-sm)', color: 'var(--pl-ink-soft)' }}>入参 Schema</summary>
-                        <pre style={{ margin: 'var(--pl-space-8) 0 0', padding: 'var(--pl-space-8)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface-subtle)', fontSize: 'var(--pl-font-sm)', overflow: 'auto', maxHeight: 220 }}>
-                          {JSON.stringify(tool.inputSchema, null, 2)}
-                        </pre>
+                        <div style={{ marginTop: 'var(--pl-space-8)' }}>
+                          <JsonView value={tool.inputSchema} maxHeight={220} />
+                        </div>
                       </details>
                     )}
                   </Card>
@@ -1658,22 +1659,24 @@ export function McpGatewayPanel({
             )}
             {tryResult.content && (
               <div>
-                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                <Typography.Text
+                  type="secondary"
+                  style={{ display: 'block', marginBottom: 'var(--pl-space-4)', fontSize: 'var(--pl-font-sm)' }}
+                >
                   返回内容
                 </Typography.Text>
-                <pre style={{ margin: 'var(--pl-space-4) 0 0', padding: 'var(--pl-space-8)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface-subtle)', fontSize: 'var(--pl-font-sm)', overflow: 'auto', maxHeight: 200, whiteSpace: 'pre-wrap' }}>
-                  {tryResult.content}
-                </pre>
+                <JsonView value={tryResult.content} maxHeight={200} />
               </div>
             )}
             {tryResult.structuredContent !== undefined && tryResult.structuredContent !== null && (
               <div>
-                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                <Typography.Text
+                  type="secondary"
+                  style={{ display: 'block', marginBottom: 'var(--pl-space-4)', fontSize: 'var(--pl-font-sm)' }}
+                >
                   structuredContent
                 </Typography.Text>
-                <pre style={{ margin: 'var(--pl-space-4) 0 0', padding: 'var(--pl-space-8)', borderRadius: 'var(--pl-radius-sm)', background: 'var(--pl-surface-subtle)', fontSize: 'var(--pl-font-sm)', overflow: 'auto', maxHeight: 220 }}>
-                  {JSON.stringify(tryResult.structuredContent, null, 2)}
-                </pre>
+                <JsonView value={tryResult.structuredContent} maxHeight={220} />
               </div>
             )}
             {tryResult.artifacts && tryResult.artifacts.length > 0 && (

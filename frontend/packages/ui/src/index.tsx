@@ -95,6 +95,7 @@ export { AgentIcon } from './AgentIcon';
 export { LoginShell, SsoLoginButtons } from './LoginShell';
 export type { LoginFeature, LoginShellProps } from './LoginShell';
 export { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, PagedTable } from './PagedTable';
+export { JsonView } from './JsonView';
 export { CommandPalette } from './CommandPalette';
 export type { CommandPaletteItem, CommandPaletteProps } from './CommandPalette';
 export { SortableList } from './SortableList';
