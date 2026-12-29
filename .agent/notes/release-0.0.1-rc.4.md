@@ -81,8 +81,9 @@ Plugento **0.0.1-rc.4** 是在 rc.3 基础上的候选发布版本：在原有�
 ## 验证
 
 - **发版前核对（2026-12-29）**：语义图 `python scripts/validate-graph.py` 通过（18 节点 / 58 codeSeeds / 37 specRefs / 28 边）并已 `python scripts/render-graph.py` 重新生成离线视图；3 个过期节点（`domain.chat-run`、`domain.auth-account`、`domain.frontend-shell`）已按 12-29 代码改动复核并更新 `verifiedAt`。
-- **自动化检查（本次整理时执行）**：`cd gateway && go test ./...` 通过（含 CANCELLED 用例）；`plugento-builtin-llm` 单测（`OpenAiCompatibleModelProviderTest` 2 用例）通过；`cd frontend && pnpm -r build` 通过。
-- **待发版前确认**：全量后端集成测试（`./scripts/test-db.sh mvn -B -pl plugento-app -am test`）与推送后 CI 三 job（backend / gateway / frontend）结果需在打 tag 前补齐。
+- **自动化检查（本次整理时执行）**：`cd gateway && go test ./...` 通过（含 CANCELLED 用例）；`plugento-builtin-llm` 单测（`OpenAiCompatibleModelProviderTest` 2 用例）通过；`cd frontend && pnpm -r build` 通过（含 `apps/gateway` 重新产出并同步 `gateway/internal/web/dist`）；`pnpm lint` 0 error（7 条既有 warning）、`pnpm test` 78/78 通过；`cd docs && pnpm build` 两个 VitePress 站点构建通过（修复模板 `{{...}}` 占位符的 Vue 插值转义）。
+- **全量后端测试（2026-12-29）**：`./scripts/test-db.sh mvn -B -pl plugento-app -am test` 跑完，各上游模块测试全部通过；`plugento-app` 74 用例首轮 1 失败（`SessionJournalIntegrationTest.queueAndCancelQueuedRun` 期望 `CANCELLED` 实际 `COMPLETED`，排队取消与 1500ms 延迟模型调用的时序竞态），单独重跑 `SessionJournalIntegrationTest` 3/3 通过，判定为既有偶发时序用例、与本次改动无关。
+- **CI 说明**：`ci.yml` 仅在 push 到 `master` 或 PR 时触发（含 backend / gateway / frontend / docs 四个 job），`rc4` 分支推送不会自动跑；合并到 `master` 后需确认四 job 全绿再打 tag。
 
 ## 已知限制
 
