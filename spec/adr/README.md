@@ -71,6 +71,7 @@
 | [ADR-0065](ADR-0065-knowledge-wiki-and-document-acl.md) | 知识库 Wiki 知识编译（互链页面、来源锚点、编辑修订回滚）与文档级 ACL 检索过滤 | Accepted | 2026-12-29 |
 | [ADR-0066](ADR-0066-ops-readiness.md) | 运维就绪：启动配置校验（PLUGENTO_SECRET_KEY fail-fast）、liveness/readiness 探针与优雅停机 | Accepted | 2026-12-29 |
 | [ADR-0067](ADR-0067-contract-freeze-and-deprecation-policy.md) | 0.0.1 对外契约冻结与弃用政策（兼容/破坏性变更判定、弃用窗口、版本与发布检查表） | Accepted | 2026-12-29 |
+| [ADR-0068](ADR-0068-personal-access-tokens.md) | 个人访问令牌（PAT）：`pat_` 前缀、哈希存储、read/write scope、有效期与吊销，开放平台 API 调用凭证 | Accepted | 2026-12-29 |
 
 ## 模板
 
