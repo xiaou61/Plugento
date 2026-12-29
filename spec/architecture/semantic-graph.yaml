@@ -205,6 +205,9 @@ nodes:
     note: |
       ChatService 管会话与 Run 生命周期，DefaultHarnessEngine 跑每一步，
       RunEventHub / SessionEventHub 推 SSE；Run 状态落业务 MySQL。
+      系统提示词经 PromptTemplateApi 渲染（ADR-0060：Agent 绑定模板 / 自定义文本变量与片段引用，空则回退内置）；
+      ContextAugmenter.ContextRequest 携带最近 1~2 轮对话文本（recentTurns）供多轮指代消解，
+      知识/记忆上下文块同时注入 NATIVE 与外部运行底座并落引用快照（ADR-0061）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -238,11 +241,13 @@ nodes:
     invariants:
       - "Run 状态与业务数据落业务 MySQL 同步写，Trace 是独立库/表"
       - "rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态"
+      - "系统提示词统一走 PromptTemplateApi 渲染（ADR-0060），渲染为空时回退内置默认提示词"
+      - "外部运行底座（非 NATIVE）同样注入 ContextAugmenter 上下文块（知识/记忆）并写引用与 Trace"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"
 
   - id: "domain.tool-execution"
     label: "工具执行与确认（ToolGateway / ConfirmationGate）"
@@ -322,6 +327,8 @@ nodes:
     note: |
       AuthFilter 拦截请求并解析会话；LocalAccountService 管本地账号登录与会话；
       SsoService 管第三方登录回调与身份解析；认证类事件在 AuthController 显式写审计。
+      服务端回调路径（Webhook、企业微信、钉钉/飞书、SCIM、MCP 网关产物回调、知识库 MCP 端点 POST /api/v1/mcp）免浏览器同源校验；
+      知识库 MCP 端点列公开路径，由访问令牌自行鉴权（非 Cookie 会话，ADR-0061）。
     codeSeeds:
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuthFilter.java"
         symbol: "doFilterInternal"
@@ -343,10 +350,11 @@ nodes:
     invariants:
       - "会话走 HttpOnly Cookie；敏感字段不落日志/审计"
       - "登录失败与认证事件写审计，不依赖 @AuditAction"
+      - "公开/服务端回调路径白名单显式列出，不放开 /api/v1/admin/**；/api/v1/mcp 由知识库访问令牌鉴权"
     specRefs:
       - "spec/operations/security-and-config.md"
       - "spec/api/api.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"
 
   - id: "domain.agents-skills"
     label: "AgentProfile 与技能组合"
@@ -579,8 +587,8 @@ nodes:
     label: "前端壳与公共请求（@plugento/core）"
     intentTerms: ["前端", "页面", "apiRequest", "SSE", "streamSse", "工作台", "管理端"]
     note: |
-      apps/web 工作台与 apps/admin 管理端都经 @plugento/core 的 apiRequest / streamSse 发请求；
-      UI 组件与主题统一来自 @plugento/ui。
+      apps/web 工作台与 apps/admin 管理端都经 @plugento/core 的 apiRequest / streamSse 发请求
+      （streamSsePost 支持 POST JSON 订阅 SSE）；UI 组件与主题统一来自 @plugento/ui。
     codeSeeds:
       - file: "frontend/packages/core/src/http.ts"
         symbol: "apiRequest"
@@ -598,7 +606,7 @@ nodes:
         why: "管理端列表页统一用 PagedTable"
     invariants:
       - "请求走 Cookie 会话，不在前端持久化令牌"
-      - "SSE 解析集中在 @plugento/core，不在业务页面各写一份"
+      - "SSE 解析集中在 @plugento/core（streamSse / streamSsePost），不在业务页面各写一份"
     specRefs:
       - "spec/frontend/ux.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"

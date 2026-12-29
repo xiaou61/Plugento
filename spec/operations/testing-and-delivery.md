@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版） · 更新：2026-12-29
 
 ## 1. 测试分层
 
@@ -20,13 +20,14 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 29 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 34 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
 | `AdminApiIntegrationTest` | 1 | 管理端全链路：登录、扩展/配置/槽位/模型/Agent/技能/成员/用量/审计分页、权限校验 |
 | `AgentTokenQuotaIntegrationTest` | 3 | 多窗口配额（M）：共享月额度衰减/旧月份不计入/调整清除、共享 5 小时窗口、每用户周额度与单用户覆盖提额/清除后回退默认 |
 | `ChatFlowIntegrationTest` | 2 | Cookie 会话登录 → 会话 → Run → 工具确认 → SSE/完成 → 消息与步骤（含 Trace 异步落库等待）、退出吊销与跨站 CSRF 拒绝；失败运行保留已流出的部分回答 |
+| `RegenerateAndFeedbackIntegrationTest` | 2 | 重新生成：清理上一轮助手输出并复用最后一条用户提问重跑、无提问记录返回 400；反馈可点赞/点踩/取消并随会话回显 |
 | `AgentPluginScopeIntegrationTest` | 2 | Agent 级插件工具范围：`pluginKeys` 过滤模型可见工具，越权调用被拒绝 |
 | `CommunityPluginTrustTest` | 1 | `community` 插件所有工具强制确认 |
 | `ExcelReconcilePocTest` | 2 | Excel 对账 POC（读表、按主键比对、生成差异表 Artifact） |
@@ -37,6 +38,8 @@
 | `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `WebhookTriggerIntegrationTest` | 2 | Webhook 触发器 CRUD、token 一次性返回、公开入口、停用 404、审计；会话删除后 404 与审计真实状态码/lastError；`WebhookRateLimiterTest` 覆盖按触发器限流与关闭 |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
+| `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
+| `PromptTemplateIntegrationTest` | 1 | 提示词模板库（ADR-0060）：变量渲染、片段引用 `{{> key}}`、草稿/线上版本发布与恢复、Agent/定时任务/Webhook 绑定校验与运行时渲染、引用中删除保护 |
 | `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐（含 `features.code-sandbox` 与 `python_run`）、审计与恢复默认 |
 | `WeComChannelIntegrationTest` | 1 | 企业微信双向渠道：回调验签解密、MsgId 去重、消息触发 Run、互动卡片按钮确认、越权拒绝、文本确认、超时自动拒绝、停用 404 与审计 |
 | `SsoIntegrationTest` | 1 | 企业身份联合：OIDC 与企业微信登录跳转、state/PKCE、回调签发会话、自动开通 MEMBER、二次登录复用、停用拒绝与审计 |
@@ -157,7 +160,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4` 开发中，已发布最新 Release `0.0.1-rc.3`）。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4` 范围已全部落地、待打 tag 发版，已发布最新 Release `0.0.1-rc.3`）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 - **发版前必须核对语义图**（[architecture/semantic-graph.yaml](../architecture/semantic-graph.yaml)）：`python scripts/validate-graph.py` 通过；逐节点复核 `verifiedAt` 与自上次发版以来触及的断言，过期节点更新后重新生成离线视图 `python scripts/render-graph.py`（产出 `spec/architecture/semantic-graph.html`）。

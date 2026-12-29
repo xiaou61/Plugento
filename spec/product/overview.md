@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 开发中、未发布） · 更新：2026-12-29
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版） · 更新：2026-12-29
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.1-rc.4` 开发中（`rc.1`/`rc.2`/`rc.3` 已发布；rc.4 承接会话所有者转移与意图与澄清 v2-A/B/C，持续按 rc.N 迭代）
+- 当前阶段：`0.0.1-rc.4` 范围已全部落地、待打 tag 发版（`rc.1`/`rc.2`/`rc.3` 已发布；rc.4 在意图与澄清 v2、会话协作、工作流编排、知识库 v2、提示词模板库等方向扩展，持续按 rc.N 迭代）
 
 ## 2. 目标用户与角色
 
@@ -66,26 +66,29 @@
 8. **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 受控插槽注册表（`message.action`/`composer.toolbar`/`session.sidebar`/`run.detail.tab`/`settings.section`/`file.previewer`），内置聊天消息复制走同一接口。
 9. **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：第三类 Server 源 `openapi`，OpenAPI JSON 解析为 operation 列表，管理员白名单暴露、SSRF 默认拦截内网。
 
-### 3.3 rc.4 实现范围（开发中，未发布）
+### 3.3 rc.4 实现范围（范围已全部落地，待打 tag 发版）
 
 1. **意图与澄清 v2（[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，取代 ADR-0043 的前置分类设计）**：可选模块 `plugento-intent`（运行时开关 `features.intent` 默认关闭；无数据表、无新 REST/SSE 接口、不占槽位）。
    - **主模型内联澄清（v2-A）**：`intent.clarify=true` 时 NATIVE Run 获得内置只读工具 `ask_user_question`（`questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`）与 ≤100 tokens 澄清指引——由主模型自己决定是否提问；工具调用走现有工具事件/Trace，Run 正常结束，用户回答作为下一条 user 消息创建新 Run（软澄清，不改 Run 状态机与确认链路、不新增 SSE 事件）；同一 Run 第二次调用被拒绝。
    - **渠道与 Web 渲染（v2-B）**：Web 为 `ask_user_question` 工具调用渲染澄清问题卡片（选项按钮、多选、自由文本；单选点选项直接发送选项文字，多选/多题点「发送回答」；已答、只读角色与公开分享页为只读卡片；参数非法或工具失败回退普通工具卡片），回答走现有发消息接口创建新 Run；企业微信渠道把问题渲染为文本 + 编号（选项扁平编号 1..N），用户回复编号（单个或逗号/顿号分隔多选）映射为选项文字发起下一轮。
    - **轻量快路提示与影子信号（v2-C）**：`intent.fastPath=true` 时在澄清指引后附加零成本规则提示（消息过短、含指代、含糊动作且无数字/时间/文件等锚点），命中写 Trace `context.augmented` 属性 `fastPath/fastPathSource/fastPathRules`；`intent.embeddingRoute=true` 时规则未命中再用工作区默认 Embedding 服务比对歧义/明确原型语句，更像歧义请求时附加提示（未配置或失败静默跳过）；两项默认关闭，只作为澄清指引的补充输入。`intent.shadow=true` 时才保留 v1 的默认模型影子信号（只写 Trace `context.augmented` 供评测，不注入 prompt）；默认关闭时零额外模型调用。`intent.minConfidence` 废弃。
    - **离线评测（R4-6）**：`scripts/intent-eval/eval.mjs` 支持 `--mode tool`（默认，按 `ask_user_question` 调用与平台同规则校验统计应问提问率、误问率、平均提问数、额外调用恒 0、参数解析/校验失败率与规则判定的澄清覆盖）与 `--mode signal`（影子信号关键词命中、置信度校准与建议阈值扫描）；120 条 JSONL 场景集沿用。
-2. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端评测页（Phase C 视评测结果再评估）。
-3. **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）；前端分享弹窗「设为所有者」与共享会话行「退出会话」。
-4. **OpenSandbox 可选沙箱后端（ADR-0036 A2/B2，默认仍为 DOCKER / 本地 Docker Python）**：外部 Agent 新增 `OpenSandboxBackend`（`sandbox_mode=OPENSANDBOX`，仅配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可用）：每会话复用远程沙箱（metadata 标注、TTL 续期、删除会话销毁），镜像内置 ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`）经 `use_server_proxy` 端口代理收发 ACP 行，附件经 execd 文件 API 上传到 `/workspace`；代码执行新增 `OpenSandboxCodeSandboxRuntime`（`PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox`）：按 `(workspace, run)` 复用沙箱与 Python Jupyter 上下文（`/code/context` + `/code` SSE），超时/结束/30 分钟后销毁。管理端「运行底座」沙箱模式选项由 `/status.sandboxModes` 动态生成。
-5. **多 Agent 工作流编排（[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md) / [ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)）**：可选模块 `plugento-workflow`（运行时开关 `features.workflow` 默认关闭；3 张表）：固定步骤串行（`agent` 步骤调用指定 Agent、`approval` 人工审批节点、`condition` 条件分支节点；提示词模板 `{{input}}`/`{{previous}}`，条件步骤支持 `{{input}}/{{previous}}` + contains/notContains/equals/startsWith/endsWith 向后跳转 `trueStep/falseStep`），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace），管理端「工作流编排」页支持定义/运行/审批/取消与步骤详情；子 Agent 委派、DAG 并行留后续。
-6. **钉钉 / 飞书机器人渠道（[ADR-0046](../adr/ADR-0046-enterprise-im-channels.md)）**：可选模块 `plugento-channel-im`（`features.im-channel` 默认关闭）：单聊机器人回调验签/解密/去重、消息触发 Run、文本确认（回复同意/拒绝，超时按拒绝处理）与澄清编号问答；密钥加密保存、只写不回显；群聊与主动推送留后续。
-7. **组织治理与 SCIM（[ADR-0047](../adr/ADR-0047-org-governance-scim-and-policy-templates.md)）**：可选模块 `plugento-org`（`features.org` 默认关闭）：组织单元树、SCIM 2.0 入站 `/api/v1/scim/v2/Users` 与 `/Groups`（Bearer SCIM 令牌只存哈希）、组织级策略模板（白名单平台设置一键应用）；多租户与出站同步留后续。
-8. **知识库企业数据源连接器（[ADR-0048](../adr/ADR-0048-knowledge-enterprise-connectors.md)）**：`knowledge_sources` 新增 `secrets_enc` 加密凭据，新增 `confluence`（空间页面）与 `feishu-docx`（云文档 raw_content）连接器，与既有 `http-json` 并列，视图只回显凭据字段名。
-9. **Agent 评测中心（[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)）**：可选模块 `plugento-eval`（`features.eval` 默认关闭；4 张表）：评测集绑定 Agent、用例（CONTAINS/EXACT/REGEX）、逐用例真实发起 Run 并统计通过率/平均耗时，自动清理临时会话。
-10. **插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：受控模板生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），经现有 zip 校验/版本/安装/审计链路，不热改宿主。
-11. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端意图评测页（Phase C 视评测结果再评估）。
-12. **会话分支协作（[ADR-0054](../adr/ADR-0054-session-branch-collaboration.md) / [ADR-0055](../adr/ADR-0055-session-branch-complete-mechanism.md)）**：`sessions` 增加 `parent_session_id/base_event_id/branch_status/merged_at/branch_token_limit_m`，`workflow_runs` 增加 `source_session_id`；原 `fork` 升级为「创建分支」（标题 ` · 分支`、继承父会话成员并由父会话成员变更传播、父 Owner 自动为分支 EDITOR）；分支是独立会话、独立事件/上下文/Run 队列/产物，不改主线；`POST /api/v1/sessions/{id}/merge` 支持产物自动合并与冲突策略（`RENAME` 默认/`SKIP`/`REPLACE`）、可选 `cherryPickEventIds` 复制分支用户/助手消息到主线，主线追加 `NOTICE(kind=branch-merged)` 摘要并标记分支 `MERGED`；分支可设独立 Token 配额（`PATCH /sessions/{id}/branch`，用量仅统计该分支 Run，超限返回 429）；工作流 `sourceSessionId` 关联主线时每个 Agent 步骤自动建分支；前端侧栏以分支树挂载跨用户可见分支并显示「分支/已采纳」与限额，分支顶栏提供「返回主线 / 采纳到主线」，管理端工作流运行弹窗可填来源主线会话 ID。
-
-13. **提示词模板库（[ADR-0060](../adr/ADR-0060-prompt-template-library.md)）**：管理端新增「提示词库」菜单（智能体分组）：`prompt_templates` + `prompt_template_versions` 两张表，草稿/线上双轨版本（创建即 v1 线上，编辑生成草稿版本，发布切换线上版本，恢复生成新草稿）、变量声明（`{{name}}`，内置 `date/datetime/agent_name/user_name/input/previous/payload`）、片段引用 `{{> key}}`（线上版本递归、最多 5 层、禁止循环）、试渲染预览与未解析提示、五类引用追踪与引用中删除保护、5 个内置模板一键导入；`agent_profiles` / `scheduled_tasks` / `webhook_triggers` 增加 `prompt_template_id` / `prompt_version_no` / `prompt_variables_json` 绑定列，工作流步骤支持内联 `{{> key}}` 片段；运行时统一经 `PromptTemplateApi` 渲染（ADR-0060）。
+2. **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）；前端分享弹窗「设为所有者」与共享会话行「退出会话」。
+3. **会话分支协作（[ADR-0054](../adr/ADR-0054-session-branch-collaboration.md) / [ADR-0055](../adr/ADR-0055-session-branch-complete-mechanism.md)）**：`sessions` 增加 `parent_session_id/base_event_id/branch_status/merged_at/branch_token_limit_m`，`workflow_runs` 增加 `source_session_id`；原 `fork` 升级为「创建分支」（标题 ` · 分支`、继承父会话成员并由父会话成员变更传播、父 Owner 自动为分支 EDITOR）；分支是独立会话、独立事件/上下文/Run 队列/产物，不改主线；`POST /api/v1/sessions/{id}/merge` 支持产物自动合并与冲突策略（`RENAME` 默认/`SKIP`/`REPLACE`）、可选 `cherryPickEventIds` 复制分支用户/助手消息到主线，主线追加 `NOTICE(kind=branch-merged)` 摘要并标记分支 `MERGED`；分支可设独立 Token 配额（`PATCH /sessions/{id}/branch`，用量仅统计该分支 Run，超限返回 429）；工作流 `sourceSessionId` 关联主线时每个 Agent 步骤自动建分支；前端侧栏以分支树挂载跨用户可见分支并显示「分支/已采纳」与限额，分支顶栏提供「返回主线 / 采纳到主线」，管理端工作流运行弹窗可填来源主线会话 ID。
+4. **提示词模板库（[ADR-0060](../adr/ADR-0060-prompt-template-library.md)）**：管理端新增「提示词库」菜单（智能体分组）：`prompt_templates` + `prompt_template_versions` 两张表，草稿/线上双轨版本（创建即 v1 线上，编辑生成草稿版本，发布切换线上版本，恢复生成新草稿）、变量声明（`{{name}}`，内置 `date/datetime/agent_name/user_name/input/previous/payload`）、片段引用 `{{> key}}`（线上版本递归、最多 5 层、禁止循环）、试渲染预览与未解析提示、五类引用追踪与引用中删除保护、5 个内置模板一键导入；`agent_profiles` / `scheduled_tasks` / `webhook_triggers` 增加 `prompt_template_id` / `prompt_version_no` / `prompt_variables_json` 绑定列，工作流步骤支持内联 `{{> key}}` 片段；运行时统一经 `PromptTemplateApi` 渲染（ADR-0060）。
+5. **知识库 v2（[ADR-0061](../adr/ADR-0061-knowledge-v2.md)）**：检索流水线（宽召回：关键词 + 按 Embedding Profile 过滤的向量加权 RRF → `EvidenceJudge` 证据判断 / 外部 Rerank（失败回退）→ 深度模式多跳扩展 → 父段/邻块注入）、索引队列（异步单 worker、事务内替换分块、上传去重、pptx / 图片 OCR / 音频 ASR、多 Embedding Profile 与非破坏性重建提示）、运营闭环（检索调试、评测集与运行、知识缺口、检索日志 30 天保留）、定时文档源同步与运行记录、KB 级 ACL、访问令牌（只存哈希与前缀）与无状态 MCP 端点 `/api/v1/mcp`（`knowledge_search`/`knowledge_fetch`）；工作台引用抽屉展示知识库名/来源/已过期标记，非 NATIVE 底座同样注入知识/记忆上下文块。
+6. **知识库跟随 Agent 绑定（[ADR-0062](../adr/ADR-0062-knowledge-bound-to-agent.md)）**：绑定规则保持 `knowledgeBaseKeys`（`null`=全部已启用 / `[]`=不使用 / 列表=指定）；`/api/v1/agents` 目录透出 `knowledgeBaseKeys`，会话头部展示当前 Agent 绑定的知识库；工作台移除独立「问知识库」页面与入口（问答接口保留）。
+7. **知识库企业数据源连接器（[ADR-0048](../adr/ADR-0048-knowledge-enterprise-connectors.md)）**：`knowledge_sources` 新增 `secrets_enc` 加密凭据，新增 `confluence`（空间页面）与 `feishu-docx`（云文档 raw_content）连接器，并新增 `web` 连接器，与既有 `http-json` 并列，视图只回显凭据字段名。
+8. **OpenSandbox 可选沙箱后端（ADR-0036 A2/B2，默认仍为 DOCKER / 本地 Docker Python）**：外部 Agent 新增 `OpenSandboxBackend`（`sandbox_mode=OPENSANDBOX`，仅配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可用）：每会话复用远程沙箱（metadata 标注、TTL 续期、删除会话销毁），镜像内置 ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`）经 `use_server_proxy` 端口代理收发 ACP 行，附件经 execd 文件 API 上传到 `/workspace`；代码执行新增 `OpenSandboxCodeSandboxRuntime`（`PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox`）：按 `(workspace, run)` 复用沙箱与 Python Jupyter 上下文（`/code/context` + `/code` SSE），超时/结束/30 分钟后销毁。管理端「运行底座」沙箱模式选项由 `/status.sandboxModes` 动态生成。
+9. **多 Agent 工作流编排（[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md) / [ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)）**：可选模块 `plugento-workflow`（运行时开关 `features.workflow` 默认关闭；3 张表）：固定步骤串行（`agent` 步骤调用指定 Agent、`approval` 人工审批节点、`condition` 条件分支节点；提示词模板 `{{input}}`/`{{previous}}`，条件步骤支持 `{{input}}/{{previous}}` + contains/notContains/equals/startsWith/endsWith 向后跳转 `trueStep/falseStep`），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace），管理端「工作流编排」页支持定义/运行/审批/取消与步骤详情；子 Agent 委派、DAG 并行留后续。
+10. **钉钉 / 飞书机器人渠道（[ADR-0046](../adr/ADR-0046-enterprise-im-channels.md)）**：可选模块 `plugento-channel-im`（`features.im-channel` 默认关闭）：单聊机器人回调验签/解密/去重、消息触发 Run、文本确认（回复同意/拒绝，超时按拒绝处理）与澄清编号问答；密钥加密保存、只写不回显；群聊与主动推送留后续。
+11. **组织治理与 SCIM（[ADR-0047](../adr/ADR-0047-org-governance-scim-and-policy-templates.md)）**：可选模块 `plugento-org`（`features.org` 默认关闭）：组织单元树、SCIM 2.0 入站 `/api/v1/scim/v2/Users` 与 `/Groups`（Bearer SCIM 令牌只存哈希）、组织级策略模板（白名单平台设置一键应用）；多租户与出站同步留后续。
+12. **Agent 评测中心（[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)）**：可选模块 `plugento-eval`（`features.eval` 默认关闭；4 张表）：评测集绑定 Agent、用例（CONTAINS/EXACT/REGEX）、逐用例真实发起 Run 并统计通过率/平均耗时，自动清理临时会话。
+13. **插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：受控模板生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），经现有 zip 校验/版本/安装/审计链路，不热改宿主。
+14. **运行监控与可观测（[ADR-0058](../adr/ADR-0058-observability-module-and-realtime-dashboard.md)）**：运行追踪 / OTLP / 实时指标拆为可选模块 `plugento-observability`（`features.observability` 默认开启；3 张 `trace_*` 表），内核只保留 `TraceRecorder` 端口与 `NoopTraceRecorder`；管理端新增「监控大盘」实时大屏（KPI、运行/Token/调用趋势、工具 Top、最近运行与追踪管线，3 秒轮询）。
+15. **工作台与管理端体验（ADR-0052 / ADR-0053 / ADR-0056 / ADR-0057 / ADR-0059）**：工作台默认白蓝企业风并保留暖白布局改版，支持白蓝/暖白预设与自定义强调色主题定制；Agent 动效头像（Bloub WebGL 2 懒加载，无 WebGL 2 / 减少动态偏好时回退静态 `AgentIcon`；管理端向导「图标」字段实时预览）；命令面板与拖拽排序组件；Fluent 2 工作台与 Carbon 管理端表格模式；管理端 JsonView 可读 JSON 展示。
+16. **模型路由网关客户端取消语义**：请求日志区分 `COMPLETED / FAILED / CANCELLED`——客户端首字节前取消（HTTP 499）或流中取消记 `CANCELLED` 且不计入失败统计，流式结束标记（`[DONE]`/`response.completed`）后客户端断开记 `COMPLETED`；`/admin/api/stream` 新增 `request.cancelled`。
+17. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端意图评测页（Phase C 视评测结果再评估）；子 Agent 委派与 DAG 并行、钉钉/飞书群聊与主动推送、多租户与出站目录同步留后续。
 
 ## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 
@@ -107,5 +110,5 @@
 
 ## 6. 版本策略
 
-- 当前版本：`0.0.1-rc.4`（rc.4 开发中、未发布）；最新已发布 Release：`0.0.1-rc.3`；后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版）；最新已发布 Release：`0.0.1-rc.3`；后续按 `0.0.1-rc.N` 迭代。
 - 文档/代码/部署保持同一提交口径；不自行发版，提交推送由用户决定发布。

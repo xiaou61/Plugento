@@ -1,6 +1,6 @@
 # 01 · 总体架构
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版） · 更新：2026-12-29
 
 ## 1. 架构图
 
@@ -280,6 +280,8 @@ pnpm workspace（`frontend/`）：
 - 团队协作会话（角色共享、委托身份、Chat mode）：[ADR-0034](../adr/ADR-0034-team-collaboration-sessions.md)
 - 工具与文档渐进披露：[ADR-0035](../adr/ADR-0035-progressive-tool-and-doc-disclosure.md)
 - 沙箱后端可插拔与代码执行可选模块（A1/B1）：[ADR-0036](../adr/ADR-0036-sandbox-backend-and-code-execution.md)
-- 意图与澄清 v2（内联 `ask_user_question` + 问题卡片/渠道渲染 + 快路提示 + 影子信号，rc.4 开发中）：[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)（取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）
-- 多 Agent 工作流编排（固定步骤串行 + 人工审批，rc.4 开发中）：[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)
+- 意图与澄清 v2（内联 `ask_user_question` + 问题卡片/渠道渲染 + 快路提示 + 影子信号，rc.4）：[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)（取代 [ADR-0043](../adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）
+- 多 Agent 工作流编排（固定步骤串行 + 人工审批，rc.4）：[ADR-0045](../adr/ADR-0045-multi-agent-workflow-orchestration.md)
 - 企业 IM 渠道（钉钉/飞书）、组织治理/SCIM、知识库企业连接器、Agent 评测中心、插件草稿生成、工作流条件分支（rc.4）：[ADR-0046](../adr/ADR-0046-enterprise-im-channels.md)、[ADR-0047](../adr/ADR-0047-org-governance-scim-and-policy-templates.md)、[ADR-0048](../adr/ADR-0048-knowledge-enterprise-connectors.md)、[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)、[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)、[ADR-0051](../adr/ADR-0051-workflow-conditional-branches.md)
+- 工作台视觉与主题定制、会话分支协作、动效头像、命令面板与拖拽排序、可观测模块与监控大盘、Fluent 2 / Carbon 交互模式（rc.4）：[ADR-0052](../adr/ADR-0052-workbench-warm-paper-ui.md)、[ADR-0053](../adr/ADR-0053-workbench-white-blue-and-theme-customization.md)、[ADR-0054](../adr/ADR-0054-session-branch-collaboration.md)、[ADR-0055](../adr/ADR-0055-session-branch-complete-mechanism.md)、[ADR-0056](../adr/ADR-0056-animated-agent-avatar-bloub.md)、[ADR-0057](../adr/ADR-0057-command-palette-and-sortable-list.md)、[ADR-0058](../adr/ADR-0058-observability-module-and-realtime-dashboard.md)、[ADR-0059](../adr/ADR-0059-fluent2-workbench-and-carbon-admin-patterns.md)
+- 提示词模板库、知识库 v2、知识库跟随 Agent 绑定（rc.4）：[ADR-0060](../adr/ADR-0060-prompt-template-library.md)、[ADR-0061](../adr/ADR-0061-knowledge-v2.md)、[ADR-0062](../adr/ADR-0062-knowledge-bound-to-agent.md)

@@ -4,7 +4,7 @@
 
 **插件化企业 Agent 工作台底座** —— 把企业已有系统接成插件，让业务人员用一句话把活干完。
 
-[![Version](https://img.shields.io/badge/version-0.0.1--rc.3-2563eb)](https://github.com/xiaou61/Plugento/releases)
+[![Version](https://img.shields.io/badge/version-0.0.1--rc.4-2563eb)](https://github.com/xiaou61/Plugento/releases)
 [![CI](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-25-orange)](backend/pom.xml)
 [![Node](https://img.shields.io/badge/Node-20%2B-3c873a)](frontend/package.json)
@@ -73,12 +73,34 @@
 
 ## 核心能力（0.0.1-rc.4）
 
-### 意图与澄清 v2 与协作补充（rc.4，开发中，默认关闭）
+### 意图与澄清 v2（rc.4，默认关闭）
 
 - **意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，可选模块 `plugento-intent`，`features.intent` 默认关闭）：`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引，主模型自行决定是否先问再干；Web 把该工具调用渲染为澄清问题卡片（选项按钮、多选、自由文本，回答作为下一条用户消息创建新 Run），企业微信渠道渲染为文本 + 编号并支持编号回复映射；`intent.shadow=true` 时只写 Trace 影子信号，`intent.fastPath` / `intent.embeddingRoute` 提供规则 / Embedding 快路提示（默认关闭）；离线评测脚本支持 `--mode tool`（v2 主路径）与 `--mode signal`（影子信号 + 阈值校准）。
+
+### 多 Agent 工作流、提示词库与评测（rc.4）
+
+- **多 Agent 工作流编排**（[ADR-0045](spec/adr/ADR-0045-multi-agent-workflow-orchestration.md) / [ADR-0051](spec/adr/ADR-0051-workflow-conditional-branches.md)，`features.workflow` 默认关闭）：可选模块 `plugento-workflow`，固定步骤串行（`agent` 步骤、`approval` 人工审批节点、`condition` 条件分支节点，`{{input}}`/`{{previous}}` 模板，条件支持 contains/notContains/equals/startsWith/endsWith 向后跳转），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace）；管理端新增「工作流编排」页（定义、运行、审批/取消与步骤详情）。
+- **提示词模板库**（[ADR-0060](spec/adr/ADR-0060-prompt-template-library.md)）：管理端「提示词库」集中管理版本化系统提示词模板——草稿/线上双轨版本、变量 `{{name}}`、片段引用 `{{> key}}`（最多 5 层、禁止循环）、试渲染预览、内置模板导入与引用中删除保护；Agent、定时任务、Webhook 触发器与工作流步骤统一复用。
+- **Agent 评测中心**（[ADR-0049](spec/adr/ADR-0049-agent-evaluation-center.md)，`features.eval` 默认关闭）：评测集绑定 Agent，用例按 CONTAINS/EXACT/REGEX 匹配，逐条发起真实 Run 并统计通过率与平均耗时，自动清理临时会话。
+- **插件草稿生成**（[ADR-0050](spec/adr/ADR-0050-plugin-draft-generation.md)）：按受控模板预览并生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），走现有 zip 校验、版本归档、安装与审计链路。
+
+### 知识库 v2 与开放接入（rc.4）
+
+- **知识库 v2**（[ADR-0061](spec/adr/ADR-0061-knowledge-v2.md)）：检索流水线（宽召回加权 RRF → 证据判断/外部 Rerank → 深度模式多跳扩展 → 父段/邻块注入）、异步索引队列（pptx / 图片 OCR / 音频 ASR、上传去重、多 Embedding Profile）、连接器（`confluence` / `feishu-docx` / `http-json` / `web`）与定时同步、检索调试/评测集/知识缺口/检索日志、KB 级 ACL、访问令牌与无状态 MCP 端点 `/api/v1/mcp`（`knowledge_search` / `knowledge_fetch`）。
+- **知识库跟随 Agent 绑定**（[ADR-0062](spec/adr/ADR-0062-knowledge-bound-to-agent.md)）：工作台移除独立「问知识库」页面，`/api/v1/agents` 目录透出 `knowledgeBaseKeys`，会话头部展示当前 Agent 绑定的知识库。
+
+### 会话分支、渠道与组织治理（rc.4）
+
 - **会话所有者转移与成员自离**：Owner 可在分享弹窗把成员设为所有者（原所有者降为编辑者并写 `NOTICE(owner-transferred)`）；共享成员可退出会话（`DELETE /api/v1/sessions/{id}/members/me`）。
+- **会话分支协作**（[ADR-0054](spec/adr/ADR-0054-session-branch-collaboration.md) / [ADR-0055](spec/adr/ADR-0055-session-branch-complete-mechanism.md)）：「创建分支」继承父会话成员、独立事件/上下文/配额并挂为侧栏分支树；支持「采纳到主线」（产物合并、冲突策略与 cherry-pick 事件）、分支配额与工作流自动分支。
+- **钉钉 / 飞书机器人渠道**（[ADR-0046](spec/adr/ADR-0046-enterprise-im-channels.md)，`features.im-channel` 默认关闭）：可选模块 `plugento-channel-im`，单聊回调验签/解密/去重、消息触发 Run、文本确认与澄清编号问答，密钥加密保存、只写不回显。
+- **组织治理与 SCIM**（[ADR-0047](spec/adr/ADR-0047-org-governance-scim-and-policy-templates.md)，`features.org` 默认关闭）：可选模块 `plugento-org`，组织单元树、SCIM 2.0 入站 Users/Groups 同步（令牌只存哈希）、组织级策略模板一键应用到平台设置。
+
+### 运行底座、可观测与体验（rc.4）
+
 - **OpenSandbox 可选沙箱后端**（[ADR-0036](spec/adr/ADR-0036-sandbox-backend-and-code-execution.md) A2/B2，默认仍 DOCKER / 本地 Docker）：外部 Agent 新增 `OPENSANDBOX` 沙箱模式（配置 `PLUGENTO_EXTERNAL_OPENSANDBOX_URL` 后可选）——每会话复用远程沙箱、镜像内置 ACP WebSocket 桥（`docker/agent-runtime/plugento-acp-ws-bridge.mjs`）、附件与命令配置经 execd 文件 API 上传；代码执行新增 `OpenSandboxCodeSandboxRuntime`（`PLUGENTO_CODE_SANDBOX_RUNTIME=opensandbox`），按 Run 复用 Code Interpreter 沙箱与 Python Jupyter 上下文。
-- **多 Agent 工作流编排**（[ADR-0045](spec/adr/ADR-0045-multi-agent-workflow-orchestration.md)，`features.workflow` 默认关闭）：可选模块 `plugento-workflow`，固定步骤串行（`agent` 步骤 + `approval` 人工审批节点，`{{input}}`/`{{previous}}` 模板），每个 Agent 步骤为触发者创建独立会话并发起普通 Run（复用确认卡、配额、审计与 Trace）；管理端新增「工作流编排」页（定义、运行、审批/取消与步骤详情）。
+- **运行监控与可观测**（[ADR-0058](spec/adr/ADR-0058-observability-module-and-realtime-dashboard.md)）：运行追踪 / OTLP / 实时指标拆为可选模块 `plugento-observability`（`features.observability` 默认开启），管理端新增「监控大盘」实时大屏（KPI、趋势、工具 Top、最近运行与追踪管线，3 秒轮询）。
+- **工作台与管理端体验**：Agent 动效头像（[ADR-0056](spec/adr/ADR-0056-animated-agent-avatar-bloub.md)，Bloub WebGL 2 懒加载并回退静态图标，管理端向导图标字段实时预览）、白蓝/暖白主题定制（[ADR-0053](spec/adr/ADR-0053-workbench-white-blue-and-theme-customization.md)）、命令面板与拖拽排序（[ADR-0057](spec/adr/ADR-0057-command-palette-and-sortable-list.md)）、Fluent 2 工作台与 Carbon 管理端模式（[ADR-0059](spec/adr/ADR-0059-fluent2-workbench-and-carbon-admin-patterns.md)）、管理端 JsonView；模型路由网关新增客户端取消语义（`CANCELLED` 不计入失败，流式结束标记后断开记完成）。
 
 ### 团队协作会话与协作增强（rc.3）
 
@@ -387,12 +409,12 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.4`**（开发中、未发布，承接 rc.3 之后的会话所有者转移与意图与澄清 v2-A/B/C）；最新已发布 Release：**`0.0.1-rc.3`**（[`v0.0.1-rc.3`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.3)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.4`**（rc.4 范围已全部落地、待打 tag 发版）；最新已发布 Release：**`0.0.1-rc.3`**（[`v0.0.1-rc.3`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.3)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，多实例需配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。
 - rc.3 新增：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱**（`python_run`，`features.code-sandbox`）+ **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播** + 管理端系统设置分组导航，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
-- rc.4（开发中）新增：**意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，v2-A/B/C 已落地，默认关闭，取代 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md) 的前置分类设计）：内联 `ask_user_question` 工具 + ≤100 tokens 澄清指引、Web 澄清问题卡片（选项/多选/自由文本）、企业微信文本 + 编号与编号回复映射、`intent.fastPath` 规则提示与 `intent.embeddingRoute` Embedding 原型提示、`intent.shadow` 影子信号（仅 Trace）；`scripts/intent-eval/` 支持 tool 主路径与 signal 阈值校准双模式。**会话所有者转移与成员自离**：Owner 可转移所有者，成员可退出共享会话。
+- rc.4 新增：**意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，默认关闭，取代 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md)）：内联 `ask_user_question` 工具 + 澄清指引、Web 澄清问题卡片、企业微信文本 + 编号问答、`intent.fastPath`/`intent.embeddingRoute` 快路提示、`intent.shadow` 影子信号与 `scripts/intent-eval/` 双模式评测。**会话所有者转移与成员自离** + **会话分支协作**（分支继承、采纳到主线、分支配额，ADR-0054/0055）。**多 Agent 工作流编排与条件分支**（ADR-0045/0051）+ **提示词模板库**（ADR-0060）+ **Agent 评测中心**（ADR-0049）+ **插件草稿生成**（ADR-0050）。**知识库 v2**（检索流水线、证据判断/多跳、连接器与定时同步、评测闭环、KB ACL、访问令牌与 MCP 端点，ADR-0061）与**知识库跟随 Agent 绑定**（ADR-0062）。**钉钉/飞书渠道**（ADR-0046）、**组织治理与 SCIM**（ADR-0047）、**OpenSandbox 可选沙箱后端**（ADR-0036 A2/B2）、**运行监控与可观测模块 + 监控大盘**（ADR-0058）、**工作台/管理端体验**（动效头像、主题定制、命令面板、Fluent 2 / Carbon，ADR-0053/0056/0057/0059）。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费；该方向中未纳入当前候选的同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与意愿标签分类另行评估。
 
 ## 贡献与许可

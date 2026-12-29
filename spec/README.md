@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 开发中、未发布：会话所有者转移、意图与澄清 v2、OpenSandbox 可选后端、多 Agent 工作流编排与条件分支、钉钉/飞书渠道、组织治理/SCIM、知识库企业连接器、Agent 评测中心、插件草稿生成；最新已发布 Release 为 `0.0.1-rc.3`） · 最后更新：2026-12-28
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版：意图与澄清 v2、会话所有者转移与分支协作、提示词模板库、知识库 v2 与跟随 Agent 绑定/企业连接器、OpenSandbox 可选后端、多 Agent 工作流编排与条件分支、钉钉/飞书渠道、组织治理/SCIM、Agent 评测中心、插件草稿生成、运行监控与可观测；最新已发布 Release 为 `0.0.1-rc.3`） · 最后更新：2026-12-29
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -12,11 +12,11 @@ spec/
 │   ├── overview.md                   产品定位、角色、rc.1–rc.4 范围与后续候选、核心原则、版本策略
 │   └── product/glossary.md                   术语表
 ├── architecture/
-│   ├── overview.md                   总体架构、20 个 Maven 模块（19 个能力模块 + app）、14 个槽位、运行时链路、前端结构、部署拓扑
+│   ├── overview.md                   总体架构、21 个 Maven 模块（20 个能力/基础模块 + app）、14 个槽位、运行时链路、前端结构、部署拓扑
 │   ├── data-model.md                 数据表、实体关系、状态机、保留与迁移规则
 │   ├── semantic-graph.yaml           语义图：共享点与高频改动域的手工索引，改动触及须复核并更新 verifiedAt
 │   ├── semantic-graph.html           语义图离线视图（scripts/render-graph.py 生成，双击即可打开）
-│   └── diagrams/                     架构图与业务流程图（4 张 SVG）
+│   └── diagrams/                     架构图与业务流程图（8 张 SVG）
 ├── api/
 │   └── api.md                        REST / SSE / OTLP 接口、统一分页、鉴权、错误格式、审计动作
 ├── frontend/
@@ -32,7 +32,7 @@ spec/
 │   └── testing-and-delivery.md       测试矩阵、CI、构建、部署与发布
 └── adr/
     ├── README.md                     ADR 索引与模板
-    └── ADR-0001 … ADR-0051           架构决策记录
+    └── ADR-0001 … ADR-0062           架构决策记录
 ```
 
 ## 2. 文档导航
@@ -43,7 +43,7 @@ spec/
 | `product/` | [product/glossary.md](product/glossary.md) | 术语表（ubiquitous language） |
 | `architecture/` | [overview.md](architecture/overview.md) | 总体/业务架构图、模块依赖规则、14 槽位、核心运行时链路、前端包结构、部署拓扑 |
 | `architecture/` | [data-model.md](architecture/data-model.md) | 数据表、实体关系、Run/扩展/Refresh Token 状态机、保留与迁移规则 |
-| `architecture/` | [semantic-graph.yaml](architecture/semantic-graph.yaml) | 语义图：7 个横切共享点 + 10 个高频域的 `codeSeeds`/`invariants`/`reaches`/`edges`，改动前查影响面、改完复核；校验 `python scripts/validate-graph.py`；离线视图 [semantic-graph.html](architecture/semantic-graph.html)（`python scripts/render-graph.py` 生成） |
+| `architecture/` | [semantic-graph.yaml](architecture/semantic-graph.yaml) | 语义图：7 个横切共享点 + 11 个高频域的 `codeSeeds`/`invariants`/`reaches`/`edges`，改动前查影响面、改完复核；校验 `python scripts/validate-graph.py`；离线视图 [semantic-graph.html](architecture/semantic-graph.html)（`python scripts/render-graph.py` 生成） |
 | `architecture/` | [diagrams/](architecture/diagrams/) | 自包含 SVG 图集（整体架构、业务架构、追踪技术架构、追踪业务流程） |
 | `api/` | [api.md](api/api.md) | 认证、工作台、管理端、OTLP 接口清单与统一分页/鉴权/错误约定 |
 | `frontend/` | [ux.md](frontend/ux.md) | 工作台默认白蓝 + 主题定制（ADR-0053）与管理端白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
@@ -53,7 +53,7 @@ spec/
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0051 |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0062 |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 
@@ -92,5 +92,5 @@ spec/
 
 3. **ADR**：影响架构、数据模型、接口契约、安全边界、UI 体系、部署方式的决策，在 `adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [adr/README.md](adr/README.md)）；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
-5. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 开发中、未发布，已发布最新 Release 为 `0.0.1-rc.3`），后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
+5. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版，已发布最新 Release 为 `0.0.1-rc.3`），后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
 6. **语义图复核**：[architecture/semantic-graph.yaml](architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核）与 `python scripts/render-graph.py` 重新生成离线视图 [semantic-graph.html](architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
