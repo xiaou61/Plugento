@@ -46,15 +46,19 @@ sharedPoints:
         symbol: "encrypt"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/security/SecretBox.java"
         symbol: "decrypt"
+      - file: "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/config/StartupConfigValidator.java"
+        symbol: "run"
     reaches:
       - "模型 Profile 的 API Key（LlmProfileService / ModelGatewayImpl）"
       - "插件配置的 secret 字段（ExtensionAdminService / ExtensionConfigResolver）"
     invariants:
       - "接口只回显 hasApiKey / configuredSecrets，不返回明文"
       - "审计与日志不出现明文"
+      - "生产未配置 PLUGENTO_SECRET_KEY 时启动失败（ADR-0066）"
     specRefs:
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-28"
+      - "spec/adr/ADR-0066-ops-readiness.md"
+    verifiedAt: "2026-12-29"
     rank: "must-inspect"
 
   - id: "shared.audit"
