@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="820" viewBox="0 0 680 820" role="img">
-  <title>MCP 网关工具调用流程草案</title>
+  <title>MCP 网关工具调用流程（0.0.1-rc.4）</title>
   <desc>一次工具调用从模型选择工具开始，经 ToolGateway 范围与确认校验、GatewayMcpClient、MCP 网关鉴权与凭据注入、上游 MCP Server 执行，再回到 Plugento 做产物登记与追踪并回填模型。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -101,7 +101,7 @@
   <g class="note">
     <rect x="24" y="724" width="632" height="62" rx="8"/>
     <text class="tc" x="40" y="746" fill="#475569">管理面（安装 / 配置期）</text>
-    <text class="ts" x="40" y="768">校验插件清单 mcp.serverRef / mcp.tools → 经网关 tools/list 验证 → 缓存写入工具清单</text>
+    <text class="ts" x="40" y="768">校验插件清单 mcp.serverRef / mcp.tools（或 OpenAPI 源 operation 白名单）→ 网关 tools/list 验证 → 缓存工具清单</text>
   </g>
 
   <line x1="24" y1="796" x2="656" y2="796" stroke="#e2e8f0" stroke-width="1"/>

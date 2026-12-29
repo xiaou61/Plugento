@@ -12,7 +12,7 @@
 
 ![Plugento 业务架构](diagrams/plugento-business-architecture.svg)
 
-> 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`；rc.3 会话协作与渐进披露时序见 [diagrams/session-collaboration-flow.svg](diagrams/session-collaboration-flow.svg)。
+> 运行追踪专题架构与业务流程图见 [operations/audit-and-tracing.md](../operations/audit-and-tracing.md) 与 `diagrams/agent-run-tracing-*.svg`；会话协作、渐进披露与 rc.4 分支协作/所有者转移流程见 [diagrams/session-collaboration-flow.svg](diagrams/session-collaboration-flow.svg)；独立 Go 服务见 `diagrams/model-routing-gateway.svg` 与 `diagrams/mcp-gateway-*.svg`。
 
 ## 2. 后端 Maven 模块（21 个：20 个能力/基础模块 + plugento-app 装配）
 

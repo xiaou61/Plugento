@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="950" viewBox="0 0 680 950" role="img">
-  <title>MCP 网关总体架构草案</title>
+  <title>MCP 网关总体架构（0.0.1-rc.4）</title>
   <desc>Plugento 通过新增的 GatewayMcpClient 与独立 MCP 网关通信，网关统一登记 MCP Server、注入上游凭据并代理工具调用；管理端经 Plugento 后端代理管理网关，现有 stdio 插件链路保留兼容。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -40,7 +40,7 @@
   </style>
 
   <text class="title" x="24" y="32">MCP 网关总体架构</text>
-  <text class="subtitle" x="24" y="52">独立 MCP 网关 + Plugento 插件接入包 · 0.0.1 · 草案 2026-12-21</text>
+  <text class="subtitle" x="24" y="52">独立 MCP 网关 + Plugento 插件接入包 · 0.0.1-rc.4 · P0–P2 + Redis 多实例 + OpenAPI 源</text>
 
   <g class="c-gray">
     <rect x="24" y="70" width="190" height="58" rx="8"/>
@@ -145,10 +145,10 @@
   <g class="c-purple">
     <rect x="356" y="550" width="284" height="112" rx="10"/>
     <text class="tc" x="368" y="570">凭据与路由</text>
-    <text class="ts" x="368" y="592">MCP Server 登记：HTTP / 托管 stdio</text>
+    <text class="ts" x="368" y="592">Server 登记：HTTP / 托管 stdio / OpenAPI 源</text>
     <text class="ts" x="368" y="610">上游凭据保管：Key / OAuth / OBO</text>
     <text class="ts" x="368" y="628">按 workspace / 租户注入，不落日志</text>
-    <text class="ts" x="368" y="646">托管 stdio：cwd · env 白名单</text>
+    <text class="ts" x="368" y="646">托管 stdio：cwd · env 白名单；SSRF 默认拦截</text>
   </g>
   <g class="c-purple">
     <rect x="40" y="678" width="300" height="76" rx="10"/>

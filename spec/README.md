@@ -44,7 +44,7 @@ spec/
 | `architecture/` | [overview.md](architecture/overview.md) | 总体/业务架构图、模块依赖规则、14 槽位、核心运行时链路、前端包结构、部署拓扑 |
 | `architecture/` | [data-model.md](architecture/data-model.md) | 数据表、实体关系、Run/扩展/Refresh Token 状态机、保留与迁移规则 |
 | `architecture/` | [semantic-graph.yaml](architecture/semantic-graph.yaml) | 语义图：7 个横切共享点 + 11 个高频域的 `codeSeeds`/`invariants`/`reaches`/`edges`，改动前查影响面、改完复核；校验 `python scripts/validate-graph.py`；离线视图 [semantic-graph.html](architecture/semantic-graph.html)（`python scripts/render-graph.py` 生成） |
-| `architecture/` | [diagrams/](architecture/diagrams/) | 自包含 SVG 图集（整体架构、业务架构、追踪技术架构、追踪业务流程） |
+| `architecture/` | [diagrams/](architecture/diagrams/) | 自包含 SVG 图集（整体架构、业务架构、运行追踪架构与流程、会话协作与分支流程、模型路由网关、MCP 网关架构与调用流程） |
 | `api/` | [api.md](api/api.md) | 认证、工作台、管理端、OTLP 接口清单与统一分页/鉴权/错误约定 |
 | `frontend/` | [ux.md](frontend/ux.md) | 工作台默认白蓝 + 主题定制（ADR-0053）与管理端白蓝企业风、`@plugento/ui` 令牌与组件、工作台三栏、管理端 4 组 9 页 |
 | `agents/` | [agents-and-skills.md](agents/agents-and-skills.md) | AgentProfile 模型、5 个 Agent 模板、技能来源与模板、技能组合逻辑、图标上传 |

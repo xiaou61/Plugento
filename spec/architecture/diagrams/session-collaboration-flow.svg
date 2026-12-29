@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="820" viewBox="0 0 920 820" role="img">
-  <title>团队协作会话与渐进披露流程（0.0.1-rc.3）</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="990" viewBox="0 0 920 990" role="img">
+  <title>团队协作会话与渐进披露流程（0.0.1-rc.4）</title>
   <desc>同一工作区成员按会话角色访问共享会话：Chat mode 的聊天消息只写会话事件并广播会话 SSE 不建 Run；给 Agent 发消息发起 Run 并记录发起人，个人记忆/工具上下文/用户配额按发起人计算，未读聊天以 chat 块注入；开启工具渐进披露时初始只下发常驻工具与目录，按需 tool_search/tool_describe 展开 schema 并经同一 ToolGateway 校验链执行。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -16,9 +16,9 @@
     text { font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif; }
     .title { font-size: 18px; font-weight: 600; fill: #0f172a; }
     .subtitle { font-size: 12px; fill: #64748b; }
-    .th { font-size: 14px; font-weight: 500; }
-    .ts { font-size: 12px; }
-    .tc { font-size: 13px; font-weight: 500; }
+    .th { font-size: 13px; font-weight: 500; }
+    .ts { font-size: 10.5px; }
+    .tc { font-size: 12.5px; font-weight: 500; }
     .arr { stroke: #475569; stroke-width: 1; fill: none; }
     .arr-purple { stroke: #534ab7; stroke-width: 1; fill: none; }
     .arr-green { stroke: #3b6d11; stroke-width: 1; fill: none; }
@@ -40,7 +40,7 @@
   </style>
 
   <text class="title" x="24" y="32">团队协作会话与渐进披露流程</text>
-  <text class="subtitle" x="24" y="52">0.0.1-rc.3 · 角色访问 → Chat mode / 发起人委托 → Run 执行与工具渐进披露</text>
+  <text class="subtitle" x="24" y="52">0.0.1-rc.4 · 角色访问 → Chat mode / 发起人委托 → 分支协作 / 所有者转移 → Run 执行与工具渐进披露</text>
 
   <g class="note">
     <rect x="24" y="66" width="872" height="36" rx="8"/>
@@ -101,7 +101,7 @@
     <rect x="480" y="372" width="416" height="72" rx="8"/>
     <text class="th" x="688" y="392" text-anchor="middle" dominant-baseline="central">ChatService.doExecuteRun：按发起人构造上下文</text>
     <text class="ts" x="688" y="410" text-anchor="middle" dominant-baseline="central">个人记忆 ContextAugmenter.userId · ToolInvocationContext.userId · 用户配额</text>
-    <text class="ts" x="688" y="427" text-anchor="middle" dominant-baseline="central">未读 CHAT_MESSAGE（&gt; chat_heard_event_id，≤100 条）→ &lt;chat&gt; 块拼在本轮提问前</text>
+    <text class="ts" x="688" y="427" text-anchor="middle" dominant-baseline="central">未读 CHAT_MESSAGE（&gt; chat_heard_event_id，≤100 条）→ 拼 &lt;chat&gt; 块</text>
   </g>
   <line class="arr" x1="688" y1="444" x2="688" y2="472" marker-end="url(#arrow)"/>
   <text class="ts" x="696" y="461" fill="#854f0b">进入 RUNNING 后推进水位</text>
@@ -110,7 +110,7 @@
   <g class="c-blue">
     <rect x="480" y="474" width="416" height="72" rx="8"/>
     <text class="th" x="688" y="494" text-anchor="middle" dominant-baseline="central">HarnessRequest.tools（tools.progressive 默认关闭）</text>
-    <text class="ts" x="688" y="512" text-anchor="middle" dominant-baseline="central">开启：常驻工具（模块内置 + 点名技能 skills[].tools）+ tool_search / tool_describe</text>
+    <text class="ts" x="688" y="512" text-anchor="middle" dominant-baseline="central">开启：常驻工具（模块内置 + skills[].tools）+ tool_search / tool_describe</text>
     <text class="ts" x="688" y="529" text-anchor="middle" dominant-baseline="central">其余已授权工具 → 【可用工具目录】（按 origin 命名空间，受 catalogMaxTokens 限制）</text>
   </g>
   <line class="arr" x1="688" y1="546" x2="688" y2="570" marker-end="url(#arrow)"/>
@@ -118,7 +118,7 @@
     <rect x="480" y="572" width="416" height="66" rx="8"/>
     <text class="th" x="688" y="592" text-anchor="middle" dominant-baseline="central">tool_search / tool_describe → 已披露集（按 runId）</text>
     <text class="ts" x="688" y="610" text-anchor="middle" dominant-baseline="central">结果受工作区启停 ∩ Agent pluginKeys 过滤；未授权与不存在同提示</text>
-    <text class="ts" x="688" y="626" text-anchor="middle" dominant-baseline="central">ToolGateway.disclosedTools(runId, workspaceId) 每步合并进 ModelRequest.tools</text>
+    <text class="ts" x="688" y="626" text-anchor="middle" dominant-baseline="central">disclosedTools(runId, workspaceId) 每步合并进 ModelRequest.tools</text>
   </g>
   <line class="arr" x1="896" y1="605" x2="910" y2="605" marker-end="url(#arrow)"/>
   <line class="arr" x1="910" y1="605" x2="910" y2="644" marker-end="url(#arrow)"/>
@@ -127,8 +127,8 @@
   <g class="c-green">
     <rect x="480" y="646" width="416" height="64" rx="8"/>
     <text class="th" x="688" y="666" text-anchor="middle" dominant-baseline="central">真实工具调用：ToolGatewayImpl 校验链不变</text>
-    <text class="ts" x="688" y="686" text-anchor="middle" dominant-baseline="central">resolve 启停 → pluginKeys（TOOL_NOT_ALLOWED）→ PolicyProvider → ConfirmationGate</text>
-    <text class="ts" x="688" y="701" text-anchor="middle" dominant-baseline="central">Participant 只能确认/取消本人发起 Run；Editor/Owner 可操作任意 Run</text>
+    <text class="ts" x="688" y="686" text-anchor="middle" dominant-baseline="central">pluginKeys（TOOL_NOT_ALLOWED）→ PolicyProvider → ConfirmationGate</text>
+    <text class="ts" x="688" y="701" text-anchor="middle" dominant-baseline="central">Participant 只能操作本人发起 Run；Editor/Owner 可操作任意 Run</text>
   </g>
 
   <g class="note">
@@ -150,7 +150,7 @@
     <text class="tc" x="40" y="648" fill="#475569">移除成员（Owner）</text>
     <text class="ts" x="40" y="668">删 session_members → 取消其未终态/排队 Run（NOTICE member-removed）→</text>
     <text class="ts" x="40" y="684">拒绝其工具确认 → SessionEventHub 断开其 SSE → 后续请求 404。</text>
-    <text class="ts" x="40" y="700">审计：session.member.add / update / remove；无免登录分享链接。</text>
+    <text class="ts" x="40" y="700">审计：session.member.add / update / remove；公开分享链接（ADR-0037）token 只存哈希。</text>
   </g>
 
   <line x1="24" y1="744" x2="896" y2="744" stroke="#e2e8f0" stroke-width="1"/>
@@ -162,5 +162,14 @@
   <text class="legend" x="340" y="766">Run 上下文构造</text>
   <rect x="462" y="756" width="12" height="12" rx="3" fill="#eaf3de" stroke="#3b6d11" stroke-width="0.8"/>
   <text class="legend" x="480" y="766">Run / 工具执行与校验</text>
-  <text class="legend" x="24" y="792">单实例前提：会话锁、RunEventHub、SessionEventHub 与工具已披露集均为 JVM 内存态；多实例前需 Redis Pub/Sub 与分布式锁。</text>
+  <text class="legend" x="24" y="972">单实例前提：会话锁、RunEventHub、SessionEventHub 与工具已披露集均为 JVM 内存态；多实例前需 Redis Pub/Sub 与分布式锁。</text>
+
+  <g class="note">
+    <rect x="24" y="812" width="872" height="130" rx="8"/>
+    <text class="tc" x="40" y="834" fill="#475569">rc.4 分支协作与所有者转移（ADR-0054 / ADR-0055）</text>
+    <text class="ts" x="40" y="856">创建分支：POST /sessions/{id}/fork（标题 · 分支，继承父成员并传播成员变更，父 Owner 自动为 EDITOR）</text>
+    <text class="ts" x="40" y="876">采纳到主线：POST /sessions/{id}/merge（产物合并 RENAME/SKIP/REPLACE + cherryPickEventIds → 分支 MERGED）</text>
+    <text class="ts" x="40" y="896">分支独立配额：PATCH /sessions/{id}/branch（用量仅统计该分支 Run，超限 429）；workflow sourceSessionId 自动建分支</text>
+    <text class="ts" x="40" y="916">所有者转移：Owner 指定新所有者（原 Owner 降 EDITOR，NOTICE owner-transferred）；自离 DELETE /sessions/{id}/members/me</text>
+  </g>
 </svg>

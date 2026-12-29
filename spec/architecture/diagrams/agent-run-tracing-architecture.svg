@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1140" viewBox="0 0 1600 1140" role="img" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',system-ui,sans-serif">
-<title>Plugento Agent 运行追踪架构（MVP：MySQL + Redis + OTLP）</title>
-<desc>热路径内存状态与有界队列，经 Redis Streams 异步批量写入独立 MySQL 追踪库，同时提供 OTLP 端点与外部分析平台对接。</desc>
+<title>Plugento Agent 运行追踪架构（plugento-observability 模块 + MySQL + Redis + OTLP）</title>
+<desc>rc.4：TraceRecorderImpl / TraceWorker / RealtimeMetricsAggregator 位于可选模块 plugento-observability（features.observability 默认开启）；内核只依赖 TraceRecorder 端口。热路径内存状态与有界队列，经 Redis Streams 异步批量写入独立 MySQL 追踪库，实时指标分钟桶驱动监控大盘，同时提供 OTLP 端点与外部分析平台对接。</desc>
 <defs>
   <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
     <path d="M0,0 L10,5 L0,10 z" fill="#5B6B82"/>
@@ -29,8 +29,8 @@
 
 <rect width="1600" height="1140" fill="#FFFFFF"/>
 
-<text class="title" x="44" y="48">Agent 运行追踪架构（MVP：MySQL + Redis + OTLP）</text>
-<text class="subtitle" x="44" y="76">2026-12-19 · 热路径只做内存操作 → Redis Streams → 异步批量写独立 MySQL 追踪库 · 保留 7/30/90 天</text>
+<text class="title" x="44" y="48">Agent 运行追踪架构（plugento-observability 模块 + MySQL + Redis + OTLP）</text>
+<text class="subtitle" x="44" y="76">2026-12-29 · 热路径经 TraceRecorder 端口只做内存操作 → Redis Streams → 异步批量写独立 MySQL 追踪库 · 保留 7/30/90 天 · 实时指标 → 监控大盘</text>
 
 <!-- Legend -->
 <rect x="1288" y="34" width="14" height="14" rx="3" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
@@ -40,8 +40,8 @@
 
 <!-- ===================== Band 1: Hot path ===================== -->
 <rect x="40" y="100" width="1520" height="300" rx="16" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
-<text class="band-title" x="62" y="128">① 热路径 · Agent 执行与实时事件（仅内存 + 有界队列）</text>
-<text class="band-note" x="1538" y="128" text-anchor="end">主流程不等待任何 trace 落库；低频 Run 状态/汇总仍同步写业务库</text>
+<text class="band-title" x="62" y="128">① 热路径 · Agent 执行与实时事件（TraceRecorder 端口 · 仅内存 + 有界队列）</text>
+<text class="band-note" x="1538" y="128" text-anchor="end">主流程不等待任何 trace 落库；低频 Run 状态/汇总仍同步写业务库；Trace 实现在 plugento-observability（features.observability 默认开启）</text>
 
 <!-- A: SPA -->
 <rect x="62" y="150" width="300" height="218" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
@@ -65,11 +65,11 @@
 
 <!-- C: Agent Kernel -->
 <rect x="732" y="150" width="400" height="218" rx="12" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
-<text class="box-title-blue" x="752" y="178">Agent Kernel（Hot Path）</text>
+<text class="box-title-blue" x="752" y="178">Agent Kernel（Hot Path · 只依赖 TraceRecorder 端口）</text>
 <text class="item" x="752" y="206">· ChatService · HarnessEngine（单写者/run）</text>
 <text class="item" x="752" y="230">· RunState：状态 / seq / Token（内存）</text>
 <text class="item" x="752" y="254">· ToolGateway · ConfirmationGate</text>
-<text class="item" x="752" y="278">· 步骤事件只写内存队列（不阻塞）</text>
+<text class="item" x="752" y="278">· 步骤事件经 TraceRecorder 端口写内存队列（不阻塞）</text>
 <text class="item" x="752" y="302">· 模型/工具阻塞 I/O 用虚拟线程 + 有界信号量</text>
 <text class="item-muted" x="752" y="338">Run 状态切换 / 结束汇总 → 业务 MySQL（低频同步）</text>
 
@@ -96,8 +96,8 @@
 
 <!-- ===================== Band 2: Async pipeline ===================== -->
 <rect x="40" y="424" width="1520" height="270" rx="16" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
-<text class="band-title" x="62" y="452">② 异步缓冲与采集管道 · 解耦 + 批量 + 幂等 + 可多实例</text>
-<text class="band-note" x="1538" y="452" text-anchor="end">Redis Streams 选型；OTLP 端点对外接收标准 trace</text>
+<text class="band-title" x="62" y="452">② 异步缓冲与采集管道（plugento-observability · 解耦 + 批量 + 幂等 + 可多实例）</text>
+<text class="band-note" x="1538" y="452" text-anchor="end">TraceRecorderImpl / TraceWorker / RealtimeMetricsAggregator；模块关闭时 NoopTraceRecorder 兜底、监控大盘 404</text>
 
 <!-- E: Redis -->
 <rect x="62" y="478" width="350" height="190" rx="12" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.4"/>
@@ -110,7 +110,7 @@
 
 <!-- F: Trace writer -->
 <rect x="448" y="478" width="430" height="190" rx="12" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.4"/>
-<text class="box-title-green" x="468" y="506">Trace Writer Worker（可水平扩展）</text>
+<text class="box-title-green" x="468" y="506">TraceWorker（plugento-observability · 可水平扩展）</text>
 <text class="item" x="468" y="534">· 批量消费 → 批量写 MySQL（分片 ≤1000 条）</text>
 <text class="item" x="468" y="558">· event_id + run_id + seq 幂等去重</text>
 <text class="item" x="468" y="582">· 摘要聚合 / 大字段截断 / 引用化</text>
@@ -148,7 +148,7 @@
 
 <!-- ===================== Band 3: Storage & query ===================== -->
 <rect x="40" y="726" width="1520" height="320" rx="16" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
-<text class="band-title" x="62" y="754">③ 存储与查询 · MVP 使用 MySQL（追踪独立数据源/库）· 7/30/90 天分级保留</text>
+<text class="band-title" x="62" y="754">③ 存储与查询 · MySQL（独立数据源/库：trace_runs / trace_spans / trace_events）· 7/30/90 天分级保留</text>
 <text class="band-note" x="1538" y="754" text-anchor="end">后续可平滑切 ClickHouse（保持同一 Trace 接口）</text>
 
 <!-- I: Business MySQL -->
@@ -164,7 +164,7 @@
 <!-- J: Trace MySQL -->
 <rect x="506" y="780" width="490" height="232" rx="12" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.4"/>
 <text class="box-title-green" x="526" y="808">MySQL 追踪库（独立数据源 / Schema）</text>
-<text class="item" x="526" y="836">· trace_spans / trace_events</text>
+<text class="item" x="526" y="836">· trace_runs / trace_spans / trace_events</text>
 <text class="item" x="526" y="860">· trace_id / span_id / parent_span_id / seq</text>
 <text class="item" x="526" y="884">· 索引：run_id + seq、created_at、span_id</text>
 <text class="item" x="526" y="908">· 大字段只存摘要 / 截断 / object_key</text>
@@ -183,11 +183,11 @@
 
 <!-- L: Admin query -->
 <rect x="1314" y="780" width="218" height="232" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
-<text class="box-title" x="1334" y="808">管理端查询</text>
-<text class="item" x="1334" y="836">· 运行记录列表</text>
+<text class="box-title" x="1334" y="808">管理端查询与监控大盘</text>
+<text class="item" x="1334" y="836">· 运行记录列表 · 按 run_id 跳审计</text>
 <text class="item" x="1334" y="860">· 详情时间线 / 步骤树</text>
 <text class="item" x="1334" y="884">· 耗时 / Token / 错误</text>
-<text class="item" x="1334" y="908">· 按 run_id 跳审计</text>
+<text class="item" x="1334" y="908">· 监控大盘：实时指标分钟桶（3s 轮询）</text>
 <text class="item-muted" x="1334" y="944">只读追踪库，不阻塞写</text>
 
 <!-- Storage arrows -->
@@ -202,5 +202,5 @@
 
 <!-- Decision footer -->
 <rect x="40" y="1064" width="1520" height="54" rx="12" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>
-<text class="note" x="60" y="1096">已拍板：MVP 存储 MySQL（独立追踪数据源/库） · 队列 Redis Streams · 对外提供 OTLP 端点 · Checkpoint/状态与 Trace 拆成两条模型/写入路径 · 保留 7/30/90 天（暂无强制全留对象） · 压测基线待后续确定</text>
+<text class="note" x="60" y="1096">已拍板：MVP 存储 MySQL（独立追踪数据源/库） · 队列 Redis Streams · 对外提供 OTLP 端点 · Checkpoint/状态与 Trace 拆成两条模型/写入路径 · 保留 7/30/90 天（暂无强制全留对象） · 压测基线待后续确定 · Trace 实现位于可选模块 plugento-observability</text>
 </svg>

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200" role="img" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',system-ui,sans-serif">
-<title>Plugento 整体架构 0.0.1</title>
-<desc>微内核 + 全可插拔能力槽位 + SDK 的总体架构：接入层、Plugento Kernel、14 个能力槽位、扩展包与 SDK、基础设施五层。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1500" viewBox="0 0 1600 1500" role="img" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',system-ui,sans-serif">
+<title>Plugento 整体架构 0.0.1-rc.4</title>
+<desc>微内核 + 14 个可插拔能力槽位 + 可选平台模块 + SDK 的总体架构：接入层、Plugento Kernel、14 个能力槽位、rc.4 可选平台模块、扩展包与 SDK、基础设施六层。</desc>
 <defs>
   <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
     <path d="M0,0 L10,5 L0,10 z" fill="#5B6B82"/>
@@ -14,51 +14,60 @@
   .band-label-blue{font-size:15px;font-weight:600;fill:#1F4E79}
   .band-label-green{font-size:15px;font-weight:600;fill:#1E5631}
   .band-label-k{font-size:15px;font-weight:600;fill:#1E3A5F}
+  .band-label-purple{font-size:15px;font-weight:600;fill:#4A3C7A}
   .band-note{font-size:12px;fill:#64748B}
   .node-t{font-size:14px;font-weight:600;fill:#0F172A}
-  .node-s{font-size:12px;fill:#475569}
+  .infra-t{font-size:12.5px;font-weight:600;fill:#0F172A}
   .box{fill:#FFFFFF;stroke:#8A9AB0;stroke-width:1.2}
   .box-dash{fill:#FFFFFF;stroke:#8A9AB0;stroke-width:1.2;stroke-dasharray:6 4}
   .k-t{font-size:15px;font-weight:600;fill:#10233D}
   .k-s{font-size:12px;fill:#3B5370}
   .slot-t{font-size:13px;font-weight:600;fill:#332B6E}
   .slot-s{font-size:11px;fill:#544B8A}
+  .mod-t{font-size:13.5px;font-weight:600;fill:#3F3270}
+  .mod-s{font-size:11.5px;fill:#5A4F7E}
   .ext-t{font-size:14px;font-weight:600;fill:#1E5631}
   .ext-s{font-size:11.5px;fill:#36593F}
   .conn{stroke:#5B6B82;stroke-width:1.6;fill:none}
 </style>
 
-<rect width="1600" height="1200" fill="#FFFFFF"/>
+<rect width="1600" height="1500" fill="#FFFFFF"/>
 
 <text class="main-title" x="44" y="48">Plugento 整体架构</text>
-<text class="main-sub" x="44" y="76">0.0.1 · 微内核 + 全可插拔能力槽位 + SDK · 2026-12-18 · 构思阶段</text>
+<text class="main-sub" x="44" y="76">0.0.1-rc.4 · 微内核 + 14 槽位 + 可选平台模块 + SDK · 2026-12-29</text>
 
-<rect x="960" y="38" width="14" height="14" rx="3" fill="#EEF3F9" stroke="#5B708A" stroke-width="1"/>
-<text class="legend-t" x="982" y="50">内核（稳定）</text>
-<rect x="1072" y="38" width="14" height="14" rx="3" fill="#EAF3FB" stroke="#6D9BC7" stroke-width="1"/>
-<text class="legend-t" x="1094" y="50">可插拔槽位</text>
-<rect x="1216" y="38" width="14" height="14" rx="3" fill="#ECF5EE" stroke="#6FA57A" stroke-width="1"/>
-<text class="legend-t" x="1238" y="50">扩展 / SDK</text>
-<rect x="1356" y="38" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#8A9AB0" stroke-width="1" stroke-dasharray="4 3"/>
-<text class="legend-t" x="1378" y="50">接口 / 预留</text>
+<rect x="900" y="38" width="14" height="14" rx="3" fill="#EEF3F9" stroke="#5B708A" stroke-width="1"/>
+<text class="legend-t" x="922" y="50">内核（稳定）</text>
+<rect x="1030" y="38" width="14" height="14" rx="3" fill="#EAF3FB" stroke="#6D9BC7" stroke-width="1"/>
+<text class="legend-t" x="1052" y="50">可插拔槽位</text>
+<rect x="1176" y="38" width="14" height="14" rx="3" fill="#F0ECFA" stroke="#8E7CC3" stroke-width="1"/>
+<text class="legend-t" x="1198" y="50">rc.4 可选模块</text>
+<rect x="1340" y="38" width="14" height="14" rx="3" fill="#ECF5EE" stroke="#6FA57A" stroke-width="1"/>
+<text class="legend-t" x="1362" y="50">扩展 / SDK</text>
 
+<!-- 接入层 -->
 <rect x="40" y="95" width="1520" height="150" rx="18" fill="#F6F8FB" stroke="#D5DCE6" stroke-width="1.2"/>
 <text class="band-label" x="62" y="120">接入层</text>
-<text class="band-note" x="1538" y="120" text-anchor="end">浏览器 / 外部渠道 → HTTP</text>
+<text class="band-note" x="1538" y="120" text-anchor="end">浏览器 / 外部渠道 / 服务端回调 → HTTP</text>
 
 <rect class="box" x="70" y="134" width="230" height="40" rx="8"/>
 <text class="node-t" x="185" y="154" text-anchor="middle" dominant-baseline="central">工作台 Web SPA</text>
 <rect class="box" x="320" y="134" width="190" height="40" rx="8"/>
 <text class="node-t" x="415" y="154" text-anchor="middle" dominant-baseline="central">管理端 SPA</text>
-<rect class="box-dash" x="530" y="134" width="360" height="40" rx="8"/>
-<text class="node-t" x="710" y="154" text-anchor="middle" dominant-baseline="central">渠道适配器（钉钉 / 企微 / 飞书，预留）</text>
+<rect class="box" x="530" y="134" width="330" height="40" rx="8"/>
+<text class="node-t" x="695" y="154" text-anchor="middle" dominant-baseline="central">渠道 · 企业微信 / 钉钉 / 飞书</text>
+<rect class="box-dash" x="880" y="134" width="310" height="40" rx="8"/>
+<text class="node-t" x="1035" y="154" text-anchor="middle" dominant-baseline="central">Go 网关 · gateway / mcp-gateway</text>
+<rect class="box-dash" x="1210" y="134" width="300" height="40" rx="8"/>
+<text class="node-t" x="1360" y="154" text-anchor="middle" dominant-baseline="central">服务端回调（Webhook / SCIM / MCP）</text>
 
 <rect class="box" x="70" y="186" width="1450" height="42" rx="8"/>
-<text class="node-t" x="795" y="207" text-anchor="middle" dominant-baseline="central">plugento-web · REST / SSE 接口 · 统一鉴权 · CORS · 静态托管 · Web ChannelAdapter</text>
+<text class="node-t" x="795" y="207" text-anchor="middle" dominant-baseline="central">plugento-web · REST / SSE · HttpOnly Cookie 鉴权（AuthFilter + @AuditAction）· CORS · 静态托管 · /api/v1/mcp · /api/v1/scim/v2</text>
 
 <line class="conn" x1="800" y1="247" x2="800" y2="276" marker-end="url(#arrow)"/>
 <text class="band-note" x="812" y="266">请求 / SSE</text>
 
+<!-- 内核 -->
 <rect x="40" y="280" width="1520" height="275" rx="18" fill="#EEF3F9" stroke="#5B708A" stroke-width="1.4"/>
 <text class="band-label-k" x="62" y="308">Plugento Kernel（稳定最小内核，不依赖任何内置扩展）</text>
 <text class="band-note" x="1538" y="308" text-anchor="end">内核只做六件事，其余全部可换</text>
@@ -70,69 +79,70 @@
 
 <rect class="box" x="570" y="322" width="450" height="86" rx="8"/>
 <text class="k-t" x="590" y="352">Run 编排器 + 状态机</text>
-<text class="k-s" x="590" y="376">PENDING → RUNNING → WAITING_CONFIRMATION</text>
-<text class="k-s" x="590" y="395">→ COMPLETED / FAILED / CANCELLED（先落库再推送）</text>
+<text class="k-s" x="590" y="376">PENDING → RUNNING → WAITING_CONFIRMATION → 终态</text>
+<text class="k-s" x="590" y="395">会话角色 SessionAccess · 分支 merge · 同会话排队（先落库再推送）</text>
 
 <rect class="box" x="1070" y="322" width="450" height="86" rx="8"/>
 <text class="k-t" x="1090" y="352">ToolGateway + 确认闸门</text>
 <text class="k-s" x="1090" y="376">策略判定 · 人工确认 · 每次调用落 run_steps</text>
-<text class="k-s" x="1090" y="395">产物收集与路径校验 · 事件模型归一化</text>
+<text class="k-s" x="1090" y="395">渐进披露 tool_search / tool_describe · 产物收集与归一化</text>
 
 <rect class="box" x="70" y="424" width="450" height="86" rx="8"/>
 <text class="k-t" x="90" y="454">ModelGateway + 上下文拼装</text>
-<text class="k-s" x="90" y="478">模型 Profile · 降级 · 限流 · token 计量</text>
-<text class="k-s" x="90" y="497">基础规则 → 助手 → 技能 → 工具 → 历史 → 记忆/RAG</text>
+<text class="k-s" x="90" y="478">PromptTemplate 渲染 · 模型 Profile · 降级 · token 计量</text>
+<text class="k-s" x="90" y="497">ContextBudget · ContextAugmenter 知识（v2）/ 记忆增强</text>
 
 <rect class="box" x="570" y="424" width="450" height="86" rx="8"/>
-<text class="k-t" x="590" y="454">事件总线 / Outbox / 持久化</text>
-<text class="k-s" x="590" y="478">进程内事件默认 · MySQL 元数据（MyBatis + Flyway）</text>
-<text class="k-s" x="590" y="497">event_outbox 预留异步 / 多实例</text>
+<text class="k-t" x="590" y="454">事件总线 / 模块注册 / 持久化</text>
+<text class="k-s" x="590" y="478">RunEventHub · SessionEventHub（可选 Redis 广播）</text>
+<text class="k-s" x="590" y="497">PlatformModule 注册 + features.* 运行时开关 · MySQL / Flyway</text>
 
 <rect class="box" x="1070" y="424" width="450" height="86" rx="8"/>
 <text class="k-t" x="1090" y="454">内核不变量（任何槽位都绕不过）</text>
-<text class="k-s" x="1090" y="478">鉴权边界 · 密钥 AES-256-GCM · 产物不逃逸</text>
-<text class="k-s" x="1090" y="497">契约版本校验 · 事件归一化 · run_steps 留痕</text>
+<text class="k-s" x="1090" y="478">鉴权边界 · SecretBox AES-256-GCM · 产物不逃逸</text>
+<text class="k-s" x="1090" y="497">契约校验 · 审计 @AuditAction · TraceRecorder 端口（实现归模块）</text>
 
-<text class="band-note" x="62" y="538">依赖规则：内核只依赖 kernel-api；内置扩展与第三方扩展一样经 SlotRegistry 注册、capability_bindings 绑定</text>
+<text class="band-note" x="62" y="538">依赖规则：内核只依赖 kernel-api；内置与第三方一样经 SlotRegistry 注册、capability_bindings 绑定；可选模块按 PlatformModule + AgentExecutionPort / ContextAugmenter / Hook 接入</text>
 
 <line class="conn" x1="800" y1="555" x2="800" y2="588" marker-end="url(#arrow)"/>
 <text class="band-note" x="812" y="576">只通过契约调用</text>
 
+<!-- 槽位 -->
 <rect x="40" y="590" width="1520" height="225" rx="18" fill="#EAF3FB" stroke="#6D9BC7" stroke-width="1.4"/>
 <text class="band-label-blue" x="62" y="617">可插拔能力槽位（契约 + 默认实现；可替换为任意第三方实现）</text>
 <text class="band-note" x="1538" y="617" text-anchor="end">14 个槽位 · 每个槽位 = 契约 + 默认实现 + SDK</text>
 
 <rect x="66" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
-<text class="slot-t" x="164" y="654" text-anchor="middle" dominant-baseline="central">HarnessEngine</text>
-<text class="slot-s" x="164" y="674" text-anchor="middle" dominant-baseline="central">start / resume / cancel</text>
+<text class="slot-t" x="164" y="654" text-anchor="middle" dominant-baseline="central">HarnessEngine · HARNESS</text>
+<text class="slot-s" x="164" y="674" text-anchor="middle" dominant-baseline="central">default-harness · ACP 可选</text>
 
 <rect x="278" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="376" y="654" text-anchor="middle" dominant-baseline="central">ToolProvider</text>
-<text class="slot-s" x="376" y="674" text-anchor="middle" dominant-baseline="central">listTools / invoke</text>
+<text class="slot-s" x="376" y="674" text-anchor="middle" dominant-baseline="central">聚合工具注册表</text>
 
 <rect x="490" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="588" y="654" text-anchor="middle" dominant-baseline="central">McpHost</text>
-<text class="slot-s" x="588" y="674" text-anchor="middle" dominant-baseline="central">官方 MCP Java SDK</text>
+<text class="slot-s" x="588" y="674" text-anchor="middle" dominant-baseline="central">stdio / 网关工具</text>
 
 <rect x="702" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="800" y="654" text-anchor="middle" dominant-baseline="central">ModelProvider</text>
-<text class="slot-s" x="800" y="674" text-anchor="middle" dominant-baseline="central">默认 OpenAI 兼容</text>
+<text class="slot-s" x="800" y="674" text-anchor="middle" dominant-baseline="central">OpenAI 兼容</text>
 
 <rect x="914" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
-<text class="slot-t" x="1012" y="654" text-anchor="middle" dominant-baseline="central">ContextContributor</text>
-<text class="slot-s" x="1012" y="674" text-anchor="middle" dominant-baseline="central">记忆 / RAG · 0.0.1 预留</text>
+<text class="slot-t" x="1012" y="654" text-anchor="middle" dominant-baseline="central">ContextProvider</text>
+<text class="slot-s" x="1012" y="674" text-anchor="middle" dominant-baseline="central">默认 ContextBuilder</text>
 
 <rect x="1126" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="1224" y="654" text-anchor="middle" dominant-baseline="central">ChannelAdapter</text>
-<text class="slot-s" x="1224" y="674" text-anchor="middle" dominant-baseline="central">默认 Web · 渠道可扩展</text>
+<text class="slot-s" x="1224" y="674" text-anchor="middle" dominant-baseline="central">Web · 企微 / 钉钉 / 飞书</text>
 
 <rect x="1338" y="630" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="1436" y="654" text-anchor="middle" dominant-baseline="central">TriggerProvider</text>
-<text class="slot-s" x="1436" y="674" text-anchor="middle" dominant-baseline="central">手动 · 定时与 Webhook</text>
+<text class="slot-s" x="1436" y="674" text-anchor="middle" dominant-baseline="central">手动 · 定时 / Webhook / IM</text>
 
 <rect x="66" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
-<text class="slot-t" x="164" y="726" text-anchor="middle" dominant-baseline="central">PluginExecutor</text>
-<text class="slot-s" x="164" y="746" text-anchor="middle" dominant-baseline="central">stdio / HTTP · 预留 Docker</text>
+<text class="slot-t" x="164" y="726" text-anchor="middle" dominant-baseline="central">RunExecutor · EXECUTOR</text>
+<text class="slot-s" x="164" y="746" text-anchor="middle" dominant-baseline="central">虚拟线程 · 平台线程池</text>
 
 <rect x="278" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="376" y="726" text-anchor="middle" dominant-baseline="central">FileStorage</text>
@@ -140,74 +150,141 @@
 
 <rect x="490" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="588" y="726" text-anchor="middle" dominant-baseline="central">PolicyProvider</text>
-<text class="slot-s" x="588" y="746" text-anchor="middle" dominant-baseline="central">ALLOW / CONFIRM / DENY</text>
+<text class="slot-s" x="588" y="746" text-anchor="middle" dominant-baseline="central">trust / strict</text>
 
 <rect x="702" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="800" y="726" text-anchor="middle" dominant-baseline="central">IdentityProvider</text>
-<text class="slot-s" x="800" y="746" text-anchor="middle" dominant-baseline="central">服务端会话 Cookie · 可换 OIDC / LDAP</text>
+<text class="slot-s" x="800" y="746" text-anchor="middle" dominant-baseline="central">本地 · OIDC / 企业微信</text>
 
 <rect x="914" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="1012" y="726" text-anchor="middle" dominant-baseline="central">ExtensionSource</text>
-<text class="slot-s" x="1012" y="746" text-anchor="middle" dominant-baseline="central">本地 zip · 预留 registry</text>
+<text class="slot-s" x="1012" y="746" text-anchor="middle" dominant-baseline="central">本地 zip · MCP 网关</text>
 
 <rect x="1126" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
 <text class="slot-t" x="1224" y="726" text-anchor="middle" dominant-baseline="central">TelemetryExporter</text>
-<text class="slot-s" x="1224" y="746" text-anchor="middle" dominant-baseline="central">日志 + Micrometer · 可换 OTel</text>
+<text class="slot-s" x="1224" y="746" text-anchor="middle" dominant-baseline="central">日志 · OTLP</text>
 
 <rect x="1338" y="702" width="196" height="60" rx="8" fill="#FFFFFF" stroke="#9B93C9" stroke-width="1.2"/>
-<text class="slot-t" x="1436" y="726" text-anchor="middle" dominant-baseline="central">UiExtensionHost</text>
-<text class="slot-s" x="1436" y="746" text-anchor="middle" dominant-baseline="central">iframe · plugin-ui/v1</text>
+<text class="slot-t" x="1436" y="726" text-anchor="middle" dominant-baseline="central">UiHost · UI</text>
+<text class="slot-s" x="1436" y="746" text-anchor="middle" dominant-baseline="central">plugin-ui/v1 iframe</text>
 
-<text class="band-note" x="66" y="793">工作区默认绑定：harness → default-harness · mcp-host → builtin-mcp · model-provider → builtin-llm · file-storage → builtin-files（管理员可在「扩展与槽位」页切换）</text>
+<text class="band-note" x="66" y="793">工作区默认绑定：harness → default-harness · mcp-host → builtin-mcp · model-provider → builtin-llm · file-storage → builtin-files（管理端「槽位绑定」页可切换）</text>
 
-<line class="conn" x1="400" y1="843" x2="400" y2="817" marker-end="url(#arrow)"/>
-<text class="band-note" x="412" y="834">实现 / 注册并绑定到槽位</text>
-<line class="conn" x1="1200" y1="843" x2="1200" y2="817" marker-end="url(#arrow)"/>
-<text class="band-note" x="1212" y="834">SDK / 协议对接（Java SPI · stdio · HTTP）</text>
+<!-- rc.4 可选平台模块 -->
+<rect x="40" y="845" width="1520" height="300" rx="18" fill="#F0ECFA" stroke="#8E7CC3" stroke-width="1.4"/>
+<text class="band-label-purple" x="62" y="873">rc.4 可选平台模块（Bean 常驻 + PlatformModule 注册 + 运行时开关 features.*，开关无需重启）</text>
+<text class="band-note" x="1538" y="873" text-anchor="end">默认开启：observability；其余默认关闭</text>
 
-<rect x="40" y="845" width="1520" height="175" rx="18" fill="#ECF5EE" stroke="#6FA57A" stroke-width="1.4"/>
-<text class="band-label-green" x="62" y="873">扩展包与 SDK（一切可插拔：进程内 Java SPI 或 进程外 stdio / HTTP 协议）</text>
+<rect x="62" y="892" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="78" y="916">plugento-external-agent</text>
+<text class="mod-s" x="78" y="940">运行底座：Claude Code / Codex / Pi</text>
+<text class="mod-s" x="78" y="960">ACP v1（JSON-RPC over stdio）</text>
+<text class="mod-s" x="78" y="980">沙箱：Docker / LOCAL / OpenSandbox 可选</text>
 
-<rect x="66" y="888" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
-<text class="ext-t" x="84" y="916">内置默认扩展（随发行版）</text>
-<text class="ext-s" x="84" y="940">· default-harness · builtin-mcp</text>
-<text class="ext-s" x="84" y="959">· builtin-llm · builtin-files</text>
-<text class="ext-s" x="84" y="978">· 与第三方同走契约注册，内核不引用</text>
+<rect x="360" y="892" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="376" y="916">plugento-channel-wecom</text>
+<text class="mod-s" x="376" y="940">企业微信双向渠道（features.wecom-channel）</text>
+<text class="mod-s" x="376" y="960">回调验签解密 · MsgId 去重</text>
+<text class="mod-s" x="376" y="980">互动卡片 / 文本确认 · 超时自动拒绝</text>
 
-<rect x="438" y="888" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
-<text class="ext-t" x="456" y="916">第三方扩展包</text>
-<text class="ext-s" x="456" y="940">· 工具插件：Excel、钉钉、用友…（MCP）</text>
-<text class="ext-s" x="456" y="959">· 外部 Harness（ACP）/ 第三方 MCP 平台</text>
-<text class="ext-s" x="456" y="978">· 渠道 / 存储 / 策略 / 执行器 实现</text>
+<rect x="658" y="892" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="674" y="916">plugento-channel-im</text>
+<text class="mod-s" x="674" y="940">钉钉 / 飞书机器人渠道（features.im-channel）</text>
+<text class="mod-s" x="674" y="960">单聊回调 · 文本确认 · 澄清编号问答</text>
+<text class="mod-s" x="674" y="980">凭据 SecretBox 加密 · 只写不回显</text>
 
-<rect x="810" y="888" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
-<text class="ext-t" x="828" y="916">插件与扩展 SDK</text>
-<text class="ext-s" x="828" y="940">· plugento-extension-sdk-java</text>
-<text class="ext-s" x="828" y="959">· plugin-sdk（Python / TS / Java）</text>
-<text class="ext-s" x="828" y="978">· harness-acp · channel-sdk</text>
+<rect x="956" y="892" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="972" y="916">plugento-knowledge（v2）</text>
+<text class="mod-s" x="972" y="940">宽召回 → 证据判断 / Rerank → 多跳 → 父段</text>
+<text class="mod-s" x="972" y="960">连接器 confluence / feishu / http-json / web</text>
+<text class="mod-s" x="972" y="980">评测闭环 · KB ACL · 访问令牌 + /api/v1/mcp</text>
 
-<rect x="1182" y="888" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
-<text class="ext-t" x="1200" y="916">界面、清单与测试</text>
-<text class="ext-s" x="1200" y="940">· ui-sdk（plugin-ui/v1 iframe 协议）</text>
-<text class="ext-s" x="1200" y="959">· plugento-testkit（槽位契约测试）</text>
-<text class="ext-s" x="1200" y="978">· plugin.json · apiVersion · contractVersion</text>
+<rect x="1254" y="892" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="1270" y="916">plugento-code-sandbox</text>
+<text class="mod-s" x="1270" y="940">python_run（features.code-sandbox）</text>
+<text class="mod-s" x="1270" y="960">本地 Docker Python 隔离容器</text>
+<text class="mod-s" x="1270" y="980">OpenSandbox Code Interpreter 可选</text>
 
-<line class="conn" x1="800" y1="1022" x2="800" y2="1047" marker-end="url(#arrow)"/>
-<text class="band-note" x="812" y="1039">适配器调用</text>
+<rect x="62" y="1016" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="78" y="1040">plugento-intent</text>
+<text class="mod-s" x="78" y="1064">意图与澄清 v2（features.intent）</text>
+<text class="mod-s" x="78" y="1084">ask_user_question 内联澄清工具</text>
+<text class="mod-s" x="78" y="1104">fastPath / embeddingRoute / shadow</text>
 
-<rect x="40" y="1050" width="1520" height="110" rx="18" fill="#F4F5F7" stroke="#A6ACB5" stroke-width="1.4"/>
-<text class="band-label" x="62" y="1076">基础设施（全部通过端口 / 槽位适配，可替换）</text>
+<rect x="360" y="1016" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="376" y="1040">plugento-workflow</text>
+<text class="mod-s" x="376" y="1064">多 Agent 工作流编排（features.workflow）</text>
+<text class="mod-s" x="376" y="1084">agent / approval / condition 步骤</text>
+<text class="mod-s" x="376" y="1104">{{input}} / {{previous}} · 向后跳转条件分支</text>
 
-<rect class="box" x="66" y="1090" width="232" height="46" rx="8"/>
-<text class="node-t" x="182" y="1113" text-anchor="middle" dominant-baseline="central">MySQL 8（元数据 / Flyway）</text>
-<rect class="box" x="314" y="1090" width="232" height="46" rx="8"/>
-<text class="node-t" x="430" y="1113" text-anchor="middle" dominant-baseline="central">文件存储：本地 / S3 / OSS</text>
-<rect class="box" x="562" y="1090" width="232" height="46" rx="8"/>
-<text class="node-t" x="678" y="1113" text-anchor="middle" dominant-baseline="central">LLM 供应商（OpenAI 兼容）</text>
-<rect class="box" x="810" y="1090" width="232" height="46" rx="8"/>
-<text class="node-t" x="926" y="1113" text-anchor="middle" dominant-baseline="central">插件子进程 / 远程 MCP</text>
-<rect class="box" x="1058" y="1090" width="232" height="46" rx="8"/>
-<text class="node-t" x="1174" y="1113" text-anchor="middle" dominant-baseline="central">消息队列（预留 RabbitMQ）</text>
-<rect class="box" x="1306" y="1090" width="232" height="46" rx="8"/>
-<text class="node-t" x="1422" y="1113" text-anchor="middle" dominant-baseline="central">Redis 缓存 / 锁（可选）</text>
+<rect x="658" y="1016" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="674" y="1040">plugento-org</text>
+<text class="mod-s" x="674" y="1064">组织治理与 SCIM（features.org）</text>
+<text class="mod-s" x="674" y="1084">组织单元树 · 组织级策略模板</text>
+<text class="mod-s" x="674" y="1104">SCIM 2.0 入站 Users / Groups（令牌哈希）</text>
+
+<rect x="956" y="1016" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="972" y="1040">plugento-eval</text>
+<text class="mod-s" x="972" y="1064">Agent 评测中心（features.eval）</text>
+<text class="mod-s" x="972" y="1084">评测集 / 用例（CONTAINS/EXACT/REGEX）</text>
+<text class="mod-s" x="972" y="1104">真实 Run 回归 · 通过率 / 平均耗时</text>
+
+<rect x="1254" y="1016" width="282" height="108" rx="8" fill="#FFFFFF" stroke="#A99BD6" stroke-width="1.2"/>
+<text class="mod-t" x="1270" y="1040">plugento-observability（默认开）</text>
+<text class="mod-s" x="1270" y="1064">TraceRecorder 实现 · OTLP HTTP/gRPC 4317</text>
+<text class="mod-s" x="1270" y="1084">Trace 队列 / 批量落库 / 保留清理</text>
+<text class="mod-s" x="1270" y="1104">实时指标分钟桶 · 监控大盘 API</text>
+
+<text class="band-note" x="62" y="1138">装配层（plugento-app）：PromptTemplate 提示词模板库（版本 / 变量 / 片段引用，ADR-0060）· 插件草稿生成（preview / install 走现有 zip 校验安装链路）· 平台运行设置 /api/v1/admin/settings</text>
+
+<line class="conn" x1="800" y1="1170" x2="800" y2="1148" marker-end="url(#arrow)"/>
+<text class="band-note" x="812" y="1163">扩展 / SDK 实现槽位与扩展点</text>
+
+<!-- 扩展包与 SDK -->
+<rect x="40" y="1170" width="1520" height="175" rx="18" fill="#ECF5EE" stroke="#6FA57A" stroke-width="1.4"/>
+<text class="band-label-green" x="62" y="1198">扩展包与 SDK（一切可插拔：进程内 Java SPI 或 进程外 stdio / HTTP 协议）</text>
+
+<rect x="66" y="1213" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
+<text class="ext-t" x="84" y="1241">内置默认扩展（随发行版）</text>
+<text class="ext-s" x="84" y="1265">· default-harness · builtin-mcp · builtin-llm · builtin-files</text>
+<text class="ext-s" x="84" y="1284">· builtin-policy-trust / strict · builtin-executor-*</text>
+<text class="ext-s" x="84" y="1303">· 与第三方同走契约注册，内核不引用</text>
+
+<rect x="438" y="1213" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
+<text class="ext-t" x="456" y="1241">第三方扩展包</text>
+<text class="ext-s" x="456" y="1265">· 工具插件：Excel、对账、用友…（MCP stdio / HTTP）</text>
+<text class="ext-s" x="456" y="1284">· 网关接入包：McpGateway 托管 HTTP / stdio / OpenAPI</text>
+<text class="ext-s" x="456" y="1303">· 渠道 / 存储 / 策略 / 执行器 自定义实现</text>
+
+<rect x="810" y="1213" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
+<text class="ext-t" x="828" y="1241">插件与扩展 SDK</text>
+<text class="ext-s" x="828" y="1265">· plugento-extension-sdk-java · plugento-testkit</text>
+<text class="ext-s" x="828" y="1284">· plugin-sdk（Python / TS / Java）</text>
+<text class="ext-s" x="828" y="1303">· channel-sdk · harness-acp（ACP 外壳适配）</text>
+
+<rect x="1182" y="1213" width="348" height="102" rx="8" fill="#FFFFFF" stroke="#8FBF98" stroke-width="1.2"/>
+<text class="ext-t" x="1200" y="1241">界面、清单与测试</text>
+<text class="ext-s" x="1200" y="1265">· ui-sdk（plugin-ui/v1 iframe 协议）</text>
+<text class="ext-s" x="1200" y="1284">· plugin.json · apiVersion · contractVersion</text>
+<text class="ext-s" x="1200" y="1303">· 插件草稿生成：受控模板 → 校验 → 安装</text>
+
+<line class="conn" x1="800" y1="1347" x2="800" y2="1370" marker-end="url(#arrow)"/>
+<text class="band-note" x="812" y="1362">适配器调用</text>
+
+<!-- 基础设施 -->
+<rect x="40" y="1370" width="1520" height="110" rx="18" fill="#F4F5F7" stroke="#A6ACB5" stroke-width="1.4"/>
+<text class="band-label" x="62" y="1396">基础设施（全部通过端口 / 槽位适配，可替换）</text>
+
+<rect class="box" x="66" y="1410" width="232" height="46" rx="8"/>
+<text class="infra-t" x="182" y="1433" text-anchor="middle" dominant-baseline="central">MySQL 8（业务库 + trace_*）</text>
+<rect class="box" x="314" y="1410" width="232" height="46" rx="8"/>
+<text class="infra-t" x="430" y="1433" text-anchor="middle" dominant-baseline="central">Redis（Streams / 锁 / 缓存，可选）</text>
+<rect class="box" x="562" y="1410" width="232" height="46" rx="8"/>
+<text class="infra-t" x="678" y="1433" text-anchor="middle" dominant-baseline="central">LLM 供应商（OpenAI 兼容）</text>
+<rect class="box" x="810" y="1410" width="232" height="46" rx="8"/>
+<text class="infra-t" x="926" y="1433" text-anchor="middle" dominant-baseline="central">插件子进程 / 远程 MCP</text>
+<rect class="box" x="1058" y="1410" width="232" height="46" rx="8"/>
+<text class="infra-t" x="1174" y="1433" text-anchor="middle" dominant-baseline="central">Docker / OpenSandbox 沙箱</text>
+<rect class="box" x="1306" y="1410" width="232" height="46" rx="8"/>
+<text class="infra-t" x="1422" y="1433" text-anchor="middle" dominant-baseline="central">文件存储 / OTLP（HTTP · gRPC）</text>
 </svg>
