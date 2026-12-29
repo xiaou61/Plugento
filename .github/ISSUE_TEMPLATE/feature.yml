@@ -1,0 +1,67 @@
+name: ✨ 功能需求
+description: 提出一个新功能或体验改进
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        公开仓库请勿填写真实服务器地址、账号、口令、Token、API Key 或连接串。
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景与问题
+      description: 当前遇到什么问题 / 哪个使用场景不被满足
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标与方案
+      description: 期望做成什么样（可附简图、接口或交互草图）
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围
+      description: 本期做什么 / 明确不做什么
+      placeholder: |
+        做：
+        - ...
+
+        不做：
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 可验证的完成条件
+    validations:
+      required: true
+  - type: textarea
+    id: spec_impact
+    attributes:
+      label: spec / ADR 影响
+      description: 预计涉及哪些 spec 文档、是否需要新增 ADR、是否涉及表结构/接口/环境变量/语义图节点
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响领域
+      multiple: true
+      options:
+        - 后端内核 / 内核 API
+        - 工作台前端
+        - 管理端前端
+        - 知识库
+        - 工作流 / 评测
+        - 渠道 / 组织治理
+        - 模型 / MCP 网关
+        - 部署 / 数据库 / 运维
+        - 文档 / 工程流程
+    validations:
+      required: false

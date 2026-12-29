@@ -1,0 +1,36 @@
+name: 🔧 任务 / 技术债
+description: 工程任务、重构、文档或技术债
+title: "[Task] "
+labels: ["task"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        公开仓库请勿填写真实服务器地址、账号、口令、Token、API Key 或连接串。
+  - type: textarea
+    id: description
+    attributes:
+      label: 内容说明
+      description: 要做什么、为什么要做
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围与产出
+      description: 涉及的文件/模块/文档，产出物是什么
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: 风险与回滚
+      description: 可能的影响面、迁移/兼容风险，如何回滚
+    validations:
+      required: false
