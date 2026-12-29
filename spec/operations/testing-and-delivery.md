@@ -157,7 +157,7 @@ cd backend && mvn -B -DskipTests package
 5. **生产配置**：服务器 `EnvironmentFile`（600）配置业务库、`PLUGENTO_SECRET_KEY`、`PLUGENTO_AUTH_COOKIE_SECURE`/会话 TTL（HTTPS 后设 `cookie-secure=true`）、模型 Key、Trace 相关变量；网关注入 `PLUGENTO_GATEWAY_SECRET_KEY`、`PLUGENTO_GATEWAY_ADMIN_TOKEN`、`PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY=true`；Plugento 后端注入 `PLUGENTO_GATEWAY_ENABLED=true`、`PLUGENTO_GATEWAY_URL=http://127.0.0.1:9000` 与相同值的 `PLUGENTO_GATEWAY_ADMIN_TOKEN`；Redis 使用独立 DB 编号避免与同机其他业务冲突；OTLP API Key 单独文件保管。
 6. **反向代理**：nginx 同源提供 `/`（web，rc.3 起需把 `/chat/*` 回退到 `apps/web/index.html`，如 `location / { try_files $uri $uri/ /index.html; }` 或单独 `location /chat/ { try_files $uri /index.html; }`）、`/admin/`（admin，`/admin/*` 回退 `admin/index.html`）、`/api/`（SSE 需关闭 `proxy_buffering`、延长 `proxy_read_timeout` 以支持 Run SSE 与会话级 SSE）、`/v1/traces`、`/actuator/health`；`/v1/traces` 需单独 location 反代到后端；生产启用 HTTPS 监听并设置 `PLUGENTO_AUTH_COOKIE_SECURE=true`（HTTP 端口 308 跳转 HTTPS，`/api/` 传 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端配置 `server.forward-headers-strategy=framework`）；证书可用 `acme.sh` 通过 DNS-01 向 Let's Encrypt 签发（免费动态域名即可，域名/Token/证书仅存服务器不入库），`--install-cert` 带 nginx reload 并配置定时 `--cron` 续期；网关单独一个 nginx 端口只反代 `/v1/` 与 `/healthz` 到网关回环地址（其余路径 404；关闭 `proxy_buffering`、`proxy_read_timeout` ≥ 600s 以支持 SSE/长流），管理页经 Plugento 管理端 `/api/` 代理访问。
 7. **部署后验证**：健康检查、工作台/管理端冒烟、关键 API、OTLP smoke（正确/错误 key、采样）、日志无异常；gRPC 端口需云安全组/防火墙放行才可从公网直连。
-8. **提交与推送**：修复 Bug / 新增功能走 Issue → 分支 → PR（`fix/<issue>-…` 等，PR 正文 `Closes #N`，见仓库根 `CONTRIBUTING.md`）；代码 + `spec/` 更新 + `.agent/` 必要记录一起提交，提交信息说明变更；推送分支并创建 PR，CI 五个 job 全绿后由维护者审阅合并，不直接推送 `master`。
+8. **提交与推送**：大功能 / 大重构走 Issue → 分支 → PR；小 bug 与文案/样式小修可直接从最新 `master` 切分支提 PR（不强制一 bug 一 Issue，有 Issue 时 PR 正文写 `Closes #N`，见仓库根 `CONTRIBUTING.md`）；代码 + `spec/` 更新 + `.agent/` 必要记录一起提交，提交信息说明变更；推送分支并创建 PR，CI 五个 job 全绿后由维护者审阅合并，不直接推送 `master`。
 9. **回滚**：保留上一版 jar 与前端产物；数据库迁移只增不回滚，回滚应用前确认旧版本兼容新表结构。
 
 ## 5. 版本与发布
@@ -170,7 +170,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 6. 质量门禁（合并/推送前）
 
-- [ ] 已有对应 Issue，PR 正文使用 `Closes #N` 关联；从最新 `master` 切分支，未直接推送 `master`
+- [ ] 大功能 / 大重构已关联 Issue（`Closes #N`）；小修可直接 PR 并在描述写清问题；从最新 `master` 切分支，未直接推送 `master`
 - [ ] 后端相关测试通过（至少受影响的集成测试 + `ModularityTest` + `MigrationVersionFormatTest`）
 - [ ] 前端 `pnpm -r build` 通过（若改前端）
 - [ ] `cd gateway && go test ./...` 通过（若改网关）

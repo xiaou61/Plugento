@@ -94,4 +94,4 @@ spec/
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
 5. **版本口径**：当前版本 `0.0.1-rc.4`（已发布最新 Release 为 `0.0.1-rc.4`）；下一版本 `0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC（功能冻结 + 生产就绪），随后发布 `0.0.1` 正式版；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
 6. **语义图复核**：[architecture/semantic-graph.yaml](architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核）与 `python scripts/render-graph.py` 重新生成离线视图 [semantic-graph.html](architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
-7. **协作流程**：Bug 修复与新增功能先建 Issue，从最新 `master` 切分支并创建关联 Issue 的 PR（`Closes #N`），CI 五个 job 全绿后由维护者审阅合并；详见仓库根目录 `CONTRIBUTING.md`。
+7. **协作流程**：大功能 / 大重构先建 Issue 再分支提 PR；小 bug 可直接从最新 `master` 切分支提 PR（不强制一 bug 一 Issue，有 Issue 时写 `Closes #N`）；一个主题一个 PR，CI 五个 job 全绿后由维护者审阅合并；详见仓库根目录 `CONTRIBUTING.md`。
