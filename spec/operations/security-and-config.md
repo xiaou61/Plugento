@@ -43,14 +43,14 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 公开端点 | `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`；`GET /api/v1/auth/sso/**`（企业单点登录：一次性 state + PKCE、回调校验后签发不透明会话）；`GET/POST /api/v1/channels/wecom/{channelKey}/callback`（企业微信回调：SHA1 验签 + AES-256-CBC 解密 + receiveid=CorpID 校验 + MsgId 去重）；`POST /api/v1/channels/dingtalk/{channelKey}/callback`（timestamp/sign HMAC-SHA256 校验 + msgId 去重）；`POST /api/v1/channels/feishu/{channelKey}/callback`（verificationToken / encryptKey AES-256-CBC 解密 + X-Lark-Signature 验签 + message_id 去重）；`/api/v1/scim/v2/**`（SCIM 2.0 入站目录同步，Bearer SCIM 令牌仅存 SHA-256 哈希）；`GET /api/v1/agent-icons/{fileName}`；`POST /api/v1/triggers/webhook/{token}`（URL bearer token，仅存 SHA-256 哈希；无效/停用 404，超限 429，成功记 `webhook-trigger.fire` 审计且不记录 token 原文）；非 `/api/v1/` 路径（如 OTLP `/v1/traces` 由自身 key 校验）不经 `AuthFilter` |
 | 会话归属与角色 | 默认按 `sessions.user_id` 归属；rc.3 起可经 `session_members` 分享给**同工作区已登录成员**（`OWNER`/`EDITOR`/`PARTICIPANT`/`VIEWER` 角色量表，ADR-0034）。会话/Run/会话 SSE/成员/纪要/引用/文件接口统一经内核 `SessionAccess` 判定：**非成员（含未被分享的 `ADMIN`）一律 404** 不泄露存在性，成员角色不足返回 403；`ADMIN` 不自动可见任何会话；不提供免登录/公开分享链接、不跨工作区。同工作区数据隔离不变 |
 | CORS | `plugento.web.allowed-origins`（默认仅 `http://localhost:5173`、`http://localhost:5174` 开发端口）；生产同源经 nginx，不放开 `*` |
-| 管理端点 | 仅暴露 `health,info`，`health` 不显示细节 |
+| 管理端点 | 仅暴露 `health,info`，`health` 不显示细节；开启 `health/liveness` 与 `health/readiness` 探针（ADR-0066），部署探针只反代 `/actuator/health` 前缀 |
 
 ## 3. 加密存储
 
 `SecretBox`（`plugento-kernel`）：
 
 - 算法：AES-256-GCM；密钥 = `SHA-256(PLUGENTO_SECRET_KEY)`；每条密文随机 12 字节 IV + 128-bit tag；存储格式 `enc:v1:<base64(iv||ciphertext||tag)>`。
-- 未配置 `PLUGENTO_SECRET_KEY` 时加解密抛错，**生产必须配置**；更换该密钥会导致既有密文不可解，需先迁移重加密。
+- 未配置 `PLUGENTO_SECRET_KEY` 时加解密抛错且应用默认启动失败（`StartupConfigValidator`，ADR-0066；仅 `dev` profile 或显式 `PLUGENTO_ALLOW_EMPTY_SECRET_KEY=true` 放行）；**生产必须配置**；更换该密钥会导致既有密文不可解，需先迁移重加密。
 - 加密字段：`llm_profiles.api_key_enc`、`extension_configs.value_enc`（`is_secret=true` 的配置）、`agent_runtimes.secret_env_enc`（运行底座的密钥环境变量 JSON）。
 - 接口只回显 `hasApiKey`/`configuredSecrets`，不回显明文；审计与日志中同样不出现明文。
 
@@ -101,7 +101,9 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_AUTH_SESSION_MAX_TTL` | `7d` | 会话绝对最长有效期（Cookie Max-Age 同步） |
 | `PLUGENTO_AUDIT_LOG_RETENTION_DAYS` | `0` | 审计日志保留天数（0=不清理；>0 开启定时删除） |
 | `PLUGENTO_AUDIT_LOG_CLEANUP_INTERVAL_MINUTES` | `60` | 审计日志清理调度间隔（分钟，最小 1） |
-| `PLUGENTO_SECRET_KEY` 🔒 | 空 | `SecretBox` 主密钥（生产必须） |
+| `PLUGENTO_SECRET_KEY` 🔒 | 空 | `SecretBox` 主密钥（生产必须；未配置时默认启动失败，ADR-0066） |
+| `PLUGENTO_ALLOW_EMPTY_SECRET_KEY` | `false` | 仅本地开发可设 `true` 放行空密钥（`dev` profile 已内置 `true`）；生产保持 `false` |
+| `PLUGENTO_SHUTDOWN_TIMEOUT` | `30s` | 优雅停机等待在途请求（含 SSE）的最长时间（`spring.lifecycle.timeout-per-shutdown-phase`） |
 | `PLUGENTO_FILES_DIR` | `data/files` | 上传/图标文件目录 |
 | `PLUGENTO_ARTIFACTS_DIR` | `data/artifacts` | 插件产出目录 |
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |

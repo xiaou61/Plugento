@@ -20,7 +20,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 36 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 37 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -41,6 +41,7 @@
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |
 | `KnowledgeWikiAclIntegrationTest` | 1 | 知识库 Wiki 与文档级 ACL（ADR-0065）：Wiki 编译（索引页 + 文档页、来源锚点与互链）、编辑/修订列表/回滚、重复编译跳过、`knowledge_document` ACL 过滤工具检索（未授权文档不进入结果、ADMIN 与其他文档不受影响、撤销后恢复） |
+| `OpsReadinessIntegrationTest` | 1 | 运维就绪探针（ADR-0066）：`/actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness` 免登录返回 UP；`StartupConfigValidatorTest` 覆盖缺失 `PLUGENTO_SECRET_KEY` 启动失败与 dev 放行 |
 | `PromptTemplateIntegrationTest` | 1 | 提示词模板库（ADR-0060）：变量渲染、片段引用 <code v-pre>{{> key}}</code>、草稿/线上版本发布与恢复、Agent/定时任务/Webhook 绑定校验与运行时渲染、引用中删除保护 |
 | `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐（含 `features.code-sandbox` 与 `python_run`）、审计与恢复默认 |
 | `WeComChannelIntegrationTest` | 1 | 企业微信双向渠道：回调验签解密、MsgId 去重、消息触发 Run、互动卡片按钮确认、越权拒绝、文本确认、超时自动拒绝、停用 404 与审计 |
@@ -161,6 +162,18 @@ cd backend && mvn -B -DskipTests package
 7. **部署后验证**：健康检查、工作台/管理端冒烟、关键 API、OTLP smoke（正确/错误 key、采样）、日志无异常；gRPC 端口需云安全组/防火墙放行才可从公网直连。
 8. **提交与推送**：大功能 / 大重构走 Issue → 分支 → PR；小 bug 与文案/样式小修可直接从最新 `master` 切分支提 PR（不强制一 bug 一 Issue，有 Issue 时 PR 正文写 `Closes #N`，见仓库根 `CONTRIBUTING.md`）；代码 + `spec/` 更新 + `.agent/` 必要记录一起提交，提交信息说明变更；推送分支并创建 PR，CI 五个 job 全绿后由维护者审阅合并，不直接推送 `master`。
 9. **回滚**：保留上一版 jar 与前端产物；数据库迁移只增不回滚，回滚应用前确认旧版本兼容新表结构。
+
+### 4.1 升级 / 备份 / 恢复 / 回滚 Runbook（ADR-0066）
+
+> 以下命令中的连接参数、路径与凭据只来自服务器本机 `EnvironmentFile`（600）或运维本机环境，不写入仓库。
+
+- **升级前备份（业务库 + Trace 库）**：使用 `mysqldump --single-transaction --routines --triggers` 分别导出业务库与 Trace 库到服务器备份目录，记录文件大小与校验和；备份文件保留时间按合规要求执行。应用产物（当前 jar、前端 dist、插件与 `data/` 目录）一并打包含时间戳的归档。
+- **恢复演练**：在独立测试库（库名以 `_test` 结尾）导入最近一次备份，启动同版本应用做健康检查与核心页面冒烟，记录恢复耗时与结果；不要在业务库上做恢复演练。
+- **逐 RC 升级**：遵循 ADR-0063 逐 RC 升级（不跨 RC 跳级）：停止服务 → 备份 → 替换 jar 与前端产物 → 启动（Flyway 自动执行活跃增量；老库把基线/归档判为 ignored/missing 跳过）→ 检查 `/actuator/health/readiness` 与日志无异常 → 核心流程冒烟（登录、会话、知识库、工作流等）。
+- **启动失败排查**：先看日志中的启动校验错误（如未配置 `PLUGENTO_SECRET_KEY`、数据库不可达、迁移校验失败），修正服务器本机环境后重启；不要绕过校验把 `PLUGENTO_ALLOW_EMPTY_SECRET_KEY` 设到生产。
+- **应用回滚**：停止服务 → 恢复上一版 jar 与前端 dist → 启动 → 健康检查与冒烟。回滚前确认上一版代码兼容当前表结构（迁移只增不回滚：新增列/表允许旧代码忽略，破坏性变更必须先提供兼容窗口或备份回退方案）。
+- **优雅停机**：`systemctl stop` 发送 SIGTERM 后最多等待 `PLUGENTO_SHUTDOWN_TIMEOUT`（默认 30s）排空在途 HTTP/SSE；SSE 超时会被断开，客户端重连/回放即可；Run、文档、同步状态持久化在数据库。
+- **健康探针**：`/actuator/health`（聚合）、`/actuator/health/liveness`（进程存活）、`/actuator/health/readiness`（就绪）；`show-details=never` 不暴露依赖细节。审计日志保留默认 `0`（不清理），生产按合规要求设置 `PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（如 180/365）与清理间隔。
 
 ## 5. 版本与发布
 

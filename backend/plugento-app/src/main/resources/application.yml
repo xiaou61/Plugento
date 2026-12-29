@@ -1,5 +1,7 @@
 server:
   port: ${PLUGENTO_PORT:8080}
+  # 优雅停机（ADR-0066）：停止接收新请求，等待在途请求（含 SSE）至多 timeout-per-shutdown-phase
+  shutdown: graceful
   # 位于 nginx HTTPS 反代之后：按 X-Forwarded-Proto/Host 识别外部同源，避免 Spring CORS 误判同源 POST
   forward-headers-strategy: framework
 
@@ -20,6 +22,8 @@ spring:
     multipart:
       max-file-size: 25MB
       max-request-size: 30MB
+  lifecycle:
+    timeout-per-shutdown-phase: ${PLUGENTO_SHUTDOWN_TIMEOUT:30s}
 
 plugento:
   auth:
@@ -29,6 +33,8 @@ plugento:
     session-max-ttl: ${PLUGENTO_AUTH_SESSION_MAX_TTL:7d}
   security:
     secret-key: ${PLUGENTO_SECRET_KEY:}
+    # 仅本地开发可放行空密钥；生产默认启动即校验 PLUGENTO_SECRET_KEY（ADR-0066）
+    allow-empty-secret-key: ${PLUGENTO_ALLOW_EMPTY_SECRET_KEY:false}
   cluster:
     # 多实例部署（rc.3）：非空启用会话事件 Redis Pub/Sub 跨实例广播与分布式会话锁；留空为单实例模式
     redis-url: ${PLUGENTO_CLUSTER_REDIS_URL:}
@@ -163,3 +169,5 @@ management:
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
