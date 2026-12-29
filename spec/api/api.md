@@ -218,7 +218,7 @@
 | DELETE | `/api/v1/admin/scheduled-tasks/{id}` | 删除定时触发器；审计 `scheduled-task.delete` |
 | GET | `/api/v1/admin/workflows?page=&size=` | 工作流定义分页：`WorkflowView{id,name,description,steps:[{index,name,type,agentProfileId,prompt,condition,trueStep,falseStep}],enabled,createdBy,createdAt,updatedAt}`（能力 `workflow` 未启用时 404） |
 | GET | `/api/v1/admin/workflows/{id}` | 工作流定义详情 |
-| POST | `/api/v1/admin/workflows` | 新建工作流 `{name,description?,steps:[{name,type(agent/approval/condition),agentProfileId?,prompt?,condition?,trueStep?,falseStep?}],enabled?}`（1–10 步；agent 步骤需选择可用 Agent、提示词 ≤4000 字符；condition 步骤需 `condition` ≤500 字符且符合 `{{input}}|{{previous}} contains|notContains|equals|startsWith|endsWith 文本`，`trueStep/falseStep` 为 0-based 步骤索引且必须大于当前索引、≤ 步骤数）；审计 `workflow.create` |
+| POST | `/api/v1/admin/workflows` | 新建工作流 `{name,description?,steps:[{name,type(agent/approval/condition),agentProfileId?,prompt?,condition?,trueStep?,falseStep?}],enabled?}`（1–10 步；agent 步骤需选择可用 Agent、提示词 ≤4000 字符；condition 步骤需 `condition` ≤500 字符且符合 <code v-pre>{{input}}\|{{previous}} contains\|notContains\|equals\|startsWith\|endsWith 文本</code>，`trueStep/falseStep` 为 0-based 步骤索引且必须大于当前索引、≤ 步骤数）；审计 `workflow.create` |
 | PUT | `/api/v1/admin/workflows/{id}` | 修改工作流（整体替换 name/description/steps/enabled）；审计 `workflow.update` |
 | DELETE | `/api/v1/admin/workflows/{id}` | 删除工作流（已有运行记录保留）；审计 `workflow.delete` |
 | POST | `/api/v1/admin/workflows/{id}/run` | 触发工作流运行 `{input, sourceSessionId?}`（input 非空且 ≤8000 字符；工作流需启用；`sourceSessionId` 非空时要求触发者对来源会话 `Editor+`，每个 Agent 步骤自动从来源主线创建分支并在分支内执行，分支保持 ACTIVE 待人工采纳）；返回 `WorkflowRunView`（含 `sourceSessionId`）；异步入队串行执行；审计 `workflow.run` |

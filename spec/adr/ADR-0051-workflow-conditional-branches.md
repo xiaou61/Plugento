@@ -11,7 +11,7 @@ ADR-0045 的 v1 工作流只能固定顺序串行。实际流程需要在某一�
 ## 决策
 
 1. 步骤类型扩展为 `agent` / `approval` / `condition`；`condition` 步骤带 `condition` 表达式与可选 `trueStep` / `falseStep`（0-based 目标步骤索引，缺省为下一步；允许目标为 `steps.size()` 表示结束）。
-2. 表达式语法固定为 `{{input}}` 或 `{{previous}}` + 操作符 `contains` / `notContains` / `equals` / `startsWith` / `endsWith` + 比较文本（支持单/双引号包裹）；`{{previous}}` 跳过条件步骤，取最近一个已完成的非 condition 步骤输出。目标只能向后跳转（`> 当前索引` 且 `<= steps.size()`），避免环与死循环。
+2. 表达式语法固定为 <code v-pre>{{input}}</code> 或 <code v-pre>{{previous}}</code> + 操作符 `contains` / `notContains` / `equals` / `startsWith` / `endsWith` + 比较文本（支持单/双引号包裹）；<code v-pre>{{previous}}</code> 跳过条件步骤，取最近一个已完成的非 condition 步骤输出。目标只能向后跳转（`> 当前索引` 且 `<= steps.size()`），避免环与死循环。
 3. `workflow_run_steps` 通过迁移新增 `condition_text`、`true_step`、`false_step` 列；`WorkflowApi.StepInput/StepView/RunStepView` 增加对应字段，前端工作流编辑弹窗可添加条件步骤并选择成立/不成立目标，运行详情显示条件结果与被跳过步骤（状态 `CANCELLED`，`errorMessage=条件分支跳过`）。
 4. 仍复用现有会话/Run 引擎与审批/取消机制；不新增 Run 状态与内核改动。
 

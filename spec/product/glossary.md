@@ -12,8 +12,8 @@
 | Agent 市场 | Agent Market | 管理端页签：工作区 Agent 卡片 + 内置 Agent 模板市场（可一键安装） |
 | 技能 | Skill | Agent 可组合的提示词能力：插件内置技能（`skills/*.md`）或 DB 自定义技能；支持技能模板市场 |
 | 技能组合 | skill_keys_json | Agent Profile 上绑定的技能 key 列表，运行时与本次临时选择的技能合并去重后注入系统提示词 |
-| 提示词模板 | Prompt Template | 提示词库中的可复用系统提示词：版本化（草稿/线上）、变量 `{{name}}`、片段引用 `{{> key}}`；Agent、定时任务、Webhook 触发器与工作流步骤均可引用（ADR-0060） |
-| 片段引用 | `{{> key}}` | 在提示词内容中嵌入另一提示词模板的线上版本内容，最多 5 层、禁止循环 |
+| 提示词模板 | Prompt Template | 提示词库中的可复用系统提示词：版本化（草稿/线上）、变量 <code v-pre>{{name}}</code>、片段引用 <code v-pre>{{> key}}</code>；Agent、定时任务、Webhook 触发器与工作流步骤均可引用（ADR-0060） |
+| 片段引用 | <code v-pre>{{> key}}</code> | 在提示词内容中嵌入另一提示词模板的线上版本内容，最多 5 层、禁止循环 |
 | 会话 | Session | 用户与所选 Agent 的对话，默认按 workspace/user 归属；rc.3 起可通过 `session_members` 分享给同工作区成员，支持统一分页 |
 | 会话角色 | Session Role（OWNER / EDITOR / PARTICIPANT / VIEWER） | rc.3 会话访问角色：Owner 即 `sessions.user_id`；其余存 `session_members`。决定能否聊天、给 Agent 发消息、确认/取消 Run、管理上下文与分享（ADR-0034） |
 | 发起人 | Initiator / `runs.initiator_user_id` | 触发某次 Run 的实际成员（或定时/Webhook/企微触发创建者）；rc.3 起个人记忆注入、工具 `userId` 与用户配额均按发起人计算，不再取会话所有者 |
@@ -39,7 +39,7 @@
 | 意图与澄清 | Intent & Clarification（`plugento-intent`） | v2-A/B/C 已落地（rc.4，默认关闭，ADR-0044）：`intent.clarify=true` 时向 NATIVE Run 提供内置只读工具 `ask_user_question` 与 ≤100 tokens 澄清指引，由主模型自己决定是否澄清；`intent.fastPath` / `intent.embeddingRoute` 提供规则 / Embedding 快路提示（补充进指引）；`intent.shadow=true` 时才保留 v1 默认模型影子信号（`ContextAugmenter` name=`intent`，仅写 Trace `context.augmented`，不注入）；无数据表、无新接口 |
 | 软澄清 | Soft Clarification | 意图与澄清 v2（ADR-0044）的澄清形态：主模型调用 `ask_user_question` 提出澄清问题后正常结束本轮 Run，用户回答作为下一条 user 消息创建新 Run，复用现有会话/渠道；与写操作确认（`ConfirmationGate`/`confirmation.required`）无关，不新增 Run 状态 |
 | 内联澄清工具 | `ask_user_question` | ADR-0044 的内置只读工具：入参 `questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`；工具调用走现有工具事件/Trace；Web 渲染澄清问题卡片（选项按钮/多选/自由文本），企业微信渲染为文本 + 编号并支持编号回复映射；同一 Run 第二次调用被拒绝 |
-| 工作流编排 | Workflow Orchestration（`plugento-workflow`） | rc.4 可选模块（`features.workflow` 默认关闭，ADR-0045）：固定步骤串行的多 Agent 流程，步骤为 `agent`（调用指定 AgentProfile，`{{input}}`/`{{previous}}` 模板）或 `approval`（人工审批节点）；每个 agent 步骤以触发者身份创建独立会话并起普通 Run，复用确认、配额、审计与 Trace；与 Run 状态机、确认门无关 |
+| 工作流编排 | Workflow Orchestration（`plugento-workflow`） | rc.4 可选模块（`features.workflow` 默认关闭，ADR-0045）：固定步骤串行的多 Agent 流程，步骤为 `agent`（调用指定 AgentProfile，<code v-pre>{{input}}</code>/<code v-pre>{{previous}}</code> 模板）或 `approval`（人工审批节点）；每个 agent 步骤以触发者身份创建独立会话并起普通 Run，复用确认、配额、审计与 Trace；与 Run 状态机、确认门无关 |
 | OpenSandbox 沙箱后端 | OpenSandbox Backend（`OPENSANDBOX`） | rc.4 可选远程沙箱后端（ADR-0036 A2/B2，默认仍 DOCKER / 本地 Docker）：外部 Agent 每会话复用 OpenSandbox 沙箱并经镜像内置 ACP WebSocket 桥通信；代码执行 `runtime=opensandbox` 时按 Run 复用 Code Interpreter 沙箱与 Python Jupyter 上下文；需配置 `PLUGENTO_*_OPENSANDBOX_URL` |
 
 - **IM 渠道（IM Channel）**：钉钉 / 飞书单聊机器人双向渠道（rc.4，ADR-0046），回调验签/解密、消息触发 Run、文本确认与澄清编号问答。
@@ -47,4 +47,4 @@
 - **组织级策略模板**：一组白名单平台设置键值，可一键应用到当前工作区并写审计（rc.4，ADR-0047）。
 - **Agent 评测中心**：评测集 + 用例 + 真实 Run 回归，按 CONTAINS/EXACT/REGEX 统计通过率与平均耗时（rc.4，ADR-0049）。
 - **插件草稿生成**：受控模板生成 MCP 工具插件 manifest/server.py 并走现有 zip 安装链路（rc.4，ADR-0050）。
-- **工作流条件分支**：工作流 `condition` 步骤按 `{{input}}/{{previous}}` 字符串比较向后跳转 `trueStep/falseStep`（rc.4，ADR-0051）。
+- **工作流条件分支**：工作流 `condition` 步骤按 <code v-pre>{{input}}/{{previous}}</code> 字符串比较向后跳转 `trueStep/falseStep`（rc.4，ADR-0051）。

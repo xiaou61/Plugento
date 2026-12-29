@@ -24,7 +24,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `avatar` | 动效头像外观（`avatar_style_json`）：`shape / color / material / expression`，取值见 §2.3；缺省回退默认（circle / blue / flat / natural） |
 | `description` | 简介 |
 | `category` | 默认 `通用`；管理端候选：通用/办公/财务/研发/数据分析/客服 |
-| `systemPrompt` | 注入系统提示词（未引用模板时的纯文本提示词；也支持 `{{> key}}` 片段与内置变量） |
+| `systemPrompt` | 注入系统提示词（未引用模板时的纯文本提示词；也支持 <code v-pre>{{> key}}</code> 片段与内置变量） |
 | `promptTemplateId` / `promptVersionNo` / `promptVariables` | 引用提示词模板库（ADR-0060）：`prompt_template_id`、`prompt_version_no`（`NULL`=跟随线上版本，非空=固定版本）、`prompt_variables_json`（绑定处变量值）；模板模式与 `systemPrompt` 二选一，`promptTemplateId=0` 清除引用；运行时按线上/固定版本渲染后作为系统提示词基础段 |
 | `modelProfileId` | 可空，空则使用默认模型 Profile |
 | `skillKeys` | 绑定技能 Key 列表（去重、规范化） |
@@ -91,12 +91,12 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 
 - **存储**：`prompt_templates`（`workspace_id + template_key` 唯一；`content`、`variables_json`、`tags_json`、`current_version`、`published_version`）与 `prompt_template_versions`（只增不改的版本快照：`content/variables_json/change_note/created_by/created_at`）。
 - **草稿 / 线上双轨**：创建 = v1 且自动发布；编辑内容或变量 = 新草稿版本（`current_version+1`），仅改元数据不产生版本；发布 = 切换 `published_version`（运行时立即生效）；恢复 = 把旧版本复制为新草稿，不改线上；Key 创建后不可修改。
-- **变量**：`{{name}}` 自定义变量（声明 `name/label/defaultValue/required/description`，每版本快照，最多 50 个；保留名 `date/datetime/agent_name/user_name/input/previous/payload` 不可声明）；解析顺序为绑定值 → 运行上下文 → 默认值，未解析占位符原样保留并在试渲染列出。
-- **片段引用**：`{{> template-key}}` 解析被引用模板的线上版本并递归渲染（最多 5 层）；保存时校验存在、禁止自引用与循环；缺失/未发布/超深时保留原样并记入 `unresolved`。
+- **变量**：<code v-pre>{{name}}</code> 自定义变量（声明 `name/label/defaultValue/required/description`，每版本快照，最多 50 个；保留名 `date/datetime/agent_name/user_name/input/previous/payload` 不可声明）；解析顺序为绑定值 → 运行上下文 → 默认值，未解析占位符原样保留并在试渲染列出。
+- **片段引用**：<code v-pre>{{> template-key}}</code> 解析被引用模板的线上版本并递归渲染（最多 5 层）；保存时校验存在、禁止自引用与循环；缺失/未发布/超深时保留原样并记入 `unresolved`。
 - **绑定与运行时**：
   - Agent 向导「能力配置」→ 系统提示词来源可切换「自定义编写 / 引用提示词模板」，选模板 + 版本策略（跟随线上 / 固定版本）+ 变量值 + 预览渲染；存 `agent_profiles.prompt_template_id/prompt_version_no/prompt_variables_json`，校验必填变量；`ChatService` 运行时上下文提供 `date/datetime/agent_name/user_name`。
   - 定时任务与 Webhook 表单可选择提示词模板（跟随线上）+ 变量值（`scheduled_tasks` / `webhook_triggers` 同名列）；定时触发上下文提供 `date/datetime`，Webhook 额外提供 `payload`（事件 JSON 仍追加在末尾）。
-  - 工作流步骤提示词支持内联 `{{> key}}` 片段（编辑器提供「插入提示词模板片段」下拉），执行时上下文提供 `input/previous/agent_name/date/datetime`。
+  - 工作流步骤提示词支持内联 <code v-pre>{{> key}}</code> 片段（编辑器提供「插入提示词模板片段」下拉），执行时上下文提供 `input/previous/agent_name/date/datetime`。
   - 未绑定模板的纯文本提示词同样经模板渲染器渲染（支持片段与内置变量）。
 - **引用与删除保护**：引用列表覆盖 `AGENT / SCHEDULED_TASK / WEBHOOK / WORKFLOW / PROMPT_TEMPLATE` 五类；仍被引用时删除返回 400。
 - **试渲染**：`POST /api/v1/admin/prompts/preview` 只读 dry-run（自动填充 `date/datetime`，可传 `context`），不写审计；管理端编辑器与 Agent 向导用其生成预览与未解析提示。
