@@ -13,6 +13,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,6 +77,54 @@ class OpenAiCompatibleModelProviderTest {
             assertThat(last.toolCalls().get(0).argumentsJson()).isEqualTo("{\"key\":\"id\"}");
             assertThat(receivedAuth.get()).isEqualTo("Bearer sk-test");
             assertThat(receivedBody.get()).contains("\"model\":\"test-model\"").contains("\"stream\":true");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("读到 [DONE] 后继续消费到 EOF，不提前关闭连接（否则网关记为客户端断开）")
+    void drainsStreamToEofAfterDone() throws IOException {
+        AtomicBoolean trailingWritten = new AtomicBoolean(false);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\n"
+                        + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                try {
+                    Thread.sleep(400);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                // 客户端若在 [DONE] 处提前关闭连接，这次写入会失败
+                out.write(": trailing\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                trailingWritten.set(true);
+            } catch (IOException ignored) {
+                // 客户端提前关连接
+            }
+        });
+        server.start();
+        try {
+            OpenAiCompatibleModelProvider provider = new OpenAiCompatibleModelProvider();
+            List<ModelChunk> chunks = new ArrayList<>();
+            long started = System.nanoTime();
+            provider.stream(new ModelRequest(null, "1", "2",
+                            List.of(new ChatMessage("user", "hi")), List.of()),
+                    new ModelEndpoint("openai", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                            "test-model", "sk-test"),
+                    chunks::add);
+            long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+
+            assertThat(trailingWritten).isTrue();
+            assertThat(elapsedMs).isGreaterThanOrEqualTo(300);
+            assertThat(chunks).isNotEmpty();
+            assertThat(chunks.get(0).textDelta()).isEqualTo("好");
+            assertThat(chunks.get(chunks.size() - 1).done()).isTrue();
         } finally {
             server.stop(0);
         }

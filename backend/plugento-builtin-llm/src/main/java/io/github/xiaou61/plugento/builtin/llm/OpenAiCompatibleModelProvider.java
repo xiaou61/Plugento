@@ -85,8 +85,9 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
         Map<Integer, ToolCallAccumulator> toolCalls = new TreeMap<>();
         Integer promptTokens = null;
         Integer completionTokens = null;
+        boolean done = false;
         for (String line : (Iterable<String>) lines::iterator) {
-            if (line == null) {
+            if (line == null || done) {
                 continue;
             }
             String trimmed = line.trim();
@@ -98,7 +99,9 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
                 continue;
             }
             if ("[DONE]".equals(payload)) {
-                break;
+                // 继续消费到 EOF，让 HTTP 响应正常收尾；在 [DONE] 处提前关连接会被网关记为客户端断开
+                done = true;
+                continue;
             }
             JsonNode chunk;
             try {
