@@ -11,6 +11,7 @@ import io.github.xiaou61.plugento.account.internal.persistence.AuthSessionRow;
 import io.github.xiaou61.plugento.account.internal.persistence.MemberRow;
 import io.github.xiaou61.plugento.account.internal.persistence.MembershipMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.MembershipRow;
+import io.github.xiaou61.plugento.account.internal.persistence.PersonalAccessTokenMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.UserMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.UserRow;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
@@ -40,6 +41,7 @@ public class LocalAccountService implements AccountApi {
     private final UserMapper userMapper;
     private final MembershipMapper membershipMapper;
     private final AuthSessionMapper authSessionMapper;
+    private final PersonalAccessTokenMapper personalAccessTokenMapper;
     private final AuthProperties properties;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final String dummyHash = passwordEncoder.encode("plugento-dummy-password-for-timing");
@@ -48,10 +50,12 @@ public class LocalAccountService implements AccountApi {
     public LocalAccountService(UserMapper userMapper,
             MembershipMapper membershipMapper,
             AuthSessionMapper authSessionMapper,
+            PersonalAccessTokenMapper personalAccessTokenMapper,
             AuthProperties properties) {
         this.userMapper = userMapper;
         this.membershipMapper = membershipMapper;
         this.authSessionMapper = authSessionMapper;
+        this.personalAccessTokenMapper = personalAccessTokenMapper;
         this.properties = properties;
     }
 
@@ -281,6 +285,7 @@ public class LocalAccountService implements AccountApi {
             throw new IllegalArgumentException("成员不存在");
         }
         authSessionMapper.revokeByUser(userId, Instant.now());
+        personalAccessTokenMapper.deleteByUser(workspaceId, userId);
         AuditChanges.record("member", before, null);
     }
 

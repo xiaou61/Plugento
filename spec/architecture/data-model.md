@@ -2,11 +2,11 @@
 
 > 状态：Active · 版本：`0.0.1-rc.4`（rc.4） · 更新：2026-12-28
 
-## 1. 数据表总览（rc.4 共 68 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite；当前代码已建 68 张）
+## 1. 数据表总览（rc.4 共 68 张 + rc.5 新增 4 张（知识分块修订、Wiki 页面与修订、个人访问令牌）；当前代码已建 72 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite）
 
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 27 张（§1.2 业务/扩展 26 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支）、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
-### 1.1 账号与工作区（`plugento-account`，9 张）
+### 1.1 账号与工作区（`plugento-account`，10 张）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `sso_providers` | id, workspace_id, provider_key(唯一), kind(oidc/wecom), name, enabled, config_json, secret_enc, created_by, created_at, updated_at | 企业身份提供方（OIDC / 企业微信网页授权）；`secret_enc` 用 `SecretBox` 加密只写不回显 |
 | `external_identities` | id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at；唯一键 `(provider_kind, issuer, subject)` | 外部身份与本地用户映射（首次登录可按配置自动开通 MEMBER） |
 | `sso_login_states` | state_hash(PK), provider_id, return_to, redirect_uri, code_verifier, expires_at, created_at | SSO 登录一次性 state（10 分钟过期）与 PKCE verifier，回调校验后立即删除 |
+| `personal_access_tokens` | id, workspace_id, user_id, name, token_prefix, token_hash(唯一，SHA-256), scopes_json, enabled, expires_at, last_used_at, created_at；索引 `(workspace_id, user_id, created_at)` | 个人访问令牌（ADR-0068）：`pat_` 前缀，明文仅创建时返回一次；scopes 支持 read/write，默认 90 天有效；成员移除时清理 |
 
 ### 1.2 内核业务与扩展（`plugento-kernel`，26 张，含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets`；`audit_logs` 见 1.3，3 张 `trace_*` 归 `plugento-observability` 见 1.4）
 
@@ -261,5 +262,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   38. `V20261229120000__knowledge_v2.sql` — 知识库 v2（ADR-0061）：父段/结构锚点、来源身份、同步记录、检索日志、评测集与访问令牌
   39. `V20261231100000__knowledge_org_p0.sql` — rc.5 知识组织层 P0（ADR-0064）：`knowledge_chunks.index_text` + ngram FULLTEXT、`knowledge_documents.summary/toc_json`、`knowledge_chunk_revisions`、`knowledge_api_tokens.tools_json/rate_limit_per_minute`
   40. `V20261231120000__knowledge_wiki.sql` — rc.5 知识库 Wiki（ADR-0065）：`knowledge_wiki_pages`、`knowledge_wiki_page_revisions`
+  41. `V20261231140000__personal_access_tokens.sql` — rc.5 个人访问令牌（ADR-0068）：`personal_access_tokens`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

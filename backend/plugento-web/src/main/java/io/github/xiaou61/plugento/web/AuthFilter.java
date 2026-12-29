@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.web;
 import io.github.xiaou61.plugento.account.api.AccountApi;
 import io.github.xiaou61.plugento.account.api.AuthProperties;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
+import io.github.xiaou61.plugento.account.api.PersonalAccessTokenApi;
 import io.github.xiaou61.plugento.account.api.UnauthenticatedException;
 import io.github.xiaou61.plugento.common.util.Json;
 import jakarta.servlet.FilterChain;
@@ -23,11 +24,14 @@ public class AuthFilter extends OncePerRequestFilter {
     public static final String PRINCIPAL_ATTRIBUTE = "plugento.principal";
 
     private final AccountApi accountApi;
+    private final PersonalAccessTokenApi personalAccessTokenApi;
     private final AuthProperties authProperties;
     private final WebProperties webProperties;
 
-    public AuthFilter(AccountApi accountApi, AuthProperties authProperties, WebProperties webProperties) {
+    public AuthFilter(AccountApi accountApi, PersonalAccessTokenApi personalAccessTokenApi,
+            AuthProperties authProperties, WebProperties webProperties) {
         this.accountApi = accountApi;
+        this.personalAccessTokenApi = personalAccessTokenApi;
         this.authProperties = authProperties;
         this.webProperties = webProperties;
     }
@@ -64,7 +68,24 @@ public class AuthFilter extends OncePerRequestFilter {
             return;
         }
         try {
-            AuthenticatedUser user = accountApi.authenticate(token);
+            AuthenticatedUser user;
+            if (token.startsWith("pat_")) {
+                if (path.startsWith("/api/v1/pats")) {
+                    writeError(response, HttpServletResponse.SC_FORBIDDEN, "个人访问令牌不能管理访问令牌");
+                    return;
+                }
+                PersonalAccessTokenApi.TokenAuthentication auth = personalAccessTokenApi.authenticate(token);
+                String required = isSafeMethod(request.getMethod()) ? "read" : "write";
+                boolean allowed = auth.scopes().contains(required)
+                        || ("read".equals(required) && auth.scopes().contains("write"));
+                if (!allowed) {
+                    writeError(response, HttpServletResponse.SC_FORBIDDEN, "访问令牌缺少所需权限范围：" + required);
+                    return;
+                }
+                user = auth.user();
+            } else {
+                user = accountApi.authenticate(token);
+            }
             if (isAdminPath(path) && !"ADMIN".equals(user.role())) {
                 writeError(response, HttpServletResponse.SC_FORBIDDEN, "需要管理员权限");
                 return;

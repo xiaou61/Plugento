@@ -332,7 +332,8 @@ nodes:
       AuthFilter 拦截请求并解析会话；LocalAccountService 管本地账号登录与会话；
       SsoService 管第三方登录回调与身份解析；认证类事件在 AuthController 显式写审计。
       服务端回调路径（Webhook、企业微信、钉钉/飞书、SCIM、MCP 网关产物回调、知识库 MCP 端点 POST /api/v1/mcp）免浏览器同源校验；
-      知识库 MCP 端点列公开路径，由访问令牌自行鉴权（非 Cookie 会话，ADR-0061）。
+      知识库 MCP 端点列公开路径，由访问令牌自行鉴权（非 Cookie 会话，ADR-0061）；
+      个人访问令牌（pat_ 前缀，ADR-0068）由 AuthFilter 识别 Authorization Bearer，校验 scope 与用户角色。
     codeSeeds:
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuthFilter.java"
         symbol: "doFilterInternal"
@@ -344,6 +345,8 @@ nodes:
         symbol: "completeLogin"
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuthController.java"
         symbol: "recordAuth"
+      - file: "backend/plugento-account/src/main/java/io/github/xiaou61/plugento/account/internal/PersonalAccessTokenService.java"
+        symbol: "authenticate"
     reaches:
       - "工作台登录页与 SSO 回调"
       - "所有 /api 请求的会话 Cookie 鉴权"
@@ -355,9 +358,11 @@ nodes:
       - "会话走 HttpOnly Cookie；敏感字段不落日志/审计"
       - "登录失败与认证事件写审计，不依赖 @AuditAction"
       - "公开/服务端回调路径白名单显式列出，不放开 /api/v1/admin/**；/api/v1/mcp 由知识库访问令牌鉴权"
+      - "PAT 只存 SHA-256 哈希与前缀；read 仅安全方法、write 含读写；PAT 不能调用 /api/v1/pats 管理接口"
     specRefs:
       - "spec/operations/security-and-config.md"
       - "spec/api/api.md"
+      - "spec/adr/ADR-0068-personal-access-tokens.md"
     verifiedAt: "2026-12-29"
 
   - id: "domain.agents-skills"
