@@ -10,6 +10,7 @@ import type {
   GapView,
   KnowledgeBaseForm,
   KnowledgeBaseView,
+  KnowledgeChunkRevisionView,
   KnowledgeChunkView,
   KnowledgeDocumentView,
   KnowledgeSourceView,
@@ -59,6 +60,8 @@ export const knowledgeApi = {
       name: values.name,
       kbKeys: values.kbKeys && values.kbKeys.length > 0 ? values.kbKeys : undefined,
       expiresInDays: values.expiresInDays || undefined,
+      tools: values.tools && values.tools.length > 0 ? values.tools : undefined,
+      rateLimitPerMinute: values.rateLimitPerMinute || undefined,
     });
   },
   revokeToken(id: number): Promise<void> {
@@ -94,6 +97,16 @@ export const knowledgeApi = {
       .get<KnowledgeChunkView[]>(`${basePath(key)}/documents/${docId}/chunks`)
       .then((list) => (Array.isArray(list) ? list : []));
   },
+  updateChunk(key: string, chunkId: number, text: string): Promise<KnowledgeChunkView> {
+    return api.patch<KnowledgeChunkView>(`${basePath(key)}/chunks/${chunkId}`, { text });
+  },
+  async listChunkRevisions(key: string, chunkId: number): Promise<KnowledgeChunkRevisionView[]> {
+    const list = await api.get<KnowledgeChunkRevisionView[]>(`${basePath(key)}/chunks/${chunkId}/revisions`);
+    return Array.isArray(list) ? list : [];
+  },
+  rollbackChunk(key: string, chunkId: number, revisionNo: number): Promise<KnowledgeChunkView> {
+    return api.post<KnowledgeChunkView>(`${basePath(key)}/chunks/${chunkId}/revisions/${revisionNo}/rollback`);
+  },
   reindexDoc(key: string, docId: number): Promise<KnowledgeDocumentView> {
     return api.post<KnowledgeDocumentView>(`${basePath(key)}/documents/${docId}/reindex`);
   },
@@ -109,8 +122,8 @@ export const knowledgeApi = {
   search(key: string, query: string): Promise<KnowledgeSearchHit[]> {
     return api.post<KnowledgeSearchHit[]>(`${basePath(key)}/search`, { query, topK: 5 });
   },
-  searchDebug(key: string, query: string, topK: number, mode?: number): Promise<SearchDebugView> {
-    return api.post<SearchDebugView>(`${basePath(key)}/search`, { query, topK, mode, debug: true });
+  searchDebug(key: string, query: string, topK: number, mode?: number, tags?: string[]): Promise<SearchDebugView> {
+    return api.post<SearchDebugView>(`${basePath(key)}/search`, { query, topK, mode, tags, debug: true });
   },
   evaluate(key: string, cases: EvalCaseInput[], topK = 5): Promise<EvalResult> {
     return api.post<EvalResult>(`${basePath(key)}/evaluate`, { cases, topK });

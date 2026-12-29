@@ -9,6 +9,8 @@ public class KnowledgeApiTokenRow {
     public String tokenPrefix;
     public String tokenHash;
     public String kbKeysJson;
+    public String toolsJson;
+    public Integer rateLimitPerMinute;
     public Boolean enabled;
     public Instant expiresAt;
     public Instant lastUsedAt;

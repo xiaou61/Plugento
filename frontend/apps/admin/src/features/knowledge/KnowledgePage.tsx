@@ -46,6 +46,7 @@ import {
   type GapView,
   type KnowledgeBaseForm,
   type KnowledgeBaseView,
+  type KnowledgeChunkRevisionView,
   type KnowledgeChunkView,
   type KnowledgeDocumentView,
   type KnowledgeSourceView,
@@ -110,6 +111,12 @@ export default function KnowledgePage() {
   const [knowledgeChunksLoading, setKnowledgeChunksLoading] = useState(false);
   const [knowledgeChunksDoc, setKnowledgeChunksDoc] = useState<KnowledgeDocumentView | null>(null);
   const [knowledgeChunks, setKnowledgeChunks] = useState<KnowledgeChunkView[]>([]);
+  const [chunkEditTarget, setChunkEditTarget] = useState<KnowledgeChunkView | null>(null);
+  const [chunkEditText, setChunkEditText] = useState('');
+  const [chunkEditSaving, setChunkEditSaving] = useState(false);
+  const [revisionsChunk, setRevisionsChunk] = useState<KnowledgeChunkView | null>(null);
+  const [chunkRevisions, setChunkRevisions] = useState<KnowledgeChunkRevisionView[]>([]);
+  const [revisionsLoading, setRevisionsLoading] = useState(false);
   const [kindTagsDoc, setKindTagsDoc] = useState<KnowledgeDocumentView | null>(null);
   const [tagsDraft, setTagsDraft] = useState('');
   const [embeddingTesting, setEmbeddingTesting] = useState(false);
@@ -756,6 +763,35 @@ export default function KnowledgePage() {
                 <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                   {chunk.tokenCount} tokens
                 </Typography.Text>
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setChunkEditTarget(chunk);
+                    setChunkEditText(chunk.text);
+                  }}
+                >
+                  编辑
+                </Button>
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={async () => {
+                    if (!knowledgeBaseKey) return;
+                    setRevisionsChunk(chunk);
+                    setChunkRevisions([]);
+                    setRevisionsLoading(true);
+                    try {
+                      setChunkRevisions(await knowledgeApi.listChunkRevisions(knowledgeBaseKey, chunk.id));
+                    } catch (e) {
+                      message.error(errorText(e, '加载修订记录失败'));
+                    } finally {
+                      setRevisionsLoading(false);
+                    }
+                  }}
+                >
+                  修订记录
+                </Button>
               </Space>
               {chunk.headingPath && chunk.headingPath !== chunk.anchor && (
                 <div style={{ marginTop: 'var(--pl-space-6)' }}>
@@ -793,6 +829,98 @@ export default function KnowledgePage() {
           )}
         />
       </Drawer>
+
+      <Modal
+        open={chunkEditTarget !== null}
+        title="编辑分块"
+        okText="保存并重建该块索引"
+        confirmLoading={chunkEditSaving}
+        onCancel={() => setChunkEditTarget(null)}
+        onOk={async () => {
+          if (!knowledgeBaseKey || !chunkEditTarget) return;
+          if (!chunkEditText.trim()) {
+            message.warning('分块内容不能为空');
+            return;
+          }
+          setChunkEditSaving(true);
+          try {
+            await knowledgeApi.updateChunk(knowledgeBaseKey, chunkEditTarget.id, chunkEditText.trim());
+            message.success('分块已更新并重建索引');
+            setChunkEditTarget(null);
+            if (knowledgeChunksDoc) {
+              setKnowledgeChunks(await knowledgeApi.listChunks(knowledgeBaseKey, knowledgeChunksDoc.id));
+            }
+          } catch (e) {
+            message.error(errorText(e, '保存分块失败'));
+          } finally {
+            setChunkEditSaving(false);
+          }
+        }}
+      >
+        <Input.TextArea
+          rows={10}
+          value={chunkEditText}
+          onChange={(event) => setChunkEditText(event.target.value)}
+          placeholder="修改分块正文；保存后会同步更新索引文本并重嵌该块"
+        />
+      </Modal>
+
+      <Modal
+        open={revisionsChunk !== null}
+        title="分块修订记录"
+        footer={null}
+        width={680}
+        onCancel={() => setRevisionsChunk(null)}
+      >
+        <List
+          loading={revisionsLoading}
+          dataSource={chunkRevisions}
+          locale={{ emptyText: '暂无修订（首次编辑前会先保存当前内容）' }}
+          renderItem={(revision) => (
+            <List.Item
+              actions={[
+                <Popconfirm
+                  key="rollback"
+                  title="回滚到该版本？当前内容会先保存为新修订。"
+                  onConfirm={async () => {
+                    if (!knowledgeBaseKey || !revisionsChunk) return;
+                    try {
+                      await knowledgeApi.rollbackChunk(knowledgeBaseKey, revisionsChunk.id, revision.revisionNo);
+                      message.success(`已回滚到修订 #${revision.revisionNo}`);
+                      setRevisionsChunk(null);
+                      if (knowledgeChunksDoc) {
+                        setKnowledgeChunks(await knowledgeApi.listChunks(knowledgeBaseKey, knowledgeChunksDoc.id));
+                      }
+                    } catch (e) {
+                      message.error(errorText(e, '回滚失败'));
+                    }
+                  }}
+                >
+                  <Button size="small" type="link">
+                    回滚
+                  </Button>
+                </Popconfirm>,
+              ]}
+            >
+              <div style={{ width: '100%' }}>
+                <Typography.Text strong>修订 #{revision.revisionNo}</Typography.Text>
+                <Typography.Text
+                  type="secondary"
+                  style={{ marginLeft: 'var(--pl-space-8)', fontSize: 'var(--pl-font-sm)' }}
+                >
+                  {formatTime(revision.createdAt)}
+                </Typography.Text>
+                <Typography.Paragraph
+                  style={{ margin: 'var(--pl-space-6) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-sm)' }}
+                  ellipsis={{ rows: 3, expandable: true, symbol: '展开' }}
+                >
+                  {revision.text}
+                </Typography.Paragraph>
+              </div>
+            </List.Item>
+          )}
+        />
+      </Modal>
 
       <Modal
         open={kindTagsDoc !== null}
@@ -1006,6 +1134,20 @@ export default function KnowledgePage() {
                 },
               },
               {
+                title: '工具范围',
+                dataIndex: 'tools',
+                render: (_, token) => (token.tools && token.tools.length > 0 ? token.tools.join('、') : '全部工具'),
+              },
+              {
+                title: '限流',
+                dataIndex: 'rateLimitPerMinute',
+                width: 96,
+                render: (_, token) =>
+                  token.rateLimitPerMinute && token.rateLimitPerMinute > 0
+                    ? `${token.rateLimitPerMinute}/分钟`
+                    : '不限',
+              },
+              {
                 title: '创建时间',
                 dataIndex: 'createdAt',
                 render: (value: string) => formatTime(value),
@@ -1071,6 +1213,20 @@ export default function KnowledgePage() {
                 }))}
               />
             </Form.Item>
+            <Form.Item name="tools" label="允许的 MCP 工具（可选）">
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder="不选 = 全部工具"
+                options={[
+                  { value: 'list_knowledge_bases', label: 'list_knowledge_bases' },
+                  { value: 'knowledge_search', label: 'knowledge_search' },
+                  { value: 'knowledge_fetch', label: 'knowledge_fetch' },
+                  { value: 'read_document', label: 'read_document' },
+                ]}
+              />
+            </Form.Item>
+            <ProFormDigit name="rateLimitPerMinute" label="限流（次/分钟，0 = 不限）" min={0} max={600} />
             <ProFormDigit name="expiresInDays" label="有效期（天，可选）" min={1} max={3650} />
           </ModalForm>
         </Flex>
@@ -1570,15 +1726,26 @@ function SearchDebugPanel({ kbKey, message }: { kbKey: string; message: MessageA
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('default');
   const [topK, setTopK] = useState<number>(5);
+  const [tagsText, setTagsText] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchDebugView | null>(null);
 
   async function run() {
     if (!query.trim()) return;
     setLoading(true);
+    const tags = tagsText
+      .split(/[,，]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean);
     try {
       setResult(
-        await knowledgeApi.searchDebug(kbKey, query.trim(), topK, mode === 'default' ? undefined : Number(mode)),
+        await knowledgeApi.searchDebug(
+          kbKey,
+          query.trim(),
+          topK,
+          mode === 'default' ? undefined : Number(mode),
+          tags.length > 0 ? tags : undefined,
+        ),
       );
     } catch (e) {
       message.error(errorText(e, '检索调试失败'));
@@ -1608,6 +1775,12 @@ function SearchDebugPanel({ kbKey, message }: { kbKey: string; message: MessageA
             { value: '2', label: '深度（+多跳）' },
           ]}
           onChange={(value) => setMode(String(value))}
+        />
+        <Input
+          placeholder="标签过滤（逗号分隔，可选）"
+          value={tagsText}
+          onChange={(event) => setTagsText(event.target.value)}
+          style={{ width: 200 }}
         />
         <InputNumber
           min={1}

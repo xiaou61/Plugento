@@ -21,6 +21,8 @@ public class KnowledgeDocumentRow {
     public String sourceUrl;
     public Instant sourceUpdatedAt;
     public String tagsJson;
+    public String summary;
+    public String tocJson;
     public Long createdBy;
     public Instant createdAt;
     public Instant updatedAt;

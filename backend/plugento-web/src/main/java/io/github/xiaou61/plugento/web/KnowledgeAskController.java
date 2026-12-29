@@ -23,7 +23,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api/v1/knowledge")
 public class KnowledgeAskController {
 
-    public record AskRequest(String question, List<String> kbKeys, List<KnowledgeAskApi.AskMessage> history) {}
+    public record AskRequest(String question, List<String> kbKeys, List<KnowledgeAskApi.AskMessage> history,
+            List<String> tags) {}
 
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ObjectProvider<KnowledgeAskApi> askApi;
@@ -57,7 +58,8 @@ public class KnowledgeAskController {
         }
         SseEmitter emitter = new SseEmitter(0L);
         KnowledgeAskApi.AskRequest askRequest = new KnowledgeAskApi.AskRequest(request.question(), request.kbKeys(),
-                request.history() == null ? List.of() : request.history());
+                request.history() == null ? List.of() : request.history(),
+                request.tags() == null ? List.of() : request.tags());
         Thread.ofVirtual().name("knowledge-ask").start(() -> ask.ask(user.workspaceId(), user.userId(), askRequest,
                 delta -> send(emitter, "delta", Json.stringifyOrFallback(Map.of("text", delta), "{}")),
                 citations -> send(emitter, "citations", Json.stringifyOrFallback(Map.of("citations", citations), "{}")),

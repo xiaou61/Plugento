@@ -9,6 +9,7 @@ public class KnowledgeChunkRow {
     public Long documentId;
     public Integer ordinal;
     public String text;
+    public String indexText;
     public Integer tokenCount;
     public String anchor;
     public String headingPath;
@@ -22,6 +23,7 @@ public class KnowledgeChunkRow {
     public String documentName;
     public String documentStatus;
     public String sourceUrl;
+    public String tagsJson;
     public Double score;
     public Boolean hasEmbedding;
 }

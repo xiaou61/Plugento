@@ -8,7 +8,11 @@ public interface KnowledgeAskApi {
 
     record AskMessage(String role, String content) {}
 
-    record AskRequest(String question, List<String> kbKeys, List<AskMessage> history) {}
+    record AskRequest(String question, List<String> kbKeys, List<AskMessage> history, List<String> tags) {
+        public AskRequest(String question, List<String> kbKeys, List<AskMessage> history) {
+            this(question, kbKeys, history, List.of());
+        }
+    }
 
     record AskCitation(int rank, long kbId, String kbName, String documentName, String anchor, String snippet,
             String sourceUrl, double score) {}
