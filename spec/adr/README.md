@@ -68,6 +68,7 @@
 | [ADR-0062](ADR-0062-knowledge-bound-to-agent.md) | 知识库跟随 Agent 绑定，工作台不设独立「问知识库」入口（会话头部展示绑定知识库） | Accepted | 2026-12-29 |
 | [ADR-0063](ADR-0063-multi-database-and-rc-migration-archive.md) | 多数据库方言支持（MySQL 系 / PG 系分档，MyBatis databaseId）与按 RC 归档迁移（全量基线 + 活跃增量） | Accepted | 2026-12-29 |
 | [ADR-0064](ADR-0064-knowledge-organization-p0.md) | 知识组织层 P0：上下文索引文本、标签过滤、分块编辑修订、摘要目录与 MCP 工具面（含令牌工具范围与限流） | Accepted | 2026-12-29 |
+| [ADR-0065](ADR-0065-knowledge-wiki-and-document-acl.md) | 知识库 Wiki 知识编译（互链页面、来源锚点、编辑修订回滚）与文档级 ACL 检索过滤 | Accepted | 2026-12-29 |
 
 ## 模板
 

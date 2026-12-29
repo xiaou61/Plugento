@@ -165,9 +165,10 @@ public class RetrievalPipeline {
         List<Variant> variants = buildVariants(req.workspaceId(), query, req.recentTurns(), rewrite, settings);
         Map<Long, Acc> allPool = new LinkedHashMap<>();
         Map<Long, Acc> pool = new LinkedHashMap<>();
+        Map<Long, Boolean> docAclCache = new HashMap<>();
         for (Variant variant : variants) {
             recallInto(pool, allPool, null, req.workspaceId(), kbEntries, variant.text(), variant.weight(),
-                    RECALL_PER_VARIANT, req.tags());
+                    RECALL_PER_VARIANT, req.tags(), req.userId(), docAclCache);
         }
         List<Acc> ranked = topByRrf(pool, RECALL_POOL);
 
@@ -218,7 +219,7 @@ public class RetrievalPipeline {
                 hopQueries.add(hopQuery);
                 Map<Long, Acc> hopPool = new LinkedHashMap<>();
                 recallInto(hopPool, allPool, seen, req.workspaceId(), kbEntries, hopQuery, 1.0, HOP_LIMIT,
-                        req.tags());
+                        req.tags(), req.userId(), docAclCache);
                 List<Acc> hopRanked = topByRrf(hopPool, HOP_LIMIT);
                 if (hopRanked.isEmpty()) {
                     break;
@@ -315,6 +316,22 @@ public class RetrievalPipeline {
         }
     }
 
+    /** 文档级 ACL（resourceType=knowledge_document，无条目默认放行）；同一次检索内按文档缓存判定结果。 */
+    private boolean docAllowed(long workspaceId, long documentId, Long userId, Map<Long, Boolean> cache) {
+        if (userId == null) {
+            return true;
+        }
+        return cache.computeIfAbsent(documentId, id -> {
+            try {
+                return aclApi == null
+                        || aclApi.isAllowed(workspaceId, "knowledge_document", id, userId, null, "USE");
+            } catch (RuntimeException e) {
+                log.debug("文档 ACL 判定失败，按默认放行：{}", e.getMessage());
+                return true;
+            }
+        });
+    }
+
     private List<Variant> buildVariants(long workspaceId, String query, List<String> recentTurns, boolean rewrite,
             Map<String, Object> settings) {
         List<Variant> variants = new ArrayList<>();
@@ -347,7 +364,8 @@ public class RetrievalPipeline {
     }
 
     private void recallInto(Map<Long, Acc> pool, Map<Long, Acc> allPool, Set<Long> exclude, long workspaceId,
-            List<KbEntry> kbEntries, String text, double weight, int limit, List<String> tags) {
+            List<KbEntry> kbEntries, String text, double weight, int limit, List<String> tags, Long userId,
+            Map<Long, Boolean> docAclCache) {
         if (text == null || text.isBlank() || kbEntries.isEmpty()) {
             return;
         }
@@ -368,6 +386,9 @@ public class RetrievalPipeline {
         int rank = 0;
         for (KnowledgeChunkRow row : lexical) {
             if (exclude != null && exclude.contains(row.id)) {
+                continue;
+            }
+            if (!docAllowed(workspaceId, row.documentId, userId, docAclCache)) {
                 continue;
             }
             rank++;
@@ -409,7 +430,8 @@ public class RetrievalPipeline {
                         continue;
                     }
                     KnowledgeChunkRow row = rowsById.get(match.chunkId());
-                    if (row == null || !matchesTags(row.tagsJson, tags)) {
+                    if (row == null || !docAllowed(workspaceId, row.documentId, userId, docAclCache)
+                            || !matchesTags(row.tagsJson, tags)) {
                         continue;
                     }
                     Acc acc = pool.computeIfAbsent(row.id, id -> new Acc(row));

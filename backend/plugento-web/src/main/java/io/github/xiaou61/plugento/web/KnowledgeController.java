@@ -58,6 +58,8 @@ public class KnowledgeController {
 
     public record ChunkEditRequest(String text) {}
 
+    public record WikiEditRequest(String title, String contentMd) {}
+
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ChatApi chatApi;
     private final PlatformSettingsApi settingsApi;
@@ -223,6 +225,62 @@ public class KnowledgeController {
             @PathVariable int revisionNo) {
         return api(user.workspaceId()).rollbackChunk(user.workspaceId(), user.userId(), kbKey, chunkId,
                 revisionNo);
+    }
+
+    @AuditAction(action = "knowledge.wiki.compile", description = "编译知识库 Wiki 页面", targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/wiki/compile")
+    public KnowledgeApi.WikiCompileResult compileWiki(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey) {
+        return api(user.workspaceId()).compileWiki(user.workspaceId(), user.userId(), kbKey);
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/wiki/pages")
+    public List<KnowledgeApi.WikiPageView> listWikiPages(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey) {
+        return api(user.workspaceId()).listWikiPages(user.workspaceId(), kbKey);
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/wiki/pages/{slug}")
+    public KnowledgeApi.WikiPageView getWikiPage(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable String slug) {
+        return api(user.workspaceId()).getWikiPage(user.workspaceId(), kbKey, slug);
+    }
+
+    @AuditAction(action = "knowledge.wiki.update", description = "编辑知识库 Wiki 页面", targetType = "knowledge-wiki")
+    @PatchMapping("/admin/knowledge-bases/{kbKey}/wiki/pages/{slug}")
+    public KnowledgeApi.WikiPageView updateWikiPage(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable String slug,
+            @RequestBody(required = false) WikiEditRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).updateWikiPage(user.workspaceId(), user.userId(), kbKey, slug,
+                request.title(), request.contentMd());
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/wiki/pages/{slug}/revisions")
+    public List<KnowledgeApi.WikiRevisionView> listWikiRevisions(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable String slug) {
+        return api(user.workspaceId()).listWikiRevisions(user.workspaceId(), kbKey, slug);
+    }
+
+    @AuditAction(action = "knowledge.wiki.rollback", description = "回滚知识库 Wiki 页面",
+            targetType = "knowledge-wiki")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/wiki/pages/{slug}/revisions/{versionNo}/rollback")
+    public KnowledgeApi.WikiPageView rollbackWikiPage(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable String slug,
+            @PathVariable int versionNo) {
+        return api(user.workspaceId()).rollbackWikiPage(user.workspaceId(), user.userId(), kbKey, slug, versionNo);
     }
 
     @AuditAction(action = "knowledge.document.reindex", description = "重建知识库文档索引",

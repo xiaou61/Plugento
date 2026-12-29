@@ -548,6 +548,7 @@ nodes:
       connectors/* 为连接器 SPI（http-json/confluence/feishu-docx/web）；KnowledgeAskService 与 McpKnowledgeController 对外提供问答接口与 MCP；
       知识库跟随 Agent 绑定（knowledgeBaseKeys），工作台不设独立「问知识库」入口，会话头部展示绑定（ADR-0062）。
       知识组织层 P0（ADR-0064）：index_text 上下文索引文本、标签过滤、分块编辑/修订/回滚、文档摘要与章节目录、MCP 工具范围与令牌限流。
+      Wiki 知识编译与文档级 ACL（ADR-0065）：确定性生成互链 Wiki 页面与修订回滚，knowledge_document ACL 在召回阶段过滤。
       模块由运行时开关 features.knowledge 控制（默认关闭）。
     codeSeeds:
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java"
@@ -579,12 +580,14 @@ nodes:
       - "知识库跟随 Agent 绑定（null=全部已启用 / []=不使用 / 列表=指定），工作台不设独立问知识库入口（ADR-0062）"
       - "knowledge_chunks.index_text = 文档名 > 章节路径 + 正文；标签过滤按 AND 语义在召回阶段生效；分块编辑先快照修订再重嵌该块"
       - "rc.5 活跃迁移版本必须大于 devdata 种子版本 20261231000000（共享 dev/test 库 Flyway 不 out-of-order）"
+      - "Wiki 页面由 READY 文档确定性编译（index + doc-{id}），编辑/回滚/重编译覆盖前先快照修订；文档级 ACL 复用 AclApi knowledge_document/USE，在召回阶段过滤且无条目默认放行"
     specRefs:
       - "spec/architecture/data-model.md"
       - "spec/architecture/overview.md"
       - "spec/adr/ADR-0061-knowledge-v2.md"
       - "spec/adr/ADR-0062-knowledge-bound-to-agent.md"
       - "spec/adr/ADR-0064-knowledge-organization-p0.md"
+      - "spec/adr/ADR-0065-knowledge-wiki-and-document-acl.md"
     verifiedAt: "2026-12-29"
 
   - id: "domain.frontend-shell"

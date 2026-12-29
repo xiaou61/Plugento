@@ -27,6 +27,10 @@ public interface KnowledgeDocumentMapper {
     long countByKb(@Param("workspaceId") long workspaceId, @Param("kbId") long kbId);
 
     @Select("SELECT " + COLS + " FROM knowledge_documents WHERE workspace_id = #{workspaceId} AND kb_id = #{kbId} "
+            + "ORDER BY id ASC")
+    List<KnowledgeDocumentRow> listByKb(@Param("workspaceId") long workspaceId, @Param("kbId") long kbId);
+
+    @Select("SELECT " + COLS + " FROM knowledge_documents WHERE workspace_id = #{workspaceId} AND kb_id = #{kbId} "
             + "AND name = #{name} ORDER BY id ASC")
     List<KnowledgeDocumentRow> listByName(@Param("workspaceId") long workspaceId, @Param("kbId") long kbId,
             @Param("name") String name);
