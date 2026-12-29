@@ -108,6 +108,8 @@ class IntentIntegrationTest {
     void cleanupSettings() {
         jdbcTemplate.update("DELETE FROM workspace_settings WHERE workspace_id = 1 AND ("
                 + "setting_key = 'features.intent' OR setting_key LIKE 'intent.%')");
+        // 清理测试创建的 Agent，避免无默认 Agent 时 findDefaultByWorkspace 回退选中它污染后续测试
+        jdbcTemplate.update("DELETE FROM agent_profiles WHERE workspace_id = 1 AND name LIKE '意图% Agent %'");
     }
 
     @Test

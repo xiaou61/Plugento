@@ -86,6 +86,10 @@ class WorkflowIntegrationTest {
         jdbcTemplate.update("DELETE FROM workflow_definitions WHERE workspace_id = 1");
         jdbcTemplate.update("DELETE FROM workspace_settings WHERE workspace_id = 1 "
                 + "AND setting_key = 'features.workflow'");
+        // 清理测试创建的 Agent，避免无默认 Agent 时 findDefaultByWorkspace 回退选中它污染后续测试
+        jdbcTemplate.update("DELETE FROM agent_profiles WHERE workspace_id = 1 AND ("
+                + "name LIKE '工作流% Agent %' OR name LIKE '条件% Agent %' "
+                + "OR name LIKE '分支工作流 Agent %')");
     }
 
     @Test

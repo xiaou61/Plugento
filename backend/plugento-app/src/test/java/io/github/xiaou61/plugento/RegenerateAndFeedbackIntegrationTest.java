@@ -117,6 +117,7 @@ class RegenerateAndFeedbackIntegrationTest {
             assertThat(lastUserContent(captured.get(captured.size() - 1))).isEqualTo("管理员：第一问");
         } finally {
             delete("/api/v1/sessions/" + sessionId, access);
+            delete("/api/v1/agent-profiles/" + agentId, access);
         }
     }
 
@@ -187,6 +188,7 @@ class RegenerateAndFeedbackIntegrationTest {
             assertThat(summaryAfterDelete.path("down").asLong()).isEqualTo(baseDown);
         } finally {
             delete("/api/v1/sessions/" + sessionId, access);
+            delete("/api/v1/agent-profiles/" + agentId, access);
         }
     }
 
