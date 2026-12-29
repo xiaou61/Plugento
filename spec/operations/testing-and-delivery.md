@@ -128,7 +128,7 @@ cd gateway && go test ./... && GOOS=linux GOARCH=amd64 go build -trimpath -ldfla
 cd backend && mvn -B -DskipTests package
 ```
 
-- 测试 profile：`src/test/resources/application-test.yml` 使用 `PLUGENTO_TEST_DB_*`，Flyway 加载 `db/migration` + `db/devdata`，Trace 使用内存队列、采样率 1.0、gRPC 关闭（由专门测试启动/覆盖）。
+- 测试 profile：`src/test/resources/application-test.yml` 使用 `PLUGENTO_TEST_DB_*`，Flyway 加载 `db/migration/mysql` + `db/devdata`（`V20261231000000__seed_dev.sql`），Trace 使用内存队列、采样率 1.0、gRPC 关闭（由专门测试启动/覆盖）。
 - 测试依赖：Python 3.12 + `openpyxl==3.1.5`（Excel 插件）。
 
 ## 3. CI（GitHub Actions）
@@ -164,6 +164,7 @@ cd backend && mvn -B -DskipTests package
 
 - 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4`，已发布最新 Release `0.0.1-rc.4`）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
+- 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 - **发版前必须核对语义图**（[architecture/semantic-graph.yaml](../architecture/semantic-graph.yaml)）：`python scripts/validate-graph.py` 通过；逐节点复核 `verifiedAt` 与自上次发版以来触及的断言，过期节点更新后重新生成离线视图 `python scripts/render-graph.py`（产出 `spec/architecture/semantic-graph.html`）。
 

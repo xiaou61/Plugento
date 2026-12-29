@@ -11,7 +11,11 @@ spring:
     username: ${PLUGENTO_DB_USER:plugento}
     password: ${PLUGENTO_DB_PASSWORD:}
   flyway:
-    locations: classpath:db/migration
+    locations: classpath:db/migration/mysql
+    # ADR-0063：老库升级时被归档的旧增量（missing）与基线（ignored）放行；新装从基线 + 增量执行
+    ignore-migration-patterns:
+      - '*:missing'
+      - '*:ignored'
   servlet:
     multipart:
       max-file-size: 25MB

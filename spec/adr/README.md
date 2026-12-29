@@ -59,13 +59,14 @@
 | [ADR-0053](ADR-0053-workbench-white-blue-and-theme-customization.md) | 工作台默认回归白蓝企业风 + 主题定制（白蓝/暖白预设、自定义强调色） | Accepted | 2026-12-28 |
 | [ADR-0054](ADR-0054-session-branch-collaboration.md) | 会话分支协作（主线 + 分支 + 采纳到主线；fork 升级为创建分支） | Accepted | 2026-12-28 |
 | [ADR-0055](ADR-0055-session-branch-complete-mechanism.md) | 会话分支协作完整机制（成员继承、工作流自动分支、cherry-pick/产物合并、分支配额） | Accepted | 2026-12-28 |
-| [ADR-0056](ADR-0056-animated-agent-avatar-bloub.md) | Agent 动效头像（Bloub WebGL 2，子路径懒加载 + 静态降级，顶栏单实例验证） | Accepted | 2026-12-28 |
+| [ADR-0056](ADR-0056-animated-agent-avatar-bloub.md) | Agent 动效头像（Bloub WebGL 2，全展示位、共享上下文、子路径懒加载 + 静态降级） | Accepted | 2026-12-28（2026-12-29 修订） |
 | [ADR-0057](ADR-0057-command-palette-and-sortable-list.md) | 命令面板与拖拽排序组件（cmdk + dnd-kit 封装进 `@plugento/ui`，不引入其余清单库） | Accepted | 2026-12-28 |
 | [ADR-0058](ADR-0058-observability-module-and-realtime-dashboard.md) | 可观测性拆分为可选模块与实时监控大盘 | Accepted | 2026-12-28 |
 | [ADR-0059](ADR-0059-fluent2-workbench-and-carbon-admin-patterns.md) | 大厂设计规范落地：工作台 Fluent 2 模式 + 管理端 Carbon 表格模式（IBM Plex 字体、命令栏收纳、空态提示、批量操作条） | Accepted | 2026-12-28 |
 | [ADR-0060](ADR-0060-prompt-template-library.md) | 提示词模板库（独立菜单、版本化、变量与片段引用） | Accepted | 2026-12-29 |
 | [ADR-0061](ADR-0061-knowledge-v2.md) | 知识库 v2：证据判断 / 多跳检索、父段上下文、连接器与定时同步、运营闭环与访问令牌（含 MCP 端点、KB ACL、多 Embedding Profile） | Accepted | 2026-12-29 |
 | [ADR-0062](ADR-0062-knowledge-bound-to-agent.md) | 知识库跟随 Agent 绑定，工作台不设独立「问知识库」入口（会话头部展示绑定知识库） | Accepted | 2026-12-29 |
+| [ADR-0063](ADR-0063-multi-database-and-rc-migration-archive.md) | 多数据库方言支持（MySQL 系 / PG 系分档，MyBatis databaseId）与按 RC 归档迁移（全量基线 + 活跃增量） | Accepted | 2026-12-29 |
 
 ## 模板
 

@@ -288,7 +288,7 @@ java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profi
 
 - `dev` profile 会加载 `db/devdata` 的本地开发种子账号：`admin` / `plugento-dev`（**仅本地开发**）。
 - 默认监听 `8080`（`PLUGENTO_PORT` 可改）；健康检查 `GET /actuator/health`。
-- 启动时 Flyway 自动建表/迁移（`classpath:db/migration`）。
+- 启动时 Flyway 自动建表/迁移（`classpath:db/migration/mysql`；新装从 rc.3 全量基线 `V20261224000000__baseline_rc3.sql` + 后续增量执行，老库按 [ADR-0063](spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md) 归档规则升级）。
 
 ### 3. 启动前端（开发模式）
 

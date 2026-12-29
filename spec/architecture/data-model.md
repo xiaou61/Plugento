@@ -207,9 +207,17 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 
 ## 4. 迁移规则
 
-- Flyway 脚本位于 `backend/plugento-app/src/main/resources/db/migration/`，文件名使用 14 位时间戳 `VyyyyMMddHHmmss__desc.sql`（`MigrationVersionFormatTest` 校验）。
+- 现状（rc.4 已发布）：仅支持 MySQL 8（单方言）；活跃迁移位于 `backend/plugento-app/src/main/resources/db/migration/mysql/`（`V20261224000000__baseline_rc3.sql` 基线 + rc.4 的 8 个增量），文件名使用 14 位时间戳 `VyyyyMMddHHmmss__desc.sql`（`MigrationVersionFormatTest` 按方言扫描活跃目录与 `archive/rc.N/<方言>` 归档目录，并校验跨方言活跃版本集合一致）。
 - 已应用迁移禁止修改，只能新增增量迁移；`ALTER TABLE` 需兼容已有生产数据。
-- 当前迁移：
+- **按 RC 归档**（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)；rc.1~rc.3 回溯归档已落地 2026-12-29，后续 RC 沿用）：
+  - 目录：`db/archive/rc.N/<dialect>/` 存放该 RC 新增的原始增量迁移（只读留档，不在 Flyway locations 内）；`db/migration/<dialect>/` 为 Flyway 活跃位置，只保留「最近已归档 RC 的全量基线 `V<ts>__baseline_rcN.sql` + 当前未发布 RC 的增量」。
+  - 归档滞后一个 RC：发布 rc.N 时把截至 rc.N-1 的增量合并为 `baseline_rc(N-1)` 并把 rc.N-1 及更早的原始增量移入 `archive/`；rc.N 自己的增量留在活跃链（rc.N-1 老库升级时要执行）。
+  - 基线版本号取在「rc.N-1 最后一个增量版本」与「rc.N 第一个增量版本」之间（如 `baseline_rc3 = V20261224000000`，位于 rc.2 末尾 `20261223160000` 与 rc.3 首个 `20261224100000` 之间）：新装按序执行基线 + 后续增量；已在 rc.N-1 的库把基线判为 out-of-order 忽略（`spring.flyway.ignore-migration-patterns: "*:missing, *:ignored"`），被归档的旧增量按 missing 忽略，只执行 rc.N 增量；跨 RC 跳级会被基线执行失败拦截。
+  - 升级政策：逐 RC 升级，不支持跨 RC 跳级。
+  - 冻结与生成：已发布 RC 的归档文件与基线内容只读不改；基线由该方言迁移链在空库执行后 dump 生成，归档时校验「重放归档增量 == 只跑基线」。
+  - 回溯（已落地）：rc.1~rc.3 共 30 个迁移归档到 `db/archive/rc.{1,2,3}/mysql/`，合并生成 `db/migration/mysql/V20261224000000__baseline_rc3.sql`（53 张表），由 `scripts/archive-rc.sh generate/verify` 生成并校验；rc.4 的 8 个增量留在活跃链，到发 rc.5 时再并入 `baseline_rc4`。`db/devdata` 种子版本挪到 `V20261231000000__seed_dev.sql`（在基线之后，幂等 `INSERT IGNORE`），dev/test profile 去掉 `out-of-order` 并忽略 `*:missing` / `*:ignored`。
+- **多数据库方言**（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)，尚未落地）：按方言族分档（MySQL 系 / PostgreSQL 系复用 / 达梦等 Oracle 系另立第三方言）；`PLUGENTO_DB_DIALECT=mysql|postgres`（默认 `mysql`）决定迁移目录与 MyBatis `databaseId`；方言差异 SQL 用 MyBatis `databaseId` 分叉；新方言从接入 RC 的基线起步，不翻译更早的增量迁移。
+- 当前迁移（rc.4 线性链共 38 个：rc.1 13 个、rc.2 累计 25 个、rc.3 累计 30 个、rc.4 累计 38 个）：
   1. `V20261218161000__init_schema.sql` — 19 张基础表
   2. `V20261218180000__audit_logs.sql` — `audit_logs`
   3. `V20261219120000__agent_market.sql` — `agent_profiles.category`
@@ -236,7 +244,17 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   24. `V20261223150000__agent_token_quota.sql` — `agent_profiles.token_quota_m`（随后即被 ADR-0033 迁移 DROP）
   25. `V20261223160000__agent_multi_window_token_quotas.sql` — `agent_token_quotas`，并 DROP `agent_profiles.token_quota_m`
   26. `V20261224100000__session_collaboration.sql` — rc.3（ADR-0034，已落地）新建 `session_members`；`runs` 加 `initiator_user_id`（回填 `sessions.user_id`）并加索引 `(session_id, initiator_user_id)` 与 `(initiator_user_id)`；`sessions` 加 `chat_heard_event_id`（ADR-0034）。渐进披露（ADR-0035）只读写 `workspace_settings` 白名单与内存态，**不需要数据库迁移**。
-  27. `V20261228200000__agent_avatar_style.sql` — `agent_profiles.avatar_style_json`（动效头像外观，ADR-0056）
-  28. `V20261229100000__prompt_template_library.sql` — `prompt_templates`、`prompt_template_versions`；`agent_profiles` / `scheduled_tasks` / `webhook_triggers` 增加 `prompt_template_id`、`prompt_version_no`、`prompt_variables_json`（提示词模板库，ADR-0060）
+  27. `V20261224190000__notifications.sql` — rc.3 站内通知中心 `notifications`（消息撤回/编辑复用 `session_events` payload）
+  28. `V20261224200000__share_links_and_acl.sql` — rc.3 免登录分享链接 `session_share_links` 与通用 ACL `acl_entries`
+  29. `V20261224210000__knowledge_phase3.sql` — rc.3 知识库 Phase 3：企业文档源 `knowledge_sources` 等
+  30. `V20261224220000__html_widgets.sql` — rc.3 交互式沙箱 HTML 产物 `html_widgets`
+  31. `V20261227120000__workflow_orchestration.sql` — rc.4 多 Agent 工作流编排 `workflow_definitions` / `workflow_runs` / `workflow_run_steps`（ADR-0045）
+  32. `V20261228090000__rc4_extended_modules.sql` — rc.4 扩展模块：钉钉/飞书 IM 渠道、组织治理/SCIM、知识库外部连接器密钥、Agent 评测、工作流条件步骤
+  33. `V20261228170000__session_branches.sql` — rc.4 会话分支协作（ADR-0054）：主线/分支字段
+  34. `V20261228180000__branch_quota_and_workflow_source.sql` — rc.4 分支配额、工作流来源主线自动建分支（ADR-0055）
+  35. `V20261228200000__agent_avatar_style.sql` — `agent_profiles.avatar_style_json`（动效头像外观，ADR-0056）
+  36. `V20261228230000__audit_log_target_index.sql` — `audit_logs (workspace_id, target_type, target_id)` 索引
+  37. `V20261229100000__prompt_template_library.sql` — `prompt_templates`、`prompt_template_versions`；`agent_profiles` / `scheduled_tasks` / `webhook_triggers` 增加 `prompt_template_id`、`prompt_version_no`、`prompt_variables_json`（提示词模板库，ADR-0060）
+  38. `V20261229120000__knowledge_v2.sql` — 知识库 v2（ADR-0061）：父段/结构锚点、来源身份、同步记录、检索日志、评测集与访问令牌
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。
