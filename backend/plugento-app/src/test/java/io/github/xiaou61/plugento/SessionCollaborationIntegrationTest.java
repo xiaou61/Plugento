@@ -875,6 +875,7 @@ class SessionCollaborationIntegrationTest {
                 delete("/api/v1/sessions/" + branchId, editor.token);
             }
             delete("/api/v1/sessions/" + mainId, owner.token);
+            delete("/api/v1/agent-profiles/" + agentId, admin);
         }
     }
 
