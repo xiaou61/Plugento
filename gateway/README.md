@@ -60,13 +60,14 @@ GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/plugento-gat
 - 同一 Provider 下多个 Key 按权重轮询；遇到 `401/403/404/408/429/5xx`、超时或网络错误时，在**首字节返回前**自动切换下一个 Key / 下一条路由；失败 Key 进入冷却（401/403 10 分钟，429 按 Retry-After 或 30 秒，其他 15 秒）。
 - 非重试的 4xx（如请求参数错误）原样透传给客户端。
 - 客户端虚拟 Key 可限制可用模型（`allowedModels` 为空表示全部）。
+- 请求日志状态：`COMPLETED` 成功；`FAILED` 真实失败；`CANCELLED` 客户端主动取消（首字节前取消 HTTP 499，流中取消 HTTP 200 且 `error` 为「客户端已断开：…」）。流式上游已下发结束标记（`[DONE]` / `response.completed`）后客户端断开记 `COMPLETED`；`CANCELLED` 不计入失败数。
 
 ## 管理 API（`/admin/api`，需 `Authorization: Bearer <ADMIN_TOKEN>`）
 
 | 接口 | 说明 |
 | --- | --- |
 | `GET /admin/api/overview` | 统计 + 最近请求 |
-| `GET /admin/api/stream` | 实时事件 SSE（`request.started` / `route.decided` / `upstream.first_token` / `request.completed` / `request.failed`） |
+| `GET /admin/api/stream` | 实时事件 SSE（`request.started` / `route.decided` / `upstream.first_token` / `request.completed` / `request.cancelled` / `request.failed`） |
 | `GET/POST /admin/api/providers`、`PATCH/DELETE /admin/api/providers/{id}` | Provider 管理 |
 | `POST /admin/api/providers/{id}/keys`、`PATCH/DELETE /admin/api/keys/{id}` | 上游 Key 池管理（只回显脱敏前缀） |
 | `GET/POST /admin/api/models`、`PATCH/DELETE /admin/api/models/{id}` | 模型别名、上下文窗口与路由列表管理 |

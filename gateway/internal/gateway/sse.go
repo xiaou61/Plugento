@@ -123,6 +123,7 @@ type sseUsageParser struct {
 	buf   bytes.Buffer
 	line  bytes.Buffer
 	usage tokenUsage
+	done  bool // 已见到流结束标记（[DONE] 或 response.completed）
 }
 
 func (p *sseUsageParser) Feed(chunk []byte) {
@@ -142,7 +143,11 @@ func (p *sseUsageParser) processLine(line []byte) {
 		return
 	}
 	payload := bytes.TrimSpace(line[5:])
-	if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
+	if len(payload) == 0 {
+		return
+	}
+	if bytes.Equal(payload, []byte("[DONE]")) {
+		p.done = true
 		return
 	}
 	var obj map[string]any
@@ -152,6 +157,9 @@ func (p *sseUsageParser) processLine(line []byte) {
 		return
 	}
 	p.usage.applyFromObject(obj)
+	if typ, _ := obj["type"].(string); typ == "response.completed" {
+		p.done = true
+	}
 }
 
 func (p *sseUsageParser) Result() tokenUsage {

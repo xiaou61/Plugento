@@ -215,7 +215,7 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				g.markKeySuccess(key.ID)
-				ttft, usage, readErr := g.forwardSuccess(w, resp, reqID, provider, stream, start)
+				ttft, usage, readErr := g.forwardSuccess(r.Context(), w, resp, reqID, provider, stream, start)
 				cancel()
 				_ = resp.Body.Close()
 				trace = append(trace, domain.RouteAttempt{
@@ -226,10 +226,11 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 				status := "COMPLETED"
 				errMsg := ""
 				if readErr != nil {
-					status = "FAILED"
 					if r.Context().Err() != nil {
+						status = "CANCELLED"
 						errMsg = "客户端已断开：" + readErr.Error()
 					} else {
+						status = "FAILED"
 						errMsg = "读取上游响应失败：" + readErr.Error()
 					}
 				}
@@ -263,11 +264,6 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 				if completion > 0 && log.DurationMs > 0 {
 					log.SpeedTPS = float64(completion) / (float64(log.DurationMs) / 1000.0)
 				}
-				eventType := "request.completed"
-				if status == "FAILED" {
-					eventType = "request.failed"
-				}
-				_ = eventType
 				g.finishLog(log, map[string]any{
 					"id": log.ID, "status": log.Status, "httpStatus": log.HTTPStatus, "error": log.Error,
 					"clientName": log.ClientName, "requestedModel": log.RequestedModel,
@@ -334,8 +330,8 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if clientGone || r.Context().Err() != nil {
-		log := newLog("FAILED", 499, "客户端已取消", trace, reroutes)
-		g.finishLog(log, map[string]any{"id": reqID, "status": "FAILED", "httpStatus": 499, "error": log.Error,
+		log := newLog("CANCELLED", 499, "客户端已取消", trace, reroutes)
+		g.finishLog(log, map[string]any{"id": reqID, "status": "CANCELLED", "httpStatus": 499, "error": log.Error,
 			"clientName": clientName, "requestedModel": requestedModel, "reroutes": reroutes})
 		return
 	}
@@ -353,7 +349,7 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		"clientName": clientName, "requestedModel": requestedModel, "reroutes": reroutes, "stream": stream})
 }
 
-func (g *Gateway) forwardSuccess(w http.ResponseWriter, resp *http.Response, reqID string,
+func (g *Gateway) forwardSuccess(ctx context.Context, w http.ResponseWriter, resp *http.Response, reqID string,
 	provider domain.Provider, stream bool, requestStart time.Time) (ttftMs int64, usage tokenUsage, readErr error) {
 	if resp.Header.Get("Content-Type") != "" {
 		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
@@ -391,6 +387,10 @@ func (g *Gateway) forwardSuccess(w http.ResponseWriter, resp *http.Response, req
 				if rerr == io.EOF {
 					return ttftMs, parser.Result(), nil
 				}
+				if ctx.Err() != nil && parser.done {
+					// 客户端在收到结束标记后断开：响应已完整送达，不算失败
+					return ttftMs, parser.Result(), nil
+				}
 				return ttftMs, parser.Result(), rerr
 			}
 		}
@@ -409,9 +409,12 @@ func (g *Gateway) forwardSuccess(w http.ResponseWriter, resp *http.Response, req
 }
 
 func (g *Gateway) finishLog(log domain.RequestLog, eventData map[string]any) {
-	if log.Status == "COMPLETED" {
+	switch log.Status {
+	case "COMPLETED":
 		g.hub.Publish("request.completed", eventData)
-	} else {
+	case "CANCELLED":
+		g.hub.Publish("request.cancelled", eventData)
+	default:
 		g.hub.Publish("request.failed", eventData)
 	}
 	g.enqueueLog(log)

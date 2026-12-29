@@ -122,6 +122,7 @@ export type RequestStats = {
   total: number;
   completed: number;
   failed: number;
+  cancelled: number;
   reroutes: number;
   promptTokens: number;
   completionTokens: number;

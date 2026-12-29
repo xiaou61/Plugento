@@ -4,7 +4,7 @@ import type { BreakdownBlock, Overview, Provider, RequestLog } from './api';
 import { formatCompact, formatDuration, formatNumber, formatClock, truncateText, useGatewayClient } from './api';
 import { RequestDetailContent } from './RequestDetail';
 
-type FlowStage = 'started' | 'routed' | 'streaming' | 'done' | 'failed';
+type FlowStage = 'started' | 'routed' | 'streaming' | 'done' | 'failed' | 'cancelled';
 
 type FlowState = {
   id: string;
@@ -74,6 +74,8 @@ function stageColor(stage: FlowStage): string {
       return 'var(--pl-error)';
     case 'streaming':
       return 'var(--pl-primary)';
+    case 'cancelled':
+      return 'var(--pl-border-strong)';
     case 'routed':
       return '#4f46e5';
     default:
@@ -195,11 +197,12 @@ export default function FlowPage() {
         upsertFlow(id, (flow) => ({ ...flow, stage: 'streaming', ttftMs: Number(data.ttftMs ?? 0) }));
         return;
       }
-      if (event.type === 'request.completed' || event.type === 'request.failed') {
-        const failed = event.type === 'request.failed';
+      if (event.type === 'request.completed' || event.type === 'request.failed' || event.type === 'request.cancelled') {
+        const stage: FlowStage =
+          event.type === 'request.completed' ? 'done' : event.type === 'request.cancelled' ? 'cancelled' : 'failed';
         upsertFlow(id, (flow) => ({
           ...flow,
-          stage: failed ? 'failed' : 'done',
+          stage,
           providerId: data.providerId != null ? Number(data.providerId) : flow.providerId,
           providerName: String(data.providerName ?? flow.providerName ?? ''),
           upstreamModel: String(data.upstreamModel ?? flow.upstreamModel ?? ''),
@@ -297,7 +300,7 @@ export default function FlowPage() {
     {
       label: '总请求',
       value: formatNumber(stats?.total),
-      sub: `${formatNumber(stats?.completed)} 成功 / ${formatNumber(stats?.failed)} 失败`,
+      sub: `${formatNumber(stats?.completed)} 成功 / ${formatNumber(stats?.failed)} 失败${stats?.cancelled ? ` / ${formatNumber(stats.cancelled)} 取消` : ''}`,
     },
     { label: '改道', value: formatNumber(stats?.reroutes), sub: '首字节前自动切换上游' },
     {
@@ -499,8 +502,25 @@ export default function FlowPage() {
               const active = activeProviderIds.has(provider.id);
               const done = activeFlow?.stage === 'done';
               const failed = activeFlow?.stage === 'failed';
-              const stroke = failed ? 'var(--pl-error)' : done ? 'var(--pl-success)' : active ? 'var(--pl-primary)' : 'var(--pl-border)';
-              const fill = failed ? 'var(--pl-error-soft)' : done ? 'var(--pl-success-soft)' : active ? 'var(--pl-primary-soft)' : 'var(--pl-surface)';
+              const cancelled = activeFlow?.stage === 'cancelled';
+              const stroke = failed
+                ? 'var(--pl-error)'
+                : done
+                  ? 'var(--pl-success)'
+                  : cancelled
+                    ? 'var(--pl-border-strong)'
+                    : active
+                      ? 'var(--pl-primary)'
+                      : 'var(--pl-border)';
+              const fill = failed
+                ? 'var(--pl-error-soft)'
+                : done
+                  ? 'var(--pl-success-soft)'
+                  : cancelled
+                    ? 'var(--pl-surface-subtle)'
+                    : active
+                      ? 'var(--pl-primary-soft)'
+                      : 'var(--pl-surface)';
               let sub = `${provider.keys.length} 个 Key`;
               if (activeFlow?.stage === 'streaming') {
                 sub = `生成中 · 首字 ${formatDuration(activeFlow.ttftMs)}`;
@@ -508,6 +528,8 @@ export default function FlowPage() {
                 sub = `${formatDuration(activeFlow?.durationMs)} · ${(activeFlow?.speedTps ?? 0).toFixed(0)} tok/s`;
               } else if (failed) {
                 sub = `失败 · ${truncateText(activeFlow?.error || '上游错误', 22)}`;
+              } else if (cancelled) {
+                sub = `已取消 · ${truncateText(activeFlow?.error || '客户端断开', 22)}`;
               } else if (activeFlow?.upstreamModel) {
                 sub = `→ ${truncateText(activeFlow.upstreamModel, 22)}`;
               }
@@ -576,7 +598,11 @@ export default function FlowPage() {
             <div key={log.id} className="gw-flow-row" onClick={() => void openRequest(log.id)}>
               <div className="gw-flow-row-head">
                 <Flex align="center" gap="var(--pl-space-8)" style={{ minWidth: 0 }}>
-                  <span className={`gw-status-dot ${log.status === 'COMPLETED' ? 'is-ok' : 'is-error'}`} />
+                  <span
+                    className={`gw-status-dot ${
+                      log.status === 'COMPLETED' ? 'is-ok' : log.status === 'CANCELLED' ? 'is-off' : 'is-error'
+                    }`}
+                  />
                   <span className="gw-flow-row-title">
                     {log.clientName || '客户端'} 请求 {log.requestedModel || '—'}：由 {log.providerName || '—'}{' '}
                     提供，上游模型 {log.upstreamModel || '—'}
@@ -589,7 +615,9 @@ export default function FlowPage() {
               <div className="gw-flow-row-desc">
                 {log.status === 'COMPLETED'
                   ? `以 ${formatDuration(log.durationMs)} 完成 · 首字 ${formatDuration(log.ttftMs)} · ${(log.speedTps || 0).toFixed(0)} token/秒 · ${formatNumber(log.promptTokens)} + ${formatNumber(log.completionTokens)} tokens · 缓存命中 ${formatNumber(log.cachedTokens)}`
-                  : `失败（HTTP ${log.httpStatus || '—'}）：${truncateText(log.error || '上游错误', 120)}`}
+                  : log.status === 'CANCELLED'
+                    ? `已取消（HTTP ${log.httpStatus || '—'}）：${truncateText(log.error || '客户端断开', 120)}`
+                    : `失败（HTTP ${log.httpStatus || '—'}）：${truncateText(log.error || '上游错误', 120)}`}
               </div>
             </div>
           ))}
@@ -624,12 +652,21 @@ export default function FlowPage() {
               <div>
                 <Typography.Text strong>请求 {selectedFlow.requestedModel || '—'}</Typography.Text>
                 <div className="gw-context-sub">
-                  <span className={`gw-status-dot ${selectedFlow.stage === 'failed' ? 'is-error' : 'is-running'}`} />
+                  <span
+                    className={`gw-status-dot ${
+                      selectedFlow.stage === 'failed'
+                        ? 'is-error'
+                        : selectedFlow.stage === 'cancelled'
+                          ? 'is-off'
+                          : 'is-running'
+                    }`}
+                  />
                   {selectedFlow.stage === 'started' && '网关决策中'}
                   {selectedFlow.stage === 'routed' && '已选择 Provider / Key'}
                   {selectedFlow.stage === 'streaming' && '上游已返回首字'}
                   {selectedFlow.stage === 'done' && '已完成'}
                   {selectedFlow.stage === 'failed' && '失败'}
+                  {selectedFlow.stage === 'cancelled' && '已取消'}
                 </div>
               </div>
             </div>

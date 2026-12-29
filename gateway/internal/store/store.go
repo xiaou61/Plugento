@@ -722,6 +722,7 @@ type Stats struct {
 	Total            int64   `json:"total"`
 	Completed        int64   `json:"completed"`
 	Failed           int64   `json:"failed"`
+	Cancelled        int64   `json:"cancelled"`
 	Reroutes         int64   `json:"reroutes"`
 	PromptTokens     int64   `json:"promptTokens"`
 	CompletionTokens int64   `json:"completionTokens"`
@@ -734,12 +735,13 @@ func (s *Store) RequestStats() (Stats, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*),
 		COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(reroutes), 0),
 		COALESCE(SUM(prompt_tokens), 0),
 		COALESCE(SUM(completion_tokens), 0),
 		COALESCE(SUM(cached_tokens), 0),
 		COALESCE(AVG(duration_ms), 0)
-		FROM request_logs`).Scan(&st.Total, &st.Completed, &st.Failed, &st.Reroutes,
+		FROM request_logs`).Scan(&st.Total, &st.Completed, &st.Failed, &st.Cancelled, &st.Reroutes,
 		&st.PromptTokens, &st.CompletionTokens, &st.CachedTokens, &st.AvgDurationMs)
 	return st, err
 }

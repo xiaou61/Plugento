@@ -114,7 +114,13 @@ export function RequestDetailContent({ log }: { log: RequestLog }) {
           {
             key: 'status',
             label: '状态',
-            children: ok ? <Tag color="green">成功</Tag> : <Tag color="red">失败 {log.httpStatus || ''}</Tag>,
+            children: ok ? (
+              <Tag color="green">成功</Tag>
+            ) : log.status === 'CANCELLED' ? (
+              <Tag>已取消 {log.httpStatus || ''}</Tag>
+            ) : (
+              <Tag color="red">失败 {log.httpStatus || ''}</Tag>
+            ),
           },
           { key: 'client', label: '客户端', children: log.clientName || '—' },
           { key: 'path', label: '接口', children: <Typography.Text code>{log.path}</Typography.Text> },

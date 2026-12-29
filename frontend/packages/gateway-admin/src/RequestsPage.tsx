@@ -105,6 +105,8 @@ export default function RequestsPage() {
       render: (_, record) =>
         record.status === 'COMPLETED' ? (
           <Tag color="green">成功</Tag>
+        ) : record.status === 'CANCELLED' ? (
+          <Tag>已取消 {record.httpStatus || ''}</Tag>
         ) : (
           <Tag color="red">失败 {record.httpStatus || ''}</Tag>
         ),
@@ -180,6 +182,7 @@ export default function RequestsPage() {
               { value: '', label: '全部状态' },
               { value: 'COMPLETED', label: '成功' },
               { value: 'FAILED', label: '失败' },
+              { value: 'CANCELLED', label: '已取消' },
             ]}
             style={{ width: 120 }}
           />

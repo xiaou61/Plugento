@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -360,5 +362,188 @@ func TestAdminAuth(t *testing.T) {
 	status, _ := env.admin(t, http.MethodGet, "/admin/api/overview", nil)
 	if status != 200 {
 		t.Fatalf("expected 200 with admin token, got %d", status)
+	}
+}
+
+func (e *testEnv) waitEventFor(t *testing.T, ch <-chan []byte, reqID, wantType string) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case payload := <-ch:
+			var ev struct {
+				Type string         `json:"type"`
+				Data map[string]any `json:"data"`
+			}
+			_ = json.Unmarshal(payload, &ev)
+			if ev.Data["id"] != reqID {
+				continue
+			}
+			switch ev.Type {
+			case "request.completed", "request.failed", "request.cancelled":
+				if ev.Type != wantType {
+					t.Fatalf("request %s: got event %s, want %s", reqID, ev.Type, wantType)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatalf("request %s: timeout waiting for %s", reqID, wantType)
+		}
+	}
+}
+
+func TestSSEUsageParserDoneMarkers(t *testing.T) {
+	cases := []struct {
+		name   string
+		stream string
+		want   bool
+	}{
+		{"chat-done", "data: {\"choices\":[]}\n\ndata: [DONE]\n\n", true},
+		{"responses-completed", "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n", true},
+		{"unfinished", "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n", false},
+	}
+	for _, tc := range cases {
+		var p sseUsageParser
+		p.Feed([]byte(tc.stream))
+		if p.done != tc.want {
+			t.Fatalf("%s: done=%v want %v", tc.name, p.done, tc.want)
+		}
+	}
+}
+
+func TestStreamClientDisconnectClassification(t *testing.T) {
+	env := newTestEnv(t, false)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		if strings.Contains(body, "before-headers") {
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher := w.(http.Flusher)
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"你\"}}]}\n\n")
+		if strings.Contains(body, "with-done") {
+			_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n")
+		}
+		flusher.Flush()
+		// 等客户端断开触发网关取消上游上下文后再结束，确保网关此时还没读到上游 EOF
+		<-r.Context().Done()
+		time.Sleep(100 * time.Millisecond)
+	}))
+	defer upstream.Close()
+	pid := env.addProvider(t, "slow", upstream.URL+"/v1", "sk-slow")
+	env.addModel(t, "stream-model", []map[string]any{
+		{"providerId": pid, "upstreamModel": "upstream-stream", "priority": 1, "weight": 1, "enabled": true},
+	})
+	ch, cancelSub := env.gw.Hub().Subscribe()
+	defer cancelSub()
+
+	startStream := func(content, stopLine string) string {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		raw, _ := json.Marshal(map[string]any{
+			"model":    "stream-model",
+			"stream":   true,
+			"messages": []map[string]any{{"role": "user", "content": content}},
+		})
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, env.server.URL+"/v1/chat/completions", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		reqID := resp.Header.Get("X-Plugento-Request-Id")
+		reader := bufio.NewReader(resp.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read stream for %s: %v", content, err)
+			}
+			if strings.Contains(line, stopLine) {
+				break
+			}
+		}
+		cancel()
+		_ = resp.Body.Close()
+		return reqID
+	}
+
+	// 已收到 [DONE] 后客户端断开：响应完整，记 COMPLETED
+	reqID := startStream("with-done", "[DONE]")
+	env.waitEventFor(t, ch, reqID, "request.completed")
+	log := waitRequestLog(t, env, reqID)
+	if log["status"] != "COMPLETED" || log["httpStatus"].(float64) != 200 || (log["error"] != nil && log["error"] != "") ||
+		log["completionTokens"].(float64) != 1 {
+		t.Fatalf("after-done disconnect should be COMPLETED: %v", log)
+	}
+
+	// 流中（未见结束标记）客户端断开：记 CANCELLED，不发 request.failed
+	reqID = startStream("mid-stream", "你")
+	env.waitEventFor(t, ch, reqID, "request.cancelled")
+	log = waitRequestLog(t, env, reqID)
+	if log["status"] != "CANCELLED" || log["httpStatus"].(float64) != 200 ||
+		!strings.Contains(log["error"].(string), "客户端已断开") {
+		t.Fatalf("mid-stream disconnect should be CANCELLED: %v", log)
+	}
+
+	// 首字节写出前客户端取消：499 CANCELLED
+	ctx, cancel := context.WithCancel(context.Background())
+	raw, _ := json.Marshal(map[string]any{
+		"model":    "stream-model",
+		"stream":   true,
+		"messages": []map[string]any{{"role": "user", "content": "before-headers"}},
+	})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, env.server.URL+"/v1/chat/completions", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel()
+	}()
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		_ = resp.Body.Close()
+		t.Fatalf("expected client error after cancel, got status %d", resp.StatusCode)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	found := false
+	for time.Now().Before(deadline) && !found {
+		status, body := env.admin(t, http.MethodGet, "/admin/api/requests?page=1&size=20", nil)
+		if status == 200 {
+			var page struct {
+				Items []map[string]any `json:"items"`
+			}
+			_ = json.Unmarshal(body, &page)
+			for _, item := range page.Items {
+				if item["status"] == "CANCELLED" && item["httpStatus"].(float64) == 499 && item["error"] == "客户端已取消" {
+					found = true
+				}
+			}
+		}
+		if !found {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if !found {
+		t.Fatal("pre-header cancel log not persisted as CANCELLED 499")
+	}
+
+	status, overviewRaw := env.admin(t, http.MethodGet, "/admin/api/overview", nil)
+	if status != 200 {
+		t.Fatalf("overview status=%d", status)
+	}
+	var overview struct {
+		Stats struct {
+			Total     float64 `json:"total"`
+			Completed float64 `json:"completed"`
+			Failed    float64 `json:"failed"`
+			Cancelled float64 `json:"cancelled"`
+		} `json:"stats"`
+	}
+	_ = json.Unmarshal(overviewRaw, &overview)
+	if overview.Stats.Total != 3 || overview.Stats.Completed != 1 || overview.Stats.Failed != 0 || overview.Stats.Cancelled != 2 {
+		t.Fatalf("unexpected stats: %+v", overview.Stats)
 	}
 }
