@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.kernel.api.admin;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.time.Instant;
+import java.util.Map;
 
 /** 管理端定时触发器：按 cron 周期自动向会话发起 Run。 */
 public interface ScheduledTaskApi {
@@ -19,9 +20,18 @@ public interface ScheduledTaskApi {
             String lastError,
             Instant nextRunAt,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            Long promptTemplateId,
+            Integer promptVersionNo,
+            Map<String, String> promptVariables) {
+        public ScheduledTaskView {
+            promptVariables = promptVariables == null ? Map.of() : Map.copyOf(promptVariables);
+        }
+    }
 
-    record ScheduledTaskInput(String name, Long sessionId, String cronExpression, String prompt, Boolean enabled) {}
+    /** promptTemplateId：null=不修改（更新时）、0=清除引用改回文本提示词、>0=引用提示词模板（此时 prompt 可空）。 */
+    record ScheduledTaskInput(String name, Long sessionId, String cronExpression, String prompt, Boolean enabled,
+            Long promptTemplateId, Integer promptVersionNo, Map<String, String> promptVariables) {}
 
     PageResult<ScheduledTaskView> list(long workspaceId, PageQuery query);
 

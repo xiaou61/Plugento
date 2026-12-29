@@ -63,6 +63,7 @@
 | [ADR-0057](ADR-0057-command-palette-and-sortable-list.md) | 命令面板与拖拽排序组件（cmdk + dnd-kit 封装进 `@plugento/ui`，不引入其余清单库） | Accepted | 2026-12-28 |
 | [ADR-0058](ADR-0058-observability-module-and-realtime-dashboard.md) | 可观测性拆分为可选模块与实时监控大盘 | Accepted | 2026-12-28 |
 | [ADR-0059](ADR-0059-fluent2-workbench-and-carbon-admin-patterns.md) | 大厂设计规范落地：工作台 Fluent 2 模式 + 管理端 Carbon 表格模式（IBM Plex 字体、命令栏收纳、空态提示、批量操作条） | Accepted | 2026-12-28 |
+| [ADR-0060](ADR-0060-prompt-template-library.md) | 提示词模板库（独立菜单、版本化、变量与片段引用） | Accepted | 2026-12-29 |
 
 ## 模板
 

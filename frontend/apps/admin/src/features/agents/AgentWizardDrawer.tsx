@@ -9,6 +9,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Segmented,
   Select,
   Space,
   Steps,
@@ -18,6 +19,13 @@ import {
 } from '@plugento/ui';
 import { DEFAULT_AGENT_AVATAR } from '@plugento/ui/avatar';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
+import { errorText } from '../../shared/format';
+import { promptsApi } from '../prompts/api';
+import type {
+  PromptPreviewResult,
+  PromptTemplateSummary,
+  PromptVersionView,
+} from '../prompts/types';
 import { AgentAvatarStyleField } from './AgentAvatarStyleField';
 import { AgentIconUpload } from './AgentIconUpload';
 import { AGENT_CATEGORIES } from './constants';
@@ -50,6 +58,7 @@ export function AgentWizardDrawer({
   toolPlugins,
   knowledgeBases,
   knowledgeEnabled,
+  promptTemplates,
   skillName,
   onClose,
   onSave,
@@ -61,14 +70,21 @@ export function AgentWizardDrawer({
   toolPlugins: ExtensionView[];
   knowledgeBases: KnowledgeBaseView[];
   knowledgeEnabled: boolean;
+  promptTemplates: PromptTemplateSummary[];
   skillName: (key: string) => string;
   onClose: () => void;
   onSave: (values: AgentForm) => Promise<void>;
 }) {
   const { message } = AntApp.useApp();
   const [form] = Form.useForm<AgentForm>();
+  const avatarValue = Form.useWatch('avatar', form);
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [promptMode, setPromptMode] = useState<'TEXT' | 'TEMPLATE'>('TEXT');
+  const [boundVersion, setBoundVersion] = useState<PromptVersionView | null>(null);
+  const [promptVersions, setPromptVersions] = useState<PromptVersionView[]>([]);
+  const [preview, setPreview] = useState<PromptPreviewResult | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const initialValues: AgentForm = useMemo(
     () =>
       editingAgent
@@ -88,6 +104,9 @@ export function AgentWizardDrawer({
             enabled: editingAgent.enabled,
             runtimeKind: editingAgent.runtimeKind ?? 'NATIVE',
             quota: editingAgent.quota ? { ...editingAgent.quota } : {},
+            promptTemplateId: editingAgent.promptTemplateId ?? undefined,
+            promptVersionNo: editingAgent.promptVersionNo ?? 0,
+            promptVariables: editingAgent.promptVariables ?? {},
           }
         : {
             name: '',
@@ -102,6 +121,8 @@ export function AgentWizardDrawer({
             isDefault: false,
             runtimeKind: 'NATIVE',
             quota: {},
+            promptVersionNo: 0,
+            promptVariables: {},
           },
     [editingAgent, toolPlugins, knowledgeBases],
   );
@@ -122,17 +143,106 @@ export function AgentWizardDrawer({
     [externalRuntimes, editingAgent],
   );
 
+  async function loadTemplateBinding(templateId: number | undefined, versionNo: number, resetValues: boolean) {
+    if (!templateId) {
+      setBoundVersion(null);
+      setPromptVersions([]);
+      return;
+    }
+    try {
+      const detail = await promptsApi.get(templateId);
+      const versionPage = await promptsApi.versions(templateId, 1, 100);
+      setPromptVersions(versionPage.items);
+      const targetNo = versionNo > 0 ? versionNo : detail.publishedVersion ?? detail.currentVersion;
+      const bound =
+        versionPage.items.find((version) => version.versionNo === targetNo) ??
+        (await promptsApi.version(templateId, targetNo));
+      setBoundVersion(bound);
+      if (resetValues) {
+        const defaults: Record<string, string> = {};
+        for (const variable of bound.variables) {
+          defaults[variable.name] = variable.defaultValue ?? '';
+        }
+        form.setFieldValue('promptVariables', defaults);
+      }
+    } catch (e) {
+      setBoundVersion(null);
+      message.error(errorText(e, '加载提示词模板失败'));
+    }
+  }
+
   useEffect(() => {
     if (!open) return;
     setStep(0);
     setSaving(false);
     setRuntimeKind(editingAgent?.runtimeKind ?? 'NATIVE');
+    setPreview(null);
+    setBoundVersion(null);
+    setPromptVersions([]);
+    const templateId = editingAgent?.promptTemplateId ?? undefined;
+    setPromptMode(templateId ? 'TEMPLATE' : 'TEXT');
     form.resetFields();
+    if (templateId) {
+      void loadTemplateBinding(templateId, editingAgent?.promptVersionNo ?? 0, false);
+    }
     // 只在打开抽屉或切换编辑对象时重置，列表刷新不应清空用户正在填写的内容
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingAgent, form]);
 
+  function switchPromptMode(mode: 'TEXT' | 'TEMPLATE') {
+    setPromptMode(mode);
+    setPreview(null);
+    if (mode === 'TEXT') {
+      setBoundVersion(null);
+    } else if (form.getFieldValue('promptTemplateId')) {
+      void loadTemplateBinding(form.getFieldValue('promptTemplateId'), 0, true);
+    }
+  }
+
+  function changeTemplate(value: number) {
+    setPreview(null);
+    form.setFieldValue('promptVersionNo', 0);
+    form.setFieldValue('promptVariables', {});
+    void loadTemplateBinding(value, 0, true);
+  }
+
+  function changeVersion(versionNo: number) {
+    setPreview(null);
+    const templateId = form.getFieldValue('promptTemplateId');
+    void loadTemplateBinding(templateId, versionNo, true);
+  }
+
+  async function renderPreview() {
+    if (!boundVersion) return;
+    setPreviewLoading(true);
+    try {
+      const values = (form.getFieldValue('promptVariables') as Record<string, string> | undefined) ?? {};
+      const result = await promptsApi.preview({
+        content: boundVersion.content,
+        variables: boundVersion.variables,
+        values,
+        context: { agent_name: form.getFieldValue('name') || '' },
+      });
+      setPreview(result);
+    } catch (e) {
+      message.error(errorText(e, '预览失败'));
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  function stepFields(stepIndex: number): (keyof AgentForm)[] {
+    if (stepIndex === 1) {
+      if (runtimeKind !== 'NATIVE') return [];
+      return promptMode === 'TEMPLATE'
+        ? ['skillKeys', 'knowledgeBaseKeys', 'promptTemplateId']
+        : ['skillKeys', 'knowledgeBaseKeys', 'systemPrompt'];
+    }
+    return AGENT_WIZARD_FIELDS[stepIndex] ?? [];
+  }
+
   async function goNext() {
-    const fields = step === 1 && runtimeKind !== 'NATIVE' ? [] : AGENT_WIZARD_FIELDS[step];
+    const fields = stepFields(step);
     if (fields.length > 0) {
       try {
         await form.validateFields(fields);
@@ -146,14 +256,19 @@ export function AgentWizardDrawer({
   async function submit() {
     try {
       const fields =
-        runtimeKind === 'NATIVE' ? [...AGENT_WIZARD_FIELDS[0], ...AGENT_WIZARD_FIELDS[1]] : AGENT_WIZARD_FIELDS[0];
+        runtimeKind === 'NATIVE' ? [...AGENT_WIZARD_FIELDS[0], ...stepFields(1)] : AGENT_WIZARD_FIELDS[0];
       await form.validateFields(fields);
       setSaving(true);
       const values = form.getFieldsValue(true) as AgentForm;
       const quota = values.quota ?? {};
+      const templateMode = runtimeKind === 'NATIVE' && promptMode === 'TEMPLATE';
+      const rawVersion = Number(values.promptVersionNo ?? 0);
       await onSave({
         ...values,
         systemPrompt: values.systemPrompt ?? '',
+        promptTemplateId: templateMode ? (values.promptTemplateId ?? 0) : 0,
+        promptVersionNo: templateMode && rawVersion > 0 ? rawVersion : null,
+        promptVariables: templateMode ? (values.promptVariables ?? {}) : {},
         // 0 表示清除该窗口限额（不限）；表单留空也按不限提交
         quota: {
           sharedFiveHourM: quota.sharedFiveHourM ?? 0,
@@ -178,10 +293,14 @@ export function AgentWizardDrawer({
   const stepHint = [
     '设置图标、动效头像外观、名称与运行底座，确定 Agent 的身份。',
     isNative
-      ? '选择需要组合的技能与可用插件，编写系统提示词，并按需配置共享/用户 Token 限额。'
+      ? '选择需要组合的技能与可用插件，编写或引用系统提示词，并按需配置共享/用户 Token 限额。'
       : '外部运行底座由 Docker 云端沙箱执行，无需技能与提示词；可按需配置 Token 限额。',
     editingAgent ? '确认需要修改的内容后保存。' : '确认以上信息后创建 Agent。',
   ][step];
+
+  const boundTemplateName = summary?.promptTemplateId
+    ? promptTemplates.find((template) => template.id === summary.promptTemplateId)?.name ?? `#${summary.promptTemplateId}`
+    : '';
 
   return (
     <Drawer
@@ -235,7 +354,7 @@ export function AgentWizardDrawer({
       >
         <div hidden={step !== 0}>
           <Form.Item name="icon" label="图标">
-            <AgentIconUpload />
+            <AgentIconUpload avatar={avatarValue} />
           </Form.Item>
           <Form.Item name="avatar" label="动效头像外观">
             <AgentAvatarStyleField />
@@ -315,13 +434,107 @@ export function AgentWizardDrawer({
                   />
                 </Form.Item>
               )}
-              <Form.Item
-                name="systemPrompt"
-                label="系统提示词"
-                rules={[{ required: true, message: '请输入系统提示词' }]}
-              >
-                <Input.TextArea rows={7} placeholder="描述这个 Agent 的角色、能力边界与回复风格" />
+              <Form.Item label="系统提示词来源">
+                <Segmented
+                  block
+                  value={promptMode}
+                  options={[
+                    { label: '自定义编写', value: 'TEXT' },
+                    { label: '引用提示词模板', value: 'TEMPLATE' },
+                  ]}
+                  onChange={(value) => switchPromptMode(value as 'TEXT' | 'TEMPLATE')}
+                />
               </Form.Item>
+              {promptMode === 'TEXT' ? (
+                <Form.Item
+                  name="systemPrompt"
+                  label="提示词内容"
+                  rules={[{ required: true, message: '请输入系统提示词' }]}
+                  extra="支持 {{变量}}、{{> 模板key}} 片段引用与 {{date}} 等内置变量；统一管理请使用「提示词库」菜单"
+                >
+                  <Input.TextArea rows={7} placeholder="描述这个 Agent 的角色、能力边界与回复风格" />
+                </Form.Item>
+              ) : (
+                <>
+                  <Form.Item
+                    name="promptTemplateId"
+                    label="提示词模板"
+                    rules={[{ required: true, message: '请选择提示词模板' }]}
+                  >
+                    <Select
+                      showSearch
+                      optionFilterProp="label"
+                      placeholder="选择提示词模板（可到「提示词库」菜单新建）"
+                      options={promptTemplates.map((template) => ({
+                        value: template.id,
+                        label: `${template.name}（${template.key} · 线上 v${template.publishedVersion ?? '-'}）`,
+                      }))}
+                      onChange={(value: number) => changeTemplate(value)}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    name="promptVersionNo"
+                    label="版本策略"
+                    extra="跟随线上版本：模板发布新版本后运行时自动生效；固定版本：行为不随模板更新变化"
+                  >
+                    <Select
+                      options={[
+                        { value: 0, label: '跟随线上版本（推荐）' },
+                        ...promptVersions.map((version) => ({
+                          value: version.versionNo,
+                          label: `固定 v${version.versionNo}${version.published ? '（当前线上）' : ''}`,
+                        })),
+                      ]}
+                      onChange={(value: number) => changeVersion(value)}
+                    />
+                  </Form.Item>
+                  {boundVersion && (
+                    <div className="plugento-agent-wizard-prompt-binding">
+                      {boundVersion.variables.length > 0 ? (
+                        boundVersion.variables.map((variable) => (
+                          <Form.Item
+                            key={variable.name}
+                            name={['promptVariables', variable.name]}
+                            label={`变量：${variable.label || variable.name}`}
+                            extra={variable.description || undefined}
+                            rules={
+                              variable.required && !variable.defaultValue
+                                ? [{ required: true, message: `请填写必填变量 ${variable.label || variable.name}` }]
+                                : undefined
+                            }
+                          >
+                            <Input
+                              placeholder={
+                                variable.defaultValue
+                                  ? `默认：${variable.defaultValue}（留空使用默认值）`
+                                  : `输入 ${variable.name}`
+                              }
+                            />
+                          </Form.Item>
+                        ))
+                      ) : (
+                        <Typography.Text type="secondary">该版本没有声明变量。</Typography.Text>
+                      )}
+                      <Flex justify="space-between" align="center" style={{ margin: '8px 0' }}>
+                        <Typography.Text type="secondary">
+                          模板内容（v{boundVersion.versionNo}，{boundVersion.published ? '当前线上' : '固定版本'}）
+                        </Typography.Text>
+                        <Button size="small" loading={previewLoading} onClick={() => void renderPreview()}>
+                          预览渲染
+                        </Button>
+                      </Flex>
+                      <div className="plugento-agent-wizard-prompt">
+                        {preview ? preview.rendered : boundVersion.content}
+                      </div>
+                      {preview && preview.unresolved.length > 0 && (
+                        <Typography.Text type="warning" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                          未解析的占位符：{preview.unresolved.join('、')}
+                        </Typography.Text>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
             </>
           ) : (
             <Alert
@@ -441,10 +654,24 @@ export function AgentWizardDrawer({
                       )}
                     </div>
                   )}
-                  <div className="plugento-agent-wizard-summary-row">
-                    <span className="plugento-agent-wizard-summary-label">系统提示词</span>
-                    <div className="plugento-agent-wizard-prompt">{summary.systemPrompt}</div>
-                  </div>
+                  {summary.promptTemplateId && summary.promptTemplateId > 0 ? (
+                    <div className="plugento-agent-wizard-summary-row">
+                      <span className="plugento-agent-wizard-summary-label">提示词模板</span>
+                      <Space wrap size={4}>
+                        <Tag color="blue">{boundTemplateName}</Tag>
+                        <Tag>
+                          {summary.promptVersionNo && summary.promptVersionNo > 0
+                            ? `固定 v${summary.promptVersionNo}`
+                            : '跟随线上版本'}
+                        </Tag>
+                      </Space>
+                    </div>
+                  ) : (
+                    <div className="plugento-agent-wizard-summary-row">
+                      <span className="plugento-agent-wizard-summary-label">系统提示词</span>
+                      <div className="plugento-agent-wizard-prompt">{summary.systemPrompt}</div>
+                    </div>
+                  )}
                 </>
               )}
             </div>

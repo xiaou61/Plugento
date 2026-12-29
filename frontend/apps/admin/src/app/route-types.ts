@@ -4,6 +4,7 @@ import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 export const ADMIN_TABS = [
   'agents',
   'skills',
+  'prompts',
   'workflow',
   'eval',
   'knowledge',

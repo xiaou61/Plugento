@@ -9,6 +9,9 @@ public class ScheduledTaskRow {
     public String name;
     public String cronExpression;
     public String prompt;
+    public Long promptTemplateId;
+    public Integer promptVersionNo;
+    public String promptVariablesJson;
     public Boolean enabled;
     public Long createdBy;
     public Instant lastRunAt;

@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 开发中、未发布） · 更新：2026-12-27
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 开发中、未发布） · 更新：2026-12-29
 
 ## 1. 定位
 
@@ -26,9 +26,9 @@
 1. **认证与工作区**：本地账号（BCrypt）、服务端不透明会话 + HttpOnly Cookie（滑动空闲超时/绝对有效期、登出即时吊销、CSRF 同源校验）、成员 ADMIN/MEMBER 管理。
 2. **14 个槽位全契约 + 默认实现**，并提供 POLICY（严格确认）与 EXECUTOR（平台线程池）可切换替代实现；槽位绑定落 `capability_bindings`。
 3. **插件与扩展生命周期**：manifest 校验、config schema、zip 安装（20MB 上限）、`.versions` 归档、版本历史与回滚、启停与卸载（多工作区安全策略）、从 MCP 网关一键生成接入包、secret 加密（AES-256-GCM）且不回显、配置以 `PLUGENTO_CONFIG_<key>` 注入插件进程、stderr 环形日志（200 行）与健康查询。
-4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、三步向导创建/编辑 Agent、Agent 技能组合与可用插件范围（`plugin_keys`）、每 Agent 多窗口 Token 配额（单位 M，5 小时/周/月；支持全站共享、每用户默认与单用户覆盖/提额，超额拒绝新 Run，ADR-0033）、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD。
+4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、三步向导创建/编辑 Agent、Agent 技能组合与可用插件范围（`plugin_keys`）、每 Agent 多窗口 Token 配额（单位 M，5 小时/周/月；支持全站共享、每用户默认与单用户覆盖/提额，超额拒绝新 Run，ADR-0033）、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD；rc.4 增加提示词模板库（版本化、变量与片段引用，ADR-0060）。
 5. **POC 与工具链**：Excel 对账插件（读表/比对/写差异表）、text-tools 示例插件、MCP stdio 与 Streamable HTTP 客户端、ToolGateway/PolicyProvider/ConfirmationGate、ArtifactCollector、文件上传与下载。
-6. **管理端**：分组导航（智能体/能力接入/运行治理/组织管理），含 Agent/技能市场、模型配置、槽位绑定、插件管理、路由网关、MCP 网关、运行底座、运行记录、定时任务、用量统计、操作日志与成员管理；统一分页 `PagedTable`、操作日志中心与详情抽屉、运行详情（Trace 瀑布/事件/审计 Tabs）。
+6. **管理端**：分组导航（智能体/能力接入/运行治理/组织管理），含 Agent/技能市场、提示词库、模型配置、槽位绑定、插件管理、路由网关、MCP 网关、运行底座、运行记录、定时任务、用量统计、操作日志与成员管理；统一分页 `PagedTable`、操作日志中心与详情抽屉、运行详情（Trace 瀑布/事件/审计 Tabs）。
 7. **审计**：登录/登录失败/logout + 所有 `@AuditAction` 写操作；脱敏请求参数与 before/after 差异；关键事件 `workspace_id=0` 全局可见。
 8. **Agent 运行追踪**：`trace_runs/trace_spans/trace_events` + 独立 Trace 连接池；热路径 `TraceRecorder` → 有界队列/Redis Streams → `TraceWorker` 批量写；分级采样（默认 0.2）；OTLP HTTP JSON/Protobuf + gRPC 4317；7/30/90 天清理；管理端追踪详情与审计互链。
 9. **SDK**：Java 扩展 SDK、Python/TS/Java 插件 SDK、渠道 SDK、UI SDK + `@plugento/plugin-ui`、ACP Harness 适配说明。
@@ -84,6 +84,8 @@
 10. **插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：受控模板生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），经现有 zip 校验/版本/安装/审计链路，不热改宿主。
 11. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端意图评测页（Phase C 视评测结果再评估）。
 12. **会话分支协作（[ADR-0054](../adr/ADR-0054-session-branch-collaboration.md) / [ADR-0055](../adr/ADR-0055-session-branch-complete-mechanism.md)）**：`sessions` 增加 `parent_session_id/base_event_id/branch_status/merged_at/branch_token_limit_m`，`workflow_runs` 增加 `source_session_id`；原 `fork` 升级为「创建分支」（标题 ` · 分支`、继承父会话成员并由父会话成员变更传播、父 Owner 自动为分支 EDITOR）；分支是独立会话、独立事件/上下文/Run 队列/产物，不改主线；`POST /api/v1/sessions/{id}/merge` 支持产物自动合并与冲突策略（`RENAME` 默认/`SKIP`/`REPLACE`）、可选 `cherryPickEventIds` 复制分支用户/助手消息到主线，主线追加 `NOTICE(kind=branch-merged)` 摘要并标记分支 `MERGED`；分支可设独立 Token 配额（`PATCH /sessions/{id}/branch`，用量仅统计该分支 Run，超限返回 429）；工作流 `sourceSessionId` 关联主线时每个 Agent 步骤自动建分支；前端侧栏以分支树挂载跨用户可见分支并显示「分支/已采纳」与限额，分支顶栏提供「返回主线 / 采纳到主线」，管理端工作流运行弹窗可填来源主线会话 ID。
+
+13. **提示词模板库（[ADR-0060](../adr/ADR-0060-prompt-template-library.md)）**：管理端新增「提示词库」菜单（智能体分组）：`prompt_templates` + `prompt_template_versions` 两张表，草稿/线上双轨版本（创建即 v1 线上，编辑生成草稿版本，发布切换线上版本，恢复生成新草稿）、变量声明（`{{name}}`，内置 `date/datetime/agent_name/user_name/input/previous/payload`）、片段引用 `{{> key}}`（线上版本递归、最多 5 层、禁止循环）、试渲染预览与未解析提示、五类引用追踪与引用中删除保护、5 个内置模板一键导入；`agent_profiles` / `scheduled_tasks` / `webhook_triggers` 增加 `prompt_template_id` / `prompt_version_no` / `prompt_variables_json` 绑定列，工作流步骤支持内联 `{{> key}}` 片段；运行时统一经 `PromptTemplateApi` 渲染（ADR-0060）。
 
 ## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 

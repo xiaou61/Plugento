@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.common.util.Texts;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
+import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -69,16 +70,19 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final WorkflowRunStepMapper stepMapper;
     private final ChatApi chatApi;
     private final AgentProfileApi agentProfileApi;
+    private final PromptTemplateApi promptTemplateApi;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService staleReaper;
 
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
-            WorkflowRunStepMapper stepMapper, ChatApi chatApi, AgentProfileApi agentProfileApi) {
+            WorkflowRunStepMapper stepMapper, ChatApi chatApi, AgentProfileApi agentProfileApi,
+            PromptTemplateApi promptTemplateApi) {
         this.definitionMapper = definitionMapper;
         this.runMapper = runMapper;
         this.stepMapper = stepMapper;
         this.chatApi = chatApi;
         this.agentProfileApi = agentProfileApi;
+        this.promptTemplateApi = promptTemplateApi;
         this.staleReaper = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "workflow-stale-reaper");
             thread.setDaemon(true);
@@ -461,7 +465,17 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         if (agent == null || !agent.enabled()) {
             throw new IllegalStateException("Agent 不存在或已停用：" + agentId);
         }
-        String prompt = renderPrompt(step.promptText, run.inputText, previousOutput(steps, step.stepIndex));
+        String previousOutput = previousOutput(steps, step.stepIndex);
+        Map<String, String> promptContext = new java.util.HashMap<>();
+        promptContext.put("date", java.time.LocalDate.now().toString());
+        promptContext.put("datetime", java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        promptContext.put("input", run.inputText == null ? "" : run.inputText);
+        promptContext.put("previous", previousOutput == null ? "" : previousOutput);
+        promptContext.put("agent_name", agent.name() == null ? "" : agent.name());
+        String renderedStepPrompt = promptTemplateApi.renderText(run.workspaceId, step.promptText, Map.of(),
+                promptContext);
+        String prompt = renderPrompt(renderedStepPrompt, run.inputText, previousOutput);
         String sessionTitle = Texts.truncate("工作流「" + run.workflowName + "」· " + step.stepName, 200);
         SessionView session = run.sourceSessionId != null
                 ? chatApi.createBranch(run.workspaceId, run.triggeredBy, run.sourceSessionId, null, sessionTitle, null,
@@ -776,6 +790,31 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             out.add(item);
         }
         return Json.stringify(out);
+    }
+
+    @Override
+    public List<WorkflowPromptRef> listPromptReferences(long workspaceId, String templateKey) {
+        if (templateKey == null || templateKey.isBlank()) {
+            return List.of();
+        }
+        Pattern include = Pattern.compile("\\{\\{\\s*>\\s*" + Pattern.quote(templateKey) + "\\s*\\}\\}");
+        List<WorkflowPromptRef> refs = new ArrayList<>();
+        for (WorkflowDefinitionRow row : definitionMapper.listAllByWorkspace(workspaceId)) {
+            List<Integer> indexes = new ArrayList<>();
+            try {
+                for (StepView step : parseSteps(row.stepsJson)) {
+                    if (step.prompt() != null && include.matcher(step.prompt()).find()) {
+                        indexes.add(step.index());
+                    }
+                }
+            } catch (RuntimeException e) {
+                continue; // 损坏的历史步骤配置不阻断提示词库引用查询
+            }
+            if (!indexes.isEmpty()) {
+                refs.add(new WorkflowPromptRef(row.id, row.name, List.copyOf(indexes)));
+            }
+        }
+        return refs;
     }
 
     static List<StepView> parseSteps(String json) {

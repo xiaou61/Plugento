@@ -74,3 +74,12 @@
 .plugento-user-quota-table {
   margin-top: var(--pl-space-16);
 }
+
+/* 提示词模板绑定区（ADR-0060）：模板变量与内容预览 */
+.plugento-agent-wizard-prompt-binding {
+  margin-bottom: var(--pl-space-16);
+  padding: var(--pl-space-12);
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface);
+}

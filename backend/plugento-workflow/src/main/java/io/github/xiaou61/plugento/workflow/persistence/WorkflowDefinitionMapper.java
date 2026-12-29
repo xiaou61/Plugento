@@ -44,4 +44,7 @@ public interface WorkflowDefinitionMapper {
 
     @Select("SELECT COUNT(*) FROM workflow_definitions WHERE workspace_id = #{workspaceId}")
     long count(@Param("workspaceId") long workspaceId);
+
+    @Select("SELECT " + COLUMNS + " FROM workflow_definitions WHERE workspace_id = #{workspaceId} ORDER BY id ASC")
+    List<WorkflowDefinitionRow> listAllByWorkspace(@Param("workspaceId") long workspaceId);
 }

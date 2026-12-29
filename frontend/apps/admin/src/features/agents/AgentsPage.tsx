@@ -18,6 +18,8 @@ import {
   PlusOutlined,
   TeamOutlined,
 } from '@plugento/ui';
+import { promptsApi } from '../prompts/api';
+import type { PromptTemplateSummary } from '../prompts/types';
 import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
@@ -73,6 +75,7 @@ export default function AgentsPage() {
   const [pluginExtensions, setPluginExtensions] = useState<ExtensionView[] | null>(null);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseView[]>([]);
   const [externalRuntimes, setExternalRuntimes] = useState<ExternalAgentView[]>([]);
+  const [promptTemplates, setPromptTemplates] = useState<PromptTemplateSummary[]>([]);
   const [agentWizardOpen, setAgentWizardOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfileView | null>(null);
   const [quotaAgent, setQuotaAgent] = useState<AgentProfileView | null>(null);
@@ -84,12 +87,13 @@ export default function AgentsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([agentsApi.list(), agentsApi.templates(), agentsApi.skills()])
-      .then(([agentList, templates, skills]) => {
+    Promise.all([agentsApi.list(), agentsApi.templates(), agentsApi.skills(), promptsApi.options()])
+      .then(([agentList, templates, skills, promptSummaries]) => {
         if (!active) return;
         setAgents(agentList);
         setAgentTemplates(templates);
         setAgentSkills(skills);
+        setPromptTemplates(promptSummaries);
       })
       .catch((e) => {
         if (active) message.error(errorText(e, '加载 Agent 市场失败'));
@@ -310,12 +314,18 @@ export default function AgentsPage() {
                       title={
                         agent.runtimeKind && agent.runtimeKind !== 'NATIVE'
                           ? `运行底座：${agent.runtimeKind}`
-                          : agent.systemPrompt
+                          : agent.promptTemplateId
+                            ? `提示词模板：${promptTemplates.find((item) => item.id === agent.promptTemplateId)?.name ?? `#${agent.promptTemplateId}`}`
+                            : agent.systemPrompt
                       }
                     >
                       {agent.runtimeKind && agent.runtimeKind !== 'NATIVE'
                         ? `运行底座：${agent.runtimeKind}（Docker 云端沙箱）`
-                        : `提示词：${agent.systemPrompt}`}
+                        : agent.promptTemplateId
+                          ? `提示词模板：${promptTemplates.find((item) => item.id === agent.promptTemplateId)?.name ?? `#${agent.promptTemplateId}`}${
+                              agent.promptVersionNo ? `（固定 v${agent.promptVersionNo}）` : '（跟随线上版本）'
+                            }`
+                          : `提示词：${agent.systemPrompt}`}
                     </div>
                     <div className="plugento-market-footer">
                       <Space wrap size={6}>
@@ -417,6 +427,7 @@ export default function AgentsPage() {
         toolPlugins={pluginExtensions ?? NO_PLUGINS}
         knowledgeBases={knowledgeBases}
         knowledgeEnabled={knowledgeEnabled}
+        promptTemplates={promptTemplates}
         skillName={skillName}
         onClose={() => {
           setAgentWizardOpen(false);

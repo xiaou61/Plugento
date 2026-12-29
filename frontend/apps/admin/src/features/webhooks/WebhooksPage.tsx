@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   App as AntApp,
   Button,
@@ -7,7 +7,9 @@ import {
   PagedTable,
   PlusOutlined,
   Popconfirm,
+  ProFormDependency,
   ProFormDigit,
+  ProFormSelect,
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
@@ -20,6 +22,8 @@ import { fetchPaged } from '../../shared/api';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { BulkActionBar, ListPanel } from '../../shared/ui';
+import { promptsApi } from '../prompts/api';
+import type { PromptTemplateSummary } from '../prompts/types';
 import { webhooksApi } from './api';
 import type { WebhookTriggerForm, WebhookTriggerView } from './types';
 
@@ -29,7 +33,23 @@ export default function WebhooksPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [newWebhookToken, setNewWebhookToken] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [promptOptions, setPromptOptions] = useState<PromptTemplateSummary[]>([]);
   const reload = () => setReloadKey((key) => key + 1);
+
+  useEffect(() => {
+    let active = true;
+    promptsApi
+      .options()
+      .then((items) => {
+        if (active) setPromptOptions(items);
+      })
+      .catch(() => {
+        if (active) setPromptOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadKey, refreshToken]);
 
   async function runBulk(action: (id: number) => Promise<unknown>, verb: string) {
     const results = await Promise.allSettled(selectedIds.map((id) => action(id)));
@@ -61,6 +81,56 @@ export default function WebhooksPage() {
       message.error(errorText(e, '删除失败'));
     }
   }
+
+  const promptFields = (
+    <>
+      <ProFormSelect
+        name="promptTemplateId"
+        label="提示词模板"
+        allowClear
+        showSearch
+        options={promptOptions.map((template) => ({
+          value: template.id,
+          label: `${template.name}（${template.key} · 线上 v${template.publishedVersion ?? '-'}）`,
+        }))}
+        placeholder="不选则使用下方文本提示词"
+      />
+      <ProFormDependency name={['promptTemplateId']}>
+        {({ promptTemplateId }) => {
+          if (!promptTemplateId) {
+            return (
+              <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            );
+          }
+          const template = promptOptions.find((item) => item.id === promptTemplateId);
+          return (
+            <>
+              {template?.variables.map((variable) => (
+                <ProFormText
+                  key={variable.name}
+                  name={['promptVariables', variable.name]}
+                  label={`变量：${variable.label || variable.name}`}
+                  rules={
+                    variable.required && !variable.defaultValue
+                      ? [{ required: true, message: `请填写必填变量 ${variable.label || variable.name}` }]
+                      : undefined
+                  }
+                  fieldProps={{
+                    placeholder: variable.defaultValue
+                      ? `默认：${variable.defaultValue}（留空使用默认值）`
+                      : `输入 ${variable.name}`,
+                  }}
+                />
+              ))}
+              <Typography.Text type="secondary">
+                已选提示词模板：触发时按模板线上版本渲染（跟随模板发布自动更新），事件 JSON 追加在末尾。
+              </Typography.Text>
+            </>
+          );
+        }}
+      </ProFormDependency>
+    </>
+  );
 
   const webhookColumns: ProColumns<WebhookTriggerView>[] = [
     { title: 'ID', dataIndex: 'id', width: 70 },
@@ -111,6 +181,8 @@ export default function WebhooksPage() {
               name: record.name,
               sessionId: record.sessionId,
               prompt: record.prompt,
+              promptTemplateId: record.promptTemplateId ?? undefined,
+              promptVariables: record.promptVariables ?? {},
               rateLimitPerMinute: record.rateLimitPerMinute,
               enabled: record.enabled,
             }}
@@ -121,7 +193,10 @@ export default function WebhooksPage() {
             }
             onFinish={async (values) => {
               try {
-                await webhooksApi.update(record.id, values);
+                await webhooksApi.update(record.id, {
+                  ...values,
+                  promptTemplateId: values.promptTemplateId ?? 0,
+                });
                 message.success('Webhook 已更新');
                 reload();
                 return true;
@@ -133,7 +208,7 @@ export default function WebhooksPage() {
           >
             <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
             <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
-            <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            {promptFields}
             <ProFormDigit
               name="rateLimitPerMinute"
               label="限流（次/分钟）"
@@ -170,7 +245,7 @@ export default function WebhooksPage() {
             }
             onFinish={async (values) => {
               try {
-                const result = await webhooksApi.create(values);
+                const result = await webhooksApi.create({ ...values, promptTemplateId: values.promptTemplateId ?? 0 });
                 setNewWebhookToken(result.token);
                 reload();
                 return true;
@@ -182,7 +257,7 @@ export default function WebhooksPage() {
           >
             <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
             <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
-            <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            {promptFields}
             <ProFormDigit
               name="rateLimitPerMinute"
               label="限流（次/分钟）"

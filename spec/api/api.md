@@ -101,7 +101,7 @@
 | GET | `/api/v1/agent-profiles?page=&size=` | 工作区 Agent 分页 |
 | GET | `/api/v1/agent-profiles/templates` | 5 个 Agent 模板（`AgentTemplate`） |
 | POST | `/api/v1/agent-profiles/templates/{templateKey}/install` | 安装模板（重名报错）；审计 `agent.create` |
-| POST/PATCH/DELETE | `/api/v1/agent-profiles`（`/{id}`） | Agent CRUD（icon/avatar/category/runtimeKind/skillKeys/pluginKeys/knowledgeBaseKeys/quota/isDefault/enabled）；`avatar{shape,color,material,expression}` 为动效头像外观（Bloub 预设白名单：shape ∈ circle/cloud/ghost/octopus/droplet/squircle/capsule/diamond/flower/hexagon/pebble/pentagon/spark/triangle，color ∈ ink/brown/red/orange/amber/green/turquoise/blue/purple/pink/gray，material ∈ flat/plush/sticker/matrix，expression ∈ natural/focus/curious/unsure/smile/surprise/concern/firm/drowsy）；缺省字段回退默认（circle/blue/flat/natural），非白名单值 400；PATCH 不传 `avatar` 保持原值，传对象整体替换；响应始终返回解析后的 `avatar` 对象；`runtimeKind` 默认 `NATIVE`，可填运行底座 key（需为已启用底座）；非 `NATIVE` 时 `systemPrompt` 可为空；`pluginKeys` 为可用插件 id 数组（`null` 兼容旧行为=全部已启用插件，`[]`=不授予插件工具，PATCH 不传=保持原值）；`knowledgeBaseKeys` 为可用知识库 key 数组（`null`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库；PATCH 不传=保持原值），知识检索按 Agent 绑定的知识库过滤；`quota{sharedFiveHourM,sharedWeeklyM,sharedMonthlyM,userFiveHourM,userWeeklyM,userMonthlyM}` 为多窗口 Token 配额（单位 M，最多 3 位小数；null/0=该窗口不限；PATCH 不传 `quota` 保持原值，传对象整体替换 6 个字段，负数/超精度 400）。共享额度按 Agent 所有用户合计，用户默认额度按每个用户合计；新建 Run / 重新生成 / 排队 Run 启动前检查所有已配置窗口，超限返回 429 `{"error":"Agent「…」<窗口><共享/用户> Token 限额已用尽…"}`；已在运行的 Run 允许完成；审计 `agent.create/update/delete` |
+| POST/PATCH/DELETE | `/api/v1/agent-profiles`（`/{id}`） | Agent CRUD（icon/avatar/category/runtimeKind/skillKeys/pluginKeys/knowledgeBaseKeys/quota/isDefault/enabled）；`avatar{shape,color,material,expression}` 为动效头像外观（Bloub 预设白名单：shape ∈ circle/cloud/ghost/octopus/droplet/squircle/capsule/diamond/flower/hexagon/pebble/pentagon/spark/triangle，color ∈ ink/brown/red/orange/amber/green/turquoise/blue/purple/pink/gray，material ∈ flat/plush/sticker/matrix，expression ∈ natural/focus/curious/unsure/smile/surprise/concern/firm/drowsy）；缺省字段回退默认（circle/blue/flat/natural），非白名单值 400；PATCH 不传 `avatar` 保持原值，传对象整体替换；响应始终返回解析后的 `avatar` 对象；`runtimeKind` 默认 `NATIVE`，可填运行底座 key（需为已启用底座）；非 `NATIVE` 时 `systemPrompt` 可为空；`pluginKeys` 为可用插件 id 数组（`null` 兼容旧行为=全部已启用插件，`[]`=不授予插件工具，PATCH 不传=保持原值）；`knowledgeBaseKeys` 为可用知识库 key 数组（`null`=全部启用知识库，`[]`=不使用知识库，数组=指定知识库；PATCH 不传=保持原值），知识检索按 Agent 绑定的知识库过滤；`quota{sharedFiveHourM,sharedWeeklyM,sharedMonthlyM,userFiveHourM,userWeeklyM,userMonthlyM}` 为多窗口 Token 配额（单位 M，最多 3 位小数；null/0=该窗口不限；PATCH 不传 `quota` 保持原值，传对象整体替换 6 个字段，负数/超精度 400）。共享额度按 Agent 所有用户合计，用户默认额度按每个用户合计；新建 Run / 重新生成 / 排队 Run 启动前检查所有已配置窗口，超限返回 429 `{"error":"Agent「…」<窗口><共享/用户> Token 限额已用尽…"}`；已在运行的 Run 允许完成；审计 `agent.create/update/delete` |；`promptTemplateId`（null=更新时不修改 / 0=清除引用改回自定义提示词 / >0=引用提示词模板，校验模板与版本存在、必填变量有值）、`promptVersionNo`（null=跟随模板线上版本）、`promptVariables`（绑定处变量值；引用模板时 `systemPrompt` 可为空，模板解析优先级见 ADR-0060）
 | GET | `/api/v1/agent-profiles/{id}/user-quotas` | 该 Agent 的单用户配额覆盖列表：`[{userId,fiveHourM,weeklyM,monthlyM}]`（未覆盖窗口为 null，回退用户默认额度） |
 | PUT | `/api/v1/agent-profiles/{id}/user-quotas/{userId}` | 设置单用户覆盖 `{fiveHourM?,weeklyM?,monthlyM?}`（单位 M；null/0 清除该窗口覆盖；整体替换该用户覆盖；可高于或低于用户默认额度）；审计 `agent.quota.user.update` |
 | DELETE | `/api/v1/agent-profiles/{id}/user-quotas/{userId}` | 清除该用户全部窗口覆盖，回退用户默认额度；审计 `agent.quota.user.delete` |
@@ -111,6 +111,16 @@
 | GET | `/api/v1/admin/skills/templates` | 5 个技能模板及 installed 状态 |
 | POST | `/api/v1/admin/skills/templates/{key}/install` | 安装技能模板；审计 `skill.create` |
 | POST/PATCH/DELETE | `/api/v1/admin/skills`（`/{id}`） | 自定义技能 CRUD；审计 `skill.create/update/delete` |
+| GET | `/api/v1/admin/prompts?page=&size=&keyword=&category=` | 提示词模板分页（keyword 匹配名称/Key/描述/内容/标签，category 精确筛选）：`PageResult<PromptTemplateView>`，含草稿 `content/variables`、`currentVersion`、`publishedVersion`、`publishedContent`（ADR-0060） |
+| GET | `/api/v1/admin/prompts/options` | 绑定选择器轻量摘要列表 `PromptTemplateSummary[]` |
+| GET | `/api/v1/admin/prompts/builtin` | 5 个内置提示词模板及 installed 状态 |
+| POST | `/api/v1/admin/prompts/builtin/{key}/install` | 内置模板导入为工作区 v1 线上版本；审计 `prompt.create` |
+| POST | `/api/v1/admin/prompts/preview` | 试渲染只读 dry-run（不写审计）：`{content,variables[],values{},context{}}` → `{rendered,unresolved[]}`；自动填充 `date/datetime` |
+| POST/PATCH/DELETE | `/api/v1/admin/prompts`（`/{id}`） | 提示词模板 CRUD：Key 创建后不可改；编辑内容/变量生成草稿版本（`currentVersion+1`），元数据修改不产生版本；被引用时删除返回 400；审计 `prompt.create/update/delete` |
+| GET | `/api/v1/admin/prompts/{id}/versions?page=&size=`、`/{id}/versions/{versionNo}` | 版本历史分页与单个版本（`PromptVersionView{versionNo,content,variables,changeNote,published,createdBy,createdAt}`） |
+| POST | `/api/v1/admin/prompts/{id}/versions/{versionNo}/publish` | 设为线上版本（运行时生效）；审计 `prompt.publish` |
+| POST | `/api/v1/admin/prompts/{id}/versions/{versionNo}/restore` | 旧版本内容恢复为新草稿版本（不改线上）；审计 `prompt.restore` |
+| GET | `/api/v1/admin/prompts/{id}/references` | 引用列表 `PromptReference{type,id,name,detail,versionNo}[]`，type ∈ `AGENT/SCHEDULED_TASK/WEBHOOK/WORKFLOW/PROMPT_TEMPLATE` |
 | GET | `/api/v1/member-directory?q=&scope=` | 登录 | 成员目录（rc.3）：`[{id, displayName}]`（只含 `ACTIVE` 成员，按 `displayName`/`username` 模糊匹配，最多返回 20 条，`q` 为空取前 20）；`scope` 默认本工作区，`scope=all` 跨工作区全量目录（供跨工作区邀请）。供分享弹窗与 `@` 选人。**注意路径不是 `/members/**`**，避免被 `AuthFilter` ADMIN 规则拦截；不返回 username/password/role |
 | GET | `/api/v1/sessions/{sessionId}/members` | 会话角色：Viewer+ | 会话成员视图 `{owner:{userId,displayName}, members:[{userId,displayName,role,invitedBy,createdAt}], myRole}`；非成员 404 |
 | POST | `/api/v1/sessions/{sessionId}/members` | 会话角色：Owner | 分享/添加成员 `{userId, role}` → `SessionMembersView`（`role` ∈ `EDITOR`/`PARTICIPANT`/`VIEWER`，不能授 `OWNER`；目标用户必须是当前工作区 `ACTIVE` 成员；若已存在该成员则按改角色处理记 `session.member.update`，否则新增）：写 `session_members` + `AuditChanges` before/after；新增审计 `session.member.add` |
@@ -179,9 +189,9 @@
 | POST | `/api/v1/admin/sso-providers` | 新增身份提供方 `{key,kind,name,enabled?,config,secret?}`（`kind=oidc/wecom`；secret 加密保存）；审计 `sso.create` |
 | PATCH | `/api/v1/admin/sso-providers/{id}` | 修改 name/config/enabled，secret 留空保持；审计 `sso.update` |
 | DELETE | `/api/v1/admin/sso-providers/{id}` | 删除身份提供方；审计 `sso.delete` |
-| GET | `/api/v1/admin/scheduled-tasks?page=&size=` | 定时触发器分页：`ScheduledTaskView{id,sessionId,name,cronExpression,prompt,enabled,createdBy,lastRunAt,lastError,nextRunAt,createdAt,updatedAt}` |
-| POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?}`（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
-| PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled（均可选）；审计 `scheduled-task.update` |
+| GET | `/api/v1/admin/scheduled-tasks?page=&size=` | 定时触发器分页：`ScheduledTaskView{id,sessionId,name,cronExpression,prompt,enabled,createdBy,lastRunAt,lastError,nextRunAt,createdAt,updatedAt,promptTemplateId,promptVersionNo,promptVariables}` |
+| POST | `/api/v1/admin/scheduled-tasks` | 新建定时触发器 `{name,sessionId,cronExpression,prompt,enabled?,promptTemplateId?,promptVersionNo?,promptVariables?}`（引用模板时 `prompt` 可空，触发时按模板线上/固定版本渲染）（cron 为 Spring 6 段表达式，UTC；相邻执行间隔须 ≥ 调度轮询间隔；到期以创建者身份对该会话 `startRun`）；审计 `scheduled-task.create` |
+| PATCH | `/api/v1/admin/scheduled-tasks/{id}` | 修改 name/sessionId/cronExpression/prompt/enabled/promptTemplateId/promptVersionNo/promptVariables（均可选；`promptTemplateId=0` 清除模板引用）；审计 `scheduled-task.update` |
 | DELETE | `/api/v1/admin/scheduled-tasks/{id}` | 删除定时触发器；审计 `scheduled-task.delete` |
 | GET | `/api/v1/admin/workflows?page=&size=` | 工作流定义分页：`WorkflowView{id,name,description,steps:[{index,name,type,agentProfileId,prompt,condition,trueStep,falseStep}],enabled,createdBy,createdAt,updatedAt}`（能力 `workflow` 未启用时 404） |
 | GET | `/api/v1/admin/workflows/{id}` | 工作流定义详情 |
@@ -193,9 +203,9 @@
 | GET | `/api/v1/admin/workflow-runs/{id}` | 工作流运行详情（含各步骤状态、输出与子会话/子运行 id） |
 | POST | `/api/v1/admin/workflow-runs/{id}/steps/{stepIndex}/decision` | 审批等待中的 approval 步骤 `{approve:boolean}`：通过则步骤 `COMPLETED` 并继续后续步骤，拒绝则步骤 `REJECTED`、运行 `FAILED`；审计 `workflow.run.decide` |
 | POST | `/api/v1/admin/workflow-runs/{id}/cancel` | 取消未终态工作流运行（同步取消进行中的子运行）；审计 `workflow.run.cancel` |
-| GET | `/api/v1/admin/webhook-triggers?page=&size=` | Webhook 事件触发器分页：`WebhookTriggerView{id,name,tokenPrefix,sessionId,prompt,rateLimitPerMinute,enabled,createdBy,lastTriggeredAt,lastError,createdAt,updatedAt}` |
-| POST | `/api/v1/admin/webhook-triggers` | 新建 Webhook 触发器 `{name,sessionId,prompt,rateLimitPerMinute?,usePlatformRateLimit?,enabled?}`（`rateLimitPerMinute` 0~600，null/`usePlatformRateLimit=true`=跟随平台设置）；响应 `WebhookTriggerCreateResult{trigger, token}`，token 仅此一次返回（库内只存 SHA-256 哈希与 tokenPrefix）；审计 `webhook-trigger.create` |
-| PATCH | `/api/v1/admin/webhook-triggers/{id}` | 修改 name/sessionId/prompt/rateLimitPerMinute/enabled（均可选；`rateLimitPerMinute` 传 0~600 覆盖，传 `usePlatformRateLimit=true` 清空覆盖重新跟随平台设置，不传保持原值）；审计 `webhook-trigger.update` |
+| GET | `/api/v1/admin/webhook-triggers?page=&size=` | Webhook 事件触发器分页：`WebhookTriggerView{id,name,tokenPrefix,sessionId,prompt,rateLimitPerMinute,enabled,createdBy,lastTriggeredAt,lastError,createdAt,updatedAt,promptTemplateId,promptVersionNo,promptVariables}` |
+| POST | `/api/v1/admin/webhook-triggers` | 新建 Webhook 触发器 `{name,sessionId,prompt,rateLimitPerMinute?,usePlatformRateLimit?,enabled?,promptTemplateId?,promptVersionNo?,promptVariables?}`（引用模板时 `prompt` 可空，触发时渲染模板并额外提供 `payload` 上下文）（`rateLimitPerMinute` 0~600，null/`usePlatformRateLimit=true`=跟随平台设置）；响应 `WebhookTriggerCreateResult{trigger, token}`，token 仅此一次返回（库内只存 SHA-256 哈希与 tokenPrefix）；审计 `webhook-trigger.create` |
+| PATCH | `/api/v1/admin/webhook-triggers/{id}` | 修改 name/sessionId/prompt/rateLimitPerMinute/enabled/promptTemplateId/promptVersionNo/promptVariables（均可选；`promptTemplateId=0` 清除模板引用；`rateLimitPerMinute` 传 0~600 覆盖，传 `usePlatformRateLimit=true` 清空覆盖重新跟随平台设置，不传保持原值）；审计 `webhook-trigger.update` |
 | DELETE | `/api/v1/admin/webhook-triggers/{id}` | 删除 Webhook 触发器；审计 `webhook-trigger.delete` |
 | POST | `/api/v1/triggers/webhook/{token}` | 公开入口（无需登录）；原始请求体上限 1MB（超限/非 JSON 对象 400，在解析前按字节截断读取）；token 校验通过且 enabled 则经 `TriggerDispatchApi` 对绑定会话 `startRun`（body 作为 `[Webhook 事件]` JSON 附加到 prompt）；返回 `{runId,status}`；无效/停用 404；超限 429（每分钟上限优先取触发器 `rate_limit_per_minute` 覆盖，否则取平台设置 `webhook.rateLimitPerMin`，0 关闭）；成功/失败均尽力写 `webhook-trigger.fire` 审计（失败状态码按真实异常映射，审计写入失败不影响 Run） |
 
@@ -279,13 +289,14 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 - 错误统一 `{"error":{"message":"...","type":"..."}}`；模型未配置 404 `model_not_found`；客户端 Key 不允许该模型 403 `permission_error`；全部上游失败 502/503 `gateway_error`。
 - 处理顺序：解析 body/model → 校验客户端 Key 与允许模型 → 按模型别名查内存路由快照 → 按 `priority` 升序尝试路由，同 Provider 内按 `weight` 轮询 Key；首字节写出前遇到可重试上游状态（401/403/404/408/429/5xx）、超时或网络错误则切换 Key/下一条路由，并把失败 Key 置入冷却（401/403 600s、429 取 `Retry-After` 或 30s 上限 300s、其他 15s）；成功后清空冷却。
 - 非流式响应在响应体解析 usage；流式在转发过程中解析 SSE `data:` 中的 usage 与文本增量；上游未返回 usage 时 `promptTokens` 用上下文字符估算、`completionTokens` 用文本估算。
+- 请求日志 `status` 口径：`COMPLETED` 成功（流式上游已下发结束标记 `[DONE]` / `response.completed` 后客户端断开仍按完整响应记成功）；`FAILED` 真实失败（模型未配置、上游拒绝、全部上游不可用、读取上游响应失败等）；`CANCELLED` 客户端主动取消（首字节写出前取消记 HTTP 499 `客户端已取消`，流式结束标记前断开记 HTTP 200 且 `error` 为「客户端已断开：…」），不计入失败数，SSE 事件为 `request.cancelled`。
 
 ### 5.2 管理 API（`Authorization: Bearer <PLUGENTO_GATEWAY_ADMIN_TOKEN>`）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/admin/api/overview` | `{stats, active, providers, models, clientKeys, recentRequests}` |
-| GET | `/admin/api/stream` | SSE 实时事件流（`data:` 为 `{type, ts, data}`）：`request.started`、`route.decided`、`upstream.first_token`、`request.completed`、`request.failed`；附带最近 80 条环形缓冲与 15s 心跳 |
+| GET | `/admin/api/overview` | `{stats, active, providers, models, clientKeys, recentRequests}`；`stats` 含 `total/completed/failed/cancelled/reroutes/promptTokens/completionTokens/cachedTokens/avgDurationMs` |
+| GET | `/admin/api/stream` | SSE 实时事件流（`data:` 为 `{type, ts, data}`）：`request.started`、`route.decided`、`upstream.first_token`、`request.completed`、`request.cancelled`、`request.failed`；附带最近 80 条环形缓冲与 15s 心跳 |
 | GET/POST | `/admin/api/providers` | Provider 列表（含 keys）/ 新增 `{name,kind,baseUrl,timeoutSeconds,enabled}`（baseUrl 需 http/https） |
 | PATCH/DELETE | `/admin/api/providers/{id}` | 修改 / 删除 Provider（级联删除 Key 与路由） |
 | POST | `/admin/api/providers/{id}/keys` | 新增上游 Key `{name,apiKey,weight,enabled}`；`apiKey` 加密存储，响应只含 `keyPrefix` |
@@ -294,7 +305,7 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 | PATCH/DELETE | `/admin/api/models/{id}` | 修改模型路由（`routes` 缺省保持原路由）/ 删除 |
 | GET/POST | `/admin/api/client-keys` | 客户端 Key 列表 / 签发 `{name,allowedModels,enabled}`；POST 响应额外返回一次明文 `key`（`sk-plg-...`） |
 | PATCH/DELETE | `/admin/api/client-keys/{id}` | 修改名称/允许模型/启用状态（不可改明文 Key）/ 删除 |
-| GET | `/admin/api/requests?page=&size=&status=&model=` | 请求日志分页（`{items,total,page,size}`，默认 1/10，size ≤100） |
+| GET | `/admin/api/requests?page=&size=&status=&model=` | 请求日志分页（`{items,total,page,size}`，默认 1/10，size ≤100；`status` 可取 `COMPLETED` / `FAILED` / `CANCELLED`） |
 | GET | `/admin/api/requests/{id}` | 请求详情（含 `breakdown` 上下文分块与 `routeTrace` 路由轨迹） |
 
 ### 5.3 Plugento 管理端无感代理（`/api/v1/admin/gateway/**`）

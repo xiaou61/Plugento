@@ -27,6 +27,9 @@ public interface WorkflowApi {
 
     record WorkflowInput(String name, String description, List<StepInput> steps, Boolean enabled) {}
 
+    /** 某提示词模板 key 被工作流步骤以 {{> key}} 片段引用的情况（供提示词库引用列表用）。 */
+    record WorkflowPromptRef(long workflowId, String workflowName, List<Integer> stepIndexes) {}
+
     record RunStepView(int index, String name, String type, Long agentProfileId, String prompt, String status,
             Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
             Instant finishedAt, String condition, Integer trueStep, Integer falseStep) {}
@@ -60,4 +63,7 @@ public interface WorkflowApi {
     WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve);
 
     WorkflowRunView cancelRun(long workspaceId, long userId, long runId);
+
+    /** 扫描工作区工作流步骤提示词中对指定提示词模板 key 的 {{> key}} 引用。 */
+    List<WorkflowPromptRef> listPromptReferences(long workspaceId, String templateKey);
 }

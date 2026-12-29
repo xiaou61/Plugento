@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.kernel.application;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
+import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
@@ -71,10 +72,13 @@ public class AgentProfileService implements AgentProfileApi {
 
     private final AgentProfileMapper mapper;
     private final AgentTokenQuotaMapper quotaMapper;
+    private final PromptTemplateApi promptTemplateApi;
 
-    public AgentProfileService(AgentProfileMapper mapper, AgentTokenQuotaMapper quotaMapper) {
+    public AgentProfileService(AgentProfileMapper mapper, AgentTokenQuotaMapper quotaMapper,
+            PromptTemplateApi promptTemplateApi) {
         this.mapper = mapper;
         this.quotaMapper = quotaMapper;
+        this.promptTemplateApi = promptTemplateApi;
     }
 
     @Override
@@ -144,7 +148,12 @@ public class AgentProfileService implements AgentProfileApi {
         }
         String runtimeKind = normalizeRuntimeKind(input.runtimeKind());
         boolean nativeRuntime = NATIVE_RUNTIME.equals(runtimeKind);
-        if (nativeRuntime && (input.systemPrompt() == null || input.systemPrompt().isBlank())) {
+        Long promptTemplateId = normalizePromptTemplateId(input.promptTemplateId());
+        Map<String, String> promptVariables = promptTemplateId == null ? Map.of()
+                : normalizePromptVariables(input.promptVariables());
+        promptTemplateApi.validateBinding(workspaceId, promptTemplateId, input.promptVersionNo(), promptVariables);
+        if (nativeRuntime && (input.systemPrompt() == null || input.systemPrompt().isBlank())
+                && promptTemplateId == null) {
             throw new IllegalArgumentException("系统提示词不能为空");
         }
         boolean isDefault = Boolean.TRUE.equals(input.isDefault());
@@ -161,6 +170,10 @@ public class AgentProfileService implements AgentProfileApi {
         row.category = normalizeCategory(input.category());
         row.runtimeKind = runtimeKind;
         row.systemPrompt = input.systemPrompt() == null ? "" : input.systemPrompt();
+        row.promptTemplateId = promptTemplateId;
+        row.promptVersionNo = promptTemplateId == null ? null : input.promptVersionNo();
+        row.promptVariablesJson = promptTemplateId == null ? null
+                : PromptTemplateService.serializeVariableValues(promptVariables);
         row.modelProfileId = input.modelProfileId();
         row.skillKeysJson = serializeSkillKeys(input.skillKeys());
         row.pluginKeysJson = serializePluginKeys(input.pluginKeys());
@@ -204,6 +217,34 @@ public class AgentProfileService implements AgentProfileApi {
             }
             if (input.systemPrompt() != null && !input.systemPrompt().isBlank()) {
                 row.systemPrompt = input.systemPrompt();
+            }
+            boolean promptBindingChanged = false;
+            if (input.promptTemplateId() != null) {
+                if (input.promptTemplateId() <= 0) {
+                    row.promptTemplateId = null;
+                    row.promptVersionNo = null;
+                    row.promptVariablesJson = null;
+                } else {
+                    row.promptTemplateId = input.promptTemplateId();
+                    row.promptVersionNo = input.promptVersionNo();
+                    row.promptVariablesJson = PromptTemplateService.serializeVariableValues(
+                            normalizePromptVariables(input.promptVariables()));
+                }
+                promptBindingChanged = true;
+            } else if (row.promptTemplateId != null
+                    && (input.promptVersionNo() != null || input.promptVariables() != null)) {
+                row.promptVersionNo = input.promptVersionNo();
+                row.promptVariablesJson = PromptTemplateService.serializeVariableValues(
+                        normalizePromptVariables(input.promptVariables()));
+                promptBindingChanged = true;
+            }
+            if (promptBindingChanged) {
+                promptTemplateApi.validateBinding(workspaceId, row.promptTemplateId, row.promptVersionNo,
+                        PromptTemplateService.parseVariableValues(row.promptVariablesJson));
+            }
+            if (row.promptTemplateId == null && NATIVE_RUNTIME.equals(normalizeRuntimeKind(row.runtimeKind))
+                    && (row.systemPrompt == null || row.systemPrompt.isBlank())) {
+                throw new IllegalArgumentException("系统提示词不能为空");
             }
             if (input.modelProfileId() != null) {
                 row.modelProfileId = input.modelProfileId();
@@ -583,6 +624,9 @@ public class AgentProfileService implements AgentProfileApi {
         map.put("category", row.category);
         map.put("runtimeKind", row.runtimeKind == null ? NATIVE_RUNTIME : row.runtimeKind);
         map.put("systemPrompt", row.systemPrompt);
+        map.put("promptTemplateId", row.promptTemplateId);
+        map.put("promptVersionNo", row.promptVersionNo);
+        map.put("promptVariables", PromptTemplateService.parseVariableValues(row.promptVariablesJson));
         map.put("modelProfileId", row.modelProfileId);
         map.put("skillKeys", parseSkillKeys(row.skillKeysJson));
         map.put("pluginKeys", parsePluginKeys(row.pluginKeysJson));
@@ -614,6 +658,27 @@ public class AgentProfileService implements AgentProfileApi {
                 row.runtimeKind == null || row.runtimeKind.isBlank() ? NATIVE_RUNTIME : row.runtimeKind,
                 parsePluginKeys(row.pluginKeysJson),
                 parseKnowledgeBaseKeys(row.knowledgeBaseKeysJson),
-                toQuotaView(quotas));
+                toQuotaView(quotas),
+                row.promptTemplateId,
+                row.promptVersionNo,
+                PromptTemplateService.parseVariableValues(row.promptVariablesJson));
+    }
+
+    /** 0 或负数视为清除引用（改回自定义提示词）。 */
+    private static Long normalizePromptTemplateId(Long raw) {
+        return raw == null || raw <= 0 ? null : raw;
+    }
+
+    private static Map<String, String> normalizePromptVariables(Map<String, String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : raw.entrySet()) {
+            if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null) {
+                out.put(entry.getKey().trim(), entry.getValue());
+            }
+        }
+        return out;
     }
 }

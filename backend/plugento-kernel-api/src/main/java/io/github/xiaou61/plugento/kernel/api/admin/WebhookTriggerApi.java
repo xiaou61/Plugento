@@ -20,14 +20,23 @@ public interface WebhookTriggerApi {
             Instant lastTriggeredAt,
             String lastError,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            Long promptTemplateId,
+            Integer promptVersionNo,
+            Map<String, String> promptVariables) {
+        public WebhookTriggerView {
+            promptVariables = promptVariables == null ? Map.of() : Map.copyOf(promptVariables);
+        }
+    }
 
     /**
      * rateLimitPerMinute 为 null 时创建=跟随平台设置、更新=保持原值；
      * usePlatformRateLimit=true 时清空单触发器覆盖，重新跟随平台设置。
+     * promptTemplateId：null=不修改（更新时）、0=清除引用改回文本提示词、>0=引用提示词模板（此时 prompt 可空）。
      */
     record WebhookTriggerInput(String name, Long sessionId, String prompt, Boolean enabled,
-            Integer rateLimitPerMinute, Boolean usePlatformRateLimit) {}
+            Integer rateLimitPerMinute, Boolean usePlatformRateLimit,
+            Long promptTemplateId, Integer promptVersionNo, Map<String, String> promptVariables) {}
 
     record WebhookTriggerCreateResult(WebhookTriggerView trigger, String token) {}
 

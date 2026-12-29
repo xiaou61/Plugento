@@ -14,39 +14,38 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface ScheduledTaskMapper {
 
-    @Select("""
-            SELECT id, workspace_id, session_id, name, cron_expression, prompt, enabled,
-                   created_by, last_run_at, last_error, created_at, updated_at
-            FROM scheduled_tasks WHERE workspace_id = #{workspaceId} ORDER BY id DESC
-            """)
+    String COLUMNS = "id, workspace_id, session_id, name, cron_expression, prompt, prompt_template_id, prompt_version_no, "
+            + "prompt_variables_json, enabled, created_by, last_run_at, last_error, created_at, updated_at";
+
+    @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE workspace_id = #{workspaceId} ORDER BY id DESC")
     List<ScheduledTaskRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 
-    @Select("""
-            SELECT id, workspace_id, session_id, name, cron_expression, prompt, enabled,
-                   created_by, last_run_at, last_error, created_at, updated_at
-            FROM scheduled_tasks WHERE enabled = 1 ORDER BY id ASC
-            """)
+    @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE enabled = 1 ORDER BY id ASC")
     List<ScheduledTaskRow> listEnabled();
 
-    @Select("""
-            SELECT id, workspace_id, session_id, name, cron_expression, prompt, enabled,
-                   created_by, last_run_at, last_error, created_at, updated_at
-            FROM scheduled_tasks WHERE id = #{id} AND workspace_id = #{workspaceId}
-            """)
+    @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<ScheduledTaskRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
+    @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE workspace_id = #{workspaceId} "
+            + "AND prompt_template_id = #{templateId} ORDER BY id ASC")
+    List<ScheduledTaskRow> listByPromptTemplate(@Param("workspaceId") long workspaceId,
+            @Param("templateId") long templateId);
+
     @Insert("""
-            INSERT INTO scheduled_tasks (workspace_id, session_id, name, cron_expression, prompt, enabled,
-                                         created_by, created_at, updated_at)
-            VALUES (#{workspaceId}, #{sessionId}, #{name}, #{cronExpression}, #{prompt}, #{enabled},
-                    #{createdBy}, #{createdAt}, #{updatedAt})
+            INSERT INTO scheduled_tasks (workspace_id, session_id, name, cron_expression, prompt, prompt_template_id,
+                                         prompt_version_no, prompt_variables_json, enabled, created_by, created_at,
+                                         updated_at)
+            VALUES (#{workspaceId}, #{sessionId}, #{name}, #{cronExpression}, #{prompt}, #{promptTemplateId},
+                    #{promptVersionNo}, #{promptVariablesJson}, #{enabled}, #{createdBy}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ScheduledTaskRow row);
 
     @Update("""
             UPDATE scheduled_tasks SET name = #{name}, session_id = #{sessionId}, cron_expression = #{cronExpression},
-                   prompt = #{prompt}, enabled = #{enabled}, updated_at = #{updatedAt}
+                   prompt = #{prompt}, prompt_template_id = #{promptTemplateId},
+                   prompt_version_no = #{promptVersionNo}, prompt_variables_json = #{promptVariablesJson},
+                   enabled = #{enabled}, updated_at = #{updatedAt}
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int update(ScheduledTaskRow row);

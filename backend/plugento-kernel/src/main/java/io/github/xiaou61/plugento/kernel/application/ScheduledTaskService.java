@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.kernel.api.admin.ScheduledTaskApi;
+import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionRole;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
@@ -26,12 +27,15 @@ public class ScheduledTaskService implements ScheduledTaskApi {
 
     private final ScheduledTaskMapper taskMapper;
     private final SessionAccess sessionAccess;
+    private final PromptTemplateApi promptTemplateApi;
     private final long pollIntervalMs;
 
     public ScheduledTaskService(ScheduledTaskMapper taskMapper, SessionAccess sessionAccess,
+            PromptTemplateApi promptTemplateApi,
             @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
         this.sessionAccess = sessionAccess;
+        this.promptTemplateApi = promptTemplateApi;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -48,7 +52,13 @@ public class ScheduledTaskService implements ScheduledTaskApi {
             throw new IllegalArgumentException("请求体不能为空");
         }
         String name = requireText(input.name(), "name", 100);
-        String prompt = requireText(input.prompt(), "prompt", 10000);
+        Long templateId = PromptTemplateService.normalizeTemplateId(input.promptTemplateId());
+        Map<String, String> promptVariables = templateId == null ? Map.of()
+                : PromptTemplateService.normalizePromptValues(input.promptVariables());
+        promptTemplateApi.validateBinding(workspaceId, templateId, input.promptVersionNo(), promptVariables);
+        String prompt = templateId != null
+                ? optionalText(input.prompt(), "prompt", 10000)
+                : requireText(input.prompt(), "prompt", 10000);
         String cron = requireCron(input.cronExpression());
         Long sessionId = input.sessionId();
         if (sessionId == null) {
@@ -62,6 +72,10 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         row.name = name;
         row.cronExpression = cron;
         row.prompt = prompt;
+        row.promptTemplateId = templateId;
+        row.promptVersionNo = templateId == null ? null : input.promptVersionNo();
+        row.promptVariablesJson = templateId == null ? null
+                : PromptTemplateService.serializeVariableValues(promptVariables);
         row.enabled = input.enabled() == null || input.enabled();
         row.createdBy = userId;
         row.createdAt = now;
@@ -87,8 +101,39 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         if (input.name() != null) {
             row.name = requireText(input.name(), "name", 100);
         }
+        boolean bindingChanged = false;
+        if (input.promptTemplateId() != null) {
+            if (input.promptTemplateId() <= 0) {
+                row.promptTemplateId = null;
+                row.promptVersionNo = null;
+                row.promptVariablesJson = null;
+            } else {
+                row.promptTemplateId = input.promptTemplateId();
+                row.promptVersionNo = input.promptVersionNo();
+                row.promptVariablesJson = PromptTemplateService.serializeVariableValues(
+                        PromptTemplateService.normalizePromptValues(input.promptVariables()));
+            }
+            bindingChanged = true;
+        } else if (row.promptTemplateId != null
+                && (input.promptVersionNo() != null || input.promptVariables() != null)) {
+            row.promptVersionNo = input.promptVersionNo();
+            row.promptVariablesJson = PromptTemplateService.serializeVariableValues(
+                    PromptTemplateService.normalizePromptValues(input.promptVariables()));
+            bindingChanged = true;
+        }
         if (input.prompt() != null) {
-            row.prompt = requireText(input.prompt(), "prompt", 10000);
+            row.prompt = row.promptTemplateId != null
+                    ? optionalText(input.prompt(), "prompt", 10000)
+                    : requireText(input.prompt(), "prompt", 10000);
+            bindingChanged = true;
+        }
+        if (bindingChanged) {
+            if (row.promptTemplateId != null) {
+                promptTemplateApi.validateBinding(workspaceId, row.promptTemplateId, row.promptVersionNo,
+                        PromptTemplateService.parseVariableValues(row.promptVariablesJson));
+            } else if (row.prompt == null || row.prompt.isBlank()) {
+                throw new IllegalArgumentException("prompt 不能为空");
+            }
         }
         if (input.cronExpression() != null) {
             row.cronExpression = requireCron(input.cronExpression());
@@ -129,7 +174,10 @@ public class ScheduledTaskService implements ScheduledTaskApi {
                 row.lastError,
                 nextRunAt(row),
                 row.createdAt,
-                row.updatedAt);
+                row.updatedAt,
+                row.promptTemplateId,
+                row.promptVersionNo,
+                PromptTemplateService.parseVariableValues(row.promptVariablesJson));
     }
 
     static Instant nextRunAt(ScheduledTaskRow row) {
@@ -149,6 +197,17 @@ public class ScheduledTaskService implements ScheduledTaskApi {
     private static String requireText(String value, String field, int maxLength) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " 不能为空");
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw new IllegalArgumentException(field + " 长度不能超过 " + maxLength);
+        }
+        return trimmed;
+    }
+
+    private static String optionalText(String value, String field, int maxLength) {
+        if (value == null) {
+            return "";
         }
         String trimmed = value.trim();
         if (trimmed.length() > maxLength) {
@@ -186,6 +245,9 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         out.put("sessionId", row.sessionId);
         out.put("cronExpression", row.cronExpression);
         out.put("prompt", row.prompt);
+        out.put("promptTemplateId", row.promptTemplateId);
+        out.put("promptVersionNo", row.promptVersionNo);
+        out.put("promptVariables", PromptTemplateService.parseVariableValues(row.promptVariablesJson));
         out.put("enabled", row.enabled);
         return out;
     }

@@ -1,0 +1,195 @@
+/* 提示词库（ADR-0060）：编辑抽屉、版本对比、引用列表与卡片补充样式 */
+.plugento-prompt-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-space-8);
+  flex-wrap: wrap;
+  margin-bottom: var(--pl-space-16);
+}
+
+.plugento-prompt-field-label {
+  margin-bottom: var(--pl-space-4);
+  color: var(--pl-ink-soft);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-prompt-textarea textarea,
+textarea.plugento-prompt-textarea {
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-font-md);
+  line-height: 1.6;
+}
+
+.plugento-prompt-hint {
+  display: block;
+  margin-top: var(--pl-space-4);
+  font-size: var(--pl-font-sm);
+  line-height: 1.7;
+}
+
+.plugento-prompt-var-tag {
+  margin-inline-end: 4px;
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-prompt-section-title {
+  margin: var(--pl-space-16) 0 var(--pl-space-8);
+}
+
+.plugento-prompt-var-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+}
+
+.plugento-prompt-var-row {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-space-4);
+  flex-wrap: wrap;
+}
+
+.plugento-prompt-preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-12);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-lg);
+  background: var(--pl-surface);
+  min-height: 100%;
+}
+
+.plugento-prompt-sample-values {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-4);
+}
+
+.plugento-prompt-sample-label {
+  flex: 0 0 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pl-ink-soft);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-prompt-preview {
+  margin: 0;
+  padding: var(--pl-space-12);
+  min-height: 180px;
+  max-height: 460px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-font-sm);
+  line-height: 1.6;
+  color: var(--pl-ink);
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius);
+}
+
+.plugento-prompt-version-summary {
+  margin-bottom: var(--pl-space-16);
+}
+
+.plugento-prompt-version-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-lg);
+  overflow: hidden;
+}
+
+.plugento-prompt-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-12);
+  flex-wrap: wrap;
+  padding: var(--pl-space-12) var(--pl-space-16);
+  border-bottom: 1px solid var(--pl-border-soft);
+}
+
+.plugento-prompt-version-row:last-child {
+  border-bottom: none;
+}
+
+.plugento-prompt-version-note {
+  margin-top: var(--pl-space-4);
+  color: var(--pl-ink-muted);
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-prompt-version-compare {
+  margin-top: var(--pl-space-16);
+  padding-top: var(--pl-space-12);
+  border-top: 1px dashed var(--pl-border);
+}
+
+.plugento-prompt-diff {
+  margin: 0 0 var(--pl-space-8);
+  padding: var(--pl-space-12);
+  max-height: 420px;
+  overflow: auto;
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-font-sm);
+  line-height: 1.6;
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius);
+}
+
+.plugento-diff-add {
+  color: #166534;
+  background: #ecfdf5;
+}
+
+.plugento-diff-del {
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.plugento-diff-same {
+  color: var(--pl-ink-muted);
+}
+
+.plugento-prompt-ref-loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--pl-space-32) 0;
+}
+
+.plugento-prompt-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+}
+
+.plugento-prompt-ref-row {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-space-8);
+  flex-wrap: wrap;
+  padding: var(--pl-space-8) var(--pl-space-12);
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius);
+}
+
+.plugento-prompt-ref-name {
+  font-weight: 600;
+  color: var(--pl-ink);
+}
+
+.plugento-prompt-ref-detail {
+  font-size: var(--pl-font-sm);
+}
+
+.plugento-prompt-card-prompt {
+  white-space: pre-wrap;
+  word-break: break-word;
+}

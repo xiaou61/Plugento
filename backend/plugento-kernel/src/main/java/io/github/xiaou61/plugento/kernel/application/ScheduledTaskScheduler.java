@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.application;
 
+import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
@@ -8,6 +9,9 @@ import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -27,6 +31,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     private final ScheduledTaskMapper taskMapper;
     private final ChatApi chatApi;
     private final TriggerDispatchApi triggerDispatch;
+    private final PromptTemplateApi promptTemplateApi;
     private final long pollIntervalMs;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "plugento-scheduled-tasks");
@@ -35,11 +40,12 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     });
 
     public ScheduledTaskScheduler(ScheduledTaskMapper taskMapper, ChatApi chatApi,
-            TriggerDispatchApi triggerDispatch,
+            TriggerDispatchApi triggerDispatch, PromptTemplateApi promptTemplateApi,
             @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
         this.chatApi = chatApi;
         this.triggerDispatch = triggerDispatch;
+        this.promptTemplateApi = promptTemplateApi;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -75,7 +81,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             }
             try {
                 RunView started = triggerDispatch.startRun(
-                        task.workspaceId, task.createdBy, task.sessionId, task.prompt, "scheduled-task");
+                        task.workspaceId, task.createdBy, task.sessionId, renderPrompt(task), "scheduled-task");
                 fired++;
                 recordTerminalResult(task, started, now);
             } catch (NotFoundException e) {
@@ -89,6 +95,20 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             }
         }
         return fired;
+    }
+
+    /** 触发时渲染：引用模板按线上/固定版本 + 变量值渲染，纯文本也支持 {{> key}} 与 {{date}} 等内置变量。 */
+    private String renderPrompt(ScheduledTaskRow task) {
+        Map<String, String> context = new HashMap<>();
+        context.put("date", LocalDate.now().toString());
+        context.put("datetime", java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        Map<String, String> values = PromptTemplateService.parseVariableValues(task.promptVariablesJson);
+        if (task.promptTemplateId != null) {
+            return promptTemplateApi.renderTemplate(task.workspaceId, task.promptTemplateId, task.promptVersionNo,
+                    values, context);
+        }
+        return promptTemplateApi.renderText(task.workspaceId, task.prompt, values, context);
     }
 
     private void recordTerminalResult(ScheduledTaskRow task, RunView run, Instant now) {

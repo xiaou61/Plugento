@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   App as AntApp,
   Button,
@@ -6,7 +6,9 @@ import {
   PagedTable,
   PlusOutlined,
   Popconfirm,
+  ProFormDependency,
   ProFormDigit,
+  ProFormSelect,
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
@@ -19,6 +21,8 @@ import { fetchPaged } from '../../shared/api';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { BulkActionBar, ListPanel } from '../../shared/ui';
+import { promptsApi } from '../prompts/api';
+import type { PromptTemplateSummary } from '../prompts/types';
 import { scheduledTasksApi } from './api';
 import type { ScheduledTaskForm, ScheduledTaskView } from './types';
 
@@ -27,7 +31,23 @@ export default function ScheduledPage() {
   const refreshToken = useAdminRefreshToken();
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [promptOptions, setPromptOptions] = useState<PromptTemplateSummary[]>([]);
   const reload = () => setReloadKey((key) => key + 1);
+
+  useEffect(() => {
+    let active = true;
+    promptsApi
+      .options()
+      .then((items) => {
+        if (active) setPromptOptions(items);
+      })
+      .catch(() => {
+        if (active) setPromptOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadKey, refreshToken]);
 
   async function runBulk(action: (id: number) => Promise<unknown>, verb: string) {
     const results = await Promise.allSettled(selectedIds.map((id) => action(id)));
@@ -59,6 +79,56 @@ export default function ScheduledPage() {
       message.error(errorText(e, '删除失败'));
     }
   }
+
+  const promptFields = (
+    <>
+      <ProFormSelect
+        name="promptTemplateId"
+        label="提示词模板"
+        allowClear
+        showSearch
+        options={promptOptions.map((template) => ({
+          value: template.id,
+          label: `${template.name}（${template.key} · 线上 v${template.publishedVersion ?? '-'}）`,
+        }))}
+        placeholder="不选则使用下方文本提示词"
+      />
+      <ProFormDependency name={['promptTemplateId']}>
+        {({ promptTemplateId }) => {
+          if (!promptTemplateId) {
+            return (
+              <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            );
+          }
+          const template = promptOptions.find((item) => item.id === promptTemplateId);
+          return (
+            <>
+              {template?.variables.map((variable) => (
+                <ProFormText
+                  key={variable.name}
+                  name={['promptVariables', variable.name]}
+                  label={`变量：${variable.label || variable.name}`}
+                  rules={
+                    variable.required && !variable.defaultValue
+                      ? [{ required: true, message: `请填写必填变量 ${variable.label || variable.name}` }]
+                      : undefined
+                  }
+                  fieldProps={{
+                    placeholder: variable.defaultValue
+                      ? `默认：${variable.defaultValue}（留空使用默认值）`
+                      : `输入 ${variable.name}`,
+                  }}
+                />
+              ))}
+              <Typography.Text type="secondary">
+                已选提示词模板：定时触发时按模板线上版本渲染（跟随模板发布自动更新）。
+              </Typography.Text>
+            </>
+          );
+        }}
+      </ProFormDependency>
+    </>
+  );
 
   const scheduledColumns: ProColumns<ScheduledTaskView>[] = [
     { title: 'ID', dataIndex: 'id', width: 70 },
@@ -95,6 +165,8 @@ export default function ScheduledPage() {
               sessionId: record.sessionId,
               cronExpression: record.cronExpression,
               prompt: record.prompt,
+              promptTemplateId: record.promptTemplateId ?? undefined,
+              promptVariables: record.promptVariables ?? {},
               enabled: record.enabled,
             }}
             trigger={
@@ -104,7 +176,7 @@ export default function ScheduledPage() {
             }
             onFinish={async (values) => {
               try {
-                await scheduledTasksApi.update(record.id, values);
+                await scheduledTasksApi.update(record.id, { ...values, promptTemplateId: values.promptTemplateId ?? 0 });
                 message.success('定时任务已更新');
                 reload();
                 return true;
@@ -121,7 +193,7 @@ export default function ScheduledPage() {
               label="cron 表达式（UTC，6 段）"
               rules={[{ required: true, message: '请输入 cron 表达式' }]}
             />
-            <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+            {promptFields}
             <ProFormSwitch name="enabled" label="启用" />
           </ModalForm>
           <Popconfirm title="确认删除这个定时任务？" onConfirm={() => void deleteTask(record.id)}>
@@ -149,7 +221,7 @@ export default function ScheduledPage() {
           }
           onFinish={async (values) => {
             try {
-              await scheduledTasksApi.create(values);
+              await scheduledTasksApi.create({ ...values, promptTemplateId: values.promptTemplateId ?? 0 });
               message.success('定时任务已创建');
               reload();
               return true;
@@ -167,7 +239,7 @@ export default function ScheduledPage() {
             initialValue="0 9 * * * *"
             rules={[{ required: true, message: '请输入 cron 表达式' }]}
           />
-          <ProFormTextArea name="prompt" label="提示词" rules={[{ required: true, message: '请输入提示词' }]} />
+          {promptFields}
           <ProFormSwitch name="enabled" label="启用" initialValue />
         </ModalForm>
       }

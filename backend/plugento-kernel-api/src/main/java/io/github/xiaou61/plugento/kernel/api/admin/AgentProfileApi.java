@@ -26,7 +26,8 @@ public interface AgentProfileApi {
     record AgentProfileView(long id, String name, String description, String systemPrompt,
             Long modelProfileId, boolean isDefault, boolean enabled, String icon, AgentAvatar avatar, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
-            List<String> knowledgeBaseKeys, AgentQuotaView quota) {
+            List<String> knowledgeBaseKeys, AgentQuotaView quota,
+            Long promptTemplateId, Integer promptVersionNo, java.util.Map<String, String> promptVariables) {
         public AgentProfileView {
             skillKeys = skillKeys == null ? List.of() : List.copyOf(skillKeys);
             runtimeKind = runtimeKind == null || runtimeKind.isBlank() ? "NATIVE" : runtimeKind;
@@ -35,13 +36,19 @@ public interface AgentProfileApi {
             knowledgeBaseKeys = knowledgeBaseKeys == null ? null : List.copyOf(knowledgeBaseKeys);
             avatar = avatar == null ? AgentProfileApi.defaultAvatar() : avatar;
             quota = quota == null ? new AgentQuotaView(null, null, null, null, null, null) : quota;
+            promptVariables = promptVariables == null ? java.util.Map.of() : java.util.Map.copyOf(promptVariables);
         }
     }
 
+    /**
+     * promptTemplateId：null=不修改（仅更新时）、0=清除引用改回自定义提示词、>0=引用提示词模板；
+     * promptVersionNo 为 null 表示跟随模板线上版本；promptVariables 为绑定处变量值。
+     */
     record AgentProfileInput(String name, String description, String systemPrompt,
             Long modelProfileId, Boolean isDefault, Boolean enabled, String icon, AgentAvatar avatar, String category,
             List<String> skillKeys, String runtimeKind, List<String> pluginKeys,
-            List<String> knowledgeBaseKeys, AgentQuotaInput quota) {}
+            List<String> knowledgeBaseKeys, AgentQuotaInput quota,
+            Long promptTemplateId, Integer promptVersionNo, java.util.Map<String, String> promptVariables) {}
 
     record AgentTemplate(String key, String name, String icon, String category, String description,
             String systemPrompt, List<String> skillKeys) {

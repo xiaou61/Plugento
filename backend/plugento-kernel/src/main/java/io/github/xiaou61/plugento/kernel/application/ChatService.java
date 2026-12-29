@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.common.util.Errors;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.common.util.Texts;
 import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.BranchMergeResult;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
@@ -181,6 +182,7 @@ public class ChatService implements ChatApi {
     private final AclApi aclApi;
     private final SessionShareLinkMapper shareLinkMapper;
     private final ClusterLock clusterLock;
+    private final PromptTemplateApi promptTemplateApi;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -217,7 +219,8 @@ public class ChatService implements ChatApi {
             NotificationApi notificationApi,
             AclApi aclApi,
             SessionShareLinkMapper shareLinkMapper,
-            ClusterLock clusterLock) {
+            ClusterLock clusterLock,
+            PromptTemplateApi promptTemplateApi) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -228,6 +231,7 @@ public class ChatService implements ChatApi {
         this.aclApi = aclApi;
         this.shareLinkMapper = shareLinkMapper;
         this.clusterLock = clusterLock;
+        this.promptTemplateApi = promptTemplateApi;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -1224,10 +1228,7 @@ public class ChatService implements ChatApi {
             } catch (RuntimeException e) {
                 contextProvider = contextBuilder;
             }
-            String basePrompt = agentProfile != null && agentProfile.systemPrompt != null
-                    && !agentProfile.systemPrompt.isBlank()
-                    ? agentProfile.systemPrompt
-                    : contextProvider.systemPrompt();
+            String basePrompt = resolveBasePrompt(workspaceId, agentProfile, userId, contextProvider);
             String modelProfileId = agentProfile != null && agentProfile.modelProfileId != null
                     ? String.valueOf(agentProfile.modelProfileId)
                     : null;
@@ -2235,6 +2236,41 @@ public class ChatService implements ChatApi {
             return agent;
         }
         return agentProfileMapper.findDefaultByWorkspace(workspaceId).orElse(null);
+    }
+
+    /**
+     * 系统提示词解析（ADR-0060）：Agent 绑定提示词模板时按线上/固定版本渲染；
+     * 否则把自定义文本当作可含 {{变量}} 与 {{> key}} 的模板渲染，解析为空时回退内置默认提示词。
+     */
+    private String resolveBasePrompt(long workspaceId, AgentProfileRow agentProfile, long userId,
+            ContextProvider contextProvider) {
+        Map<String, String> context = new HashMap<>();
+        context.put("date", LocalDate.now().toString());
+        context.put("datetime", java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        if (agentProfile != null && agentProfile.name != null) {
+            context.put("agent_name", agentProfile.name);
+        }
+        if (userId > 0) {
+            String displayName = sessionMapper.findUserDisplayName(userId);
+            if (displayName != null && !displayName.isBlank()) {
+                context.put("user_name", displayName);
+            }
+        }
+        if (agentProfile != null && agentProfile.promptTemplateId != null) {
+            String rendered = promptTemplateApi.renderTemplate(workspaceId, agentProfile.promptTemplateId,
+                    agentProfile.promptVersionNo,
+                    PromptTemplateService.parseVariableValues(agentProfile.promptVariablesJson), context);
+            if (rendered != null && !rendered.isBlank()) {
+                return rendered;
+            }
+        } else if (agentProfile != null && agentProfile.systemPrompt != null && !agentProfile.systemPrompt.isBlank()) {
+            String rendered = promptTemplateApi.renderText(workspaceId, agentProfile.systemPrompt, Map.of(), context);
+            if (rendered != null && !rendered.isBlank()) {
+                return rendered;
+            }
+        }
+        return contextProvider.systemPrompt();
     }
 
     /** Agent 绑定的技能组合 + 本次对话临时选择的技能，合并为系统提示词中的技能段。 */

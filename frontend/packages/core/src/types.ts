@@ -147,6 +147,12 @@ export type Agent = {
   permissionMode?: string | null;
   sandboxMode?: string | null;
   runtimeKind?: string;
+  /** 引用的提示词模板 ID（null=使用自定义 systemPrompt） */
+  promptTemplateId?: number | null;
+  /** 固定版本号；null=跟随模板线上版本 */
+  promptVersionNo?: number | null;
+  /** 模板变量绑定值 */
+  promptVariables?: Record<string, string>;
 };
 
 export type AgentTemplate = {

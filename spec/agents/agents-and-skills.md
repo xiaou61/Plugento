@@ -1,6 +1,6 @@
 # 05 · 多 Agent、技能与市场
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-27
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 规格先行） · 更新：2026-12-29
 
 ## 1. 模型
 
@@ -24,7 +24,8 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `avatar` | 动效头像外观（`avatar_style_json`）：`shape / color / material / expression`，取值见 §2.3；缺省回退默认（circle / blue / flat / natural） |
 | `description` | 简介 |
 | `category` | 默认 `通用`；管理端候选：通用/办公/财务/研发/数据分析/客服 |
-| `systemPrompt` | 注入系统提示词 |
+| `systemPrompt` | 注入系统提示词（未引用模板时的纯文本提示词；也支持 `{{> key}}` 片段与内置变量） |
+| `promptTemplateId` / `promptVersionNo` / `promptVariables` | 引用提示词模板库（ADR-0060）：`prompt_template_id`、`prompt_version_no`（`NULL`=跟随线上版本，非空=固定版本）、`prompt_variables_json`（绑定处变量值）；模板模式与 `systemPrompt` 二选一，`promptTemplateId=0` 清除引用；运行时按线上/固定版本渲染后作为系统提示词基础段 |
 | `modelProfileId` | 可空，空则使用默认模型 Profile |
 | `skillKeys` | 绑定技能 Key 列表（去重、规范化） |
 | `pluginKeys` | 可用插件 id 列表（`plugin_keys_json`）；`null` 兼容旧行为（可见工作区全部已启用插件工具），`[]` 不授予任何插件工具，数组仅允许所列插件；缺省创建/模板安装为 `null` |
@@ -49,14 +50,14 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 - 接口：`POST /api/v1/agent-profiles/icon`（管理员），multipart 字段 `file`；限制 ≤1MB，按 Content-Type 与文件头 magic 校验 PNG/JPG/WebP/GIF，拒绝伪装扩展名。
 - 存储：`data/files/agent-icons/<uuid>.<ext>`；返回 URL `/api/v1/agent-icons/<fileName>`。
 - 读取：`GET /api/v1/agent-icons/{fileName}` 公开（`AuthFilter` 放行 GET），`Cache-Control` 长缓存与 `X-Content-Type-Options: nosniff`，文件名白名单校验防路径穿越。
-- 审计：`agent.icon.upload`。工作台与管理端统一以 `AgentIcon` 展示（图片或 emoji 回退）。
+- 审计：`agent.icon.upload`。列表、市场卡片与侧栏等静态位置以 `AgentIcon` 展示（图片或 emoji 回退）；动效头像不可用时也回退到该图标。
 
 ### 2.3 动效头像外观
 
 - 工作台顶栏的 Agent 头像使用 [Bloub](https://github.com/meowsora/bloub) WebGL 2 动效头像（`@plugento/ui/avatar` 的 `AnimatedAgentAvatar`，ADR-0056），外观取当前 Agent 的 `avatar` 配置；无 WebGL 2 / 减少动态偏好 / 渲染失败时回退静态 `AgentIcon`（`icon`）。
 - 可选值（Bloub 内置预设）：`shape`（circle/cloud/ghost/octopus/droplet/squircle/capsule/diamond/flower/hexagon/pebble/pentagon/spark/triangle）、`color`（ink/brown/red/orange/amber/green/turquoise/blue/purple/pink/gray）、`material`（flat/plush/sticker/matrix）、`expression`（natural/focus/curious/unsure/smile/surprise/concern/firm/drowsy）。
 - 存储：`agent_profiles.avatar_style_json`（NULL=默认）；保存时缺省字段补默认、非白名单值 400；读取时缺失/脏数据回退默认。
-- 管理端：Agent 向导「基本信息」的「动效头像外观」字段（`AgentAvatarStyleField`）提供形状/颜色/材质/表情下拉、64px 实时预览与「恢复默认」。
+- 管理端：Agent 向导「基本信息」的「图标」字段使用 64px `AnimatedAgentAvatar` 实时预览（外观取当前表单的 `avatar`，`icon` 作静态回退），下方「动效头像外观」字段（`AgentAvatarStyleField`）提供形状/颜色/材质/表情下拉与「恢复默认」，选择即更新该预览。
 
 ## 3. 技能体系
 
@@ -84,13 +85,31 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 - 模板安装写为自定义技能记录；`GET /admin/skills/templates` 返回已安装标记；重复安装报冲突。
 - 技能 CRUD：管理端 `/api/v1/admin/skills`（POST 默认 `enabled=true`，可自定义 key 或自动生成）；审计 `skill.create/update/delete`。
 
+### 3.2 提示词模板库（ADR-0060）
+
+独立「提示词库」菜单（管理端 `prompts`）：模板 + 不可变版本 + 变量/片段渲染，运行时统一经 `PromptTemplateApi` 解析。
+
+- **存储**：`prompt_templates`（`workspace_id + template_key` 唯一；`content`、`variables_json`、`tags_json`、`current_version`、`published_version`）与 `prompt_template_versions`（只增不改的版本快照：`content/variables_json/change_note/created_by/created_at`）。
+- **草稿 / 线上双轨**：创建 = v1 且自动发布；编辑内容或变量 = 新草稿版本（`current_version+1`），仅改元数据不产生版本；发布 = 切换 `published_version`（运行时立即生效）；恢复 = 把旧版本复制为新草稿，不改线上；Key 创建后不可修改。
+- **变量**：`{{name}}` 自定义变量（声明 `name/label/defaultValue/required/description`，每版本快照，最多 50 个；保留名 `date/datetime/agent_name/user_name/input/previous/payload` 不可声明）；解析顺序为绑定值 → 运行上下文 → 默认值，未解析占位符原样保留并在试渲染列出。
+- **片段引用**：`{{> template-key}}` 解析被引用模板的线上版本并递归渲染（最多 5 层）；保存时校验存在、禁止自引用与循环；缺失/未发布/超深时保留原样并记入 `unresolved`。
+- **绑定与运行时**：
+  - Agent 向导「能力配置」→ 系统提示词来源可切换「自定义编写 / 引用提示词模板」，选模板 + 版本策略（跟随线上 / 固定版本）+ 变量值 + 预览渲染；存 `agent_profiles.prompt_template_id/prompt_version_no/prompt_variables_json`，校验必填变量；`ChatService` 运行时上下文提供 `date/datetime/agent_name/user_name`。
+  - 定时任务与 Webhook 表单可选择提示词模板（跟随线上）+ 变量值（`scheduled_tasks` / `webhook_triggers` 同名列）；定时触发上下文提供 `date/datetime`，Webhook 额外提供 `payload`（事件 JSON 仍追加在末尾）。
+  - 工作流步骤提示词支持内联 `{{> key}}` 片段（编辑器提供「插入提示词模板片段」下拉），执行时上下文提供 `input/previous/agent_name/date/datetime`。
+  - 未绑定模板的纯文本提示词同样经模板渲染器渲染（支持片段与内置变量）。
+- **引用与删除保护**：引用列表覆盖 `AGENT / SCHEDULED_TASK / WEBHOOK / WORKFLOW / PROMPT_TEMPLATE` 五类；仍被引用时删除返回 400。
+- **试渲染**：`POST /api/v1/admin/prompts/preview` 只读 dry-run（自动填充 `date/datetime`，可传 `context`），不写审计；管理端编辑器与 Agent 向导用其生成预览与未解析提示。
+- **内置模板**（5 个，一键导入）：`general-assistant`（通用办公助手）、`customer-service`（客服回复助手）、`meeting-minutes`（会议纪要整理）、`code-reviewer`（代码审查助手）、`excel-reconciler`（Excel 对账专员）。
+- **管理端页面**：模板卡片（线上/草稿版本标签、Key、标签、变量、内容预览、编辑/版本/引用/删除）+ 关键词与分类筛选 + 分页 + 内置模板区；编辑抽屉含变量定义（含「从内容识别变量」）、片段插入、示例值实时试渲染；版本抽屉支持查看、行级 diff、发布、恢复为草稿；引用弹窗展示五类引用。
+
 ## 4. 运行时组合逻辑（`ChatService`）
 
 1. **创建会话**：`POST /sessions {title?, agentProfileId?}`；未传则取工作区默认启用 Agent；`sessions.agent_profile_id` 落库。
 2. **发起运行**：`POST /sessions/{id}/runs {content, attachmentIds, skillKey?}`。
    - 取会话绑定 Agent（若已删除/停用回退默认 Agent）；
    - `buildSkillPrompt(workspaceId, agentProfile, skillKey)`：先合并 AgentProfile 的 `skillKeys`，再追加本次请求的 `skillKey`，去重后逐个解析提示词（插件技能→插件定义；自定义技能→`skills.prompt_md`），注入系统提示词（`skills.progressive=true` 时未点名绑定技能改为大纲 + `skill_read`，见 §3）；
-   - 其余系统提示词 = Agent `systemPrompt` + 技能区块；附件登记为上传文件并在上下文引用；
+   - 其余系统提示词 = 解析后的基础提示词（绑定提示词模板时按线上/固定版本 + 变量渲染，否则为 `systemPrompt` 文本经模板渲染器展开片段/内置变量）+ 技能区块；附件登记为上传文件并在上下文引用（ADR-0060）；
    - 运行记录写入 `runs`（含 `agent_profile_id`、`skill_key`、rc.3 的 `initiator_user_id`=本次触发成员 user_id）；**委托身份**：`ContextAugmenter.ContextRequest.userId`（个人记忆/个人知识上下文）与 `ToolGatewayImpl` 的 `ToolInvocationContext.userId` 均取发起人（历史 Run 为空回退 `sessions.user_id`），会话所有者不再被冒用；用户维度 Token 配额按发起人检查与汇总。
    - **多人会话上下文**（ADR-0034）：`USER_MESSAGE`/`QUEUED_MESSAGE` 载荷记录 `senderId/senderName`；`ChatService` 组装 `ChatMessage` 历史时对 `USER` 消息加「发送人姓名：」前缀（`messages.content` 保持原文不变）；Run 真正开始执行时读取 `sessions.chat_heard_event_id` 之后的 `CHAT_MESSAGE`（≤100 条，超出取最近 100 条并注明省略条数）格式化为 `<chat>` 非指令参考块，拼在本轮用户提问之前（仅本次模型输入/外部底座 prompt，不写 `messages`），Run 进入 `RUNNING` 后原子推进水位，失败/取消不推进。
    - **渐进披露上下文**（ADR-0035）：`tools.progressive=true` 时 `ContextProvider`/`ChatService` 在系统提示词追加 `【可用工具目录】`（按 `origin` 命名空间列出非常驻工具，总长受 `tools.catalogMaxTokens` 限制）；`HarnessRequest.tools` 仅含常驻工具与 `tool_search`/`tool_describe`，`DefaultHarnessEngine` 每步通过 `ToolGateway.disclosedTools(runId, workspaceId)` 合并本 Run 已披露工具；`ContextBudget` 的 `context.budget` Trace 事件新增 `toolsSchemaTokens`、`toolsTotalAvailable`、`toolsPinnedCount`、`toolsDisclosureMode` 字段，`llmRequestJson.contextBudget` 同步包含。
@@ -99,7 +118,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 ## 5. API 摘要
 
 - 工作台：`GET /api/v1/agents`、`GET /api/v1/skills`、`POST /api/v1/sessions`。
-- 管理端：`/api/v1/agent-profiles`（CRUD、`GET /templates`、`POST /templates/{key}/install`、`POST /icon`）、`/api/v1/agent-icons/{fileName}`、`/api/v1/admin/skills`（CRUD、`GET /templates`、`POST /templates/{key}/install`）。
+- 管理端：`/api/v1/agent-profiles`（CRUD、`GET /templates`、`POST /templates/{key}/install`、`POST /icon`）、`/api/v1/agent-icons/{fileName}`、`/api/v1/admin/skills`（CRUD、`GET /templates`、`POST /templates/{key}/install`）、`/api/v1/admin/prompts`（CRUD、`/options`、`/builtin`、`/builtin/{key}/install`、`/{id}/versions`、发布/恢复、`/{id}/references`、`/preview`）。
 - 详细字段/状态码见 [api/api.md](../api/api.md) 与 [architecture/data-model.md](../architecture/data-model.md)。
 
 ## 6. 运行底座：自建与外部 Agent（可选模块，默认关闭）

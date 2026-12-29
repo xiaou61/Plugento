@@ -10,6 +10,9 @@ public class WebhookTriggerRow {
     public String tokenPrefix;
     public Long sessionId;
     public String prompt;
+    public Long promptTemplateId;
+    public Integer promptVersionNo;
+    public String promptVariablesJson;
     public Integer rateLimitPerMinute;
     public Boolean enabled;
     public Long createdBy;

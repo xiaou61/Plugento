@@ -12,6 +12,8 @@
 | Agent 市场 | Agent Market | 管理端页签：工作区 Agent 卡片 + 内置 Agent 模板市场（可一键安装） |
 | 技能 | Skill | Agent 可组合的提示词能力：插件内置技能（`skills/*.md`）或 DB 自定义技能；支持技能模板市场 |
 | 技能组合 | skill_keys_json | Agent Profile 上绑定的技能 key 列表，运行时与本次临时选择的技能合并去重后注入系统提示词 |
+| 提示词模板 | Prompt Template | 提示词库中的可复用系统提示词：版本化（草稿/线上）、变量 `{{name}}`、片段引用 `{{> key}}`；Agent、定时任务、Webhook 触发器与工作流步骤均可引用（ADR-0060） |
+| 片段引用 | `{{> key}}` | 在提示词内容中嵌入另一提示词模板的线上版本内容，最多 5 层、禁止循环 |
 | 会话 | Session | 用户与所选 Agent 的对话，默认按 workspace/user 归属；rc.3 起可通过 `session_members` 分享给同工作区成员，支持统一分页 |
 | 会话角色 | Session Role（OWNER / EDITOR / PARTICIPANT / VIEWER） | rc.3 会话访问角色：Owner 即 `sessions.user_id`；其余存 `session_members`。决定能否聊天、给 Agent 发消息、确认/取消 Run、管理上下文与分享（ADR-0034） |
 | 发起人 | Initiator / `runs.initiator_user_id` | 触发某次 Run 的实际成员（或定时/Webhook/企微触发创建者）；rc.3 起个人记忆注入、工具 `userId` 与用户配额均按发起人计算，不再取会话所有者 |

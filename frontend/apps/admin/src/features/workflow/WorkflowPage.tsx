@@ -23,6 +23,8 @@ import { fetchPaged } from '../../shared/api';
 import { ListPanel } from '../../shared/ui';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
+import { promptsApi } from '../prompts/api';
+import type { PromptTemplateSummary } from '../prompts/types';
 import { workflowApi } from './api';
 import { nextStepKey, reorderSteps, type DraftStep } from './steps';
 import type { WorkflowForm, WorkflowRunStep, WorkflowRunView, WorkflowStepType, WorkflowView } from './types';
@@ -75,6 +77,16 @@ function WorkflowEditorModal({
   const [enabled, setEnabled] = useState(true);
   const [steps, setSteps] = useState<DraftStep[]>([]);
   const [saving, setSaving] = useState(false);
+  const [promptOptions, setPromptOptions] = useState<PromptTemplateSummary[]>([]);
+  const [insertSeed, setInsertSeed] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    promptsApi
+      .options()
+      .then(setPromptOptions)
+      .catch(() => setPromptOptions([]));
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -291,10 +303,29 @@ function WorkflowEditorModal({
                     />
                     <Input.TextArea
                       rows={2}
-                      placeholder="提示词模板：{{input}} 为运行输入，{{previous}} 为上一步输出；留空直接使用运行输入"
+                      placeholder="提示词模板：{{input}} 为运行输入，{{previous}} 为上一步输出，{{> key}} 引用提示词库片段；留空直接使用运行输入"
                       value={step.prompt}
                       aria-label={`第 ${index + 1} 步提示词`}
                       onChange={(e) => patchStep(index, { prompt: e.target.value })}
+                    />
+                    <Select
+                      key={`prompt-insert-${insertSeed}`}
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ width: '100%' }}
+                      placeholder="插入提示词模板片段：{{> key}}（运行时按模板线上版本展开）"
+                      options={promptOptions.map((template) => ({
+                        value: template.key,
+                        label: `${template.name}（${template.key} · 线上 v${template.publishedVersion ?? '-'}）`,
+                      }))}
+                      onChange={(value: string | undefined) => {
+                        if (!value) return;
+                        const base = step.prompt ?? '';
+                        const separator = base && !base.endsWith('\n') ? '\n' : '';
+                        patchStep(index, { prompt: `${base}${separator}{{> ${value}}}` });
+                        setInsertSeed((seed) => seed + 1);
+                      }}
                     />
                   </>
                 )}

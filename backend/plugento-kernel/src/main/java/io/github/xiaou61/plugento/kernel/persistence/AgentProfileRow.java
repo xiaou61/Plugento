@@ -12,6 +12,9 @@ public class AgentProfileRow {
     public String category;
     public String runtimeKind;
     public String systemPrompt;
+    public Long promptTemplateId;
+    public Integer promptVersionNo;
+    public String promptVariablesJson;
     public Long modelProfileId;
     public String skillKeysJson;
     public String pluginKeysJson;

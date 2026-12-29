@@ -11,12 +11,18 @@ export type WebhookTriggerView = {
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
+  promptTemplateId?: number | null;
+  promptVersionNo?: number | null;
+  promptVariables?: Record<string, string>;
 };
 
 export type WebhookTriggerForm = {
   name: string;
   sessionId: number;
-  prompt: string;
+  prompt?: string;
+  promptTemplateId?: number | null;
+  promptVersionNo?: number | null;
+  promptVariables?: Record<string, string>;
   rateLimitPerMinute?: number | null;
   usePlatformRateLimit?: boolean;
   enabled?: boolean;

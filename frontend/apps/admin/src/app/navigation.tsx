@@ -11,6 +11,7 @@ import { membersRoute } from '../features/members';
 import { modelsRoute } from '../features/models';
 import { observabilityRoute } from '../features/observability';
 import { orgRoute } from '../features/org';
+import { promptsRoute } from '../features/prompts';
 import { runsRoute } from '../features/runs';
 import { scheduledRoute } from '../features/scheduled';
 import { settingsRoute } from '../features/settings';
@@ -24,6 +25,7 @@ import { ADMIN_TABS, type AdminFeatureRoute, type AdminMenuGroup, type Tab } fro
 const featureRoutes: AdminFeatureRoute[] = [
   agentsRoute,
   skillsRoute,
+  promptsRoute,
   workflowRoute,
   evalRoute,
   knowledgeRoute,

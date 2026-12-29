@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Digests;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.admin.WebhookTriggerApi;
+import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -40,16 +41,18 @@ public class WebhookTriggerService implements WebhookTriggerApi {
     private final AuditLogApi auditLogApi;
     private final WebhookRateLimiter rateLimiter;
     private final PlatformSettingsApi settingsApi;
+    private final PromptTemplateApi promptTemplateApi;
 
     public WebhookTriggerService(WebhookTriggerMapper mapper, SessionAccess sessionAccess,
             TriggerDispatchApi triggerDispatch, AuditLogApi auditLogApi, WebhookRateLimiter rateLimiter,
-            PlatformSettingsApi settingsApi) {
+            PlatformSettingsApi settingsApi, PromptTemplateApi promptTemplateApi) {
         this.mapper = mapper;
         this.sessionAccess = sessionAccess;
         this.triggerDispatch = triggerDispatch;
         this.auditLogApi = auditLogApi;
         this.rateLimiter = rateLimiter;
         this.settingsApi = settingsApi;
+        this.promptTemplateApi = promptTemplateApi;
     }
 
     @Override
@@ -65,7 +68,13 @@ public class WebhookTriggerService implements WebhookTriggerApi {
             throw new IllegalArgumentException("请求体不能为空");
         }
         String name = requireText(input.name(), "name", 100);
-        String prompt = requireText(input.prompt(), "prompt", 10000);
+        Long templateId = PromptTemplateService.normalizeTemplateId(input.promptTemplateId());
+        Map<String, String> promptVariables = templateId == null ? Map.of()
+                : PromptTemplateService.normalizePromptValues(input.promptVariables());
+        promptTemplateApi.validateBinding(workspaceId, templateId, input.promptVersionNo(), promptVariables);
+        String prompt = templateId != null
+                ? optionalText(input.prompt(), "prompt", 10000)
+                : requireText(input.prompt(), "prompt", 10000);
         Long sessionId = input.sessionId();
         if (sessionId == null) {
             throw new IllegalArgumentException("sessionId 不能为空");
@@ -80,6 +89,10 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         row.tokenPrefix = token.substring(0, 12);
         row.sessionId = sessionId;
         row.prompt = prompt;
+        row.promptTemplateId = templateId;
+        row.promptVersionNo = templateId == null ? null : input.promptVersionNo();
+        row.promptVariablesJson = templateId == null ? null
+                : PromptTemplateService.serializeVariableValues(promptVariables);
         row.rateLimitPerMinute = Boolean.TRUE.equals(input.usePlatformRateLimit()) || input.rateLimitPerMinute() == null
                 ? null : normalizeRateLimit(input.rateLimitPerMinute());
         row.enabled = input.enabled() == null || input.enabled();
@@ -105,8 +118,39 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         if (input.name() != null) {
             row.name = requireText(input.name(), "name", 100);
         }
+        boolean bindingChanged = false;
+        if (input.promptTemplateId() != null) {
+            if (input.promptTemplateId() <= 0) {
+                row.promptTemplateId = null;
+                row.promptVersionNo = null;
+                row.promptVariablesJson = null;
+            } else {
+                row.promptTemplateId = input.promptTemplateId();
+                row.promptVersionNo = input.promptVersionNo();
+                row.promptVariablesJson = PromptTemplateService.serializeVariableValues(
+                        PromptTemplateService.normalizePromptValues(input.promptVariables()));
+            }
+            bindingChanged = true;
+        } else if (row.promptTemplateId != null
+                && (input.promptVersionNo() != null || input.promptVariables() != null)) {
+            row.promptVersionNo = input.promptVersionNo();
+            row.promptVariablesJson = PromptTemplateService.serializeVariableValues(
+                    PromptTemplateService.normalizePromptValues(input.promptVariables()));
+            bindingChanged = true;
+        }
         if (input.prompt() != null) {
-            row.prompt = requireText(input.prompt(), "prompt", 10000);
+            row.prompt = row.promptTemplateId != null
+                    ? optionalText(input.prompt(), "prompt", 10000)
+                    : requireText(input.prompt(), "prompt", 10000);
+            bindingChanged = true;
+        }
+        if (bindingChanged) {
+            if (row.promptTemplateId != null) {
+                promptTemplateApi.validateBinding(workspaceId, row.promptTemplateId, row.promptVersionNo,
+                        PromptTemplateService.parseVariableValues(row.promptVariablesJson));
+            } else if (row.prompt == null || row.prompt.isBlank()) {
+                throw new IllegalArgumentException("prompt 不能为空");
+            }
         }
         if (input.sessionId() != null) {
             sessionAccess.require(workspaceId, row.createdBy, input.sessionId(), SessionRole.PARTICIPANT);
@@ -146,7 +190,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         if (row.enabled == null || !row.enabled) {
             throw new NotFoundException("Webhook 触发器不存在或已停用");
         }
-        String prompt = row.prompt;
+        String prompt = renderPrompt(row, payload);
         if (payload != null && !payload.isEmpty()) {
             prompt = prompt + "\n\n[Webhook 事件]\n" + Json.stringify(payload);
         }
@@ -168,6 +212,23 @@ public class WebhookTriggerService implements WebhookTriggerApi {
             recordFireAudit(row, false, message, status);
             throw e;
         }
+    }
+
+    /** 触发时渲染提示词：引用模板按线上/固定版本 + 变量值渲染，纯文本也支持 {{> key}} 与内置变量（含 payload）。 */
+    private String renderPrompt(WebhookTriggerRow row, Map<String, Object> payload) {
+        Map<String, String> context = new java.util.HashMap<>();
+        context.put("date", java.time.LocalDate.now().toString());
+        context.put("datetime", java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        if (payload != null && !payload.isEmpty()) {
+            context.put("payload", Json.stringify(payload));
+        }
+        Map<String, String> values = PromptTemplateService.parseVariableValues(row.promptVariablesJson);
+        if (row.promptTemplateId != null) {
+            return promptTemplateApi.renderTemplate(row.workspaceId, row.promptTemplateId, row.promptVersionNo,
+                    values, context);
+        }
+        return promptTemplateApi.renderText(row.workspaceId, row.prompt, values, context);
     }
 
     /** 触发结果回写失败时只告警，不覆盖原始异常；公开入口的错误状态以主流程为准。 */
@@ -231,7 +292,10 @@ public class WebhookTriggerService implements WebhookTriggerApi {
                 row.lastTriggeredAt,
                 row.lastError,
                 row.createdAt,
-                row.updatedAt);
+                row.updatedAt,
+                row.promptTemplateId,
+                row.promptVersionNo,
+                PromptTemplateService.parseVariableValues(row.promptVariablesJson));
     }
 
     private static String newToken() {
@@ -251,11 +315,25 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         return trimmed;
     }
 
+    private static String optionalText(String value, String field, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw new IllegalArgumentException(field + " 长度不能超过 " + maxLength);
+        }
+        return trimmed;
+    }
+
     private static Map<String, Object> snapshot(WebhookTriggerRow row) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", row.name);
         out.put("sessionId", row.sessionId);
         out.put("prompt", row.prompt);
+        out.put("promptTemplateId", row.promptTemplateId);
+        out.put("promptVersionNo", row.promptVersionNo);
+        out.put("promptVariables", PromptTemplateService.parseVariableValues(row.promptVariablesJson));
         out.put("rateLimitPerMinute", row.rateLimitPerMinute);
         out.put("enabled", row.enabled);
         return out;

@@ -103,6 +103,9 @@ class ArchitectureGuardTest {
                 if (fullPath.startsWith("/api/v1/notifications/")) {
                     continue; // rc.3 站内通知已读回执为纯展示状态，不写审计
                 }
+                if (fullPath.equals("/api/v1/admin/prompts/preview")) {
+                    continue; // ADR-0060：提示词试渲染为只读 dry-run，不写审计
+                }
                 boolean audited = false;
                 int from = Math.max(0, i - 3);
                 int to = Math.min(lines.length - 1, i + 2);

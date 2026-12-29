@@ -11,12 +11,18 @@ export type ScheduledTaskView = {
   nextRunAt: string | null;
   createdAt: string;
   updatedAt: string;
+  promptTemplateId?: number | null;
+  promptVersionNo?: number | null;
+  promptVariables?: Record<string, string>;
 };
 
 export type ScheduledTaskForm = {
   name: string;
   sessionId: number;
   cronExpression: string;
-  prompt: string;
+  prompt?: string;
   enabled?: boolean;
+  promptTemplateId?: number | null;
+  promptVersionNo?: number | null;
+  promptVariables?: Record<string, string>;
 };

@@ -354,7 +354,9 @@ nodes:
     note: |
       AgentProfileService 管 AgentProfile / 模板 / 用户配额；
       技能组合与插件、知识库键由 parseSkillKeys / parsePluginKeys / parseKnowledgeBaseKeys 解析；
-      动效头像外观由 normalizeAvatar 按白名单校验入库、parseAvatar 读取并在缺失/脏数据时回退默认（ADR-0056）。
+      动效头像外观由 normalizeAvatar 按白名单校验入库、parseAvatar 读取并在缺失/脏数据时回退默认（ADR-0056）；
+      Agent 可绑定提示词模板（prompt_template_id / prompt_version_no / prompt_variables_json，ADR-0060），
+      绑定校验与运行时渲染走 PromptTemplateApi，systemPrompt 与模板二选一。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java"
         symbol: "create"
@@ -369,12 +371,63 @@ nodes:
       - to: "shared.pagination"
         rank: "should-inspect"
         why: "Agent 列表与配额列表返回 PageResult"
+      - to: "domain.prompt-templates"
+        rank: "must-inspect"
+        why: "Agent 绑定提示词模板（promptTemplateId/promptVersionNo/promptVariables），绑定时校验必填变量，运行时由 PromptTemplateService 渲染"
     invariants:
       - "AgentProfile 的技能 / 插件 / 知识库键以 JSON 存储，统一由 parseSkillKeys / parsePluginKeys / parseKnowledgeBaseKeys 解析"
       - "头像外观白名单校验（非法 400）并落 avatar_style_json，读取时缺失/非法字段回退默认外观（ADR-0056）"
+      - "引用提示词模板时 systemPrompt 可为空；promptTemplateId=0 表示清除引用改回自定义提示词；绑定校验模板/版本存在与必填变量（ADR-0060）"
     specRefs:
       - "spec/agents/agents-and-skills.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"
+
+  - id: "domain.prompt-templates"
+    label: "提示词模板库（版本 / 变量 / 片段引用）"
+    intentTerms: ["提示词", "prompt", "提示词模板", "提示词库", "版本", "变量", "片段引用", "systemPrompt"]
+    note: |
+      PromptTemplateService（kernel）实现 PromptTemplateApi：模板 + 不可变版本（草稿 current_version / 线上 published_version），
+      变量渲染 {{name}} 与片段引用 {{> key}}（按被引用模板线上版本递归、最多 5 层、禁止循环）；
+      运行时由 ChatService / ScheduledTaskScheduler / WebhookTriggerService / WorkflowService 统一经 PromptTemplateApi 解析；
+      管理端 /api/v1/admin/prompts（PromptAdminController），唯一绕过 @AuditAction 的写方法是只读 dry-run /preview（ADR-0060）。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/PromptTemplateService.java"
+        symbol: "renderTemplate"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/PromptTemplateService.java"
+        symbol: "publish"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/PromptAdminController.java"
+        symbol: "list"
+      - file: "frontend/apps/admin/src/features/prompts/PromptsPage.tsx"
+        symbol: "PromptsPage"
+    reaches:
+      - "管理端提示词库页（模板卡片 / 编辑抽屉试渲染 / 版本 diff 发布恢复 / 引用弹窗）"
+      - "Agent 向导系统提示词来源（自定义 / 引用模板）"
+      - "定时任务与 Webhook 触发器提示词模板绑定"
+      - "工作流步骤 {{> key}} 片段展开"
+    edges:
+      - to: "domain.agents-skills"
+        rank: "must-inspect"
+        why: "Agent 绑定模板的校验与展示依赖 AgentProfileService / AgentProfileApi"
+      - to: "domain.workflow"
+        rank: "should-inspect"
+        why: "WorkflowService 运行时经 PromptTemplateApi.renderText 展开步骤片段，并提供 listPromptReferences 供引用列表"
+      - to: "shared.audit"
+        rank: "should-inspect"
+        why: "模板写接口均标注 @AuditAction 并记 AuditChanges，/preview 为只读 dry-run 白名单例外"
+      - to: "shared.pagination"
+        rank: "should-inspect"
+        why: "模板列表与版本分页返回 PageResult"
+    invariants:
+      - "运行时只读 published_version 指向的版本快照；编辑生成 current_version+1 草稿不改变线上，发布才切换；恢复旧版本只新建草稿"
+      - "模板 Key 创建后不可修改；仍被引用的模板删除返回 400（引用覆盖 AGENT/SCHEDULED_TASK/WEBHOOK/WORKFLOW/PROMPT_TEMPLATE）"
+      - "保存模板时校验 {{> key}} 目标存在、禁止自引用与循环、最多 5 层；内置变量名 date/datetime/agent_name/user_name/input/previous/payload 不可声明为模板变量"
+      - "变量解析顺序：绑定 values → 运行 context → 默认值；未解析占位符原样保留并在试渲染 unresolved 上报"
+    specRefs:
+      - "spec/agents/agents-and-skills.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/adr/ADR-0060-prompt-template-library.md"
+    verifiedAt: "2026-12-29"
 
   - id: "domain.model-gateway"
     label: "模型调用（ModelGateway / ModelProvider）"
@@ -400,10 +453,11 @@ nodes:
     invariants:
       - "使用量记录按 workspaceId + runId 写入 usage_records"
       - "Provider 解析失败或不存在时明确报错，不静默退回错误模型"
+      - "流式读到 [DONE] 后继续消费到 EOF，不提前关闭 HTTP 连接（否则网关记为客户端断开）"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"
 
   - id: "domain.trace-pipeline"
     label: "运行追踪与实时监控（TraceRecorder / TraceWorker / RealtimeMetricsAggregator）"
@@ -444,7 +498,8 @@ nodes:
     intentTerms: ["工作流", "workflow", "编排", "步骤", "条件分支", "approval"]
     note: |
       WorkflowService 管工作流定义与运行；步骤类型 agent / approval / condition，
-      上限 10 步；agent 步骤通过 ChatApi 起子 Run 并轮询结果。
+      上限 10 步；agent 步骤通过 ChatApi 起子 Run 并轮询结果；
+      步骤提示词经 PromptTemplateApi.renderText 展开 {{> key}} 片段与内置变量后再替换 {{input}}/{{previous}}（ADR-0060）。
     codeSeeds:
       - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
         symbol: "startRun"
@@ -463,13 +518,16 @@ nodes:
       - to: "shared.pagination"
         rank: "should-inspect"
         why: "工作流与运行列表返回 PageResult"
+      - to: "domain.prompt-templates"
+        rank: "should-inspect"
+        why: "执行 agent 步骤时经 PromptTemplateApi.renderText 展开 {{> key}} 片段；listPromptReferences 供提示词库引用列表"
     invariants:
       - "单工作流步骤上限 MAX_STEPS = 10"
       - "子 Run 有超时与非活跃清理，不以无界轮询挂住"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-29"
 
   - id: "domain.knowledge"
     label: "知识库与检索"
