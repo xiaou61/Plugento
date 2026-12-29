@@ -31,8 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
@@ -42,8 +40,6 @@ import tools.jackson.databind.JsonNode;
  */
 @Service
 public class ToolGatewayImpl implements ToolGateway {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolGatewayImpl.class);
 
     private final ToolRegistry toolRegistry;
     private final RunMapper runMapper;
@@ -93,7 +89,6 @@ public class ToolGatewayImpl implements ToolGateway {
         }
         var resolvedOpt = toolRegistry.resolve(call.name(), workspaceId);
         if (resolvedOpt.isEmpty()) {
-            log.warn("工具调用被拒绝：未知工具 {}（workspace={}, run={}）", call.name(), workspaceId, runId);
             return new ToolResult(call.id(), "未知工具：" + call.name(), true, List.of());
         }
         ToolRegistry.Resolved resolved = resolvedOpt.get();
@@ -102,23 +97,12 @@ public class ToolGatewayImpl implements ToolGateway {
             boolean allowed = !toolRegistry.requiresPluginGrant(resolved.registration())
                     || AgentProfileService.pluginAllowed(agentProfile, resolved.registration().extensionId());
             if (!allowed) {
-                log.warn("工具调用被拒绝：Agent 未授权插件 {}（tool={}, run={}）",
-                        resolved.registration().extensionId(), call.name(), runId);
                 return new ToolResult(call.id(),
                         "当前 Agent 未授权调用该插件工具（TOOL_NOT_ALLOWED）：" + call.name(), true, List.of());
             }
         }
         boolean needsConfirmation = policyRequiresConfirmation(
                 workspaceId, resolved.registration().trustLevel(), resolved.descriptor());
-        if (!needsConfirmation && (resolved.registration().trustLevel() == null
-                || resolved.registration().trustLevel() == TrustLevel.COMMUNITY
-                || resolved.descriptor() == null
-                || !resolved.descriptor().readOnly())) {
-            log.warn("工具未按策略要求确认：tool={} trust={} readOnly={} extension={}",
-                    call.name(), resolved.registration().trustLevel(),
-                    resolved.descriptor() == null ? null : resolved.descriptor().readOnly(),
-                    resolved.registration().extensionId());
-        }
 
         Instant startedAt = Instant.now();
         int seq = traceRecorder.nextSeq(runId);
