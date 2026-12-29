@@ -1,3 +1,14 @@
+export type KnowledgeBaseView = {
+  id: number;
+  key: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  embeddingProfileId?: number | null;
+};
+
 export type KnowledgeDocumentView = {
   id: number;
   kbKey: string;
@@ -9,6 +20,10 @@ export type KnowledgeDocumentView = {
   chunkCount: number;
   createdAt: string;
   indexedAt: string | null;
+  duplicated?: boolean;
+  embeddingModel?: string | null;
+  sourceUrl?: string | null;
+  tags?: string[];
 };
 
 export type KnowledgeSearchHit = {
@@ -27,6 +42,8 @@ export type KnowledgeChunkView = {
   text: string;
   tokenCount: number;
   hasEmbedding: boolean;
+  headingPath?: string | null;
+  parentText?: string | null;
 };
 
 export type EmbeddingTestResult = { ok: boolean; message: string; latencyMs: number };
@@ -39,9 +56,16 @@ export type EmbeddingConfigView = {
   dimensions: number | null;
   hasApiKey: boolean;
   enabled: boolean;
+  isDefault?: boolean;
 };
 
-export type KnowledgeBaseForm = { key?: string; name: string; description?: string; enabled?: boolean };
+export type KnowledgeBaseForm = {
+  key?: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  embeddingProfileId?: number | null;
+};
 
 export type EmbeddingConfigForm = {
   name?: string;
@@ -49,6 +73,7 @@ export type EmbeddingConfigForm = {
   model: string;
   dimensions?: number;
   apiKey?: string;
+  enabled?: boolean;
 };
 
 export type MemoryView = {
@@ -72,6 +97,7 @@ export type EvalCaseResult = {
   top1Hit: boolean;
   recallHit: boolean;
   rank: number;
+  hits?: KnowledgeSearchHit[];
 };
 
 export type EvalResult = {
@@ -81,6 +107,23 @@ export type EvalResult = {
   mrr: number;
   cases: EvalCaseResult[];
 };
+
+export type EvalSetView = { id: number; name: string; cases: EvalCaseInput[]; createdAt: string; updatedAt: string };
+
+export type EvalRunView = {
+  id: number;
+  setId: number;
+  mode: number;
+  topK: number;
+  total: number;
+  top1Accuracy: number;
+  recall: number;
+  mrr: number;
+  createdAt: string;
+  cases: EvalCaseResult[];
+};
+
+export type GapView = { query: string; count: number; maxTopScore: number; lastSeenAt: string };
 
 export type KnowledgeSourceView = {
   id: number;
@@ -94,6 +137,47 @@ export type KnowledgeSourceView = {
   lastSyncedCount: number;
   createdAt: string;
   configuredSecrets?: string[];
+  syncIntervalMinutes?: number;
+  nextSyncAt?: string | null;
 };
 
 export type SourceSyncResult = { synced: number; status: string; lastError: string | null };
+
+export type SourceRunView = {
+  id: number;
+  trigger: string;
+  status: string;
+  synced: number;
+  skipped: number;
+  archived: number;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+export type SearchDebugCandidate = {
+  chunkId: number;
+  documentId: number;
+  documentName: string;
+  anchor: string;
+  snippet: string;
+  lexicalRank: number;
+  vectorRank: number;
+  fusedScore: number;
+  judgeScore: number | null;
+  finalRank: number;
+  injected: boolean;
+};
+
+export type SearchDebugView = {
+  mode: number;
+  rounds: number;
+  candidateCount: number;
+  judgedCount: number;
+  latencyMs: number;
+  variants: string[];
+  hops: string[];
+  candidates: SearchDebugCandidate[];
+};
+
+export const EVAL_MODE_LABELS: Record<number, string> = { 0: '快速', 1: '均衡', 2: '深度' };

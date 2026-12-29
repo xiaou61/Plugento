@@ -33,13 +33,20 @@ public class HttpVectorIndex implements VectorIndex {
     }
 
     @Override
-    public List<Match> search(long workspaceId, List<Long> kbIds, float[] queryVector, int topK) {
+    public List<Match> search(long workspaceId, List<Long> kbIds, float[] queryVector, int topK,
+            Long embeddingProfileId, String embeddingModel) {
         try {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("workspaceId", workspaceId);
             body.put("kbIds", kbIds);
             body.put("vector", toList(queryVector));
             body.put("topK", topK);
+            if (embeddingProfileId != null) {
+                body.put("embeddingProfileId", embeddingProfileId);
+            }
+            if (embeddingModel != null && !embeddingModel.isBlank()) {
+                body.put("embeddingModel", embeddingModel);
+            }
             JsonNode root = post("/search", Json.stringifyOrFallback(body, "{}"));
             JsonNode array = root == null ? null : root.isArray() ? root : root.path("matches");
             List<Match> out = new ArrayList<>();

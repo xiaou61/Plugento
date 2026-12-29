@@ -39,6 +39,9 @@ export type Citation = {
   documentName: string;
   anchor: string;
   snippet: string;
+  kbName?: string | null;
+  sourceUrl?: string | null;
+  stale?: boolean;
 };
 
 export type SessionSummaryView = {

@@ -10,19 +10,45 @@ import java.util.Map;
 public interface KnowledgeApi {
 
     record KnowledgeBaseView(long id, String key, String name, String description, boolean enabled,
-            Instant createdAt, Instant updatedAt) {}
+            Instant createdAt, Instant updatedAt, Long embeddingProfileId) {
+        public KnowledgeBaseView(long id, String key, String name, String description, boolean enabled,
+                Instant createdAt, Instant updatedAt) {
+            this(id, key, name, description, enabled, createdAt, updatedAt, null);
+        }
+    }
 
     record DocumentView(long id, String kbKey, String name, String mimeType, long sizeBytes, String status,
-            String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt) {}
+            String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt, boolean duplicated,
+            String embeddingModel, String sourceUrl, List<String> tags) {
+        public DocumentView {
+            tags = tags == null ? List.of() : List.copyOf(tags);
+        }
+
+        public DocumentView(long id, String kbKey, String name, String mimeType, long sizeBytes, String status,
+                String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt) {
+            this(id, kbKey, name, mimeType, sizeBytes, status, errorMessage, chunkCount, createdAt, indexedAt,
+                    false, null, null, List.of());
+        }
+    }
 
     record SearchHit(long chunkId, long documentId, String documentName, String anchor, String snippet,
             double score) {}
 
     record CitationView(long id, long kbId, long documentId, long chunkId, int rankNo, double score,
-            String documentName, String anchor, String snippet) {}
+            String documentName, String anchor, String snippet, String kbName, String sourceUrl, boolean stale) {
+        public CitationView(long id, long kbId, long documentId, long chunkId, int rankNo, double score,
+                String documentName, String anchor, String snippet) {
+            this(id, kbId, documentId, chunkId, rankNo, score, documentName, anchor, snippet, null, null, false);
+        }
+    }
 
     record EmbeddingView(long id, String name, String baseUrl, String model, Integer dimensions,
-            boolean hasApiKey, boolean enabled) {}
+            boolean hasApiKey, boolean enabled, boolean isDefault) {
+        public EmbeddingView(long id, String name, String baseUrl, String model, Integer dimensions,
+                boolean hasApiKey, boolean enabled) {
+            this(id, name, baseUrl, model, dimensions, hasApiKey, enabled, true);
+        }
+    }
 
     record EmbeddingInput(String name, String baseUrl, String model, Integer dimensions, String apiKey,
             Boolean enabled) {
@@ -37,7 +63,12 @@ public interface KnowledgeApi {
         }
     }
 
-    record ChunkView(long id, int ordinal, String anchor, String text, int tokenCount, boolean hasEmbedding) {}
+    record ChunkView(long id, int ordinal, String anchor, String text, int tokenCount, boolean hasEmbedding,
+            String headingPath, String parentText) {
+        public ChunkView(long id, int ordinal, String anchor, String text, int tokenCount, boolean hasEmbedding) {
+            this(id, ordinal, anchor, text, tokenCount, hasEmbedding, null, null);
+        }
+    }
 
     record EmbeddingTestResult(boolean ok, String message, long latencyMs) {}
 
@@ -46,7 +77,18 @@ public interface KnowledgeApi {
     KnowledgeBaseView createBase(long workspaceId, long actorId, String key, String name, String description,
             Boolean enabled);
 
+    default KnowledgeBaseView createBase(long workspaceId, long actorId, String key, String name, String description,
+            Boolean enabled, Long embeddingProfileId) {
+        return createBase(workspaceId, actorId, key, name, description, enabled);
+    }
+
     KnowledgeBaseView updateBase(long workspaceId, String kbKey, String name, String description, Boolean enabled);
+
+    /** embeddingProfileId：null=不变，0=清除绑定（回到工作区默认），>0=绑定指定 Profile。 */
+    default KnowledgeBaseView updateBase(long workspaceId, String kbKey, String name, String description,
+            Boolean enabled, Long embeddingProfileId) {
+        return updateBase(workspaceId, kbKey, name, description, enabled);
+    }
 
     void deleteBase(long workspaceId, String kbKey);
 
@@ -54,6 +96,11 @@ public interface KnowledgeApi {
 
     DocumentView uploadDocument(long workspaceId, long actorId, String kbKey, String fileName, String mimeType,
             byte[] bytes);
+
+    default DocumentView uploadDocument(long workspaceId, long actorId, String kbKey, String fileName,
+            String mimeType, byte[] bytes, boolean force) {
+        return uploadDocument(workspaceId, actorId, kbKey, fileName, mimeType, bytes);
+    }
 
     DocumentView reindexDocument(long workspaceId, String kbKey, long documentId);
 
@@ -63,7 +110,27 @@ public interface KnowledgeApi {
 
     void deleteDocument(long workspaceId, String kbKey, long documentId);
 
+    default DocumentView updateDocumentTags(long workspaceId, String kbKey, long documentId, List<String> tags) {
+        throw new UnsupportedOperationException("当前知识库模块不支持修改文档标签");
+    }
+
+    default DocumentFile downloadDocument(long workspaceId, String kbKey, long documentId) {
+        throw new UnsupportedOperationException("当前知识库模块不支持下载原文");
+    }
+
+    record DocumentFile(String fileName, String contentType, byte[] content) {}
+
     List<SearchHit> search(long workspaceId, String kbKey, String query, int topK);
+
+    default SearchDebugView searchDebug(long workspaceId, String kbKey, String query, int topK, Integer mode) {
+        throw new UnsupportedOperationException("当前知识库模块不支持检索调试");
+    }
+
+    record SearchDebugCandidate(long chunkId, long documentId, String documentName, String anchor, String snippet,
+            int lexicalRank, int vectorRank, double fusedScore, Double judgeScore, int finalRank, boolean injected) {}
+
+    record SearchDebugView(int mode, int rounds, int candidateCount, int judgedCount, long latencyMs,
+            List<String> variants, List<String> hops, List<SearchDebugCandidate> candidates) {}
 
     EmbeddingView getEmbedding(long workspaceId);
 
@@ -76,6 +143,22 @@ public interface KnowledgeApi {
 
     List<CitationView> listCitations(long workspaceId, long runId);
 
+    // ---------- 多 Embedding Profile（知识库 v2，P3） ----------
+
+    default List<EmbeddingView> listEmbeddingProfiles(long workspaceId) {
+        EmbeddingView view = getEmbedding(workspaceId);
+        return view == null ? List.of() : List.of(view);
+    }
+
+    /** id 为空=新增，非空=修改指定 Profile。 */
+    default EmbeddingView saveEmbeddingProfile(long workspaceId, Long id, EmbeddingInput input) {
+        return saveEmbedding(workspaceId, input);
+    }
+
+    default void deleteEmbeddingProfile(long workspaceId, long id) {
+        throw new UnsupportedOperationException("当前知识库模块不支持删除 Embedding 配置");
+    }
+
     // ---------- rc.3 Phase 3：召回评测与文档源同步 ----------
 
     record EvalCaseInput(String query, String expectedDocumentName) {}
@@ -87,9 +170,16 @@ public interface KnowledgeApi {
 
     record KnowledgeSourceView(long id, long kbId, String name, String connectorType, String configJson,
             String status, String lastError, Instant lastSyncAt, int lastSyncedCount, Instant createdAt,
-            List<String> configuredSecrets) {
+            List<String> configuredSecrets, int syncIntervalMinutes, Instant nextSyncAt) {
         public KnowledgeSourceView {
             configuredSecrets = configuredSecrets == null ? List.of() : List.copyOf(configuredSecrets);
+        }
+
+        public KnowledgeSourceView(long id, long kbId, String name, String connectorType, String configJson,
+                String status, String lastError, Instant lastSyncAt, int lastSyncedCount, Instant createdAt,
+                List<String> configuredSecrets) {
+            this(id, kbId, name, connectorType, configJson, status, lastError, lastSyncAt, lastSyncedCount,
+                    createdAt, configuredSecrets, 0, null);
         }
     }
 
@@ -102,7 +192,113 @@ public interface KnowledgeApi {
     KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name,
             String connectorType, String config, Map<String, String> secrets);
 
+    default KnowledgeSourceView createSource(long workspaceId, long actorId, String kbKey, String name,
+            String connectorType, String config, Map<String, String> secrets, Integer syncIntervalMinutes) {
+        return createSource(workspaceId, actorId, kbKey, name, connectorType, config, secrets);
+    }
+
+    default KnowledgeSourceView updateSource(long workspaceId, String kbKey, long sourceId, SourceUpdateInput input) {
+        throw new UnsupportedOperationException("当前知识库模块不支持修改文档源");
+    }
+
+    record SourceUpdateInput(String name, String config, Map<String, String> secrets, Integer syncIntervalMinutes) {}
+
     void deleteSource(long workspaceId, String kbKey, long sourceId);
 
     SourceSyncResult syncSource(long workspaceId, long actorId, String kbKey, long sourceId);
+
+    default List<SourceRunView> listSourceRuns(long workspaceId, String kbKey, long sourceId) {
+        return List.of();
+    }
+
+    record SourceRunView(long id, String trigger, String status, int synced, int skipped, int archived,
+            String error, Instant startedAt, Instant finishedAt) {}
+
+    // ---------- 知识库 v2（P1）：评测集、知识缺口、检索调试 ----------
+
+    record EvalSetView(long id, String name, List<EvalCaseInput> cases, Instant createdAt, Instant updatedAt) {}
+
+    record EvalSetInput(String name, List<EvalCaseInput> cases) {}
+
+    record EvalRunView(long id, long setId, int mode, int topK, int total, double top1Accuracy, double recall,
+            double mrr, Instant createdAt, List<EvalCaseResult> cases) {}
+
+    record GapView(String query, long count, double maxTopScore, Instant lastSeenAt) {}
+
+    default List<EvalSetView> listEvalSets(long workspaceId, String kbKey) {
+        return List.of();
+    }
+
+    default EvalSetView createEvalSet(long workspaceId, long actorId, String kbKey, EvalSetInput input) {
+        throw new UnsupportedOperationException("当前知识库模块不支持评测集");
+    }
+
+    default EvalSetView updateEvalSet(long workspaceId, String kbKey, long setId, EvalSetInput input) {
+        throw new UnsupportedOperationException("当前知识库模块不支持评测集");
+    }
+
+    default void deleteEvalSet(long workspaceId, String kbKey, long setId) {
+        throw new UnsupportedOperationException("当前知识库模块不支持评测集");
+    }
+
+    default EvalRunView runEvalSet(long workspaceId, long actorId, String kbKey, long setId) {
+        throw new UnsupportedOperationException("当前知识库模块不支持评测集");
+    }
+
+    default List<EvalRunView> listEvalRuns(long workspaceId, String kbKey, long setId) {
+        return List.of();
+    }
+
+    default List<GapView> listGaps(long workspaceId, String kbKey, int days, int limit) {
+        return List.of();
+    }
+
+    // ---------- 知识库 v2（P2/P3）：成员可见知识库、分块读取、访问令牌 ----------
+
+    record BaseBrief(String key, String name, String description) {}
+
+    record ChunkDetail(long chunkId, long documentId, String kbKey, String kbName, String documentName, String anchor,
+            String text, String parentText, String headingPath, String sourceUrl) {}
+
+    record SearchSnippet(long chunkId, long documentId, String documentName, String anchor, String snippet,
+            String sourceUrl, double score) {}
+
+    default List<BaseBrief> listVisibleBases(long workspaceId, Long userId) {
+        return List.of();
+    }
+
+    /** 访问令牌作用域的检索（MCP / 开放查询）：kbKeys 为 null 表示全部启用知识库。 */
+    default List<SearchSnippet> searchScoped(long workspaceId, String query, int topK, List<String> kbKeys) {
+        throw new UnsupportedOperationException("当前知识库模块不支持访问令牌检索");
+    }
+
+    default ChunkDetail fetchChunk(long workspaceId, long chunkId, List<String> kbKeys) {
+        throw new UnsupportedOperationException("当前知识库模块不支持按分块读取");
+    }
+
+    record KnowledgeTokenCreated(long id, String name, String tokenPrefix, String token, List<String> kbKeys,
+            Instant createdAt, Instant expiresAt) {}
+
+    record KnowledgeTokenView(long id, String name, String tokenPrefix, List<String> kbKeys, boolean enabled,
+            Instant lastUsedAt, Instant expiresAt, Instant createdAt) {}
+
+    record TokenPrincipal(long tokenId, long workspaceId, List<String> kbKeys) {}
+
+    default KnowledgeTokenCreated createToken(long workspaceId, long actorId, String name, List<String> kbKeys,
+            Instant expiresAt) {
+        throw new UnsupportedOperationException("当前知识库模块不支持访问令牌");
+    }
+
+    default List<KnowledgeTokenView> listTokens(long workspaceId) {
+        return List.of();
+    }
+
+    default void revokeToken(long workspaceId, long tokenId) {
+        throw new UnsupportedOperationException("当前知识库模块不支持访问令牌");
+    }
+
+    /** 校验访问令牌（只比对 SHA-256 哈希）；无效/过期/停用返回 null。 */
+    default TokenPrincipal authenticateToken(String token) {
+        return null;
+    }
 }

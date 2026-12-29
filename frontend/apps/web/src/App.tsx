@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
+import { Button, Empty, Flex, Layout, PaperClipOutlined, Space, Typography, theme } from '@plugento/ui';
 import type { AgentAvatarMotionState } from '@plugento/ui/avatar';
 import type { SessionRole } from '@plugento/core';
 import { isExternalAgent } from './shared/agent';
@@ -50,6 +50,9 @@ const PublicSharePage = lazy(() =>
   import('./features/sessions/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
 );
 const ShareModal = lazy(() => import('./features/sessions/ShareModal').then((m) => ({ default: m.ShareModal })));
+const KnowledgeAskPage = lazy(() =>
+  import('./features/knowledge/KnowledgeAskPage').then((m) => ({ default: m.KnowledgeAskPage })),
+);
 
 export default function App() {
   return (
@@ -57,6 +60,14 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Workbench />} />
         <Route path="/chat/:sessionId" element={<Workbench />} />
+        <Route
+          path="/knowledge"
+          element={
+            <Suspense fallback={null}>
+              <KnowledgeAskPage />
+            </Suspense>
+          }
+        />
         <Route
           path="/share/:token"
           element={
@@ -460,13 +471,20 @@ function Workbench() {
             }
             onMergeBranch={() => void chat.mergeBranch()}
             headerExtra={
-              <Suspense fallback={null}>
-                <NotificationBell
-                  token={activeToken}
-                  onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
-                  onError={chat.setError}
-                />
-              </Suspense>
+              <Space size={8}>
+                {knowledgeEnabled && (
+                  <Button size="small" onClick={() => navigate('/knowledge')}>
+                    问知识库
+                  </Button>
+                )}
+                <Suspense fallback={null}>
+                  <NotificationBell
+                    token={activeToken}
+                    onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
+                    onError={chat.setError}
+                  />
+                </Suspense>
+              </Space>
             }
           />
         </Layout.Header>

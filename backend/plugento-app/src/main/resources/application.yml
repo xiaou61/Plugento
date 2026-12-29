@@ -83,6 +83,11 @@ plugento:
     vector-index-api-key: ${PLUGENTO_KNOWLEDGE_VECTOR_INDEX_API_KEY:}
     ocr-url: ${PLUGENTO_KNOWLEDGE_OCR_URL:}
     ocr-api-key: ${PLUGENTO_KNOWLEDGE_OCR_API_KEY:}
+    # 知识库 v2：外部重排（证据判断）与音频转写服务（留空关闭）
+    rerank-url: ${PLUGENTO_KNOWLEDGE_RERANK_URL:}
+    rerank-api-key: ${PLUGENTO_KNOWLEDGE_RERANK_API_KEY:}
+    asr-url: ${PLUGENTO_KNOWLEDGE_ASR_URL:}
+    asr-api-key: ${PLUGENTO_KNOWLEDGE_ASR_API_KEY:}
   code-sandbox:
     # enabled 为默认值，管理端「系统设置」features.code-sandbox 可覆盖
     enabled: ${PLUGENTO_CODE_SANDBOX_ENABLED:false}

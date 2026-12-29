@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.knowledge.persistence;
 
 import java.util.List;
 import java.util.Optional;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -24,6 +25,9 @@ public interface EmbeddingProfileMapper {
             + "ORDER BY is_default DESC, id ASC LIMIT 1")
     Optional<EmbeddingProfileRow> findAny(@Param("workspaceId") long workspaceId);
 
+    @Select("SELECT " + COLS + " FROM embedding_profiles WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    Optional<EmbeddingProfileRow> findById(@Param("id") long id, @Param("workspaceId") long workspaceId);
+
     @Select("SELECT " + COLS + " FROM embedding_profiles WHERE workspace_id = #{workspaceId} ORDER BY id ASC")
     List<EmbeddingProfileRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 
@@ -43,4 +47,14 @@ public interface EmbeddingProfileMapper {
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int update(EmbeddingProfileRow row);
+
+    @Update("UPDATE embedding_profiles SET is_default = 0 WHERE workspace_id = #{workspaceId}")
+    int clearDefault(@Param("workspaceId") long workspaceId);
+
+    @Update("UPDATE embedding_profiles SET is_default = 1, enabled = 1, updated_at = #{now} "
+            + "WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    int markDefault(@Param("id") long id, @Param("workspaceId") long workspaceId, @Param("now") java.time.Instant now);
+
+    @Delete("DELETE FROM embedding_profiles WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    int delete(@Param("id") long id, @Param("workspaceId") long workspaceId);
 }

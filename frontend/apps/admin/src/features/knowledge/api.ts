@@ -1,17 +1,23 @@
 import { api } from '@plugento/core';
 import type {
-  EvalCaseInput,
-  EvalResult,
   EmbeddingConfigForm,
   EmbeddingConfigView,
   EmbeddingTestResult,
+  EvalCaseInput,
+  EvalResult,
+  EvalRunView,
+  EvalSetView,
+  GapView,
   KnowledgeBaseForm,
+  KnowledgeBaseView,
   KnowledgeChunkView,
   KnowledgeDocumentView,
-  KnowledgeSearchHit,
   KnowledgeSourceView,
+  KnowledgeSearchHit,
   MemoryForm,
   MemoryView,
+  SearchDebugView,
+  SourceRunView,
   SourceSyncResult,
 } from './types';
 
@@ -22,12 +28,38 @@ export const knowledgeApi = {
     const config = await api.get<EmbeddingConfigView | null>('/api/v1/admin/knowledge-embedding');
     return config && config.id ? config : null;
   },
+  async listEmbeddingProfiles(): Promise<EmbeddingConfigView[]> {
+    const list = await api.get<EmbeddingConfigView[]>('/api/v1/admin/knowledge-embedding/profiles');
+    return Array.isArray(list) ? list : [];
+  },
+  createEmbeddingProfile(values: EmbeddingConfigForm): Promise<EmbeddingConfigView> {
+    return api.post<EmbeddingConfigView>('/api/v1/admin/knowledge-embedding/profiles', {
+      ...values,
+      apiKey: values.apiKey || undefined,
+    });
+  },
+  updateEmbeddingProfile(id: number, values: EmbeddingConfigForm): Promise<EmbeddingConfigView> {
+    return api.put<EmbeddingConfigView>(`/api/v1/admin/knowledge-embedding/profiles/${id}`, {
+      ...values,
+      apiKey: values.apiKey || undefined,
+    });
+  },
+  deleteEmbeddingProfile(id: number): Promise<void> {
+    return api.delete<void>(`/api/v1/admin/knowledge-embedding/profiles/${id}`);
+  },
   async listMemories(): Promise<MemoryView[]> {
     const items = await api.get<MemoryView[]>('/api/v1/memory');
     return Array.isArray(items) ? items : [];
   },
-  createBase(values: KnowledgeBaseForm): Promise<unknown> {
-    return api.post('/api/v1/admin/knowledge-bases', { ...values, enabled: values.enabled !== false });
+  createBase(values: KnowledgeBaseForm): Promise<KnowledgeBaseView> {
+    return api.post<KnowledgeBaseView>('/api/v1/admin/knowledge-bases', {
+      ...values,
+      enabled: values.enabled !== false,
+      embeddingProfileId: values.embeddingProfileId || undefined,
+    });
+  },
+  updateBase(key: string, values: Partial<KnowledgeBaseForm>): Promise<KnowledgeBaseView> {
+    return api.patch<KnowledgeBaseView>(basePath(key), values);
   },
   removeBase(key: string): Promise<void> {
     return api.delete<void>(basePath(key));
@@ -35,27 +67,60 @@ export const knowledgeApi = {
   reindexBase(key: string): Promise<{ reindexed: number }> {
     return api.post<{ reindexed: number }>(`${basePath(key)}/reindex`);
   },
-  uploadDoc(key: string, file: File): Promise<KnowledgeDocumentView> {
+  uploadDoc(key: string, file: File, force = false): Promise<KnowledgeDocumentView> {
     const form = new FormData();
     form.append('file', file);
-    return api.upload<KnowledgeDocumentView>(`${basePath(key)}/documents`, form);
+    return api.upload<KnowledgeDocumentView>(`${basePath(key)}/documents${force ? '?force=true' : ''}`, form);
   },
   listChunks(key: string, docId: number): Promise<KnowledgeChunkView[]> {
     return api
       .get<KnowledgeChunkView[]>(`${basePath(key)}/documents/${docId}/chunks`)
       .then((list) => (Array.isArray(list) ? list : []));
   },
-  reindexDoc(key: string, docId: number): Promise<unknown> {
-    return api.post(`${basePath(key)}/documents/${docId}/reindex`);
+  reindexDoc(key: string, docId: number): Promise<KnowledgeDocumentView> {
+    return api.post<KnowledgeDocumentView>(`${basePath(key)}/documents/${docId}/reindex`);
+  },
+  updateDocTags(key: string, docId: number, tags: string[]): Promise<KnowledgeDocumentView> {
+    return api.patch<KnowledgeDocumentView>(`${basePath(key)}/documents/${docId}`, { tags });
   },
   removeDoc(key: string, docId: number): Promise<void> {
     return api.delete<void>(`${basePath(key)}/documents/${docId}`);
   },
+  documentDownloadUrl(key: string, docId: number): string {
+    return `${basePath(key)}/documents/${docId}/download`;
+  },
   search(key: string, query: string): Promise<KnowledgeSearchHit[]> {
     return api.post<KnowledgeSearchHit[]>(`${basePath(key)}/search`, { query, topK: 5 });
   },
+  searchDebug(key: string, query: string, topK: number, mode?: number): Promise<SearchDebugView> {
+    return api.post<SearchDebugView>(`${basePath(key)}/search`, { query, topK, mode, debug: true });
+  },
   evaluate(key: string, cases: EvalCaseInput[], topK = 5): Promise<EvalResult> {
     return api.post<EvalResult>(`${basePath(key)}/evaluate`, { cases, topK });
+  },
+  async listEvalSets(key: string): Promise<EvalSetView[]> {
+    const list = await api.get<EvalSetView[]>(`${basePath(key)}/eval-sets`);
+    return Array.isArray(list) ? list : [];
+  },
+  createEvalSet(key: string, name: string, cases: EvalCaseInput[]): Promise<EvalSetView> {
+    return api.post<EvalSetView>(`${basePath(key)}/eval-sets`, { name, cases });
+  },
+  updateEvalSet(key: string, id: number, name: string, cases: EvalCaseInput[]): Promise<EvalSetView> {
+    return api.patch<EvalSetView>(`${basePath(key)}/eval-sets/${id}`, { name, cases });
+  },
+  deleteEvalSet(key: string, id: number): Promise<void> {
+    return api.delete<void>(`${basePath(key)}/eval-sets/${id}`);
+  },
+  runEvalSet(key: string, id: number): Promise<EvalRunView> {
+    return api.post<EvalRunView>(`${basePath(key)}/eval-sets/${id}/run`);
+  },
+  async listEvalRuns(key: string, id: number): Promise<EvalRunView[]> {
+    const list = await api.get<EvalRunView[]>(`${basePath(key)}/eval-sets/${id}/runs`);
+    return Array.isArray(list) ? list : [];
+  },
+  async gaps(key: string, days: number, limit = 20): Promise<GapView[]> {
+    const list = await api.get<GapView[]>(`${basePath(key)}/gaps?days=${days}&limit=${limit}`);
+    return Array.isArray(list) ? list : [];
   },
   listSources(key: string): Promise<KnowledgeSourceView[]> {
     return api.get<KnowledgeSourceView[]>(`${basePath(key)}/sources`).then((list) => (Array.isArray(list) ? list : []));
@@ -66,14 +131,32 @@ export const knowledgeApi = {
     connectorType: string,
     config: string,
     secrets: Record<string, string>,
+    syncIntervalMinutes?: number,
   ): Promise<KnowledgeSourceView> {
-    return api.post<KnowledgeSourceView>(`${basePath(key)}/sources`, { name, connectorType, config, secrets });
+    return api.post<KnowledgeSourceView>(`${basePath(key)}/sources`, {
+      name,
+      connectorType,
+      config,
+      secrets,
+      syncIntervalMinutes,
+    });
+  },
+  updateSource(
+    key: string,
+    id: number,
+    payload: { name?: string; config?: string; secrets?: Record<string, string>; syncIntervalMinutes?: number },
+  ): Promise<KnowledgeSourceView> {
+    return api.patch<KnowledgeSourceView>(`${basePath(key)}/sources/${id}`, payload);
   },
   deleteSource(key: string, id: number): Promise<void> {
     return api.delete<void>(`${basePath(key)}/sources/${id}`);
   },
   syncSource(key: string, id: number): Promise<SourceSyncResult> {
     return api.post<SourceSyncResult>(`${basePath(key)}/sources/${id}/sync`);
+  },
+  async listSourceRuns(key: string, id: number): Promise<SourceRunView[]> {
+    const list = await api.get<SourceRunView[]>(`${basePath(key)}/sources/${id}/runs`);
+    return Array.isArray(list) ? list : [];
   },
   testEmbedding(): Promise<EmbeddingTestResult> {
     return api.post<EmbeddingTestResult>('/api/v1/admin/knowledge-embedding/test', {});

@@ -146,6 +146,29 @@
 | GET/POST | `/api/v1/acl/{resourceType}/{resourceId}` | ADMIN | 查询/授予 ACL 条目 `{subjectType(USER/ROLE), subjectId, permission, effect(ALLOW/DENY)}`；授予审计 `acl.grant` |
 | DELETE | `/api/v1/acl/{resourceType}/{resourceId}/{entryId}` | ADMIN | 删除 ACL 条目；审计 `acl.revoke` |
 
+### 4.2.2 知识库 v2（rc.4，[ADR-0061](../adr/ADR-0061-knowledge-v2.md)）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/search` | ADMIN | 请求体 `{query, topK?, mode?, debug?}`：`debug=true` 时返回 `SearchDebugView{mode,rounds,candidateCount,judgedCount,latencyMs,variants,hops,candidates[{chunkId,documentId,documentName,anchor,snippet,lexicalRank,vectorRank,fusedScore,judgeScore,finalRank,injected}]}`（与 Run 注入、评测共用 `RetrievalPipeline`；记检索日志 `source=TEST`），否则返回 `SearchHit[]` |
+| PATCH | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}` | ADMIN | 修改文档标签 `{tags:string[]}`（≤20 个、每个 ≤40 字）；审计 `knowledge.document.update` |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/download` | ADMIN | 下载文档原文件（核对引用用） |
+| GET / POST | `/api/v1/admin/knowledge-bases/{kbKey}/eval-sets` | ADMIN | 评测集列表 / 新建 `{name, cases:[{query, expectedDocumentName}]}`（1~200 条）；新建审计 `knowledge.evalset.create` |
+| PATCH / DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/eval-sets/{id}` | ADMIN | 修改名称 / 用例；删除评测集；审计 `knowledge.evalset.update` / `knowledge.evalset.delete` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/eval-sets/{id}/run` | ADMIN | 运行评测集（使用当前检索模式与 `knowledge.topK`），落 `knowledge_eval_runs` → `EvalRunView{id,setId,mode,topK,total,top1Accuracy,recall,mrr,createdAt,cases[]}`；审计 `knowledge.evalset.run` |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/eval-sets/{id}/runs` | ADMIN | 最近 50 次评测运行历史（含逐用例明细） |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/gaps?days=&limit=` | ADMIN | 知识缺口 `[{query,count,maxTopScore,lastSeenAt}]`：近 N 天（≤90）`no_hit=1` 且非 EVAL/TEST 的检索日志按问题聚合，按所属知识库过滤 |
+| PATCH | `/api/v1/admin/knowledge-bases/{kbKey}/sources/{id}` | ADMIN | 修改文档源 `{name?, config?, secrets?, syncIntervalMinutes?}`（校验连接器配置；周期 0=仅手动，按分钟设置下次同步时间）；审计 `knowledge.source.update` |
+| GET | `/api/v1/admin/knowledge-bases/{kbKey}/sources/{id}/runs` | ADMIN | 同步记录 `SourceRunView[{id,trigger(MANUAL/SCHEDULE),status,synced,skipped,archived,error,startedAt,finishedAt}]`（最近 20 条） |
+| GET/POST/PUT/DELETE | `/api/v1/admin/knowledge-embedding/profiles[/{id}]` | ADMIN | 多 Embedding Profile 列表 / 新增 / 修改 / 删除（被知识库绑定时 400）；新增或修改审计 `knowledge.embedding.update` |
+| PATCH | `/api/v1/admin/knowledge-bases/{kbKey}` | ADMIN | 请求体增加 `embeddingProfileId`：不传不变、`0` 清除绑定、`>0` 绑定指定 Profile；`POST /admin/knowledge-bases` 同样接受 `embeddingProfileId` |
+| GET / POST / DELETE | `/api/v1/admin/knowledge-api-tokens[/{id}]` | ADMIN | 知识库访问令牌列表 / 签发 `{name, kbKeys?(null=全部), expiresInDays?}` → `{id,name,tokenPrefix,token(仅一次, pkb_ 前缀),kbKeys,createdAt,expiresAt}` / 吊销；审计 `knowledge.token.create` / `knowledge.token.delete` |
+| POST | `/api/v1/mcp` | 公开（Bearer `pkb_` 访问令牌，AuthFilter 放行） | 无状态 MCP（JSON-RPC 2.0，Streamable HTTP）：`initialize`、`ping`、`tools/list`、`tools/call`（`knowledge_search{query,topK?}`、`knowledge_fetch{chunkId}`），令牌无效/过期 401；知识库检索按令牌 `kbKeys` 范围限定并记检索日志 `source=API` |
+| GET | `/api/v1/knowledge/bases` | 登录成员 | 成员可见的启用知识库 `[{key,name,description}]`（按 KB 级 ACL 过滤） |
+| POST | `/api/v1/knowledge/ask` | 登录成员 | 「问知识库」SSE（`text/event-stream`）：`{question, kbKeys?, history?[{role,content}]}`（历史最多取最近 8 条）；事件 `delta` → `{text}`、`citations` → `{citations:[{rank,kbId,kbName,documentName,anchor,snippet,sourceUrl,score}]}`、`done` → `{}`、`error` → `{error}`；不建会话不建 Run，检索记 `source=ASK`，按 KB 级 ACL 过滤 |
+
+**知识库 v2 检索与注入**：`RetrievalPipeline` 顺序为 QueryPlan（原问题 1.0、改写变体 0.5、最近上下文变体 0.6）→ Recall（关键词 FTS + 按 Embedding Profile 过滤的向量分页扫描，候选池 40）→ `EvidenceJudge`（均衡/深度：大模型判断或外部 Rerank，失败回退 RRF）→ 深度模式扩展词多跳（≤`maxHops` 轮、仅召回未见块）→ 选定 topK（每文档 ≤`maxPerDocument`，父段注入或邻块 ±1）。`ContextAugmenter` 与 `knowledge_search` 均传 `userId` 做 `knowledge_base` 资源 ACL（`USE`）过滤；非 NATIVE 运行底座同样注入（追加到 fallbackPrompt）。新环境变量：`PLUGENTO_KNOWLEDGE_RERANK_URL` / `_API_KEY`、`PLUGENTO_KNOWLEDGE_ASR_URL` / `_API_KEY`。
+
 ### 4.3 运行治理与日志
 
 | 方法 | 路径 | 说明 |
@@ -161,14 +184,14 @@
 | GET | `/api/v1/admin/settings` | 平台运行设置 `SettingsView{groups:[{key,title,description,items:[{key,label,description,type(bool/int),value,defaultValue,overridden,min,max}]}]}`；当前值按「管理端覆盖 > 环境变量默认 > 代码默认」解析 |
 | PUT | `/api/v1/admin/settings` | 修改平台设置 `{values:{key:value}}`：仅允许白名单 key，校验类型/范围/交叉字段（非法 400 且不部分写入）；值等于默认值时删除覆盖行；审计 `settings.update`（before/after 记入 `changes_json`） |
 | POST | `/api/v1/admin/settings/reset` | 恢复默认 `{keys?:string[]}`（缺省或空数组=全部 key）；删除对应覆盖行并返回最新 `SettingsView`；审计 `settings.update` |
-| GET | `/api/v1/admin/knowledge-bases?page=&size=` | 知识库分页 `KnowledgeBaseView{id,key,name,description,enabled,createdAt,updatedAt}`（模块功能开关 `features.knowledge` 关闭时知识库/记忆/引用接口统一 404） |
+| GET | `/api/v1/admin/knowledge-bases?page=&size=` | 知识库分页 `KnowledgeBaseView{id,key,name,description,enabled,createdAt,updatedAt,embeddingProfileId}`（模块功能开关 `features.knowledge` 关闭时知识库/记忆/引用接口统一 404） |
 | POST | `/api/v1/admin/knowledge-bases` | 新建知识库 `{key,name,description?,enabled?}`；审计 `knowledge.create` |
 | PATCH | `/api/v1/admin/knowledge-bases/{kbKey}` | 修改知识库 name/description/enabled；审计 `knowledge.update` |
 | DELETE | `/api/v1/admin/knowledge-bases/{kbKey}` | 删除知识库（级联文档/分块/文件）；审计 `knowledge.delete` |
 | GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents?page=&size=` | 文档分页（状态、错误、分块数、时间） |
-| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents` | multipart 上传文档（默认 ≤20MB，可由 `knowledge.maxDocMB` 调整，上限受 multipart 25MB 约束；支持 md/txt/csv/json/html/pdf/docx/xlsx），返回 `PENDING` 后台异步入索引（PARSING/EMBEDDING/READY_LEXICAL/READY/FAILED；分块大小/重叠取 `knowledge.chunkMaxChars`/`knowledge.chunkOverlap`）；有 Embedding 配置时向量化否则 READY_LEXICAL；服务重启恢复未完成状态文档；审计 `knowledge.document.upload`（记录上传时状态 PENDING） |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents` | multipart 上传文档（默认 ≤20MB，可由 `knowledge.maxDocMB` 调整，上限受 multipart 25MB 约束；支持 md/txt/csv/json/html/pdf/docx/xlsx/pptx/图片(png/jpg/jpeg/webp，走外部 OCR)/音频(mp3/m4a/wav/ogg/mp4/webm，走外部 ASR)；同 KB checksum 相同返回已有文档并标 `duplicated=true`，`?force=true` 强制新建），返回 `PENDING` 后台异步入索引（PARSING/EMBEDDING/READY_LEXICAL/READY/FAILED；分块大小/重叠取 `knowledge.chunkMaxChars`/`knowledge.chunkOverlap`）；有 Embedding 配置时向量化否则 READY_LEXICAL；服务重启恢复未完成状态文档；审计 `knowledge.document.upload`（记录上传时状态 PENDING） |
 | DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}` | 删除文档与分块/原文件（历史引用快照保留）；审计 `knowledge.document.delete` |
-| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/reindex` | 重建文档索引；审计 `knowledge.document.reindex` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/reindex` | 置为 PENDING 由索引 worker 异步重建（先完整解析向量化再事务内替换分块，失败保留旧块）；审计 `knowledge.document.reindex` |
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/search` | 召回测试 `{query,topK}` → `[{chunkId,documentId,documentName,anchor,snippet,score}]`；Run 上下文检索取 `knowledge.topK` 并最多注入 `knowledge.maxContextHits` 条 |
 | GET | `/api/v1/memory` | 当前用户可见的长期记忆（工作区共享 + 个人） |
 | POST | `/api/v1/memory` | 新增长期记忆 `{title,content,shared?,agentProfileId?}`（`shared=true` 仅 ADMIN）；审计 `memory.create` |
@@ -176,9 +199,9 @@
 | GET | `/api/v1/admin/knowledge-embedding` | Embedding 配置（只回显 hasApiKey） |
 | PUT | `/api/v1/admin/knowledge-embedding` | 保存 Embedding 配置 `{name,baseUrl,model,dimensions?,apiKey?,enabled?}`；审计 `knowledge.embedding.update` |
 | POST | `/api/v1/admin/knowledge-embedding/test` | 测试 Embedding 连接（可传 `{baseUrl,model,apiKey?}` 覆盖，缺省用已保存配置）→ `{ok,message,latencyMs}`；审计 `knowledge.embedding.test` |
-| GET | `/api/v1/runs/{runId}/citations` | 会话成员（Viewer+）查看会话内任意 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,...}]`（经 `ChatApi.getRun` 按会话成员鉴权，非成员 404） |
+| GET | `/api/v1/runs/{runId}/citations` | 会话成员（Viewer+）查看会话内任意 Run 的知识引用 `[{rankNo,documentName,anchor,snippet,score,kbName,sourceUrl,stale,...}]`（`stale=true` 表示当前块内容 hash 与引用快照不一致或块已删除）（经 `ChatApi.getRun` 按会话成员鉴权，非成员 404） |
 | GET | `/api/v1/admin/knowledge-bases/{kbKey}/documents/{id}/chunks` | 文档分块预览：`[{id,ordinal,anchor,text,tokenCount,hasEmbedding}]` |
-| POST | `/api/v1/admin/knowledge-bases/{kbKey}/reindex` | 重建该知识库全部文档索引（同步逐个重建）→ `{reindexed:n}`；审计 `knowledge.document.reindex` |
+| POST | `/api/v1/admin/knowledge-bases/{kbKey}/reindex` | 将该知识库全部非归档文档置为 PENDING 异步重建 → `{reindexed:n}`（排队数）；审计 `knowledge.document.reindex` |
 | GET | `/api/v1/admin/wecom-channels` | 企业微信渠道列表（不返回回调 Token/EncodingAESKey，仅 has*；功能开关 `features.wecom-channel` 关闭时管理接口与回调统一 404） |
 | POST | `/api/v1/admin/wecom-channels` | 新增渠道 `{channelKey,name,providerId,defaultAgentProfileId?,enabled?,callbackToken,encodingAesKey}`（复用 wecom 类型身份提供方凭据）；审计 `wecom-channel.create` |
 | PATCH | `/api/v1/admin/wecom-channels/{id}` | 修改 name/providerId/defaultAgentProfileId/enabled，callbackToken/encodingAesKey 留空保持；审计 `wecom-channel.update` |
@@ -211,7 +234,7 @@
 
 **平台运行设置**持久化在 `workspace_settings`，管理端「系统设置」修改后即时生效（读取不做进程内缓存；多实例共享同一份值）。当前白名单：`features.knowledge`（知识库与记忆模块运行时开关）、`features.wecom-channel`（企业微信渠道运行时开关）、`features.code-sandbox`（代码执行模块运行时开关，bool，默认 `false`）、`features.workflow`（工作流编排模块运行时开关，bool，默认 `false`，rc.4/ADR-0045）、`features.im-channel`（钉钉/飞书渠道，默认 `false`，ADR-0046）、`features.org`（组织治理与 SCIM，默认 `false`，ADR-0047）、`features.eval`（Agent 评测中心，默认 `false`，ADR-0049）、`tools.progressive`（rc.3 工具渐进披露开关，bool，默认 `false`，仅影响 NATIVE Run）、`skills.progressive`（rc.3 技能大纲/按需读取开关，bool，默认 `false`，仅影响 NATIVE Run）、`tools.catalogMaxTokens`（rc.3 `【可用工具目录】`段 token 上限，int，200~8000，默认 1500，ADR-0035）、`knowledge.topK`（1~20 默认 5）、`knowledge.maxContextHits`（1~10 默认 5）、`knowledge.chunkMaxChars`（200~2000 默认 600）、`knowledge.chunkOverlap`（0~400 默认 80，须小于分块最大字符数）、`knowledge.maxDocMB`（1~25 默认 20）、`memory.summaryThreshold`（6~50 默认 10）、`memory.keepRecent`（2~10 默认 4，须小于摘要阈值）、`memory.maxInjected`（1~20 默认 10）、`memory.autoSummarize`（默认 true）、`webhook.rateLimitPerMin`（0~600 默认 60）、`wecom.confirmTimeoutSeconds`（60~540 默认 540）、`channels.confirmTimeoutSeconds`（钉钉/飞书文本确认超时，60~540 默认 540）；意图与澄清（v2-A 已落地，默认关闭，ADR-0044）`features.intent`（意图与澄清模块运行时开关，bool，默认 `false`）、`intent.clarify`（是否向 NATIVE Run 提供内置只读工具 `ask_user_question` 与澄清指引，bool，默认 `false`）、`intent.maxClarifyQuestions`（1~3 默认 1）、`intent.shadow`（LLM 影子信号，bool，默认 `false`，仅写 Trace 不注入）、`intent.fastPath`（规则快路提示，bool，默认 `false`，需同时开启内联澄清）、`intent.embeddingRoute`（Embedding 路由提示，bool，默认 `false`，需同时开启内联澄清，复用工作区默认 Embedding，未配置/失败静默跳过）；`intent.minConfidence` 已废弃并移出白名单。环境变量仅作为未覆盖时的默认值；机密密钥仍在各模块配置中加密保存，不进入通用设置。
 
-**知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，按当前 Agent 绑定的知识库检索并把引用写入 `run_knowledge_citations`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为**当前 Run 发起人**的个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
+**知识库模块内置工具**：`features.knowledge` 打开时 `knowledge` 模块向 `ToolRegistry` 注册两个内置工具（无需 Agent pluginKeys 授权，按模块开关与 Agent 知识库绑定生效）：`knowledge_search{query,topK?}`（只读，走与 Run 注入相同的检索管线、按当前 Agent 绑定的知识库检索，`userId` 参与知识库级 ACL 过滤，引用写入 `run_knowledge_citations`，检索日志 `source=TOOL`）与 `memory_save{content,title?}`（写操作，走工具确认卡，保存为**当前 Run 发起人**的个人长期记忆并写 `memory.create` 审计）。外部底座与知识库功能关闭时两个工具对模型不可见。
 
 **代码执行模块内置工具**：`features.code-sandbox` 打开时 `code-sandbox` 模块向 `ToolRegistry` 注册 `python_run{code,timeoutSeconds?}`（无需 Agent pluginKeys 授权；`BUILTIN`、非只读，默认策略下每次调用需人工确认；经 `ToolGateway` 写 Trace 与事件；单次超时默认 10s、最大 60s，输出默认截断 20000 字符）；执行环境按 `(workspaceId, runId)` 隔离复用，Run 结束/超时销毁；关闭开关或外部底座运行时不向模型暴露，无新增 REST 接口（ADR-0036）。
 

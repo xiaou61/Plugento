@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useCapabilities } from '@plugento/app-kit';
+import { api } from '@plugento/core';
 import {
+  Select,
   App as AntApp,
   Button,
   DeploymentUnitOutlined,
@@ -50,6 +52,7 @@ export default function SettingsPage() {
   const { refresh: refreshCapabilities } = useCapabilities();
   const refreshToken = useAdminRefreshToken();
   const [settingsView, setSettingsView] = useState<SettingsView | null>(null);
+  const [llmProfiles, setLlmProfiles] = useState<Array<{ id: number; name: string; model: string }>>([]);
   const [draft, setDraft] = useState<Record<string, boolean | number>>({});
   const [activeGroupKey, setActiveGroupKey] = useState<string>('');
   const [query, setQuery] = useState('');
@@ -57,6 +60,14 @@ export default function SettingsPage() {
 
   useEffect(() => {
     let active = true;
+    api
+      .get<{ items: Array<{ id: number; name: string; model: string }> }>('/api/v1/llm-profiles?page=1&size=100')
+      .then((page) => {
+        if (active) setLlmProfiles(Array.isArray(page?.items) ? page.items : []);
+      })
+      .catch(() => {
+        if (active) setLlmProfiles([]);
+      });
     settingsApi
       .get()
       .then((view) => {
@@ -178,6 +189,21 @@ export default function SettingsPage() {
   }
 
   function renderControl(item: SettingItemView) {
+    if (item.key === 'knowledge.judgeProfileId') {
+      return (
+        <Select
+          style={{ width: 240 }}
+          disabled={busy}
+          aria-label={item.label}
+          value={typeof draft[item.key] === 'number' ? (draft[item.key] as number) : Number(draft[item.key])}
+          onChange={(value) => setItemDraft(item.key, Number(value))}
+          options={[
+            { value: 0, label: '默认模型' },
+            ...llmProfiles.map((profile) => ({ value: profile.id, label: `${profile.name} · ${profile.model}` })),
+          ]}
+        />
+      );
+    }
     if (item.type === 'bool') {
       return (
         <Switch

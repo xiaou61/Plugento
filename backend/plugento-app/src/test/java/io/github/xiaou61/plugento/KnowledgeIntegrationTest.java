@@ -143,10 +143,12 @@ class KnowledgeIntegrationTest {
                         "/api/v1/admin/knowledge-bases/" + KB_KEY + "/documents/" + docId + "/reindex",
                         null, adminToken);
                 assertThat(reindexed.statusCode()).isEqualTo(200);
-                assertThat(JSON.readTree(reindexed.body()).get("status").asText()).isEqualTo("READY");
-                assertThat(jdbcTemplate.queryForObject(
+                assertThat(JSON.readTree(reindexed.body()).get("status").asText()).isEqualTo("PENDING");
+                await(() -> "READY".equals(jdbcTemplate.queryForObject(
+                        "SELECT status FROM knowledge_documents WHERE id = ?", String.class, docId)), 15_000);
+                await(() -> jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM knowledge_chunks WHERE document_id = ? AND embedding IS NOT NULL",
-                        Long.class, docId)).isPositive();
+                        Long.class, docId) > 0, 10_000);
                 HttpResponse<String> hybridSearch = send("POST",
                         "/api/v1/admin/knowledge-bases/" + KB_KEY + "/search",
                         Map.of("query", "A006 缺失处理", "topK", 3), adminToken);

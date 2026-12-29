@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import org.apache.pdfbox.Loader;
@@ -13,22 +15,35 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTable;
+import org.apache.poi.xslf.usermodel.XSLFTableCell;
+import org.apache.poi.xslf.usermodel.XSLFTableRow;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 
-/** 知识文档解析：按格式抽取带锚点（标题/页码/工作表）的文本片段，并限制页数/行数/总字符数。 */
+/** 知识文档解析：按格式抽取带锚点与标题路径的文本片段，并限制页数/行数/总字符数。 */
 public final class DocumentParser {
 
     private static final int MAX_PDF_PAGES = 500;
     private static final int MAX_XLSX_ROWS_PER_SHEET = 20000;
     private static final int MAX_XLSX_COLS = 200;
     private static final int MAX_DOCX_BLOCKS = 5000;
+    private static final int MAX_PPTX_SLIDES = 500;
     private static final int MAX_TOTAL_CHARS = 5_000_000;
 
-    public record Section(String anchor, String text) {}
+    public record Section(String anchor, String headingPath, String text) {
+        public Section(String anchor, String text) {
+            this(anchor, anchor, text);
+        }
+    }
 
     private DocumentParser() {}
 
@@ -37,15 +52,16 @@ public final class DocumentParser {
         String ext = extension(name);
         List<Section> sections = switch (ext) {
             case "md", "markdown" -> parseMarkdown(Files.readString(file, StandardCharsets.UTF_8));
-            case "txt", "log" -> List.of(new Section("正文", Files.readString(file, StandardCharsets.UTF_8)));
-            case "csv" -> List.of(new Section("CSV", Files.readString(file, StandardCharsets.UTF_8)));
-            case "json" -> List.of(new Section("JSON", Files.readString(file, StandardCharsets.UTF_8)));
-            case "html", "htm" -> List.of(new Section("正文",
-                    Jsoup.parse(Files.readString(file, StandardCharsets.UTF_8)).body().text()));
+            case "txt", "log" -> List.of(new Section("正文", "正文", Files.readString(file, StandardCharsets.UTF_8)));
+            case "csv" -> List.of(new Section("CSV", "CSV", Files.readString(file, StandardCharsets.UTF_8)));
+            case "json" -> List.of(new Section("JSON", "JSON", Files.readString(file, StandardCharsets.UTF_8)));
+            case "html", "htm" -> parseHtml(Files.readString(file, StandardCharsets.UTF_8));
             case "pdf" -> parsePdf(file);
             case "docx" -> parseDocx(file);
             case "xlsx" -> parseXlsx(file);
-            default -> throw new IllegalArgumentException("不支持的文档类型：" + ext + "（支持 md/txt/csv/json/html/pdf/docx/xlsx）");
+            case "pptx" -> parsePptx(file);
+            default -> throw new IllegalArgumentException(
+                    "不支持的文档类型：" + ext + "（支持 md/txt/csv/json/html/pdf/docx/xlsx/pptx）");
         };
         enforceTotalChars(sections);
         return sections;
@@ -68,21 +84,90 @@ public final class DocumentParser {
 
     private static List<Section> parseMarkdown(String text) {
         List<Section> sections = new ArrayList<>();
-        String heading = "正文";
+        String[] levels = new String[6];
+        String anchor = "正文";
+        String path = "正文";
         StringBuilder buf = new StringBuilder();
         for (String line : text.split("\\R", -1)) {
             if (line.matches("^#{1,6}\\s+.*")) {
                 if (!buf.isEmpty()) {
-                    sections.add(new Section(heading, buf.toString()));
+                    sections.add(new Section(anchor, path, buf.toString()));
                     buf.setLength(0);
                 }
-                heading = line.replaceFirst("^#{1,6}\\s+", "").trim();
+                int level = 0;
+                while (level < 6 && line.charAt(level) == '#') {
+                    level++;
+                }
+                levels[Math.max(0, level - 1)] = line.replaceFirst("^#{1,6}\\s+", "").trim();
+                for (int i = level; i < 6; i++) {
+                    levels[i] = null;
+                }
+                anchor = levels[level - 1] == null ? "正文" : levels[level - 1];
+                path = joinHeadingPath(levels);
             } else {
                 buf.append(line).append('\n');
             }
         }
         if (!buf.isEmpty()) {
-            sections.add(new Section(heading, buf.toString()));
+            sections.add(new Section(anchor, path, buf.toString()));
+        }
+        return sections;
+    }
+
+    private static String joinHeadingPath(String[] levels) {
+        List<String> parts = new ArrayList<>();
+        for (String level : levels) {
+            if (level != null && !level.isBlank()) {
+                parts.add(level.trim());
+            }
+        }
+        return parts.isEmpty() ? "正文" : String.join(" > ", parts);
+    }
+
+    private static List<Section> parseHtml(String html) {
+        org.jsoup.nodes.Document doc = Jsoup.parse(html);
+        Element body = doc.body();
+        List<Section> sections = new ArrayList<>();
+        String[] levels = new String[6];
+        String anchor = "正文";
+        String path = "正文";
+        StringBuilder buf = new StringBuilder();
+        for (Element el : body.getAllElements()) {
+            if (el == body) {
+                continue;
+            }
+            String tag = el.normalName();
+            if (tag.matches("h[1-6]")) {
+                if (!buf.toString().isBlank()) {
+                    sections.add(new Section(anchor, path, buf.toString()));
+                    buf.setLength(0);
+                }
+                int level = tag.charAt(1) - '0';
+                String title = el.text().trim();
+                if (title.isEmpty()) {
+                    continue;
+                }
+                levels[level - 1] = title;
+                for (int i = level; i < 6; i++) {
+                    levels[i] = null;
+                }
+                anchor = title;
+                path = joinHeadingPath(levels);
+            } else if (tag.matches("p|li|td|th|pre|blockquote|dd|dt")) {
+                String own = el.ownText().trim();
+                if (!own.isEmpty()) {
+                    buf.append(own).append('\n');
+                }
+            }
+        }
+        if (!buf.toString().isBlank()) {
+            sections.add(new Section(anchor, path, buf.toString()));
+        }
+        if (sections.isEmpty()) {
+            String text = body.text();
+            if (!text.isBlank()) {
+                sections.add(new Section("正文", "正文", text));
+            }
         }
         return sections;
     }
@@ -100,7 +185,8 @@ public final class DocumentParser {
                 stripper.setEndPage(page);
                 String text = stripper.getText(document);
                 if (text != null && !text.isBlank()) {
-                    sections.add(new Section("第 " + page + " 页", text));
+                    String anchor = "第 " + page + " 页";
+                    sections.add(new Section(anchor, anchor, text));
                 }
             }
         }
@@ -108,15 +194,36 @@ public final class DocumentParser {
     }
 
     private static List<Section> parseDocx(Path file) throws IOException {
-        StringBuilder text = new StringBuilder();
+        List<Section> sections = new ArrayList<>();
+        String[] levels = new String[6];
+        String anchor = "文档正文";
+        String path = "文档正文";
+        StringBuilder buf = new StringBuilder();
         int blocks = 0;
         try (XWPFDocument document = new XWPFDocument(Files.newInputStream(file))) {
             for (XWPFParagraph paragraph : document.getParagraphs()) {
                 if (++blocks > MAX_DOCX_BLOCKS) {
                     throw new IllegalArgumentException("Word 文档段落/表格行超过上限（最多 " + MAX_DOCX_BLOCKS + " 块）");
                 }
-                if (!paragraph.getText().isBlank()) {
-                    text.append(paragraph.getText()).append('\n');
+                String style = docxHeadingStyle(paragraph);
+                if (style != null) {
+                    if (!buf.toString().isBlank()) {
+                        sections.add(new Section(anchor, path, buf.toString()));
+                        buf.setLength(0);
+                    }
+                    int level = Math.min(6, Math.max(1, headingLevel(style)));
+                    String title = paragraph.getText().trim();
+                    if (title.isEmpty()) {
+                        continue;
+                    }
+                    levels[level - 1] = title;
+                    for (int i = level; i < 6; i++) {
+                        levels[i] = null;
+                    }
+                    anchor = title;
+                    path = joinHeadingPath(levels);
+                } else if (!paragraph.getText().isBlank()) {
+                    buf.append(paragraph.getText()).append('\n');
                 }
             }
             for (XWPFTable table : document.getTables()) {
@@ -126,11 +233,38 @@ public final class DocumentParser {
                     }
                     List<String> cells = new ArrayList<>();
                     row.getTableCells().forEach(cell -> cells.add(cell.getText().trim()));
-                    text.append(String.join(" | ", cells)).append('\n');
+                    buf.append(String.join(" | ", cells)).append('\n');
                 }
             }
         }
-        return List.of(new Section("文档正文", text.toString()));
+        if (!buf.toString().isBlank()) {
+            sections.add(new Section(anchor, path, buf.toString()));
+        }
+        return sections;
+    }
+
+    private static String docxHeadingStyle(XWPFParagraph paragraph) {
+        String style = paragraph.getStyle();
+        if (style == null || style.isBlank()) {
+            style = paragraph.getStyleID();
+        }
+        if (style == null || style.isBlank()) {
+            return null;
+        }
+        String lower = style.toLowerCase(Locale.ROOT);
+        if (lower.contains("heading") || style.contains("标题")) {
+            return style;
+        }
+        return null;
+    }
+
+    private static int headingLevel(String style) {
+        for (int i = 1; i <= 6; i++) {
+            if (style.contains(String.valueOf(i))) {
+                return i;
+            }
+        }
+        return 1;
     }
 
     private static List<Section> parseXlsx(Path file) throws IOException {
@@ -156,7 +290,44 @@ public final class DocumentParser {
                     }
                 }
                 if (!text.isEmpty()) {
-                    sections.add(new Section("工作表: " + sheet.getSheetName(), text.toString()));
+                    String anchor = "工作表: " + sheet.getSheetName();
+                    sections.add(new Section(anchor, anchor, text.toString()));
+                }
+            }
+        }
+        return sections;
+    }
+
+    private static List<Section> parsePptx(Path file) throws IOException {
+        List<Section> sections = new ArrayList<>();
+        try (XMLSlideShow slideShow = new XMLSlideShow(Files.newInputStream(file))) {
+            List<XSLFSlide> slides = slideShow.getSlides();
+            if (slides.size() > MAX_PPTX_SLIDES) {
+                throw new IllegalArgumentException("PPT 页数超过上限（最多 " + MAX_PPTX_SLIDES + " 页）");
+            }
+            int index = 0;
+            for (XSLFSlide slide : slides) {
+                index++;
+                StringBuilder text = new StringBuilder();
+                for (XSLFShape shape : slide.getShapes()) {
+                    if (shape instanceof XSLFTextShape textShape) {
+                        String value = textShape.getText();
+                        if (value != null && !value.isBlank()) {
+                            text.append(value.trim()).append('\n');
+                        }
+                    } else if (shape instanceof XSLFTable table) {
+                        for (XSLFTableRow row : table.getRows()) {
+                            List<String> cells = new ArrayList<>();
+                            for (XSLFTableCell cell : row.getCells()) {
+                                cells.add(cell.getText() == null ? "" : cell.getText().trim());
+                            }
+                            text.append(String.join(" | ", cells)).append('\n');
+                        }
+                    }
+                }
+                if (!text.toString().isBlank()) {
+                    String anchor = "幻灯片 " + index;
+                    sections.add(new Section(anchor, anchor, text.toString()));
                 }
             }
         }

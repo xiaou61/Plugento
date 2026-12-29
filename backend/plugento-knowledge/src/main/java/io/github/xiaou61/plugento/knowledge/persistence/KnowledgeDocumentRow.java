@@ -14,6 +14,13 @@ public class KnowledgeDocumentRow {
     public String status;
     public String errorMessage;
     public Integer chunkCount;
+    public Long embeddingProfileId;
+    public String embeddingModel;
+    public Long sourceId;
+    public String externalId;
+    public String sourceUrl;
+    public Instant sourceUpdatedAt;
+    public String tagsJson;
     public Long createdBy;
     public Instant createdAt;
     public Instant updatedAt;

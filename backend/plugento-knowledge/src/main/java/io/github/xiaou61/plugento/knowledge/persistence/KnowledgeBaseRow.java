@@ -9,6 +9,7 @@ public class KnowledgeBaseRow {
     public String name;
     public String description;
     public Boolean enabled;
+    public Long embeddingProfileId;
     public Long createdBy;
     public Instant createdAt;
     public Instant updatedAt;

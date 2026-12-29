@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useCapabilities } from '@plugento/app-kit';
 import {
+  Alert,
+  App as AntApp,
   Badge,
   Button,
   Drawer,
+  Empty,
   Flex,
+  Form,
   Input,
+  InputNumber,
   List,
+  Modal,
   ModalForm,
   PagedTable,
   PlusOutlined,
@@ -18,31 +24,74 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
   Upload,
   UploadOutlined,
-  App as AntApp,
   type ProColumns,
 } from '@plugento/ui';
 import { fetchPaged } from '../../shared/api';
 import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
-import type { KnowledgeBaseView } from '../../shared/types';
 import { ListPanel } from '../../shared/ui';
 import { knowledgeApi } from './api';
-import type {
-  EvalResult,
-  EmbeddingConfigForm,
-  EmbeddingConfigView,
-  KnowledgeBaseForm,
-  KnowledgeChunkView,
-  KnowledgeDocumentView,
-  KnowledgeSearchHit,
-  KnowledgeSourceView,
-  MemoryForm,
-  MemoryView,
+import {
+  EVAL_MODE_LABELS,
+  type EmbeddingConfigForm,
+  type EmbeddingConfigView,
+  type EvalCaseInput,
+  type EvalRunView,
+  type EvalSetView,
+  type GapView,
+  type KnowledgeBaseForm,
+  type KnowledgeBaseView,
+  type KnowledgeChunkView,
+  type KnowledgeDocumentView,
+  type KnowledgeSourceView,
+  type MemoryForm,
+  type MemoryView,
+  type SearchDebugView,
+  type SourceRunView,
 } from './types';
+
+type MessageApi = ReturnType<typeof AntApp.useApp>['message'];
+
+function formatTime(value: string | null | undefined): string {
+  return value ? new Date(value).toLocaleString() : '—';
+}
+
+function parseCaseLines(text: string): EvalCaseInput[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const index = line.indexOf('=>');
+      if (index < 0) return null;
+      const query = line.slice(0, index).trim();
+      const expectedDocumentName = line.slice(index + 2).trim();
+      return query && expectedDocumentName ? { query, expectedDocumentName } : null;
+    })
+    .filter((item): item is EvalCaseInput => item !== null);
+}
+
+function casesToLines(cases: EvalCaseInput[]): string {
+  return cases.map((item) => `${item.query} => ${item.expectedDocumentName}`).join('\n');
+}
+
+const INTERVAL_OPTIONS = [
+  { value: 0, label: '仅手动' },
+  { value: 60, label: '每小时' },
+  { value: 1440, label: '每天' },
+  { value: 10080, label: '每周' },
+];
+
+function intervalLabel(minutes: number | undefined): string {
+  const value = minutes ?? 0;
+  const matched = INTERVAL_OPTIONS.find((item) => item.value === value);
+  return matched ? matched.label : value > 0 ? `每 ${value} 分钟` : '仅手动';
+}
 
 export default function KnowledgePage() {
   const { message } = AntApp.useApp();
@@ -51,26 +100,21 @@ export default function KnowledgePage() {
   const refreshToken = useAdminRefreshToken();
   const [reloadKey, setReloadKey] = useState(0);
   const [knowledgeBaseKey, setKnowledgeBaseKey] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState('docs');
+  const [docs, setDocs] = useState<KnowledgeDocumentView[]>([]);
   const [hasPendingDocs, setHasPendingDocs] = useState(false);
-  const [knowledgeSearchQuery, setKnowledgeSearchQuery] = useState('');
-  const [knowledgeSearchHits, setKnowledgeSearchHits] = useState<KnowledgeSearchHit[]>([]);
   const [knowledgeChunksOpen, setKnowledgeChunksOpen] = useState(false);
   const [knowledgeChunksLoading, setKnowledgeChunksLoading] = useState(false);
   const [knowledgeChunksDoc, setKnowledgeChunksDoc] = useState<KnowledgeDocumentView | null>(null);
   const [knowledgeChunks, setKnowledgeChunks] = useState<KnowledgeChunkView[]>([]);
+  const [kindTagsDoc, setKindTagsDoc] = useState<KnowledgeDocumentView | null>(null);
+  const [tagsDraft, setTagsDraft] = useState('');
   const [embeddingTesting, setEmbeddingTesting] = useState(false);
   const [embeddingConfig, setEmbeddingConfig] = useState<EmbeddingConfigView | null>(null);
   const [embeddingModalOpen, setEmbeddingModalOpen] = useState(false);
+  const [profiles, setProfiles] = useState<EmbeddingConfigView[]>([]);
+  const [profilesModalOpen, setProfilesModalOpen] = useState(false);
   const [memories, setMemories] = useState<MemoryView[]>([]);
-  const [sources, setSources] = useState<KnowledgeSourceView[]>([]);
-  const [sourceName, setSourceName] = useState('');
-  const [sourceConnectorType, setSourceConnectorType] = useState('http-json');
-  const [sourceConfig, setSourceConfig] = useState('');
-  const [sourceSecrets, setSourceSecrets] = useState('');
-  const [sourceCreating, setSourceCreating] = useState(false);
-  const [evalText, setEvalText] = useState('');
-  const [evalLoading, setEvalLoading] = useState(false);
-  const [evalResult, setEvalResult] = useState<EvalResult | null>(null);
 
   const reload = () => setReloadKey((key) => key + 1);
 
@@ -78,6 +122,7 @@ export default function KnowledgePage() {
     if (!knowledgeEnabled) {
       setEmbeddingConfig(null);
       setMemories([]);
+      setProfiles([]);
       return;
     }
     let active = true;
@@ -90,6 +135,14 @@ export default function KnowledgePage() {
         if (active) setEmbeddingConfig(null);
       });
     knowledgeApi
+      .listEmbeddingProfiles()
+      .then((list) => {
+        if (active) setProfiles(list);
+      })
+      .catch(() => {
+        if (active) setProfiles([]);
+      });
+    knowledgeApi
       .listMemories()
       .then((items) => {
         if (active) setMemories(items);
@@ -100,15 +153,15 @@ export default function KnowledgePage() {
     return () => {
       active = false;
     };
-  }, [reloadKey, refreshToken, knowledgeEnabled, message]);
+  }, [reloadKey, refreshToken, knowledgeEnabled]);
 
   useEffect(() => {
     setKnowledgeChunksOpen(false);
     setKnowledgeChunksDoc(null);
     setKnowledgeChunks([]);
-    setKnowledgeSearchHits([]);
-    setKnowledgeSearchQuery('');
     setHasPendingDocs(false);
+    setDocs([]);
+    setActiveTab('docs');
   }, [knowledgeBaseKey]);
 
   useEffect(() => {
@@ -117,15 +170,48 @@ export default function KnowledgePage() {
     return () => window.clearTimeout(timer);
   }, [knowledgeEnabled, knowledgeBaseKey, hasPendingDocs, reloadKey]);
 
+  const needsRebuildDocs = docs.filter(
+    (doc) =>
+      doc.embeddingModel &&
+      embeddingConfig?.model &&
+      doc.embeddingModel !== embeddingConfig.model &&
+      doc.status !== 'ARCHIVED',
+  );
+
+  async function testEmbedding() {
+    setEmbeddingTesting(true);
+    try {
+      const result = await knowledgeApi.testEmbedding();
+      if (result.ok) {
+        message.success(`${result.message}（${result.latencyMs}ms）`);
+      } else {
+        message.error(`连接失败：${result.message}`);
+      }
+    } catch (e) {
+      message.error(errorText(e, '测试 Embedding 连接失败'));
+    } finally {
+      setEmbeddingTesting(false);
+    }
+  }
+
   const baseColumns: ProColumns<KnowledgeBaseView>[] = [
-    { title: '名称', dataIndex: 'name', width: 180, ellipsis: true },
+    { title: '名称', dataIndex: 'name', width: 160, ellipsis: true },
     {
       title: 'Key',
       dataIndex: 'key',
-      width: 170,
+      width: 150,
       render: (_, record) => <Typography.Text code>{record.key}</Typography.Text>,
     },
     { title: '说明', dataIndex: 'description', ellipsis: true },
+    {
+      title: '向量配置',
+      dataIndex: 'embeddingProfileId',
+      width: 150,
+      render: (_, record) => {
+        const bound = profiles.find((item) => item.id === record.embeddingProfileId);
+        return bound ? <Tag color="blue">{bound.name}</Tag> : <Tag>默认</Tag>;
+      },
+    },
     {
       title: '状态',
       dataIndex: 'enabled',
@@ -136,19 +222,13 @@ export default function KnowledgePage() {
     },
     {
       title: '操作',
-      width: 180,
+      width: 170,
       render: (_, record) => (
         <Space size={4}>
           <Button
             size="small"
             type={knowledgeBaseKey === record.key ? 'primary' : 'link'}
-            onClick={() => {
-              setKnowledgeBaseKey(record.key);
-              setKnowledgeSearchHits([]);
-              setEvalResult(null);
-              setSourceName('');
-              setSourceConfig('');
-            }}
+            onClick={() => setKnowledgeBaseKey(record.key)}
           >
             管理文档
           </Button>
@@ -177,11 +257,31 @@ export default function KnowledgePage() {
   ];
 
   const docColumns: ProColumns<KnowledgeDocumentView>[] = [
-    { title: '文档', dataIndex: 'name', width: 220, ellipsis: true },
+    {
+      title: '文档',
+      dataIndex: 'name',
+      width: 230,
+      ellipsis: true,
+      render: (_, record) => (
+        <Space size={6}>
+          <span>{record.name}</span>
+          {record.sourceUrl && (
+            <Typography.Link
+              href={record.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: 'var(--pl-font-sm)' }}
+            >
+              来源
+            </Typography.Link>
+          )}
+        </Space>
+      ),
+    },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 140,
+      width: 130,
       render: (_, record) => (
         <Tag
           color={
@@ -191,14 +291,48 @@ export default function KnowledgePage() {
                 ? 'blue'
                 : record.status === 'FAILED'
                   ? 'red'
-                  : 'gold'
+                  : record.status === 'ARCHIVED'
+                    ? 'default'
+                    : 'gold'
           }
         >
           {record.status}
         </Tag>
       ),
     },
-    { title: '分块', dataIndex: 'chunkCount', width: 80 },
+    { title: '分块', dataIndex: 'chunkCount', width: 70 },
+    {
+      title: '向量模型',
+      dataIndex: 'embeddingModel',
+      width: 150,
+      render: (_, record) => {
+        if (!record.embeddingModel) {
+          return <Typography.Text type="secondary">仅关键词</Typography.Text>;
+        }
+        const stale = Boolean(embeddingConfig?.model && record.embeddingModel !== embeddingConfig.model);
+        return (
+          <Space size={4}>
+            <span>{record.embeddingModel}</span>
+            {stale && <Tag color="orange">需重建</Tag>}
+          </Space>
+        );
+      },
+    },
+    {
+      title: '标签',
+      dataIndex: 'tags',
+      width: 140,
+      render: (_, record) =>
+        record.tags && record.tags.length > 0 ? (
+          <Space size={4} wrap>
+            {record.tags.map((tag) => (
+              <Tag key={tag}>{tag}</Tag>
+            ))}
+          </Space>
+        ) : (
+          '—'
+        ),
+    },
     {
       title: '错误',
       dataIndex: 'errorMessage',
@@ -207,9 +341,9 @@ export default function KnowledgePage() {
     },
     {
       title: '操作',
-      width: 220,
+      width: 270,
       render: (_, record) => (
-        <Space size={4}>
+        <Space size={4} wrap>
           <Button
             size="small"
             type="link"
@@ -237,7 +371,7 @@ export default function KnowledgePage() {
               if (!knowledgeBaseKey) return;
               try {
                 await knowledgeApi.reindexDoc(knowledgeBaseKey, record.id);
-                message.success('索引已重建');
+                message.success('已排入重建队列');
                 reload();
               } catch (e) {
                 message.error(errorText(e, '重建失败'));
@@ -246,6 +380,26 @@ export default function KnowledgePage() {
           >
             重建索引
           </Button>
+          <Button
+            size="small"
+            type="link"
+            onClick={() => {
+              setKindTagsDoc(record);
+              setTagsDraft((record.tags ?? []).join(', '));
+            }}
+          >
+            标签
+          </Button>
+          {knowledgeBaseKey && (
+            <Typography.Link
+              href={knowledgeApi.documentDownloadUrl(knowledgeBaseKey, record.id)}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: 'var(--pl-font-sm)' }}
+            >
+              原文
+            </Typography.Link>
+          )}
           <Popconfirm
             title="确认删除这个文档？"
             onConfirm={async () => {
@@ -268,154 +422,6 @@ export default function KnowledgePage() {
     },
   ];
 
-  async function testEmbedding() {
-    setEmbeddingTesting(true);
-    try {
-      const result = await knowledgeApi.testEmbedding();
-      if (result.ok) {
-        message.success(`${result.message}（${result.latencyMs}ms）`);
-      } else {
-        message.error(`连接失败：${result.message}`);
-      }
-    } catch (e) {
-      message.error(errorText(e, '测试 Embedding 连接失败'));
-    } finally {
-      setEmbeddingTesting(false);
-    }
-  }
-
-  async function runSearch() {
-    if (!knowledgeBaseKey || !knowledgeSearchQuery.trim()) return;
-    try {
-      setKnowledgeSearchHits(await knowledgeApi.search(knowledgeBaseKey, knowledgeSearchQuery.trim()));
-    } catch (e) {
-      message.error(errorText(e, '检索失败'));
-    }
-  }
-
-  useEffect(() => {
-    if (!knowledgeBaseKey) {
-      setSources([]);
-      return;
-    }
-    let cancelled = false;
-    knowledgeApi
-      .listSources(knowledgeBaseKey)
-      .then((list) => {
-        if (!cancelled) setSources(list);
-      })
-      .catch(() => {
-        if (!cancelled) setSources([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [knowledgeBaseKey, reloadKey]);
-
-  async function refreshSources() {
-    if (!knowledgeBaseKey) return;
-    try {
-      setSources(await knowledgeApi.listSources(knowledgeBaseKey));
-    } catch {
-      // 刷新来源列表失败时保留已有展示
-    }
-  }
-
-  async function createSource() {
-    if (!knowledgeBaseKey) return;
-    const config = sourceConfig.trim();
-    if (!sourceName.trim() || !config) {
-      message.warning('请填写来源名称与配置 JSON');
-      return;
-    }
-    try {
-      JSON.parse(config);
-    } catch {
-      message.warning('配置需为合法 JSON，例如 {"url":"https://docs.example.com/list.json"}');
-      return;
-    }
-    let secrets: Record<string, string> = {};
-    if (sourceSecrets.trim()) {
-      try {
-        const parsed = JSON.parse(sourceSecrets) as Record<string, unknown>;
-        if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('not object');
-        secrets = Object.fromEntries(
-          Object.entries(parsed)
-            .filter(([, value]) => typeof value === 'string' && String(value).trim() !== '')
-            .map(([key, value]) => [key, String(value).trim()]),
-        );
-      } catch {
-        message.warning('凭据 JSON 需为键值对象，例如 {"email":"...","apiToken":"..."}');
-        return;
-      }
-    }
-    setSourceCreating(true);
-    try {
-      await knowledgeApi.createSource(knowledgeBaseKey, sourceName.trim(), sourceConnectorType, config, secrets);
-      message.success('文档源已登记');
-      setSourceName('');
-      setSourceConfig('');
-      setSourceSecrets('');
-      await refreshSources();
-    } catch (e) {
-      message.error(errorText(e, '登记文档源失败'));
-    } finally {
-      setSourceCreating(false);
-    }
-  }
-
-  async function syncSource(id: number) {
-    if (!knowledgeBaseKey) return;
-    try {
-      const result = await knowledgeApi.syncSource(knowledgeBaseKey, id);
-      if (result.status === 'FAILED') message.warning(`同步失败：${result.lastError ?? ''}`);
-      else message.success(`已同步 ${result.synced} 篇文档`);
-      await refreshSources();
-      reload();
-    } catch (e) {
-      message.error(errorText(e, '同步文档源失败'));
-    }
-  }
-
-  async function removeSource(id: number) {
-    if (!knowledgeBaseKey) return;
-    try {
-      await knowledgeApi.deleteSource(knowledgeBaseKey, id);
-      message.success('文档源已删除');
-      await refreshSources();
-    } catch (e) {
-      message.error(errorText(e, '删除文档源失败'));
-    }
-  }
-
-  async function runEvaluate() {
-    if (!knowledgeBaseKey) return;
-    const cases = evalText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const index = line.indexOf('=>');
-        if (index < 0) return null;
-        const query = line.slice(0, index).trim();
-        const expectedDocumentName = line.slice(index + 2).trim();
-        return query && expectedDocumentName ? { query, expectedDocumentName } : null;
-      })
-      .filter((item): item is { query: string; expectedDocumentName: string } => item !== null);
-    if (cases.length === 0) {
-      message.warning('请至少填写一条评测用例（格式：查询 => 期望文档名）');
-      return;
-    }
-    setEvalLoading(true);
-    try {
-      setEvalResult(await knowledgeApi.evaluate(knowledgeBaseKey, cases));
-    } catch (e) {
-      message.error(errorText(e, '召回评测失败'));
-    } finally {
-      setEvalLoading(false);
-    }
-  }
-
   return (
     <Flex vertical gap="var(--pl-space-16)">
       <ListPanel
@@ -426,6 +432,7 @@ export default function KnowledgePage() {
             <Button loading={embeddingTesting} onClick={() => void testEmbedding()}>
               测试 Embedding
             </Button>
+            <Button onClick={() => setProfilesModalOpen(true)}>配置列表</Button>
             <Button onClick={() => setEmbeddingModalOpen(true)}>
               Embedding 配置{embeddingConfig?.model ? ` · ${embeddingConfig.model}` : '（未配置）'}
             </Button>
@@ -457,6 +464,16 @@ export default function KnowledgePage() {
               />
               <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
               <ProFormTextArea name="description" label="说明" />
+              <Form.Item name="embeddingProfileId" label="Embedding 配置（可选）">
+                <Select
+                  allowClear
+                  placeholder="默认（工作区默认配置）"
+                  options={profiles.map((profile) => ({
+                    value: profile.id,
+                    label: `${profile.name} · ${profile.model}`,
+                  }))}
+                />
+              </Form.Item>
               <ProFormSwitch name="enabled" label="启用" initialValue />
             </ModalForm>
           </Space>
@@ -476,8 +493,8 @@ export default function KnowledgePage() {
 
       {knowledgeBaseKey && (
         <ListPanel
-          title={`文档管理 · ${knowledgeBaseKey}`}
-          hint="支持 md / txt / csv / json / html / pdf / docx / xlsx（大小上限取「系统设置」knowledge.maxDocMB）；上传后同步解析分块，配置 Embedding 后可重建向量索引"
+          title={`知识库管理 · ${knowledgeBaseKey}`}
+          hint="文档上传后后台解析分块索引；支持 md/txt/csv/json/html/pdf/docx/xlsx/pptx/图片/音频（图片需部署 OCR、音频需部署 ASR）"
           extra={
             <Space>
               <Popconfirm
@@ -485,7 +502,7 @@ export default function KnowledgePage() {
                 onConfirm={async () => {
                   try {
                     const result = await knowledgeApi.reindexBase(knowledgeBaseKey);
-                    message.success(`已重建 ${result.reindexed} 个文档索引`);
+                    message.success(`已排入重建队列 ${result.reindexed} 个文档`);
                     reload();
                   } catch (e) {
                     message.error(errorText(e, '批量重建失败'));
@@ -496,12 +513,14 @@ export default function KnowledgePage() {
               </Popconfirm>
               <Upload
                 showUploadList={false}
-                accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.pdf,.docx,.xlsx"
+                accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.webp,.mp3,.m4a,.wav,.ogg,.mp4,.webm"
                 customRequest={async (options) => {
                   const file = options.file as File;
                   try {
                     const result = await knowledgeApi.uploadDoc(knowledgeBaseKey, file);
-                    if (result.status === 'FAILED') {
+                    if (result.duplicated) {
+                      message.info('文档内容与已有文档一致，已跳过重复上传');
+                    } else if (result.status === 'FAILED') {
                       message.warning(`文档已上传但解析失败：${result.errorMessage ?? ''}`);
                     } else if (['PENDING', 'PARSING', 'EMBEDDING'].includes(result.status)) {
                       message.success('文档已上传，后台解析分块中…');
@@ -523,193 +542,81 @@ export default function KnowledgePage() {
             </Space>
           }
         >
-          <PagedTable<KnowledgeDocumentView>
-            key={knowledgeBaseKey}
-            rowKey="id"
-            columns={docColumns}
-            search={false}
-            options={false}
-            params={{ refreshToken, reload: reloadKey }}
-            request={async (params) => {
-              const result = await fetchPaged<KnowledgeDocumentView>(
-                `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents`,
-                params,
-                [],
-                (msg) => message.error(msg),
-              );
-              setHasPendingDocs(result.data.some((doc) => ['PENDING', 'PARSING', 'EMBEDDING'].includes(doc.status)));
-              return result;
-            }}
-          />
-          <Flex gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-16)' }}>
-            <Input
-              placeholder="召回测试：输入一个问题，查看命中的知识片段"
-              value={knowledgeSearchQuery}
-              onChange={(event) => setKnowledgeSearchQuery(event.target.value)}
-              onPressEnter={() => void runSearch()}
-            />
-            <Button onClick={() => void runSearch()}>检索测试</Button>
-          </Flex>
-          {knowledgeSearchHits.length > 0 && (
-            <List
-              style={{ marginTop: 'var(--pl-space-12)' }}
-              size="small"
-              bordered
-              dataSource={knowledgeSearchHits}
-              renderItem={(hit) => (
-                <List.Item>
-                  <List.Item.Meta
-                    title={`${hit.documentName}${hit.anchor ? ` · ${hit.anchor}` : ''}`}
-                    description={
-                      <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2 }}>
-                        {hit.snippet}
-                      </Typography.Paragraph>
-                    }
-                  />
-                </List.Item>
-              )}
-            />
-          )}
-
-          <Flex vertical gap="var(--pl-space-12)" style={{ marginTop: 'var(--pl-space-20)' }}>
-            <div>
-              <Typography.Text strong>文档源同步</Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)', marginLeft: 'var(--pl-space-8)' }}>
-                http-json：GET url 读取 JSON 数组；confluence：baseUrl/spaceKey +
-                email/apiToken；feishu-docx：documentIds + appId/appSecret
-              </Typography.Text>
-              <Flex gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }} wrap>
-                <Select
-                  value={sourceConnectorType}
-                  style={{ width: 140 }}
-                  aria-label="文档源连接器类型"
-                  options={[
-                    { value: 'http-json', label: 'http-json' },
-                    { value: 'confluence', label: 'Confluence' },
-                    { value: 'feishu-docx', label: '飞书云文档' },
-                  ]}
-                  onChange={(value) => setSourceConnectorType(String(value))}
-                />
-                <Input
-                  placeholder="来源名称"
-                  value={sourceName}
-                  onChange={(event) => setSourceName(event.target.value)}
-                  style={{ width: 160 }}
-                />
-                <Input
-                  placeholder={
-                    sourceConnectorType === 'http-json'
-                      ? '{"url":"https://docs.example.com/list.json"}'
-                      : sourceConnectorType === 'confluence'
-                        ? '{"baseUrl":"https://wiki.example.com","spaceKey":"ENG"}'
-                        : '{"documentIds":["doxcn..."]}'
-                  }
-                  value={sourceConfig}
-                  onChange={(event) => setSourceConfig(event.target.value)}
-                  style={{ flex: 1, minWidth: 240 }}
-                />
-                <Input.Password
-                  placeholder='凭据 JSON（按类型必需），如 {"email":"...","apiToken":"..."}'
-                  value={sourceSecrets}
-                  onChange={(event) => setSourceSecrets(event.target.value)}
-                  style={{ width: 260 }}
-                />
-                <Button loading={sourceCreating} onClick={() => void createSource()}>
-                  登记来源
-                </Button>
-              </Flex>
-              {sources.length > 0 && (
-                <List
-                  size="small"
-                  bordered
-                  style={{ marginTop: 'var(--pl-space-8)' }}
-                  dataSource={sources}
-                  renderItem={(source) => (
-                    <List.Item
-                      actions={[
-                        <Button key="sync" size="small" type="link" onClick={() => void syncSource(source.id)}>
-                          同步
-                        </Button>,
-                        <Popconfirm key="del" title="确认删除该文档源？" onConfirm={() => void removeSource(source.id)}>
-                          <Button size="small" type="link" danger>
-                            删除
+          <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            items={[
+              {
+                key: 'docs',
+                label: '文档',
+                children: (
+                  <>
+                    {needsRebuildDocs.length > 0 && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 'var(--pl-space-12)' }}
+                        message={`Embedding 模型已变更为「${embeddingConfig?.model}」，当前页有 ${needsRebuildDocs.length} 篇旧向量文档需重建索引`}
+                        action={
+                          <Button
+                            size="small"
+                            onClick={async () => {
+                              if (!knowledgeBaseKey) return;
+                              try {
+                                const result = await knowledgeApi.reindexBase(knowledgeBaseKey);
+                                message.success(`已排入重建队列 ${result.reindexed} 个文档`);
+                                reload();
+                              } catch (e) {
+                                message.error(errorText(e, '批量重建失败'));
+                              }
+                            }}
+                          >
+                            重建全部
                           </Button>
-                        </Popconfirm>,
-                      ]}
-                    >
-                      <Flex align="center" gap="var(--pl-space-8)" wrap>
-                        <Typography.Text strong>{source.name}</Typography.Text>
-                        <Tag>{source.connectorType}</Tag>
-                        <Tag
-                          color={
-                            source.status === 'SYNCED' || source.status === 'OK'
-                              ? 'green'
-                              : source.status === 'ERROR' || source.status === 'FAILED'
-                                ? 'red'
-                                : 'default'
-                          }
-                        >
-                          {source.status}
-                        </Tag>
-                        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-                          已同步 {source.lastSyncedCount} 篇
-                          {(source.configuredSecrets?.length ?? 0) > 0
-                            ? ` · 凭据 ${source.configuredSecrets?.join('/')}`
-                            : ''}
-                          {source.lastSyncAt ? ` · ${new Date(source.lastSyncAt).toLocaleString()}` : ' · 未同步'}
-                        </Typography.Text>
-                        {source.lastError && (
-                          <Typography.Text type="danger" style={{ fontSize: 'var(--pl-font-sm)' }}>
-                            {source.lastError}
-                          </Typography.Text>
-                        )}
-                      </Flex>
-                    </List.Item>
-                  )}
-                />
-              )}
-            </div>
-            <div>
-              <Typography.Text strong>召回质量评测</Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)', marginLeft: 'var(--pl-space-8)' }}>
-                每行一条：查询 =&gt; 期望命中文档名
-              </Typography.Text>
-              <Input.TextArea
-                rows={3}
-                value={evalText}
-                onChange={(event) => setEvalText(event.target.value)}
-                placeholder={'报销制度 => 财务报销制度.md\n差旅标准 => 差旅管理办法.md'}
-                style={{ marginTop: 'var(--pl-space-8)' }}
-              />
-              <Flex gap="var(--pl-space-8)" style={{ marginTop: 'var(--pl-space-8)' }}>
-                <Button loading={evalLoading} onClick={() => void runEvaluate()}>
-                  运行评测
-                </Button>
-              </Flex>
-              {evalResult && (
-                <div style={{ marginTop: 'var(--pl-space-8)' }}>
-                  <Space wrap size={8}>
-                    <Tag color="blue">用例 {evalResult.total}</Tag>
-                    <Tag>Top1 {(evalResult.top1Accuracy * 100).toFixed(1)}%</Tag>
-                    <Tag>Recall {(evalResult.recall * 100).toFixed(1)}%</Tag>
-                    <Tag>MRR {evalResult.mrr.toFixed(3)}</Tag>
-                  </Space>
-                  <List
-                    size="small"
-                    dataSource={evalResult.cases}
-                    renderItem={(item) => (
-                      <List.Item style={{ padding: 'var(--pl-space-4) 0' }}>
-                        <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>
-                          {item.top1Hit ? '✓' : item.recallHit ? '△' : '✗'} {item.query} → {item.expectedDocumentName}
-                          {item.rank > 0 ? `（第 ${item.rank} 位）` : '（未命中）'}
-                        </Typography.Text>
-                      </List.Item>
+                        }
+                      />
                     )}
-                  />
-                </div>
-              )}
-            </div>
-          </Flex>
+                    <PagedTable<KnowledgeDocumentView>
+                      key={knowledgeBaseKey}
+                      rowKey="id"
+                      columns={docColumns}
+                      search={false}
+                      options={false}
+                      params={{ refreshToken, reload: reloadKey }}
+                      request={async (params) => {
+                        const result = await fetchPaged<KnowledgeDocumentView>(
+                          `/api/v1/admin/knowledge-bases/${encodeURIComponent(knowledgeBaseKey)}/documents`,
+                          params,
+                          [],
+                          (msg) => message.error(msg),
+                        );
+                        setDocs(result.data);
+                        setHasPendingDocs(
+                          result.data.some((doc) => ['PENDING', 'PARSING', 'EMBEDDING'].includes(doc.status)),
+                        );
+                        return result;
+                      }}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: 'sources',
+                label: '文档源',
+                children: <SourcesPanel kbKey={knowledgeBaseKey} message={message} onSynced={reload} />,
+              },
+              {
+                key: 'debug',
+                label: '检索调试',
+                children: <SearchDebugPanel kbKey={knowledgeBaseKey} message={message} />,
+              },
+              {
+                key: 'eval',
+                label: '评测与缺口',
+                children: <EvalPanel kbKey={knowledgeBaseKey} reloadKey={reloadKey} message={message} />,
+              },
+            ]}
+          />
         </ListPanel>
       )}
 
@@ -788,7 +695,7 @@ export default function KnowledgePage() {
       <Drawer
         open={knowledgeChunksOpen}
         title={`分块预览 · ${knowledgeChunksDoc?.name ?? ''}`}
-        width={540}
+        width={560}
         onClose={() => setKnowledgeChunksOpen(false)}
       >
         <List
@@ -807,7 +714,36 @@ export default function KnowledgePage() {
                   {chunk.tokenCount} tokens
                 </Typography.Text>
               </Space>
-              <Typography.Paragraph style={{ margin: 'var(--pl-space-8) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-md)' }}>
+              {chunk.headingPath && chunk.headingPath !== chunk.anchor && (
+                <div style={{ marginTop: 'var(--pl-space-6)' }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                    标题路径：{chunk.headingPath}
+                  </Typography.Text>
+                </div>
+              )}
+              {chunk.parentText && (
+                <div
+                  style={{
+                    marginTop: 'var(--pl-space-8)',
+                    padding: 'var(--pl-space-8)',
+                    background: 'var(--pl-color-fill-quaternary, #f6f8fa)',
+                    borderRadius: 6,
+                  }}
+                >
+                  <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                    父段（注入上下文）
+                  </Typography.Text>
+                  <Typography.Paragraph
+                    style={{ margin: 'var(--pl-space-4) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-sm)' }}
+                    ellipsis={{ rows: 4, expandable: true, symbol: '展开' }}
+                  >
+                    {chunk.parentText}
+                  </Typography.Paragraph>
+                </div>
+              )}
+              <Typography.Paragraph
+                style={{ margin: 'var(--pl-space-8) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-md)' }}
+              >
                 {chunk.text}
               </Typography.Paragraph>
             </List.Item>
@@ -815,11 +751,40 @@ export default function KnowledgePage() {
         />
       </Drawer>
 
+      <Modal
+        open={kindTagsDoc !== null}
+        title={`文档标签 · ${kindTagsDoc?.name ?? ''}`}
+        okText="保存"
+        cancelText="取消"
+        onCancel={() => setKindTagsDoc(null)}
+        onOk={async () => {
+          if (!knowledgeBaseKey || !kindTagsDoc) return;
+          const tags = tagsDraft
+            .split(/[,，]/)
+            .map((item) => item.trim())
+            .filter(Boolean);
+          try {
+            await knowledgeApi.updateDocTags(knowledgeBaseKey, kindTagsDoc.id, tags);
+            message.success('标签已保存');
+            setKindTagsDoc(null);
+            reload();
+          } catch (e) {
+            message.error(errorText(e, '保存标签失败'));
+          }
+        }}
+      >
+        <Input
+          value={tagsDraft}
+          onChange={(event) => setTagsDraft(event.target.value)}
+          placeholder="多个标签用逗号分隔，例如 合同, 2026"
+        />
+      </Modal>
+
       <ModalForm<EmbeddingConfigForm>
         key={embeddingConfig ? `embedding-${embeddingConfig.id}` : 'embedding-new'}
         open={embeddingModalOpen}
         onOpenChange={setEmbeddingModalOpen}
-        title="Embedding 配置（OpenAI 兼容 /embeddings）"
+        title="默认 Embedding 配置（OpenAI 兼容 /embeddings）"
         width={560}
         modalProps={{ destroyOnHidden: true }}
         initialValues={{
@@ -856,6 +821,958 @@ export default function KnowledgePage() {
           placeholder={embeddingConfig?.hasApiKey ? '已配置，留空保持不变' : '只写不回显'}
         />
       </ModalForm>
+
+      <Modal
+        open={profilesModalOpen}
+        title="Embedding 配置列表（可在新增知识库时按库绑定）"
+        footer={null}
+        width={640}
+        onCancel={() => setProfilesModalOpen(false)}
+      >
+        <Flex vertical gap="var(--pl-space-12)">
+          <List
+            size="small"
+            bordered
+            dataSource={profiles}
+            locale={{ emptyText: '暂无 Embedding 配置' }}
+            renderItem={(profile) => (
+              <List.Item
+                actions={[
+                  <Popconfirm
+                    key="del"
+                    title="确认删除该 Embedding 配置？（被知识库绑定时不可删除）"
+                    onConfirm={async () => {
+                      try {
+                        await knowledgeApi.deleteEmbeddingProfile(profile.id);
+                        message.success('Embedding 配置已删除');
+                        reload();
+                      } catch (e) {
+                        message.error(errorText(e, '删除失败'));
+                      }
+                    }}
+                  >
+                    <Button size="small" danger type="link">
+                      删除
+                    </Button>
+                  </Popconfirm>,
+                ]}
+              >
+                <Space size={6} wrap>
+                  <Typography.Text strong>{profile.name}</Typography.Text>
+                  {profile.isDefault && <Tag color="blue">默认</Tag>}
+                  <Tag>{profile.model}</Tag>
+                  <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                    {profile.baseUrl}
+                  </Typography.Text>
+                </Space>
+              </List.Item>
+            )}
+          />
+          <ModalForm<EmbeddingConfigForm>
+            title="新增 Embedding 配置"
+            width={520}
+            trigger={
+              <Button type="primary" icon={<PlusOutlined />}>
+                新增配置
+              </Button>
+            }
+            onFinish={async (values) => {
+              try {
+                await knowledgeApi.createEmbeddingProfile(values);
+                message.success('Embedding 配置已新增');
+                reload();
+                return true;
+              } catch (e) {
+                message.error(errorText(e, '新增失败'));
+                return false;
+              }
+            }}
+          >
+            <ProFormText name="name" label="配置名称" rules={[{ required: true, message: '请输入名称' }]} />
+            <ProFormText
+              name="baseUrl"
+              label="Base URL"
+              placeholder="https://api.example.com/v1"
+              rules={[{ required: true, message: '请输入 Base URL' }]}
+            />
+            <ProFormText name="model" label="Embedding 模型" rules={[{ required: true, message: '请输入模型名' }]} />
+            <ProFormDigit name="dimensions" label="维度（可选）" min={1} />
+            <ProFormText.Password name="apiKey" label="API Key" placeholder="只写不回显" />
+          </ModalForm>
+        </Flex>
+      </Modal>
+    </Flex>
+  );
+}
+
+// ---------------- 文档源 ----------------
+
+function SourcesPanel({ kbKey, message, onSynced }: { kbKey: string; message: MessageApi; onSynced: () => void }) {
+  const [sources, setSources] = useState<KnowledgeSourceView[]>([]);
+  const [name, setName] = useState('');
+  const [connectorType, setConnectorType] = useState('http-json');
+  const [url, setUrl] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [spaceKey, setSpaceKey] = useState('');
+  const [maxPages, setMaxPages] = useState('');
+  const [documentIds, setDocumentIds] = useState('');
+  const [apiBaseUrl, setApiBaseUrl] = useState('');
+  const [urlsText, setUrlsText] = useState('');
+  const [sitemapUrl, setSitemapUrl] = useState('');
+  const [email, setEmail] = useState('');
+  const [apiToken, setApiToken] = useState('');
+  const [appId, setAppId] = useState('');
+  const [appSecret, setAppSecret] = useState('');
+  const [syncInterval, setSyncInterval] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [runsSource, setRunsSource] = useState<KnowledgeSourceView | null>(null);
+  const [runs, setRuns] = useState<SourceRunView[]>([]);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [editing, setEditing] = useState<KnowledgeSourceView | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editConfig, setEditConfig] = useState('');
+  const [editInterval, setEditInterval] = useState(0);
+
+  async function refresh() {
+    try {
+      setSources(await knowledgeApi.listSources(kbKey));
+    } catch {
+      setSources([]);
+    }
+  }
+
+  useEffect(() => {
+    setSources([]);
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kbKey]);
+
+  function buildConfig(): string | null {
+    switch (connectorType) {
+      case 'http-json':
+        return url.trim() ? JSON.stringify({ url: url.trim() }) : null;
+      case 'confluence': {
+        if (!baseUrl.trim() || !spaceKey.trim()) return null;
+        const config: Record<string, unknown> = { baseUrl: baseUrl.trim(), spaceKey: spaceKey.trim() };
+        const pages = Number(maxPages);
+        if (Number.isFinite(pages) && pages > 0) config.maxPages = pages;
+        return JSON.stringify(config);
+      }
+      case 'feishu-docx': {
+        const ids = documentIds
+          .split(/[\s,，]+/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (ids.length === 0) return null;
+        const config: Record<string, unknown> = { documentIds: ids };
+        if (apiBaseUrl.trim()) config.apiBaseUrl = apiBaseUrl.trim();
+        return JSON.stringify(config);
+      }
+      case 'web': {
+        const urls = urlsText
+          .split(/\r?\n/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (urls.length > 0) return JSON.stringify({ urls });
+        if (sitemapUrl.trim()) return JSON.stringify({ sitemapUrl: sitemapUrl.trim() });
+        return null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function buildSecrets(): Record<string, string> {
+    const secrets: Record<string, string> = {};
+    if (connectorType === 'confluence') {
+      if (email.trim()) secrets.email = email.trim();
+      if (apiToken.trim()) secrets.apiToken = apiToken.trim();
+    } else if (connectorType === 'feishu-docx') {
+      if (appId.trim()) secrets.appId = appId.trim();
+      if (appSecret.trim()) secrets.appSecret = appSecret.trim();
+    }
+    return secrets;
+  }
+
+  async function createSource() {
+    const config = buildConfig();
+    if (!name.trim() || !config) {
+      message.warning('请填写来源名称与对应连接器的必填配置');
+      return;
+    }
+    setCreating(true);
+    try {
+      await knowledgeApi.createSource(kbKey, name.trim(), connectorType, config, buildSecrets(), syncInterval);
+      message.success('文档源已登记');
+      setName('');
+      setUrl('');
+      setBaseUrl('');
+      setSpaceKey('');
+      setMaxPages('');
+      setDocumentIds('');
+      setApiBaseUrl('');
+      setUrlsText('');
+      setSitemapUrl('');
+      setEmail('');
+      setApiToken('');
+      setAppId('');
+      setAppSecret('');
+      await refresh();
+    } catch (e) {
+      message.error(errorText(e, '登记文档源失败'));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function syncSource(id: number) {
+    try {
+      const result = await knowledgeApi.syncSource(kbKey, id);
+      if (result.status === 'FAILED' || result.status === 'ERROR') {
+        message.warning(`同步失败：${result.lastError ?? ''}`);
+      } else {
+        message.success(`已同步 ${result.synced} 篇文档`);
+      }
+      await refresh();
+      onSynced();
+    } catch (e) {
+      message.error(errorText(e, '同步文档源失败'));
+    }
+  }
+
+  async function showRuns(source: KnowledgeSourceView) {
+    setRunsSource(source);
+    setRuns([]);
+    setRunsLoading(true);
+    try {
+      setRuns(await knowledgeApi.listSourceRuns(kbKey, source.id));
+    } catch (e) {
+      message.error(errorText(e, '加载同步记录失败'));
+    } finally {
+      setRunsLoading(false);
+    }
+  }
+
+  return (
+    <Flex vertical gap="var(--pl-space-12)">
+      <Flex gap="var(--pl-space-8)" wrap align="center">
+        <Select
+          value={connectorType}
+          style={{ width: 140 }}
+          aria-label="文档源连接器类型"
+          options={[
+            { value: 'http-json', label: 'http-json' },
+            { value: 'confluence', label: 'Confluence' },
+            { value: 'feishu-docx', label: '飞书云文档' },
+            { value: 'web', label: '网页 / Sitemap' },
+          ]}
+          onChange={(value) => setConnectorType(String(value))}
+        />
+        <Input
+          placeholder="来源名称"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          style={{ width: 150 }}
+        />
+        {connectorType === 'http-json' && (
+          <Input
+            placeholder='{"url":"https://docs.example.com/list.json"} 中的 url'
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            style={{ flex: 1, minWidth: 240 }}
+          />
+        )}
+        {connectorType === 'confluence' && (
+          <>
+            <Input
+              placeholder="baseUrl，如 https://wiki.example.com"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              style={{ width: 230 }}
+            />
+            <Input
+              placeholder="spaceKey"
+              value={spaceKey}
+              onChange={(event) => setSpaceKey(event.target.value)}
+              style={{ width: 120 }}
+            />
+            <Input
+              placeholder="最多页数（默认 10 页×50 条）"
+              value={maxPages}
+              onChange={(event) => setMaxPages(event.target.value)}
+              style={{ width: 170 }}
+            />
+            <Input.Password
+              placeholder="凭据 email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              style={{ width: 150 }}
+            />
+            <Input.Password
+              placeholder="凭据 apiToken"
+              value={apiToken}
+              onChange={(event) => setApiToken(event.target.value)}
+              style={{ width: 160 }}
+            />
+          </>
+        )}
+        {connectorType === 'feishu-docx' && (
+          <>
+            <Input
+              placeholder="documentIds，逗号分隔"
+              value={documentIds}
+              onChange={(event) => setDocumentIds(event.target.value)}
+              style={{ width: 220 }}
+            />
+            <Input
+              placeholder="apiBaseUrl（可选）"
+              value={apiBaseUrl}
+              onChange={(event) => setApiBaseUrl(event.target.value)}
+              style={{ width: 160 }}
+            />
+            <Input.Password
+              placeholder="凭据 appId"
+              value={appId}
+              onChange={(event) => setAppId(event.target.value)}
+              style={{ width: 140 }}
+            />
+            <Input.Password
+              placeholder="凭据 appSecret"
+              value={appSecret}
+              onChange={(event) => setAppSecret(event.target.value)}
+              style={{ width: 150 }}
+            />
+          </>
+        )}
+        {connectorType === 'web' && (
+          <>
+            <Input.TextArea
+              placeholder="页面地址，每行一个（最多 50 个）"
+              value={urlsText}
+              onChange={(event) => setUrlsText(event.target.value)}
+              autoSize={{ minRows: 1, maxRows: 4 }}
+              style={{ flex: 1, minWidth: 240 }}
+            />
+            <Input
+              placeholder="或 sitemapUrl"
+              value={sitemapUrl}
+              onChange={(event) => setSitemapUrl(event.target.value)}
+              style={{ width: 200 }}
+            />
+          </>
+        )}
+        <Select
+          value={syncInterval}
+          style={{ width: 110 }}
+          aria-label="自动同步周期"
+          options={INTERVAL_OPTIONS}
+          onChange={(value) => setSyncInterval(Number(value))}
+        />
+        <Button loading={creating} onClick={() => void createSource()}>
+          登记来源
+        </Button>
+      </Flex>
+
+      {sources.length > 0 && (
+        <List
+          size="small"
+          bordered
+          dataSource={sources}
+          renderItem={(source) => (
+            <List.Item
+              actions={[
+                <Button key="sync" size="small" type="link" onClick={() => void syncSource(source.id)}>
+                  同步
+                </Button>,
+                <Button key="runs" size="small" type="link" onClick={() => void showRuns(source)}>
+                  记录
+                </Button>,
+                <Button
+                  key="edit"
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setEditing(source);
+                    setEditName(source.name);
+                    setEditConfig(source.configJson);
+                    setEditInterval(source.syncIntervalMinutes ?? 0);
+                  }}
+                >
+                  编辑
+                </Button>,
+                <Popconfirm
+                  key="del"
+                  title="确认删除该文档源？"
+                  onConfirm={async () => {
+                    try {
+                      await knowledgeApi.deleteSource(kbKey, source.id);
+                      message.success('文档源已删除');
+                      await refresh();
+                    } catch (e) {
+                      message.error(errorText(e, '删除文档源失败'));
+                    }
+                  }}
+                >
+                  <Button size="small" type="link" danger>
+                    删除
+                  </Button>
+                </Popconfirm>,
+              ]}
+            >
+              <Flex align="center" gap="var(--pl-space-8)" wrap>
+                <Typography.Text strong>{source.name}</Typography.Text>
+                <Tag>{source.connectorType}</Tag>
+                <Tag>{intervalLabel(source.syncIntervalMinutes)}</Tag>
+                <Tag
+                  color={
+                    source.status === 'SYNCED' || source.status === 'OK'
+                      ? 'green'
+                      : source.status === 'ERROR' || source.status === 'FAILED'
+                        ? 'red'
+                        : 'default'
+                  }
+                >
+                  {source.status}
+                </Tag>
+                <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                  已同步 {source.lastSyncedCount} 篇
+                  {(source.configuredSecrets?.length ?? 0) > 0 ? ` · 凭据 ${source.configuredSecrets?.join('/')}` : ''}
+                  {source.lastSyncAt ? ` · ${formatTime(source.lastSyncAt)}` : ' · 未同步'}
+                  {source.nextSyncAt ? ` · 下次 ${formatTime(source.nextSyncAt)}` : ''}
+                </Typography.Text>
+                {source.lastError && (
+                  <Typography.Text type="danger" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                    {source.lastError}
+                  </Typography.Text>
+                )}
+              </Flex>
+            </List.Item>
+          )}
+        />
+      )}
+
+      <Modal
+        open={runsSource !== null}
+        title={`同步记录 · ${runsSource?.name ?? ''}`}
+        footer={null}
+        width={720}
+        onCancel={() => setRunsSource(null)}
+      >
+        <Table<SourceRunView>
+          rowKey="id"
+          size="small"
+          loading={runsLoading}
+          dataSource={runs}
+          pagination={false}
+          locale={{ emptyText: '暂无同步记录' }}
+          columns={[
+            {
+              title: '开始时间',
+              dataIndex: 'startedAt',
+              width: 170,
+              render: (_, record) => formatTime(record.startedAt),
+            },
+            {
+              title: '触发',
+              dataIndex: 'trigger',
+              width: 80,
+              render: (_, record) => (record.trigger === 'SCHEDULE' ? '定时' : '手动'),
+            },
+            {
+              title: '状态',
+              dataIndex: 'status',
+              width: 80,
+              render: (_, record) => <Tag color={record.status === 'SYNCED' ? 'green' : 'red'}>{record.status}</Tag>,
+            },
+            {
+              title: '同步/跳过/归档',
+              width: 130,
+              render: (_, record) => `${record.synced} / ${record.skipped} / ${record.archived}`,
+            },
+            { title: '错误', dataIndex: 'error', ellipsis: true, render: (_, record) => record.error || '—' },
+          ]}
+        />
+      </Modal>
+
+      <Modal
+        open={editing !== null}
+        title={`编辑文档源 · ${editing?.name ?? ''}`}
+        okText="保存"
+        cancelText="取消"
+        width={620}
+        onCancel={() => setEditing(null)}
+        onOk={async () => {
+          if (!editing) return;
+          try {
+            JSON.parse(editConfig);
+          } catch {
+            message.warning('配置需为合法 JSON 对象');
+            return;
+          }
+          try {
+            await knowledgeApi.updateSource(kbKey, editing.id, {
+              name: editName.trim(),
+              config: editConfig.trim(),
+              syncIntervalMinutes: editInterval,
+            });
+            message.success('文档源已更新');
+            setEditing(null);
+            await refresh();
+          } catch (e) {
+            message.error(errorText(e, '更新文档源失败'));
+          }
+        }}
+      >
+        <Flex vertical gap="var(--pl-space-12)">
+          <Input value={editName} onChange={(event) => setEditName(event.target.value)} addonBefore="名称" />
+          <Select
+            value={editInterval}
+            options={INTERVAL_OPTIONS}
+            onChange={(value) => setEditInterval(Number(value))}
+            aria-label="同步周期"
+          />
+          <Input.TextArea
+            value={editConfig}
+            onChange={(event) => setEditConfig(event.target.value)}
+            autoSize={{ minRows: 3, maxRows: 6 }}
+            placeholder='配置 JSON，例如 {"url":"https://docs.example.com/list.json"}'
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+            凭据保持不变；修改凭据请删除后重新登记。
+          </Typography.Text>
+        </Flex>
+      </Modal>
+    </Flex>
+  );
+}
+
+// ---------------- 检索调试 ----------------
+
+function SearchDebugPanel({ kbKey, message }: { kbKey: string; message: MessageApi }) {
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState('default');
+  const [topK, setTopK] = useState<number>(5);
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<SearchDebugView | null>(null);
+
+  async function run() {
+    if (!query.trim()) return;
+    setLoading(true);
+    try {
+      setResult(
+        await knowledgeApi.searchDebug(kbKey, query.trim(), topK, mode === 'default' ? undefined : Number(mode)),
+      );
+    } catch (e) {
+      message.error(errorText(e, '检索调试失败'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Flex vertical gap="var(--pl-space-12)">
+      <Flex gap="var(--pl-space-8)" wrap align="center">
+        <Input
+          placeholder="召回测试：输入一个问题，查看分阶段得分与最终注入片段"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onPressEnter={() => void run()}
+          style={{ flex: 1, minWidth: 240 }}
+        />
+        <Select
+          value={mode}
+          style={{ width: 150 }}
+          aria-label="临时检索模式"
+          options={[
+            { value: 'default', label: '模式：跟随设置' },
+            { value: '0', label: '快速（纯检索）' },
+            { value: '1', label: '均衡（+判断）' },
+            { value: '2', label: '深度（+多跳）' },
+          ]}
+          onChange={(value) => setMode(String(value))}
+        />
+        <InputNumber
+          min={1}
+          max={20}
+          value={topK}
+          onChange={(value) => setTopK(typeof value === 'number' ? value : 5)}
+          aria-label="TopK"
+        />
+        <Button type="primary" loading={loading} onClick={() => void run()}>
+          检索
+        </Button>
+      </Flex>
+      {result && (
+        <>
+          <Space wrap size={8}>
+            <Tag color="blue">模式 {EVAL_MODE_LABELS[result.mode] ?? result.mode}</Tag>
+            <Tag>多跳轮数 {result.rounds}</Tag>
+            <Tag>候选 {result.candidateCount}</Tag>
+            <Tag>判断 {result.judgedCount}</Tag>
+            <Tag>耗时 {result.latencyMs}ms</Tag>
+          </Space>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+            查询变体：{result.variants.join(' ｜ ')}
+            {result.hops.length > 0 ? ` · 扩展词：${result.hops.join(' ｜ ')}` : ''}
+          </Typography.Text>
+          <Table
+            rowKey="chunkId"
+            size="small"
+            pagination={false}
+            dataSource={result.candidates}
+            locale={{ emptyText: '没有候选片段' }}
+            scroll={{ x: 960 }}
+            columns={[
+              {
+                title: '文档 / 锚点',
+                width: 200,
+                render: (_, record) => (
+                  <Flex vertical>
+                    <span>{record.documentName}</span>
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                      {record.anchor}
+                    </Typography.Text>
+                  </Flex>
+                ),
+              },
+              { title: '片段', dataIndex: 'snippet', ellipsis: true },
+              {
+                title: '词名次',
+                dataIndex: 'lexicalRank',
+                width: 74,
+                render: (_, record) => record.lexicalRank || '—',
+              },
+              {
+                title: '向量名次',
+                dataIndex: 'vectorRank',
+                width: 84,
+                render: (_, record) => record.vectorRank || '—',
+              },
+              {
+                title: '融合分',
+                dataIndex: 'fusedScore',
+                width: 86,
+                render: (_, record) => record.fusedScore.toFixed(4),
+              },
+              {
+                title: '判断分',
+                dataIndex: 'judgeScore',
+                width: 80,
+                render: (_, record) =>
+                  record.judgeScore === null || record.judgeScore === undefined ? '—' : record.judgeScore,
+              },
+              {
+                title: '结果',
+                width: 96,
+                render: (_, record) =>
+                  record.injected ? <Tag color="green">注入 #{record.finalRank}</Tag> : <Tag>未注入</Tag>,
+              },
+            ]}
+          />
+        </>
+      )}
+      {!result && (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="输入问题查看召回、判断与注入的全过程（与 Run 注入走同一管线）"
+        />
+      )}
+    </Flex>
+  );
+}
+
+// ---------------- 评测与缺口 ----------------
+
+function EvalPanel({ kbKey, reloadKey, message }: { kbKey: string; reloadKey: number; message: MessageApi }) {
+  const [sets, setSets] = useState<EvalSetView[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [runs, setRuns] = useState<EvalRunView[]>([]);
+  const [running, setRunning] = useState(false);
+  const [latest, setLatest] = useState<EvalRunView | null>(null);
+  const [gaps, setGaps] = useState<GapView[]>([]);
+  const [gapDays, setGapDays] = useState(7);
+  const [gapsLoading, setGapsLoading] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createName, setCreateName] = useState('');
+  const [createCases, setCreateCases] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function loadSets() {
+    try {
+      const list = await knowledgeApi.listEvalSets(kbKey);
+      setSets(list);
+      setSelectedId((current) =>
+        current != null && list.some((item) => item.id === current) ? current : (list[0]?.id ?? null),
+      );
+    } catch {
+      setSets([]);
+    }
+  }
+
+  async function loadGaps(days: number) {
+    setGapsLoading(true);
+    try {
+      setGaps(await knowledgeApi.gaps(kbKey, days));
+    } catch {
+      setGaps([]);
+    } finally {
+      setGapsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setSets([]);
+    setSelectedId(null);
+    setRuns([]);
+    setLatest(null);
+    void loadSets();
+    void loadGaps(gapDays);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kbKey, reloadKey]);
+
+  useEffect(() => {
+    if (selectedId == null) {
+      setRuns([]);
+      return;
+    }
+    knowledgeApi
+      .listEvalRuns(kbKey, selectedId)
+      .then((list) => setRuns(list))
+      .catch(() => setRuns([]));
+  }, [kbKey, selectedId, reloadKey]);
+
+  async function runSet() {
+    if (selectedId == null) return;
+    setRunning(true);
+    try {
+      const result = await knowledgeApi.runEvalSet(kbKey, selectedId);
+      setLatest(result);
+      setRuns((prev) => [result, ...prev].slice(0, 50));
+      message.success('评测完成');
+    } catch (e) {
+      message.error(errorText(e, '运行评测失败'));
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function createSet() {
+    const cases = parseCaseLines(createCases);
+    if (!createName.trim() || cases.length === 0) {
+      message.warning('请填写评测集名称与至少一条用例（格式：查询 => 期望文档名）');
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await knowledgeApi.createEvalSet(kbKey, createName.trim(), cases);
+      message.success('评测集已创建');
+      setCreateOpen(false);
+      setCreateName('');
+      setCreateCases('');
+      await loadSets();
+      setSelectedId(created.id);
+    } catch (e) {
+      message.error(errorText(e, '创建评测集失败'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const selectedSet = sets.find((item) => item.id === selectedId) ?? null;
+  const displayRun = latest ?? runs[0] ?? null;
+  const metrics = displayRun;
+
+  return (
+    <Flex vertical gap="var(--pl-space-16)">
+      <div>
+        <Flex align="center" gap="var(--pl-space-8)" wrap style={{ marginBottom: 'var(--pl-space-8)' }}>
+          <Typography.Text strong>评测集</Typography.Text>
+          <Select
+            style={{ width: 220 }}
+            value={selectedId ?? undefined}
+            placeholder="选择评测集"
+            aria-label="选择评测集"
+            onChange={(value) => {
+              setSelectedId(Number(value));
+              setLatest(null);
+            }}
+            options={sets.map((item) => ({ value: item.id, label: `${item.name}（${item.cases.length} 条）` }))}
+          />
+          <Button loading={running} disabled={selectedId == null} type="primary" onClick={() => void runSet()}>
+            运行评测
+          </Button>
+          <Button
+            onClick={() => {
+              setCreateName('');
+              setCreateCases(selectedSet ? casesToLines(selectedSet.cases) : '');
+              setCreateOpen(true);
+            }}
+          >
+            新建评测集
+          </Button>
+          {selectedSet && (
+            <Popconfirm
+              title="确认删除这个评测集？"
+              onConfirm={async () => {
+                try {
+                  await knowledgeApi.deleteEvalSet(kbKey, selectedSet.id);
+                  message.success('评测集已删除');
+                  setLatest(null);
+                  await loadSets();
+                } catch (e) {
+                  message.error(errorText(e, '删除失败'));
+                }
+              }}
+            >
+              <Button danger type="link">
+                删除当前评测集
+              </Button>
+            </Popconfirm>
+          )}
+        </Flex>
+        {metrics && (
+          <div>
+            <Space wrap size={8} style={{ marginBottom: 'var(--pl-space-8)' }}>
+              <Tag color="blue">模式 {EVAL_MODE_LABELS[metrics.mode] ?? metrics.mode}</Tag>
+              <Tag>用例 {metrics.total}</Tag>
+              <Tag>Top1 {(metrics.top1Accuracy * 100).toFixed(1)}%</Tag>
+              <Tag>Recall {(metrics.recall * 100).toFixed(1)}%</Tag>
+              <Tag>MRR {metrics.mrr.toFixed(3)}</Tag>
+            </Space>
+            <List
+              size="small"
+              dataSource={metrics.cases}
+              renderItem={(item) => (
+                <List.Item style={{ padding: 'var(--pl-space-4) 0' }}>
+                  <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>
+                    {item.top1Hit ? '✓' : item.recallHit ? '△' : '✗'} {item.query} → {item.expectedDocumentName}
+                    {item.rank > 0 ? `（第 ${item.rank} 位）` : '（未命中）'}
+                  </Typography.Text>
+                </List.Item>
+              )}
+            />
+          </div>
+        )}
+        {runs.length > 0 && (
+          <Table<EvalRunView>
+            style={{ marginTop: 'var(--pl-space-12)' }}
+            rowKey="id"
+            size="small"
+            pagination={false}
+            dataSource={runs}
+            columns={[
+              {
+                title: '时间',
+                dataIndex: 'createdAt',
+                width: 170,
+                render: (_, record) => formatTime(record.createdAt),
+              },
+              {
+                title: '模式',
+                dataIndex: 'mode',
+                width: 80,
+                render: (_, record) => EVAL_MODE_LABELS[record.mode] ?? record.mode,
+              },
+              { title: '用例', dataIndex: 'total', width: 70 },
+              { title: 'Top1', width: 90, render: (_, record) => `${(record.top1Accuracy * 100).toFixed(1)}%` },
+              { title: 'Recall', width: 90, render: (_, record) => `${(record.recall * 100).toFixed(1)}%` },
+              { title: 'MRR', width: 80, render: (_, record) => record.mrr.toFixed(3) },
+            ]}
+          />
+        )}
+      </div>
+
+      <div>
+        <Flex align="center" gap="var(--pl-space-8)" wrap style={{ marginBottom: 'var(--pl-space-8)' }}>
+          <Typography.Text strong>知识缺口</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+            近 N 天检索无命中的问题（不含评测与调试），可加入评测集后补文档回归
+          </Typography.Text>
+          <Select
+            style={{ width: 110 }}
+            value={gapDays}
+            aria-label="缺口统计窗口"
+            options={[
+              { value: 7, label: '近 7 天' },
+              { value: 30, label: '近 30 天' },
+            ]}
+            onChange={(value) => {
+              const days = Number(value);
+              setGapDays(days);
+              void loadGaps(days);
+            }}
+          />
+          <Button size="small" onClick={() => void loadGaps(gapDays)}>
+            刷新
+          </Button>
+        </Flex>
+        <Table<GapView>
+          rowKey="query"
+          size="small"
+          loading={gapsLoading}
+          pagination={false}
+          dataSource={gaps}
+          locale={{ emptyText: '暂无无命中记录' }}
+          columns={[
+            { title: '问题', dataIndex: 'query', ellipsis: true },
+            { title: '次数', dataIndex: 'count', width: 70 },
+            {
+              title: '最高分',
+              dataIndex: 'maxTopScore',
+              width: 90,
+              render: (_, record) => record.maxTopScore.toFixed(3),
+            },
+            {
+              title: '最近出现',
+              dataIndex: 'lastSeenAt',
+              width: 170,
+              render: (_, record) => formatTime(record.lastSeenAt),
+            },
+            {
+              title: '操作',
+              width: 110,
+              render: (_, record) => (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setCreateName('');
+                    setCreateCases(`${record.query} => `);
+                    setCreateOpen(true);
+                  }}
+                >
+                  加入评测集
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </div>
+
+      <Modal
+        open={createOpen}
+        title="新建评测集"
+        okText="创建"
+        cancelText="取消"
+        confirmLoading={saving}
+        width={560}
+        onCancel={() => setCreateOpen(false)}
+        onOk={() => void createSet()}
+      >
+        <Flex vertical gap="var(--pl-space-12)">
+          <Input
+            value={createName}
+            onChange={(event) => setCreateName(event.target.value)}
+            placeholder="评测集名称，例如 金标集"
+          />
+          <Input.TextArea
+            rows={6}
+            value={createCases}
+            onChange={(event) => setCreateCases(event.target.value)}
+            placeholder={'每行一条：查询 => 期望命中文件名\n报销制度 => 财务报销制度.md'}
+          />
+        </Flex>
+      </Modal>
     </Flex>
   );
 }

@@ -154,14 +154,15 @@ public class AuthFilter extends OncePerRequestFilter {
         return value == null ? "" : value.trim();
     }
 
-    /** 服务端到服务端的公开回调（Webhook、企业微信、MCP 网关产物回调）不受浏览器同源策略约束。 */
+    /** 服务端到服务端的公开回调（Webhook、企业微信、MCP 网关产物回调、知识库 MCP 端点）不受浏览器同源策略约束。 */
     private static boolean isServerCallback(String path) {
         return path.startsWith("/api/v1/triggers/webhook/")
                 || path.startsWith("/api/v1/channels/wecom/")
                 || path.startsWith("/api/v1/channels/dingtalk/")
                 || path.startsWith("/api/v1/channels/feishu/")
                 || path.startsWith("/api/v1/scim/v2/")
-                || "/api/v1/internal/mcp-gateway/artifacts".equals(path);
+                || "/api/v1/internal/mcp-gateway/artifacts".equals(path)
+                || "/api/v1/mcp".equals(path);
     }
 
     private static boolean isPublic(String method, String path) {
@@ -169,6 +170,7 @@ public class AuthFilter extends OncePerRequestFilter {
                 || "/api/v1/auth/logout".equals(path)
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/auth/sso/"))
                 || ("POST".equalsIgnoreCase(method) && "/api/v1/internal/mcp-gateway/artifacts".equals(path))
+                || ("POST".equalsIgnoreCase(method) && "/api/v1/mcp".equals(path))
                 || ("POST".equalsIgnoreCase(method) && path.startsWith("/api/v1/triggers/webhook/"))
                 || (("GET".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method))
                         && path.startsWith("/api/v1/channels/wecom/"))

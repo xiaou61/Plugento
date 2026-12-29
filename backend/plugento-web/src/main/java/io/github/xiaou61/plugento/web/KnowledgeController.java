@@ -8,8 +8,14 @@ import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,13 +36,24 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public class KnowledgeController {
 
-    public record KnowledgeBaseInput(String key, String name, String description, Boolean enabled) {}
+    public record KnowledgeBaseInput(String key, String name, String description, Boolean enabled,
+            Long embeddingProfileId) {}
 
-    public record SearchRequest(String query, Integer topK) {}
+    public record SearchRequest(String query, Integer topK, Integer mode, Boolean debug) {}
 
     public record EvalRequest(List<KnowledgeApi.EvalCaseInput> cases, Integer topK) {}
 
-    public record SourceInput(String name, String connectorType, String config, java.util.Map<String, String> secrets) {}
+    public record SourceInput(String name, String connectorType, String config, java.util.Map<String, String> secrets,
+            Integer syncIntervalMinutes) {}
+
+    public record SourceUpdateRequest(String name, String config, java.util.Map<String, String> secrets,
+            Integer syncIntervalMinutes) {}
+
+    public record DocumentTagsRequest(List<String> tags) {}
+
+    public record EvalSetRequest(String name, List<KnowledgeApi.EvalCaseInput> cases) {}
+
+    public record TokenRequest(String name, List<String> kbKeys, Integer expiresInDays) {}
 
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ChatApi chatApi;
@@ -66,7 +83,7 @@ public class KnowledgeController {
             throw new IllegalArgumentException("请求体不能为空");
         }
         return api(user.workspaceId()).createBase(user.workspaceId(), user.userId(), input.key(), input.name(),
-                input.description(), input.enabled());
+                input.description(), input.enabled(), input.embeddingProfileId());
     }
 
     @AuditAction(action = "knowledge.update", description = "修改知识库", targetType = "knowledge-base")
@@ -78,7 +95,8 @@ public class KnowledgeController {
         if (input == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        return api(user.workspaceId()).updateBase(user.workspaceId(), kbKey, input.name(), input.description(), input.enabled());
+        return api(user.workspaceId()).updateBase(user.workspaceId(), kbKey, input.name(), input.description(),
+                input.enabled(), input.embeddingProfileId());
     }
 
     @AuditAction(action = "knowledge.delete", description = "删除知识库", targetType = "knowledge-base")
@@ -106,13 +124,39 @@ public class KnowledgeController {
     public KnowledgeApi.DocumentView uploadDocument(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String kbKey,
-            @RequestParam("file") MultipartFile file) {
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "force", required = false, defaultValue = "false") boolean force) {
         try {
             return api(user.workspaceId()).uploadDocument(user.workspaceId(), user.userId(), kbKey,
-                    file.getOriginalFilename(), file.getContentType(), file.getBytes());
+                    file.getOriginalFilename(), file.getContentType(), file.getBytes(), force);
         } catch (IOException e) {
             throw new IllegalArgumentException("读取上传文件失败");
         }
+    }
+
+    @AuditAction(action = "knowledge.document.update", description = "修改知识文档标签",
+            targetType = "knowledge-document")
+    @PatchMapping("/admin/knowledge-bases/{kbKey}/documents/{id}")
+    public KnowledgeApi.DocumentView updateDocumentTags(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id,
+            @RequestBody(required = false) DocumentTagsRequest request) {
+        return api(user.workspaceId()).updateDocumentTags(user.workspaceId(), kbKey, id,
+                request == null ? List.of() : request.tags());
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/documents/{id}/download")
+    public ResponseEntity<byte[]> downloadDocument(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        KnowledgeApi.DocumentFile file = api(user.workspaceId()).downloadDocument(user.workspaceId(), kbKey, id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(file.fileName(), StandardCharsets.UTF_8).build());
+        headers.setContentType(MediaType.parseMediaType(file.contentType()));
+        return ResponseEntity.ok().headers(headers).body(file.content());
     }
 
     @AuditAction(action = "knowledge.document.delete", description = "删除知识文档",
@@ -147,21 +191,26 @@ public class KnowledgeController {
     @AuditAction(action = "knowledge.document.reindex", description = "重建知识库文档索引",
             targetType = "knowledge-base")
     @PostMapping("/admin/knowledge-bases/{kbKey}/reindex")
-    public java.util.Map<String, Integer> reindexBase(
+    public Map<String, Integer> reindexBase(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String kbKey) {
-        return java.util.Map.of("reindexed", api(user.workspaceId()).reindexBase(user.workspaceId(), kbKey));
+        return Map.of("reindexed", api(user.workspaceId()).reindexBase(user.workspaceId(), kbKey));
     }
 
     @PostMapping("/admin/knowledge-bases/{kbKey}/search")
-    public List<KnowledgeApi.SearchHit> search(
+    public Object search(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String kbKey,
             @RequestBody SearchRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        return api(user.workspaceId()).search(user.workspaceId(), kbKey, request.query(), request.topK() == null ? 5 : request.topK());
+        int topK = request.topK() == null ? 5 : request.topK();
+        if (Boolean.TRUE.equals(request.debug())) {
+            return api(user.workspaceId()).searchDebug(user.workspaceId(), kbKey, request.query(), topK,
+                    request.mode());
+        }
+        return api(user.workspaceId()).search(user.workspaceId(), kbKey, request.query(), topK);
     }
 
     @AuditAction(action = "knowledge.evaluate", description = "知识库召回质量评测", targetType = "knowledge-base")
@@ -176,6 +225,80 @@ public class KnowledgeController {
         return api(user.workspaceId()).evaluate(user.workspaceId(), kbKey, request.cases(),
                 request.topK() == null ? 5 : request.topK());
     }
+
+    // ---------- 评测集与知识缺口 ----------
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/eval-sets")
+    public List<KnowledgeApi.EvalSetView> listEvalSets(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey) {
+        return api(user.workspaceId()).listEvalSets(user.workspaceId(), kbKey);
+    }
+
+    @AuditAction(action = "knowledge.evalset.create", description = "新建知识评测集", targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/eval-sets")
+    public KnowledgeApi.EvalSetView createEvalSet(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @RequestBody EvalSetRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).createEvalSet(user.workspaceId(), user.userId(), kbKey,
+                new KnowledgeApi.EvalSetInput(request.name(), request.cases()));
+    }
+
+    @AuditAction(action = "knowledge.evalset.update", description = "修改知识评测集", targetType = "knowledge-base")
+    @PatchMapping("/admin/knowledge-bases/{kbKey}/eval-sets/{id}")
+    public KnowledgeApi.EvalSetView updateEvalSet(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id,
+            @RequestBody EvalSetRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).updateEvalSet(user.workspaceId(), kbKey, id,
+                new KnowledgeApi.EvalSetInput(request.name(), request.cases()));
+    }
+
+    @AuditAction(action = "knowledge.evalset.delete", description = "删除知识评测集", targetType = "knowledge-base")
+    @DeleteMapping("/admin/knowledge-bases/{kbKey}/eval-sets/{id}")
+    public ResponseEntity<Void> deleteEvalSet(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        api(user.workspaceId()).deleteEvalSet(user.workspaceId(), kbKey, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @AuditAction(action = "knowledge.evalset.run", description = "运行知识评测集", targetType = "knowledge-base")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/eval-sets/{id}/run")
+    public KnowledgeApi.EvalRunView runEvalSet(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        return api(user.workspaceId()).runEvalSet(user.workspaceId(), user.userId(), kbKey, id);
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/eval-sets/{id}/runs")
+    public List<KnowledgeApi.EvalRunView> listEvalRuns(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        return api(user.workspaceId()).listEvalRuns(user.workspaceId(), kbKey, id);
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/gaps")
+    public List<KnowledgeApi.GapView> listGaps(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @RequestParam(defaultValue = "7") int days,
+            @RequestParam(defaultValue = "20") int limit) {
+        return api(user.workspaceId()).listGaps(user.workspaceId(), kbKey, days, limit);
+    }
+
+    // ---------- 文档源 ----------
 
     @GetMapping("/admin/knowledge-bases/{kbKey}/sources")
     public List<KnowledgeApi.KnowledgeSourceView> listSources(
@@ -194,7 +317,21 @@ public class KnowledgeController {
             throw new IllegalArgumentException("请求体不能为空");
         }
         return api(user.workspaceId()).createSource(user.workspaceId(), user.userId(), kbKey, input.name(),
-                input.connectorType(), input.config(), input.secrets());
+                input.connectorType(), input.config(), input.secrets(), input.syncIntervalMinutes());
+    }
+
+    @AuditAction(action = "knowledge.source.update", description = "修改知识文档源", targetType = "knowledge-base")
+    @PatchMapping("/admin/knowledge-bases/{kbKey}/sources/{id}")
+    public KnowledgeApi.KnowledgeSourceView updateSource(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id,
+            @RequestBody(required = false) SourceUpdateRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).updateSource(user.workspaceId(), kbKey, id, new KnowledgeApi.SourceUpdateInput(
+                request.name(), request.config(), request.secrets(), request.syncIntervalMinutes()));
     }
 
     @AuditAction(action = "knowledge.source.delete", description = "删除知识文档源", targetType = "knowledge-base")
@@ -215,6 +352,16 @@ public class KnowledgeController {
             @PathVariable long id) {
         return api(user.workspaceId()).syncSource(user.workspaceId(), user.userId(), kbKey, id);
     }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/sources/{id}/runs")
+    public List<KnowledgeApi.SourceRunView> listSourceRuns(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long id) {
+        return api(user.workspaceId()).listSourceRuns(user.workspaceId(), kbKey, id);
+    }
+
+    // ---------- Embedding 配置 ----------
 
     @GetMapping("/admin/knowledge-embedding")
     public KnowledgeApi.EmbeddingView getEmbedding(
@@ -238,6 +385,77 @@ public class KnowledgeController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @RequestBody(required = false) KnowledgeApi.EmbeddingInput input) {
         return api(user.workspaceId()).testEmbedding(user.workspaceId(), input);
+    }
+
+    @GetMapping("/admin/knowledge-embedding/profiles")
+    public List<KnowledgeApi.EmbeddingView> listEmbeddingProfiles(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        return api(user.workspaceId()).listEmbeddingProfiles(user.workspaceId());
+    }
+
+    @AuditAction(action = "knowledge.embedding.update", description = "新增 Embedding 配置",
+            targetType = "knowledge-embedding")
+    @PostMapping("/admin/knowledge-embedding/profiles")
+    public KnowledgeApi.EmbeddingView createEmbeddingProfile(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody KnowledgeApi.EmbeddingInput input) {
+        return api(user.workspaceId()).saveEmbeddingProfile(user.workspaceId(), null, input);
+    }
+
+    @AuditAction(action = "knowledge.embedding.update", description = "修改 Embedding 配置",
+            targetType = "knowledge-embedding")
+    @PutMapping("/admin/knowledge-embedding/profiles/{id}")
+    public KnowledgeApi.EmbeddingView updateEmbeddingProfile(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody KnowledgeApi.EmbeddingInput input) {
+        return api(user.workspaceId()).saveEmbeddingProfile(user.workspaceId(), id, input);
+    }
+
+    @AuditAction(action = "knowledge.embedding.update", description = "删除 Embedding 配置",
+            targetType = "knowledge-embedding")
+    @DeleteMapping("/admin/knowledge-embedding/profiles/{id}")
+    public ResponseEntity<Void> deleteEmbeddingProfile(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        api(user.workspaceId()).deleteEmbeddingProfile(user.workspaceId(), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // ---------- 访问令牌（MCP / 开放查询） ----------
+
+    @GetMapping("/admin/knowledge-api-tokens")
+    public List<KnowledgeApi.KnowledgeTokenView> listTokens(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        return api(user.workspaceId()).listTokens(user.workspaceId());
+    }
+
+    @AuditAction(action = "knowledge.token.create", description = "签发知识库访问令牌",
+            targetType = "knowledge-token")
+    @PostMapping("/admin/knowledge-api-tokens")
+    public KnowledgeApi.KnowledgeTokenCreated createToken(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody(required = false) TokenRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        Instant expiresAt = null;
+        if (request.expiresInDays() != null && request.expiresInDays() > 0) {
+            int days = Math.min(request.expiresInDays(), 3650);
+            expiresAt = Instant.now().plus(days, ChronoUnit.DAYS);
+        }
+        return api(user.workspaceId()).createToken(user.workspaceId(), user.userId(), request.name(),
+                request.kbKeys(), expiresAt);
+    }
+
+    @AuditAction(action = "knowledge.token.delete", description = "吊销知识库访问令牌",
+            targetType = "knowledge-token")
+    @DeleteMapping("/admin/knowledge-api-tokens/{id}")
+    public ResponseEntity<Void> revokeToken(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        api(user.workspaceId()).revokeToken(user.workspaceId(), id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/runs/{runId}/citations")

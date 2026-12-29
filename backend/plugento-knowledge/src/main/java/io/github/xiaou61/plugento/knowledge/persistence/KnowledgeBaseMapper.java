@@ -13,7 +13,8 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface KnowledgeBaseMapper {
 
-    String COLS = "id, workspace_id, kb_key, name, description, enabled, created_by, created_at, updated_at";
+    String COLS = "id, workspace_id, kb_key, name, description, enabled, embedding_profile_id, created_by, "
+            + "created_at, updated_at";
 
     @Select("SELECT " + COLS + " FROM knowledge_bases WHERE workspace_id = #{workspaceId} ORDER BY id ASC")
     List<KnowledgeBaseRow> listByWorkspace(@Param("workspaceId") long workspaceId);
@@ -24,16 +25,22 @@ public interface KnowledgeBaseMapper {
     @Select("SELECT " + COLS + " FROM knowledge_bases WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<KnowledgeBaseRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
+    @Select("SELECT COUNT(*) FROM knowledge_bases WHERE workspace_id = #{workspaceId} "
+            + "AND embedding_profile_id = #{profileId}")
+    long countByEmbeddingProfile(@Param("workspaceId") long workspaceId, @Param("profileId") long profileId);
+
     @Insert("""
-            INSERT INTO knowledge_bases (workspace_id, kb_key, name, description, enabled, created_by, created_at, updated_at)
-            VALUES (#{workspaceId}, #{kbKey}, #{name}, #{description}, #{enabled}, #{createdBy}, #{createdAt}, #{updatedAt})
+            INSERT INTO knowledge_bases (workspace_id, kb_key, name, description, enabled, embedding_profile_id,
+                                         created_by, created_at, updated_at)
+            VALUES (#{workspaceId}, #{kbKey}, #{name}, #{description}, #{enabled}, #{embeddingProfileId},
+                    #{createdBy}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(KnowledgeBaseRow row);
 
     @Update("""
             UPDATE knowledge_bases SET name = #{name}, description = #{description}, enabled = #{enabled},
-                   updated_at = #{updatedAt}
+                   embedding_profile_id = #{embeddingProfileId}, updated_at = #{updatedAt}
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int update(KnowledgeBaseRow row);

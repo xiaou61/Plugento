@@ -1212,6 +1212,16 @@ public class ChatService implements ChatApi {
         if (unreadChat.block() != null) {
             history = prependChatBlock(history, unreadChat.block());
         }
+        // 最近 1~2 轮对话文本（供知识检索等多轮指代消解；每段截断，不带附件全文）
+        List<String> recentTurns = new java.util.ArrayList<>();
+        for (int i = Math.max(0, history.size() - 4); i < history.size(); i++) {
+            ChatMessage message = history.get(i);
+            if (message.content() == null || message.content().isBlank()) {
+                continue;
+            }
+            String snippet = message.content().replaceAll("\\s+", " ").trim();
+            recentTurns.add(snippet.length() > 300 ? snippet.substring(0, 300) : snippet);
+        }
         String traceId = TraceIds.traceId(run.id);
         active.traceId = traceId;
         active.llmSeq = traceRecorder.nextSeq(run.id);
@@ -1239,7 +1249,7 @@ public class ChatService implements ChatApi {
                 ContextAugmenter.ContextRequest augmentRequest = new ContextAugmenter.ContextRequest(
                         workspaceId, userId, sessionId, run.id,
                         agentProfile == null ? null : agentProfile.id, content, skillPrompt, attachmentLines,
-                        contextWindow);
+                        contextWindow, recentTurns);
                 for (ContextAugmenter augmenter : contextAugmenters) {
                     try {
                         ContextAugmenter.ContextAugmentation augmentation = augmenter.augment(augmentRequest);
@@ -1312,6 +1322,34 @@ public class ChatService implements ChatApi {
             active.llmRequestJson = Json.stringifyOrFallback(requestPayload, "{}");
         } else {
             fallbackPrompt = buildFallbackPrompt(fresh, ContextBudget.DEFAULT_CONTEXT_WINDOW, unreadChat.block());
+            if (!contextAugmenters.isEmpty()) {
+                // 外部运行底座（Claude Code / Codex / Pi 等）同样注入知识 / 记忆上下文块并落引用快照
+                StringBuilder augmentedPrompt = new StringBuilder(fallbackPrompt);
+                ContextAugmenter.ContextRequest augmentRequest = new ContextAugmenter.ContextRequest(
+                        workspaceId, userId, sessionId, run.id,
+                        agentProfile == null ? null : agentProfile.id, content, skillPrompt, attachmentLines,
+                        null, recentTurns);
+                for (ContextAugmenter augmenter : contextAugmenters) {
+                    try {
+                        ContextAugmenter.ContextAugmentation augmentation = augmenter.augment(augmentRequest);
+                        if (augmentation == null) {
+                            continue;
+                        }
+                        if (augmentation.promptBlock() != null && !augmentation.promptBlock().isBlank()) {
+                            augmentedPrompt.append("\n\n").append(augmentation.promptBlock());
+                        }
+                        if (augmentation.attributes() != null && !augmentation.attributes().isEmpty()) {
+                            traceRecorder.recordEvent(new TraceRecorder.Event(
+                                    java.util.UUID.randomUUID().toString(), workspaceId, run.id, traceId,
+                                    active.llmSpanId, active.llmSeq, "context.augmented", augmenter.name(),
+                                    "SUCCESS", Json.stringifyOrFallback(augmentation.attributes(), "{}"), now));
+                        }
+                    } catch (RuntimeException e) {
+                        log.warn("上下文增强失败（{}）：{}", augmenter.name(), e.getMessage());
+                    }
+                }
+                fallbackPrompt = augmentedPrompt.toString();
+            }
             Map<String, Object> requestPayload = new LinkedHashMap<>();
             requestPayload.put("agentKind", agentKind);
             requestPayload.put("refId", agentProfile == null ? null : agentProfile.id);

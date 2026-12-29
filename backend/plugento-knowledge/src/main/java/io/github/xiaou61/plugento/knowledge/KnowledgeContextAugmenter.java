@@ -4,6 +4,8 @@ import io.github.xiaou61.plugento.common.util.TokenEstimates;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
+import io.github.xiaou61.plugento.knowledge.retrieve.KnowledgeHit;
+import io.github.xiaou61.plugento.knowledge.retrieve.RetrievalPipeline;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,7 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/** 知识库上下文增强：按最新用户问题检索启用知识库，注入带编号的参考片段并落引用快照。 */
+/** 知识库上下文增强：按最新用户问题（含最近 1~2 轮上下文）检索启用知识库，注入父段上下文并落引用快照。 */
 @Service
 public class KnowledgeContextAugmenter implements ContextAugmenter {
 
@@ -54,16 +56,21 @@ public class KnowledgeContextAugmenter implements ContextAugmenter {
                     return ContextAugmentation.empty();
                 }
             }
-            int topK = settingsApi.getInt(request.workspaceId(), "knowledge.topK");
             int maxHits = settingsApi.getInt(request.workspaceId(), "knowledge.maxContextHits");
-            List<KnowledgeService.Hit> hits = knowledgeService.retrieve(request.workspaceId(), query, topK, kbKeys);
+            RetrievalPipeline.Outcome outcome = knowledgeService.retrieveWithOutcome(
+                    RetrievalPipeline.RetrieveRequest.of(request.workspaceId(), query, 0, kbKeys,
+                            request.recentTurns(), request.userId(), RetrievalPipeline.SOURCE_RUN, request.runId(),
+                            request.sessionId()));
+            List<KnowledgeHit> hits = outcome.hits();
             if (hits.isEmpty()) {
                 Map<String, Object> attributes = new LinkedHashMap<>();
                 attributes.put("hits", 0);
+                attributes.put("mode", outcome.mode());
+                attributes.put("candidates", outcome.candidateCount());
                 return new ContextAugmentation("", List.of(), attributes);
             }
             int count = Math.min(maxHits, hits.size());
-            List<KnowledgeService.Hit> candidates = hits.subList(0, count);
+            List<KnowledgeHit> candidates = hits.subList(0, count);
             int contextWindow = request.contextWindow() == null || request.contextWindow() < 1024
                     ? 128000 : request.contextWindow();
             int tokenBudget = Math.min(3000, Math.max(200, (int) (contextWindow * 0.25)));
@@ -73,12 +80,12 @@ public class KnowledgeContextAugmenter implements ContextAugmenter {
             int usedTokens = TokenEstimates.estimate(header) + TokenEstimates.estimate(footer);
             StringBuilder block = new StringBuilder(header);
             List<Citation> citations = new ArrayList<>();
-            List<KnowledgeService.Hit> selected = new ArrayList<>();
+            List<KnowledgeHit> selected = new ArrayList<>();
             int rank = 0;
-            for (KnowledgeService.Hit hit : candidates) {
+            for (KnowledgeHit hit : candidates) {
                 String anchor = hit.anchor() == null || hit.anchor().isBlank() ? "" : " · " + hit.anchor();
                 String prefix = "[" + (rank + 1) + "] 来源：" + hit.documentName() + anchor + "\n";
-                String text = truncate(hit.text(), 900);
+                String text = truncate(hit.injectText(), 1800);
                 int lineTokens = TokenEstimates.estimate(prefix) + TokenEstimates.estimate(text) + 2;
                 if (rank > 0 && usedTokens + lineTokens > tokenBudget) {
                     break;
@@ -93,7 +100,7 @@ public class KnowledgeContextAugmenter implements ContextAugmenter {
                 usedTokens += lineTokens;
                 block.append(prefix).append(text).append("\n\n");
                 citations.add(new Citation(hit.kbId(), hit.documentId(), hit.chunkId(), hit.documentName(),
-                        hit.anchor(), truncate(hit.text(), 2000), rank, hit.score()));
+                        hit.anchor(), truncate(hit.injectText(), 2000), rank, hit.score()));
             }
             if (selected.isEmpty()) {
                 Map<String, Object> attributes = new LinkedHashMap<>();
@@ -107,7 +114,10 @@ public class KnowledgeContextAugmenter implements ContextAugmenter {
             attributes.put("hits", selected.size());
             attributes.put("tokensEstimate", usedTokens);
             attributes.put("tokenBudget", tokenBudget);
-            attributes.put("chunkIds", selected.stream().map(KnowledgeService.Hit::chunkId).toList());
+            attributes.put("mode", outcome.mode());
+            attributes.put("rounds", outcome.rounds());
+            attributes.put("candidates", outcome.candidateCount());
+            attributes.put("chunkIds", selected.stream().map(KnowledgeHit::chunkId).toList());
             return new ContextAugmentation(block.toString(), citations, attributes);
         } catch (RuntimeException e) {
             log.warn("知识库检索失败，跳过注入：{}", e.getMessage());

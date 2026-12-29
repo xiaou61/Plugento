@@ -533,29 +533,43 @@ nodes:
     label: "知识库与检索"
     intentTerms: ["知识库", "knowledge", "文档", "检索", "chunk"]
     note: |
-      KnowledgeService 管知识库 / 文档 / 分块与重建索引；模块由运行时开关 features.knowledge 控制（默认关闭）。
+      知识库 v2（ADR-0061）：KnowledgeService 管知识库 / 文档 / 分块 / 文档源 / 评测集 / 访问令牌；
+      RetrievalPipeline 负责宽召回（词 + 向量加权 RRF，按 Embedding Profile 过滤）→ EvidenceJudge 证据判断（大模型或外部 Rerank）→
+      深度模式扩展词多跳 → 父段注入组装；KnowledgeIndexWorker / KnowledgeSyncWorker 负责异步索引与定时同步；
+      connectors/* 为连接器 SPI（http-json/confluence/feishu-docx/web）；KnowledgeAskService 与 McpKnowledgeController 对外提供问知识库与 MCP。
+      模块由运行时开关 features.knowledge 控制（默认关闭）。
     codeSeeds:
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java"
         symbol: "uploadDocument"
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java"
         symbol: "listBases"
+      - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/retrieve/RetrievalPipeline.java"
+        symbol: "retrieve"
+      - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/DocumentSourceConnector.java"
+        symbol: "fetchBatch"
     reaches:
       - "工作台知识库与引用"
       - "管理端知识库页"
+      - "工作台问知识库页面"
+      - "MCP 端点 /api/v1/mcp"
     edges:
       - to: "shared.pagination"
         rank: "should-inspect"
         why: "知识库与文档列表返回 PageResult"
       - to: "domain.chat-run"
         rank: "conditional"
-        why: "会话启用知识库时由上下文链路检索命中片段"
+        why: "会话启用知识库时由上下文链路检索命中片段（NATIVE 与外部底座都注入）"
     invariants:
       - "运行时开关 features.knowledge 默认关闭"
-      - "按 workspaceId + kbKey 隔离；删除文档同时清理分块与索引"
+      - "按 workspaceId + kbKey 隔离；删除文档同时清理分块与索引；KB 级 ACL 复用 AclApi（knowledge_base/USE，无条目默认放行）"
+      - "默认检索模式 0=快速 不调用判断模型；判断 / 多跳失败回退 RRF 顺序"
+      - "knowledge_api_tokens 只存 SHA-256 哈希与前缀；MCP 端点由访问令牌鉴权"
+      - "检索日志只记问题与计数、保留 30 天；引用快照存 chunk_hash 判过期"
     specRefs:
       - "spec/architecture/data-model.md"
       - "spec/architecture/overview.md"
-    verifiedAt: "2026-12-28"
+      - "spec/adr/ADR-0061-knowledge-v2.md"
+    verifiedAt: "2026-12-29"
 
   - id: "domain.frontend-shell"
     label: "前端壳与公共请求（@plugento/core）"

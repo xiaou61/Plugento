@@ -15,5 +15,9 @@ public class KnowledgeCitationRow {
     public String documentNameSnapshot;
     public String anchorSnapshot;
     public String snippetSnapshot;
+    public String kbNameSnapshot;
+    public String sourceUrl;
+    public String chunkHash;
+    public String documentChecksum;
     public Instant createdAt;
 }

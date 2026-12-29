@@ -2,7 +2,7 @@ package io.github.xiaou61.plugento.knowledge.persistence;
 
 import java.time.Instant;
 
-/** 知识文档源（knowledge_sources，rc.3 Phase 3；connector_type=http-json，config_json 含 url）。 */
+/** 知识文档源（knowledge_sources）：连接器类型 + 配置 JSON + 加密凭据 + 同步周期。 */
 public class KnowledgeSourceRow {
     public Long id;
     public Long workspaceId;
@@ -15,6 +15,9 @@ public class KnowledgeSourceRow {
     public String lastError;
     public Instant lastSyncAt;
     public Integer lastSyncedCount;
+    public Integer syncIntervalMinutes;
+    public Instant nextSyncAt;
+    public String cursorJson;
     public Long createdBy;
     public Instant createdAt;
     public Instant updatedAt;

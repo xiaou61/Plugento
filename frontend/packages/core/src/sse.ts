@@ -18,7 +18,39 @@ export async function streamSse(
   if (!response.ok || !response.body) {
     throw new Error(`无法连接事件流（HTTP ${response.status}）`);
   }
-  const reader = response.body.getReader();
+  await consumeSse(response, onEvent);
+}
+
+/** 以 POST JSON 请求体订阅 SSE（如「问知识库」流式问答），其余语义与 streamSse 相同。 */
+export async function streamSsePost(
+  path: string,
+  _token: string,
+  body: unknown,
+  onEvent: SseHandler,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    let message = `无法连接事件流（HTTP ${response.status}）`;
+    try {
+      const parsed = (await response.json()) as { error?: string };
+      if (parsed && typeof parsed.error === 'string' && parsed.error) message = parsed.error;
+    } catch {
+      // 非 JSON 错误体时使用默认提示
+    }
+    throw new Error(message);
+  }
+  await consumeSse(response, onEvent);
+}
+
+async function consumeSse(response: Response, onEvent: SseHandler): Promise<void> {
+  const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
 

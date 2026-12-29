@@ -19,11 +19,23 @@ public interface ContextAugmenter {
             String query,
             String skillPrompt,
             List<String> attachmentLines,
-            Integer contextWindow) {
+            Integer contextWindow,
+            List<String> recentTurns) {
+
+        public ContextRequest {
+            recentTurns = recentTurns == null ? List.of() : List.copyOf(recentTurns);
+        }
+
+        public ContextRequest(long workspaceId, long userId, long sessionId, long runId, Long agentProfileId,
+                String query, String skillPrompt, List<String> attachmentLines, Integer contextWindow) {
+            this(workspaceId, userId, sessionId, runId, agentProfileId, query, skillPrompt, attachmentLines,
+                    contextWindow, List.of());
+        }
 
         public ContextRequest(long workspaceId, long userId, long sessionId, long runId, Long agentProfileId,
                 String query, String skillPrompt, List<String> attachmentLines) {
-            this(workspaceId, userId, sessionId, runId, agentProfileId, query, skillPrompt, attachmentLines, null);
+            this(workspaceId, userId, sessionId, runId, agentProfileId, query, skillPrompt, attachmentLines,
+                    null, List.of());
         }
     }
 
