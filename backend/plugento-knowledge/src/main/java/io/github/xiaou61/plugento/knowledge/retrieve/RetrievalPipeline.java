@@ -24,6 +24,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 知识检索管线（知识库 v2）：
@@ -50,12 +51,22 @@ public class RetrievalPipeline {
 
     public record RetrieveRequest(long workspaceId, String query, int topK, List<String> kbKeys,
             List<String> recentTurns, Long userId, String source, Long runId, Long sessionId,
-            Integer modeOverride, boolean debug) {
+            List<String> tags, Integer modeOverride, boolean debug) {
+
+        public RetrieveRequest {
+            tags = tags == null ? List.of() : List.copyOf(tags);
+        }
 
         public static RetrieveRequest of(long workspaceId, String query, int topK, List<String> kbKeys,
                 List<String> recentTurns, Long userId, String source, Long runId, Long sessionId) {
             return new RetrieveRequest(workspaceId, query, topK, kbKeys, recentTurns, userId, source, runId, sessionId,
-                    null, false);
+                    List.of(), null, false);
+        }
+
+        public static RetrieveRequest of(long workspaceId, String query, int topK, List<String> kbKeys,
+                List<String> recentTurns, Long userId, String source, Long runId, Long sessionId, List<String> tags) {
+            return new RetrieveRequest(workspaceId, query, topK, kbKeys, recentTurns, userId, source, runId, sessionId,
+                    tags, null, false);
         }
     }
 
@@ -156,7 +167,7 @@ public class RetrievalPipeline {
         Map<Long, Acc> pool = new LinkedHashMap<>();
         for (Variant variant : variants) {
             recallInto(pool, allPool, null, req.workspaceId(), kbEntries, variant.text(), variant.weight(),
-                    RECALL_PER_VARIANT);
+                    RECALL_PER_VARIANT, req.tags());
         }
         List<Acc> ranked = topByRrf(pool, RECALL_POOL);
 
@@ -206,7 +217,8 @@ public class RetrievalPipeline {
                 String hopQuery = String.join(" ", keywords);
                 hopQueries.add(hopQuery);
                 Map<Long, Acc> hopPool = new LinkedHashMap<>();
-                recallInto(hopPool, allPool, seen, req.workspaceId(), kbEntries, hopQuery, 1.0, HOP_LIMIT);
+                recallInto(hopPool, allPool, seen, req.workspaceId(), kbEntries, hopQuery, 1.0, HOP_LIMIT,
+                        req.tags());
                 List<Acc> hopRanked = topByRrf(hopPool, HOP_LIMIT);
                 if (hopRanked.isEmpty()) {
                     break;
@@ -335,20 +347,20 @@ public class RetrievalPipeline {
     }
 
     private void recallInto(Map<Long, Acc> pool, Map<Long, Acc> allPool, Set<Long> exclude, long workspaceId,
-            List<KbEntry> kbEntries, String text, double weight, int limit) {
+            List<KbEntry> kbEntries, String text, double weight, int limit, List<String> tags) {
         if (text == null || text.isBlank() || kbEntries.isEmpty()) {
             return;
         }
         List<Long> kbIds = kbEntries.stream().map(KbEntry::kbId).toList();
         List<KnowledgeChunkRow> lexical = new ArrayList<>();
         try {
-            lexical = chunkMapper.searchLexical(workspaceId, kbIds, text, limit);
+            lexical = chunkMapper.searchLexical(workspaceId, kbIds, text, limit, tags);
         } catch (RuntimeException e) {
             log.debug("全文检索不可用，降级为 LIKE：{}", e.getMessage());
         }
         if (lexical.isEmpty() && text.length() <= 80) {
             try {
-                lexical = chunkMapper.searchLike(workspaceId, kbIds, text, Math.min(10, limit));
+                lexical = chunkMapper.searchLike(workspaceId, kbIds, text, Math.min(10, limit), tags);
             } catch (RuntimeException e) {
                 log.debug("LIKE 检索失败：{}", e.getMessage());
             }
@@ -397,7 +409,7 @@ public class RetrievalPipeline {
                         continue;
                     }
                     KnowledgeChunkRow row = rowsById.get(match.chunkId());
-                    if (row == null) {
+                    if (row == null || !matchesTags(row.tagsJson, tags)) {
                         continue;
                     }
                     Acc acc = pool.computeIfAbsent(row.id, id -> new Acc(row));
@@ -410,6 +422,30 @@ public class RetrievalPipeline {
             } catch (RuntimeException e) {
                 log.debug("向量检索失败，仅使用关键词检索：{}", e.getMessage());
             }
+        }
+    }
+
+    private static boolean matchesTags(String tagsJson, List<String> required) {
+        if (required == null || required.isEmpty()) {
+            return true;
+        }
+        if (tagsJson == null || tagsJson.isBlank()) {
+            return false;
+        }
+        try {
+            Set<String> actual = new LinkedHashSet<>();
+            JsonNode node = Json.mapper().readTree(tagsJson);
+            if (node != null && node.isArray()) {
+                for (JsonNode item : node) {
+                    String value = item.asText("").trim();
+                    if (!value.isEmpty()) {
+                        actual.add(value);
+                    }
+                }
+            }
+            return actual.containsAll(required);
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 

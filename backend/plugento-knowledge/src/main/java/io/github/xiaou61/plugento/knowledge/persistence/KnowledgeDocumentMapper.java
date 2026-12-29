@@ -16,7 +16,7 @@ public interface KnowledgeDocumentMapper {
 
     String COLS = "id, workspace_id, kb_id, name, mime_type, size_bytes, checksum_sha256, stored_path, "
             + "status, error_message, chunk_count, embedding_profile_id, embedding_model, source_id, external_id, "
-            + "source_url, source_updated_at, tags_json, created_by, created_at, updated_at, indexed_at";
+            + "source_url, source_updated_at, tags_json, summary, toc_json, created_by, created_at, updated_at, indexed_at";
 
     @Select("SELECT " + COLS + " FROM knowledge_documents WHERE workspace_id = #{workspaceId} AND kb_id = #{kbId} "
             + "ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}")
@@ -71,10 +71,14 @@ public interface KnowledgeDocumentMapper {
     @Update("""
             UPDATE knowledge_documents SET status = #{status}, error_message = #{errorMessage},
                    chunk_count = #{chunkCount}, embedding_profile_id = #{embeddingProfileId},
-                   embedding_model = #{embeddingModel}, updated_at = #{updatedAt}, indexed_at = #{indexedAt}
+                   embedding_model = #{embeddingModel}, summary = #{summary}, toc_json = #{tocJson},
+                   updated_at = #{updatedAt}, indexed_at = #{indexedAt}
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int updateIndexed(KnowledgeDocumentRow row);
+
+    @Update("UPDATE knowledge_documents SET updated_at = #{now} WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    int touchUpdated(@Param("id") long id, @Param("workspaceId") long workspaceId, @Param("now") Instant now);
 
     /** 索引 worker 认领：PENDING，或超过 staleBefore 未更新过的 PARSING/EMBEDDING（重启恢复），置为 PARSING。 */
     @Update("""

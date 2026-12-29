@@ -7,15 +7,16 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface KnowledgeChunkMapper {
 
     @Insert("""
-            INSERT INTO knowledge_chunks (workspace_id, kb_id, document_id, ordinal, text, token_count,
+            INSERT INTO knowledge_chunks (workspace_id, kb_id, document_id, ordinal, text, index_text, token_count,
                                           anchor, heading_path, parent_text, content_hash, embedding, embedding_model,
                                           embedding_profile_id, created_at)
-            VALUES (#{workspaceId}, #{kbId}, #{documentId}, #{ordinal}, #{text}, #{tokenCount},
+            VALUES (#{workspaceId}, #{kbId}, #{documentId}, #{ordinal}, #{text}, #{indexText}, #{tokenCount},
                     #{anchor}, #{headingPath}, #{parentText}, #{contentHash}, #{embedding}, #{embeddingModel},
                     #{embeddingProfileId}, #{createdAt})
             """)
@@ -29,8 +30,8 @@ public interface KnowledgeChunkMapper {
     int deleteByKb(@Param("kbId") long kbId, @Param("workspaceId") long workspaceId);
 
     @Select("""
-            SELECT id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor, heading_path, parent_text,
-                   content_hash, embedding_model, embedding_profile_id, created_at,
+            SELECT id, workspace_id, kb_id, document_id, ordinal, text, index_text, token_count, anchor, heading_path,
+                   parent_text, content_hash, embedding_model, embedding_profile_id, created_at,
                    CASE WHEN embedding IS NULL THEN 0 ELSE 1 END AS hasEmbedding
             FROM knowledge_chunks
             WHERE workspace_id = #{workspaceId} AND document_id = #{documentId}
@@ -41,8 +42,8 @@ public interface KnowledgeChunkMapper {
 
     @Select("""
             <script>
-            SELECT id, workspace_id, kb_id, document_id, ordinal, text, token_count, anchor, heading_path, parent_text,
-                   content_hash, embedding_model, embedding_profile_id, created_at
+            SELECT id, workspace_id, kb_id, document_id, ordinal, text, index_text, token_count, anchor, heading_path,
+                   parent_text, content_hash, embedding_model, embedding_profile_id, created_at
             FROM knowledge_chunks
             WHERE workspace_id = #{workspaceId} AND document_id = #{documentId}
               AND ordinal IN <foreach collection="ordinals" item="o" open="(" separator="," close=")">#{o}</foreach>
@@ -54,39 +55,52 @@ public interface KnowledgeChunkMapper {
 
     @Select("""
             <script>
-            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.token_count,
+            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
                    c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
                    c.embedding_profile_id, c.created_at,
-                   d.name AS documentName, d.source_url AS sourceUrl,
-                   MATCH(c.text) AGAINST (#{query} IN NATURAL LANGUAGE MODE) AS score
+                   d.name AS documentName, d.source_url AS sourceUrl, d.tags_json AS tagsJson,
+                   MATCH(c.index_text) AGAINST (#{query} IN NATURAL LANGUAGE MODE) AS score
             FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
             WHERE c.workspace_id = #{workspaceId}
               AND d.status IN ('READY', 'READY_LEXICAL', 'PARSING', 'EMBEDDING')
               AND c.kb_id IN <foreach collection="kbIds" item="kbId" open="(" separator="," close=")">#{kbId}</foreach>
-              AND MATCH(c.text) AGAINST (#{query} IN NATURAL LANGUAGE MODE)
+              <if test="tags != null and tags.size() > 0">
+                <foreach collection="tags" item="tag">
+                  AND JSON_CONTAINS(COALESCE(d.tags_json, '[]'), JSON_QUOTE(#{tag}))
+                </foreach>
+              </if>
+              AND MATCH(c.index_text) AGAINST (#{query} IN NATURAL LANGUAGE MODE)
             ORDER BY score DESC
             LIMIT #{limit}
             </script>
             """)
     List<KnowledgeChunkRow> searchLexical(@Param("workspaceId") long workspaceId,
-            @Param("kbIds") List<Long> kbIds, @Param("query") String query, @Param("limit") int limit);
+            @Param("kbIds") List<Long> kbIds, @Param("query") String query, @Param("limit") int limit,
+            @Param("tags") List<String> tags);
 
     @Select("""
             <script>
-            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.token_count,
+            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
                    c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
-                   c.embedding_profile_id, c.created_at, d.name AS documentName, d.source_url AS sourceUrl
+                   c.embedding_profile_id, c.created_at, d.name AS documentName, d.source_url AS sourceUrl,
+                   d.tags_json AS tagsJson
             FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
             WHERE c.workspace_id = #{workspaceId}
               AND d.status IN ('READY', 'READY_LEXICAL', 'PARSING', 'EMBEDDING')
               AND c.kb_id IN <foreach collection="kbIds" item="kbId" open="(" separator="," close=")">#{kbId}</foreach>
-              AND LOWER(c.text) LIKE CONCAT('%', LOWER(#{query}), '%')
+              <if test="tags != null and tags.size() > 0">
+                <foreach collection="tags" item="tag">
+                  AND JSON_CONTAINS(COALESCE(d.tags_json, '[]'), JSON_QUOTE(#{tag}))
+                </foreach>
+              </if>
+              AND LOWER(COALESCE(c.index_text, c.text)) LIKE CONCAT('%', LOWER(#{query}), '%')
             ORDER BY c.id ASC
             LIMIT #{limit}
             </script>
             """)
     List<KnowledgeChunkRow> searchLike(@Param("workspaceId") long workspaceId,
-            @Param("kbIds") List<Long> kbIds, @Param("query") String query, @Param("limit") int limit);
+            @Param("kbIds") List<Long> kbIds, @Param("query") String query, @Param("limit") int limit,
+            @Param("tags") List<String> tags);
 
     /**
      * 向量候选分页扫描（知识库 v2）：只取当前 Embedding Profile 写入的向量；
@@ -115,9 +129,10 @@ public interface KnowledgeChunkMapper {
 
     @Select("""
             <script>
-            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.token_count,
+            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
                    c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
-                   c.embedding_profile_id, c.created_at, d.name AS documentName, d.source_url AS sourceUrl
+                   c.embedding_profile_id, c.created_at, d.name AS documentName, d.source_url AS sourceUrl,
+                   d.tags_json AS tagsJson
             FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
             WHERE c.workspace_id = #{workspaceId}
               AND d.status IN ('READY', 'READY_LEXICAL', 'PARSING', 'EMBEDDING')
@@ -150,4 +165,23 @@ public interface KnowledgeChunkMapper {
             WHERE c.workspace_id = #{workspaceId} AND c.id = #{chunkId}
             """)
     KnowledgeChunkRow findAnyById(@Param("workspaceId") long workspaceId, @Param("chunkId") long chunkId);
+
+    @Update("""
+            UPDATE knowledge_chunks SET text = #{text}, index_text = #{indexText}, token_count = #{tokenCount},
+                   content_hash = #{contentHash}, embedding = #{embedding}, embedding_model = #{embeddingModel},
+                   embedding_profile_id = #{embeddingProfileId}
+            WHERE id = #{id} AND workspace_id = #{workspaceId}
+            """)
+    int updateContent(KnowledgeChunkRow row);
+
+    @Select("""
+            SELECT id, workspace_id, kb_id, document_id, ordinal, text, index_text, token_count, anchor,
+                   heading_path, parent_text, content_hash, embedding, embedding_model, embedding_profile_id,
+                   created_at
+            FROM knowledge_chunks
+            WHERE workspace_id = #{workspaceId} AND document_id = #{documentId}
+            ORDER BY ordinal ASC, id ASC
+            """)
+    List<KnowledgeChunkRow> listWithEmbeddingByDocument(@Param("workspaceId") long workspaceId,
+            @Param("documentId") long documentId);
 }

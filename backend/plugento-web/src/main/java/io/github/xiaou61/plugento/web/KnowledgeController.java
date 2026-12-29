@@ -39,7 +39,7 @@ public class KnowledgeController {
     public record KnowledgeBaseInput(String key, String name, String description, Boolean enabled,
             Long embeddingProfileId) {}
 
-    public record SearchRequest(String query, Integer topK, Integer mode, Boolean debug) {}
+    public record SearchRequest(String query, Integer topK, Integer mode, Boolean debug, List<String> tags) {}
 
     public record EvalRequest(List<KnowledgeApi.EvalCaseInput> cases, Integer topK) {}
 
@@ -53,7 +53,10 @@ public class KnowledgeController {
 
     public record EvalSetRequest(String name, List<KnowledgeApi.EvalCaseInput> cases) {}
 
-    public record TokenRequest(String name, List<String> kbKeys, Integer expiresInDays) {}
+    public record TokenRequest(String name, List<String> kbKeys, Integer expiresInDays, List<String> tools,
+            Integer rateLimitPerMinute) {}
+
+    public record ChunkEditRequest(String text) {}
 
     private final ObjectProvider<KnowledgeApi> knowledgeApi;
     private final ChatApi chatApi;
@@ -188,6 +191,40 @@ public class KnowledgeController {
         return api(user.workspaceId()).listChunks(user.workspaceId(), kbKey, id);
     }
 
+    @AuditAction(action = "knowledge.chunk.update", description = "编辑知识库分块", targetType = "knowledge-chunk")
+    @PatchMapping("/admin/knowledge-bases/{kbKey}/chunks/{chunkId}")
+    public KnowledgeApi.ChunkView updateChunk(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long chunkId,
+            @RequestBody(required = false) ChunkEditRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).updateChunk(user.workspaceId(), user.userId(), kbKey, chunkId,
+                request.text());
+    }
+
+    @GetMapping("/admin/knowledge-bases/{kbKey}/chunks/{chunkId}/revisions")
+    public List<KnowledgeApi.ChunkRevisionView> listChunkRevisions(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long chunkId) {
+        return api(user.workspaceId()).listChunkRevisions(user.workspaceId(), kbKey, chunkId);
+    }
+
+    @AuditAction(action = "knowledge.chunk.rollback", description = "回滚知识库分块修订",
+            targetType = "knowledge-chunk")
+    @PostMapping("/admin/knowledge-bases/{kbKey}/chunks/{chunkId}/revisions/{revisionNo}/rollback")
+    public KnowledgeApi.ChunkView rollbackChunk(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable String kbKey,
+            @PathVariable long chunkId,
+            @PathVariable int revisionNo) {
+        return api(user.workspaceId()).rollbackChunk(user.workspaceId(), user.userId(), kbKey, chunkId,
+                revisionNo);
+    }
+
     @AuditAction(action = "knowledge.document.reindex", description = "重建知识库文档索引",
             targetType = "knowledge-base")
     @PostMapping("/admin/knowledge-bases/{kbKey}/reindex")
@@ -208,9 +245,9 @@ public class KnowledgeController {
         int topK = request.topK() == null ? 5 : request.topK();
         if (Boolean.TRUE.equals(request.debug())) {
             return api(user.workspaceId()).searchDebug(user.workspaceId(), kbKey, request.query(), topK,
-                    request.mode());
+                    request.mode(), request.tags());
         }
-        return api(user.workspaceId()).search(user.workspaceId(), kbKey, request.query(), topK);
+        return api(user.workspaceId()).search(user.workspaceId(), kbKey, request.query(), topK, request.tags());
     }
 
     @AuditAction(action = "knowledge.evaluate", description = "知识库召回质量评测", targetType = "knowledge-base")
@@ -445,7 +482,8 @@ public class KnowledgeController {
             expiresAt = Instant.now().plus(days, ChronoUnit.DAYS);
         }
         return api(user.workspaceId()).createToken(user.workspaceId(), user.userId(), request.name(),
-                request.kbKeys(), expiresAt);
+                request.kbKeys(), expiresAt, request.tools(),
+                request.rateLimitPerMinute() == null ? 0 : request.rateLimitPerMinute());
     }
 
     @AuditAction(action = "knowledge.token.delete", description = "吊销知识库访问令牌",

@@ -17,17 +17,28 @@ public interface KnowledgeApi {
         }
     }
 
+    record TocEntry(String anchor, String headingPath) {}
+
     record DocumentView(long id, String kbKey, String name, String mimeType, long sizeBytes, String status,
             String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt, boolean duplicated,
-            String embeddingModel, String sourceUrl, List<String> tags) {
+            String embeddingModel, String sourceUrl, List<String> tags, String summary, List<TocEntry> toc) {
         public DocumentView {
             tags = tags == null ? List.of() : List.copyOf(tags);
+            summary = summary == null ? "" : summary;
+            toc = toc == null ? List.of() : List.copyOf(toc);
+        }
+
+        public DocumentView(long id, String kbKey, String name, String mimeType, long sizeBytes, String status,
+                String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt, boolean duplicated,
+                String embeddingModel, String sourceUrl, List<String> tags) {
+            this(id, kbKey, name, mimeType, sizeBytes, status, errorMessage, chunkCount, createdAt, indexedAt,
+                    duplicated, embeddingModel, sourceUrl, tags, "", List.of());
         }
 
         public DocumentView(long id, String kbKey, String name, String mimeType, long sizeBytes, String status,
                 String errorMessage, int chunkCount, Instant createdAt, Instant indexedAt) {
             this(id, kbKey, name, mimeType, sizeBytes, status, errorMessage, chunkCount, createdAt, indexedAt,
-                    false, null, null, List.of());
+                    false, null, null, List.of(), "", List.of());
         }
     }
 
@@ -122,8 +133,35 @@ public interface KnowledgeApi {
 
     List<SearchHit> search(long workspaceId, String kbKey, String query, int topK);
 
+    /** 带标签过滤的检索（tags 为空表示不过滤；多个标签按 AND 语义）。 */
+    default List<SearchHit> search(long workspaceId, String kbKey, String query, int topK, List<String> tags) {
+        return search(workspaceId, kbKey, query, topK);
+    }
+
     default SearchDebugView searchDebug(long workspaceId, String kbKey, String query, int topK, Integer mode) {
         throw new UnsupportedOperationException("当前知识库模块不支持检索调试");
+    }
+
+    default SearchDebugView searchDebug(long workspaceId, String kbKey, String query, int topK, Integer mode,
+            List<String> tags) {
+        return searchDebug(workspaceId, kbKey, query, topK, mode);
+    }
+
+    // ---------- 知识组织层 P0：分块编辑与修订回滚 ----------
+
+    record ChunkRevisionView(int revisionNo, String text, String anchor, String headingPath, String parentText,
+            String contentHash, Instant createdAt, Long createdBy) {}
+
+    default ChunkView updateChunk(long workspaceId, long actorId, String kbKey, long chunkId, String text) {
+        throw new UnsupportedOperationException("当前知识库模块不支持编辑分块");
+    }
+
+    default List<ChunkRevisionView> listChunkRevisions(long workspaceId, String kbKey, long chunkId) {
+        return List.of();
+    }
+
+    default ChunkView rollbackChunk(long workspaceId, long actorId, String kbKey, long chunkId, int revisionNo) {
+        throw new UnsupportedOperationException("当前知识库模块不支持回滚分块");
     }
 
     record SearchDebugCandidate(long chunkId, long documentId, String documentName, String anchor, String snippet,
@@ -260,6 +298,12 @@ public interface KnowledgeApi {
     record ChunkDetail(long chunkId, long documentId, String kbKey, String kbName, String documentName, String anchor,
             String text, String parentText, String headingPath, String sourceUrl) {}
 
+    record DocumentChunk(long chunkId, int ordinal, String anchor, String headingPath, String text,
+            String parentText) {}
+
+    record DocumentReadView(long documentId, String kbKey, String documentName, String summary,
+            List<TocEntry> toc, List<DocumentChunk> chunks) {}
+
     record SearchSnippet(long chunkId, long documentId, String documentName, String anchor, String snippet,
             String sourceUrl, double score) {}
 
@@ -272,6 +316,16 @@ public interface KnowledgeApi {
         throw new UnsupportedOperationException("当前知识库模块不支持访问令牌检索");
     }
 
+    default List<SearchSnippet> searchScoped(long workspaceId, String query, int topK, List<String> kbKeys,
+            List<String> tags) {
+        return searchScoped(workspaceId, query, topK, kbKeys);
+    }
+
+    /** 按文档读取摘要、章节目录与分块（section 非空时按 anchor/headingPath 模糊过滤）。 */
+    default DocumentReadView readDocument(long workspaceId, long documentId, List<String> kbKeys, String section) {
+        throw new UnsupportedOperationException("当前知识库模块不支持按文档读取");
+    }
+
     default ChunkDetail fetchChunk(long workspaceId, long chunkId, List<String> kbKeys) {
         throw new UnsupportedOperationException("当前知识库模块不支持按分块读取");
     }
@@ -280,13 +334,29 @@ public interface KnowledgeApi {
             Instant createdAt, Instant expiresAt) {}
 
     record KnowledgeTokenView(long id, String name, String tokenPrefix, List<String> kbKeys, boolean enabled,
-            Instant lastUsedAt, Instant expiresAt, Instant createdAt) {}
+            Instant lastUsedAt, Instant expiresAt, Instant createdAt, List<String> tools, int rateLimitPerMinute) {
+        public KnowledgeTokenView(long id, String name, String tokenPrefix, List<String> kbKeys, boolean enabled,
+                Instant lastUsedAt, Instant expiresAt, Instant createdAt) {
+            this(id, name, tokenPrefix, kbKeys, enabled, lastUsedAt, expiresAt, createdAt, null, 0);
+        }
+    }
 
-    record TokenPrincipal(long tokenId, long workspaceId, List<String> kbKeys) {}
+    record TokenPrincipal(long tokenId, long workspaceId, List<String> kbKeys, List<String> tools,
+            int rateLimitPerMinute) {
+        public TokenPrincipal(long tokenId, long workspaceId, List<String> kbKeys) {
+            this(tokenId, workspaceId, kbKeys, null, 0);
+        }
+    }
 
     default KnowledgeTokenCreated createToken(long workspaceId, long actorId, String name, List<String> kbKeys,
             Instant expiresAt) {
         throw new UnsupportedOperationException("当前知识库模块不支持访问令牌");
+    }
+
+    /** tools 为空/null 表示允许全部 MCP 工具；rateLimitPerMinute=0 表示不限流。 */
+    default KnowledgeTokenCreated createToken(long workspaceId, long actorId, String name, List<String> kbKeys,
+            Instant expiresAt, List<String> tools, int rateLimitPerMinute) {
+        return createToken(workspaceId, actorId, name, kbKeys, expiresAt);
     }
 
     default List<KnowledgeTokenView> listTokens(long workspaceId) {

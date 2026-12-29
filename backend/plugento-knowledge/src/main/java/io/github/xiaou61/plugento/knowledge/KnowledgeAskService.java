@@ -54,8 +54,9 @@ public class KnowledgeAskService implements KnowledgeAskApi {
                 }
                 recentTurns.add(message.content().trim());
             }
+            List<String> tags = request.tags() == null ? List.of() : request.tags();
             RetrievalPipeline.Outcome outcome = pipeline.retrieve(RetrievalPipeline.RetrieveRequest.of(workspaceId,
-                    question, maxHits, kbKeys, recentTurns, userId, RetrievalPipeline.SOURCE_ASK, null, null));
+                    question, maxHits, kbKeys, recentTurns, userId, RetrievalPipeline.SOURCE_ASK, null, null, tags));
             List<KnowledgeHit> hits = outcome.hits();
 
             Map<Long, String> kbNames = new HashMap<>();

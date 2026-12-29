@@ -547,6 +547,7 @@ nodes:
       深度模式扩展词多跳 → 父段注入组装；KnowledgeIndexWorker / KnowledgeSyncWorker 负责异步索引与定时同步；
       connectors/* 为连接器 SPI（http-json/confluence/feishu-docx/web）；KnowledgeAskService 与 McpKnowledgeController 对外提供问答接口与 MCP；
       知识库跟随 Agent 绑定（knowledgeBaseKeys），工作台不设独立「问知识库」入口，会话头部展示绑定（ADR-0062）。
+      知识组织层 P0（ADR-0064）：index_text 上下文索引文本、标签过滤、分块编辑/修订/回滚、文档摘要与章节目录、MCP 工具范围与令牌限流。
       模块由运行时开关 features.knowledge 控制（默认关闭）。
     codeSeeds:
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java"
@@ -573,14 +574,17 @@ nodes:
       - "运行时开关 features.knowledge 默认关闭"
       - "按 workspaceId + kbKey 隔离；删除文档同时清理分块与索引；KB 级 ACL 复用 AclApi（knowledge_base/USE，无条目默认放行）"
       - "默认检索模式 0=快速 不调用判断模型；判断 / 多跳失败回退 RRF 顺序"
-      - "knowledge_api_tokens 只存 SHA-256 哈希与前缀；MCP 端点由访问令牌鉴权"
+      - "knowledge_api_tokens 只存 SHA-256 哈希与前缀；MCP 端点由访问令牌鉴权；tools 为空=全部工具，rateLimitPerMinute=0 不限流"
       - "检索日志只记问题与计数、保留 30 天；引用快照存 chunk_hash 判过期"
       - "知识库跟随 Agent 绑定（null=全部已启用 / []=不使用 / 列表=指定），工作台不设独立问知识库入口（ADR-0062）"
+      - "knowledge_chunks.index_text = 文档名 > 章节路径 + 正文；标签过滤按 AND 语义在召回阶段生效；分块编辑先快照修订再重嵌该块"
+      - "rc.5 活跃迁移版本必须大于 devdata 种子版本 20261231000000（共享 dev/test 库 Flyway 不 out-of-order）"
     specRefs:
       - "spec/architecture/data-model.md"
       - "spec/architecture/overview.md"
       - "spec/adr/ADR-0061-knowledge-v2.md"
       - "spec/adr/ADR-0062-knowledge-bound-to-agent.md"
+      - "spec/adr/ADR-0064-knowledge-organization-p0.md"
     verifiedAt: "2026-12-29"
 
   - id: "domain.frontend-shell"

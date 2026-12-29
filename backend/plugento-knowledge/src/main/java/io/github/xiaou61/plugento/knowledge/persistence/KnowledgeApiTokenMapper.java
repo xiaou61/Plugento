@@ -14,14 +14,14 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface KnowledgeApiTokenMapper {
 
-    String COLS = "id, workspace_id, name, token_prefix, token_hash, kb_keys_json, enabled, expires_at, "
-            + "last_used_at, created_by, created_at";
+    String COLS = "id, workspace_id, name, token_prefix, token_hash, kb_keys_json, tools_json, rate_limit_per_minute, "
+            + "enabled, expires_at, last_used_at, created_by, created_at";
 
     @Insert("""
-            INSERT INTO knowledge_api_tokens (workspace_id, name, token_prefix, token_hash, kb_keys_json, enabled,
-                                              expires_at, created_by, created_at)
-            VALUES (#{workspaceId}, #{name}, #{tokenPrefix}, #{tokenHash}, #{kbKeysJson}, #{enabled},
-                    #{expiresAt}, #{createdBy}, #{createdAt})
+            INSERT INTO knowledge_api_tokens (workspace_id, name, token_prefix, token_hash, kb_keys_json, tools_json,
+                                              rate_limit_per_minute, enabled, expires_at, created_by, created_at)
+            VALUES (#{workspaceId}, #{name}, #{tokenPrefix}, #{tokenHash}, #{kbKeysJson}, #{toolsJson},
+                    #{rateLimitPerMinute}, #{enabled}, #{expiresAt}, #{createdBy}, #{createdAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(KnowledgeApiTokenRow row);

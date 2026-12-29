@@ -81,13 +81,14 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `channel_inbound_messages` | id, channel_id, msg_id, created_at；唯一键 `(channel_id, msg_id)` | 入站消息去重（企业微信回调重试只处理一次） |
 | `channel_confirmations` | id, task_id(唯一), channel_id, workspace_id, user_id, external_user_id, session_id, run_id, step_id, tool_name, arguments_preview, status(PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED), expires_at, decided_at, created_at | 互动卡片/文本确认台账；状态 CAS 幂等，超时自动按拒绝处理 |
 
-### 1.7 知识库与记忆（`plugento-knowledge`，13 张；运行时开关 `features.knowledge` 默认关闭；知识库 v2 见 [ADR-0061](../adr/ADR-0061-knowledge-v2.md)）
+### 1.7 知识库与记忆（`plugento-knowledge`，14 张；运行时开关 `features.knowledge` 默认关闭；知识库 v2 见 [ADR-0061](../adr/ADR-0061-knowledge-v2.md)）
 
 | 表 | 关键列 | 说明 |
 | --- | --- | --- |
 | `knowledge_bases` | id, workspace_id, kb_key(工作区唯一), name, description, enabled, embedding_profile_id NULL(绑定的 Embedding 配置，NULL=工作区默认), created_by, created_at, updated_at | 工作区知识库；绑定 Profile 被引用时不可删除 |
-| `knowledge_documents` | id, workspace_id, kb_id, name, mime_type, size_bytes, checksum_sha256, stored_path, status(PENDING/PARSING/EMBEDDING/READY/READY_LEXICAL/FAILED/ARCHIVED), error_message, chunk_count, embedding_profile_id, embedding_model, source_id, external_id, source_url, source_updated_at, tags_json, created_by, created_at, updated_at, indexed_at；UNIQUE(workspace_id, kb_id, source_id, external_id) | 知识文档：`KnowledgeIndexWorker` 异步索引（PENDING→PARSING→EMBEDDING→READY_LEXICAL/READY，重启由 worker 认领未完成文档）；支持 md/txt/csv/json/html/pdf/docx/xlsx/pptx、图片（png/jpg/jpeg/webp + OCR）与音频（mp3/m4a/wav/ogg/mp4/webm + ASR）；同 KB checksum 相同上传去重；文档源上游消失置 ARCHIVED（不参与检索、保留分块） |
-| `knowledge_chunks` | id, workspace_id, kb_id, document_id, ordinal, text(子块), token_count, anchor, heading_path(标题路径), parent_text(父段：章节正文 ≤2400 字), content_hash, embedding(LONGBLOB float32), embedding_model, embedding_profile_id, created_at；FULLTEXT `ft_knowledge_chunks_text` WITH PARSER ngram | 分块（默认 600 字/80 重叠，`knowledge.chunkMaxChars`/`knowledge.chunkOverlap`）；检索用子块、注入用父段（旧文档邻块 ±1 兜底）；关键词 FTS ngram + 向量分页扫描（按 Profile 过滤）加权 RRF 融合；重建在事务内替换 |
+| `knowledge_documents` | id, workspace_id, kb_id, name, mime_type, size_bytes, checksum_sha256, stored_path, status(PENDING/PARSING/EMBEDDING/READY/READY_LEXICAL/FAILED/ARCHIVED), error_message, chunk_count, embedding_profile_id, embedding_model, source_id, external_id, source_url, source_updated_at, tags_json, summary(摘要 ≤300 字), toc_json(章节目录 JSON `[{anchor,headingPath}]`，≤100 项), created_by, created_at, updated_at, indexed_at；UNIQUE(workspace_id, kb_id, source_id, external_id) | 知识文档：`KnowledgeIndexWorker` 异步索引（PENDING→PARSING→EMBEDDING→READY_LEXICAL/READY，重启由 worker 认领未完成文档）；支持 md/txt/csv/json/html/pdf/docx/xlsx/pptx、图片（png/jpg/jpeg/webp + OCR）与音频（mp3/m4a/wav/ogg/mp4/webm + ASR）；同 KB checksum 相同上传去重；文档源上游消失置 ARCHIVED（不参与检索、保留分块） |
+| `knowledge_chunks` | id, workspace_id, kb_id, document_id, ordinal, text(子块), index_text(上下文索引文本：文档名 > 标题路径 + 正文), token_count, anchor, heading_path(标题路径), parent_text(父段：章节正文 ≤2400 字), content_hash, embedding(LONGBLOB float32), embedding_model, embedding_profile_id, created_at；FULLTEXT `ft_knowledge_chunks_text`、`ft_knowledge_chunks_index_text`（均 WITH PARSER ngram） | 分块（默认 600 字/80 重叠，`knowledge.chunkMaxChars`/`knowledge.chunkOverlap`）；检索用子块、注入用父段（旧文档邻块 ±1 兜底）；关键词 FTS 走 `index_text` ngram + 向量分页扫描（按 Profile 过滤）加权 RRF 融合，标签过滤在召回阶段按 `JSON_CONTAINS(d.tags_json, ...)` 应用；向量化输入 `index_text`；重建在事务内替换 |
+| `knowledge_chunk_revisions` | id, workspace_id, kb_id, document_id, chunk_id, revision_no, text, anchor, heading_path, parent_text, content_hash, created_by, created_at；UNIQUE(chunk_id, revision_no) | 分块修订快照（ADR-0064）：每次编辑/回滚前保存当前内容，`revision_no` 递增；删除文档或知识库时清理 |
 | `run_knowledge_citations` | id, workspace_id, run_id, session_id, kb_id, document_id, chunk_id, rank_no, score, document_name_snapshot, anchor_snapshot, snippet_snapshot(注入上下文), kb_name_snapshot, source_url, chunk_hash, document_checksum, created_at | Run 知识引用快照；`chunk_hash` 与当前块比对得出 `stale`（原文已更新） |
 | `embedding_profiles` | id, workspace_id, name, provider_kind, base_url, model, dimensions, api_key_enc, is_default, enabled, created_at, updated_at | 工作区 Embedding 配置（支持多个，OpenAI 兼容 `/embeddings`，API Key 加密只写不回显；知识库可绑定指定 Profile） |
 | `session_summaries` | session_id(PK), workspace_id, summary, covered_until_message_id, created_at, updated_at | 滚动会话摘要：默认消息超过 10 条时异步把较早消息（保留最近 4 条）交给当前默认模型压缩，后续 Run 注入并只带摘要覆盖点之后消息；支持工作台查看与 `POST /api/v1/sessions/{id}/summary/refresh` 手动刷新；阈值/保留条数/自动摘要开关由平台设置 `memory.summaryThreshold`/`memory.keepRecent`/`memory.autoSummarize` 控制 |
@@ -97,7 +98,7 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `knowledge_retrieval_logs` | id, workspace_id, kb_ids_json, source(RUN/TOOL/TEST/ASK/API/EVAL), run_id, session_id, query, mode, candidates, judged, hits, top_score, rounds, latency_ms, no_hit, created_at | 检索日志（只记问题与计数，不记正文；保留 30 天）；知识缺口按 `no_hit=1` 且排除 EVAL/TEST 聚合 |
 | `knowledge_eval_sets` | id, workspace_id, kb_id, name, cases_json, created_at, updated_at | 持久化评测集（用例 `[{query, expectedDocumentName}]`） |
 | `knowledge_eval_runs` | id, workspace_id, set_id, mode, top_k, total, top1_accuracy, recall, mrr, detail_json, created_at | 评测运行历史（含模式与逐用例明细，每评测集保留最近 50 次） |
-| `knowledge_api_tokens` | id, workspace_id, name, token_prefix, token_hash(唯一), kb_keys_json(NULL=全部知识库), enabled, expires_at, last_used_at, created_by, created_at | 知识库访问令牌（MCP / 开放查询，只存 SHA-256 哈希与前缀，明文仅创建时返回一次） |
+| `knowledge_api_tokens` | id, workspace_id, name, token_prefix, token_hash(唯一), kb_keys_json(NULL=全部知识库), tools_json(NULL/空=全部 MCP 工具), rate_limit_per_minute(0=不限，上限 600), enabled, expires_at, last_used_at, created_by, created_at | 知识库访问令牌（MCP / 开放查询，只存 SHA-256 哈希与前缀，明文仅创建时返回一次）；可按工具范围与每分钟调用次数限流 |
 
 ### 1.8 模型路由网关（`gateway/` 独立 SQLite，6 张）
 
@@ -207,7 +208,7 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 
 ## 4. 迁移规则
 
-- 现状（rc.4 已发布）：仅支持 MySQL 8（单方言）；活跃迁移位于 `backend/plugento-app/src/main/resources/db/migration/mysql/`（`V20261224000000__baseline_rc3.sql` 基线 + rc.4 的 8 个增量），文件名使用 14 位时间戳 `VyyyyMMddHHmmss__desc.sql`（`MigrationVersionFormatTest` 按方言扫描活跃目录与 `archive/rc.N/<方言>` 归档目录，并校验跨方言活跃版本集合一致）。
+- 现状（rc.4 已发布，rc.5 开发中）：仅支持 MySQL 8（单方言）；活跃迁移位于 `backend/plugento-app/src/main/resources/db/migration/mysql/`（`V20261224000000__baseline_rc3.sql` 基线 + rc.4 的 8 个增量 + rc.5 增量，首个为 `V20261231100000__knowledge_org_p0.sql`），文件名使用 14 位时间戳 `VyyyyMMddHHmmss__desc.sql`（`MigrationVersionFormatTest` 按方言扫描活跃目录与 `archive/rc.N/<方言>` 归档目录，并校验跨方言活跃版本集合一致）。
 - 已应用迁移禁止修改，只能新增增量迁移；`ALTER TABLE` 需兼容已有生产数据。
 - **按 RC 归档**（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)；rc.1~rc.3 回溯归档已落地 2026-12-29，后续 RC 沿用）：
   - 目录：`db/archive/rc.N/<dialect>/` 存放该 RC 新增的原始增量迁移（只读留档，不在 Flyway locations 内）；`db/migration/<dialect>/` 为 Flyway 活跃位置，只保留「最近已归档 RC 的全量基线 `V<ts>__baseline_rcN.sql` + 当前未发布 RC 的增量」。
@@ -215,9 +216,9 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   - 基线版本号取在「rc.N-1 最后一个增量版本」与「rc.N 第一个增量版本」之间（如 `baseline_rc3 = V20261224000000`，位于 rc.2 末尾 `20261223160000` 与 rc.3 首个 `20261224100000` 之间）：新装按序执行基线 + 后续增量；已在 rc.N-1 的库把基线判为 out-of-order 忽略（`spring.flyway.ignore-migration-patterns: "*:missing, *:ignored"`），被归档的旧增量按 missing 忽略，只执行 rc.N 增量；跨 RC 跳级会被基线执行失败拦截。
   - 升级政策：逐 RC 升级，不支持跨 RC 跳级。
   - 冻结与生成：已发布 RC 的归档文件与基线内容只读不改；基线由该方言迁移链在空库执行后 dump 生成，归档时校验「重放归档增量 == 只跑基线」。
-  - 回溯（已落地）：rc.1~rc.3 共 30 个迁移归档到 `db/archive/rc.{1,2,3}/mysql/`，合并生成 `db/migration/mysql/V20261224000000__baseline_rc3.sql`（53 张表），由 `scripts/archive-rc.sh generate/verify` 生成并校验；rc.4 的 8 个增量留在活跃链，到发 rc.5 时再并入 `baseline_rc4`。`db/devdata` 种子版本挪到 `V20261231000000__seed_dev.sql`（在基线之后，幂等 `INSERT IGNORE`），dev/test profile 去掉 `out-of-order` 并忽略 `*:missing` / `*:ignored`。
+  - 回溯（已落地）：rc.1~rc.3 共 30 个迁移归档到 `db/archive/rc.{1,2,3}/mysql/`，合并生成 `db/migration/mysql/V20261224000000__baseline_rc3.sql`（53 张表），由 `scripts/archive-rc.sh generate/verify` 生成并校验；rc.4 的 8 个增量留在活跃链，到发 rc.5 时再并入 `baseline_rc4`。`db/devdata` 种子版本挪到 `V20261231000000__seed_dev.sql`（在基线之后，幂等 `INSERT IGNORE`），dev/test profile 去掉 `out-of-order` 并忽略 `*:missing` / `*:ignored`。**rc.5 增量版本约束**：加载 devdata 的共享测试库 / 本地 dev 库历史最大版本为 `20261231000000`，因此 rc.5 活跃迁移时间戳必须大于 `20261231000000`（如 `V20261231100000__knowledge_org_p0.sql`），否则会被 Flyway 判定已最新而跳过；生产不加载 devdata，不受影响。
 - **多数据库方言**（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)，尚未落地）：按方言族分档（MySQL 系 / PostgreSQL 系复用 / 达梦等 Oracle 系另立第三方言）；`PLUGENTO_DB_DIALECT=mysql|postgres`（默认 `mysql`）决定迁移目录与 MyBatis `databaseId`；方言差异 SQL 用 MyBatis `databaseId` 分叉；新方言从接入 RC 的基线起步，不翻译更早的增量迁移。
-- 当前迁移（rc.4 线性链共 38 个：rc.1 13 个、rc.2 累计 25 个、rc.3 累计 30 个、rc.4 累计 38 个）：
+- 当前迁移（rc.4 线性链 38 个 + rc.5 增量：rc.1 13 个、rc.2 累计 25 个、rc.3 累计 30 个、rc.4 累计 38 个）：
   1. `V20261218161000__init_schema.sql` — 19 张基础表
   2. `V20261218180000__audit_logs.sql` — `audit_logs`
   3. `V20261219120000__agent_market.sql` — `agent_profiles.category`
@@ -256,5 +257,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   36. `V20261228230000__audit_log_target_index.sql` — `audit_logs (workspace_id, target_type, target_id)` 索引
   37. `V20261229100000__prompt_template_library.sql` — `prompt_templates`、`prompt_template_versions`；`agent_profiles` / `scheduled_tasks` / `webhook_triggers` 增加 `prompt_template_id`、`prompt_version_no`、`prompt_variables_json`（提示词模板库，ADR-0060）
   38. `V20261229120000__knowledge_v2.sql` — 知识库 v2（ADR-0061）：父段/结构锚点、来源身份、同步记录、检索日志、评测集与访问令牌
+  39. `V20261231100000__knowledge_org_p0.sql` — rc.5 知识组织层 P0（ADR-0064）：`knowledge_chunks.index_text` + ngram FULLTEXT、`knowledge_documents.summary/toc_json`、`knowledge_chunk_revisions`、`knowledge_api_tokens.tools_json/rate_limit_per_minute`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

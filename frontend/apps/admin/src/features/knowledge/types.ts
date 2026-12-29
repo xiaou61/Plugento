@@ -24,6 +24,8 @@ export type KnowledgeDocumentView = {
   embeddingModel?: string | null;
   sourceUrl?: string | null;
   tags?: string[];
+  summary?: string;
+  toc?: { anchor: string; headingPath: string }[];
 };
 
 export type KnowledgeSearchHit = {
@@ -44,6 +46,17 @@ export type KnowledgeChunkView = {
   hasEmbedding: boolean;
   headingPath?: string | null;
   parentText?: string | null;
+};
+
+export type KnowledgeChunkRevisionView = {
+  revisionNo: number;
+  text: string;
+  anchor: string;
+  headingPath: string;
+  parentText: string | null;
+  contentHash: string;
+  createdAt: string;
+  createdBy: number | null;
 };
 
 export type EmbeddingTestResult = { ok: boolean; message: string; latencyMs: number };
@@ -191,6 +204,8 @@ export type KnowledgeTokenView = {
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  tools?: string[] | null;
+  rateLimitPerMinute?: number;
 };
 
 export type KnowledgeTokenCreated = {
@@ -203,4 +218,10 @@ export type KnowledgeTokenCreated = {
   expiresAt: string | null;
 };
 
-export type KnowledgeTokenForm = { name: string; kbKeys?: string[]; expiresInDays?: number };
+export type KnowledgeTokenForm = {
+  name: string;
+  kbKeys?: string[];
+  expiresInDays?: number;
+  tools?: string[];
+  rateLimitPerMinute?: number;
+};
