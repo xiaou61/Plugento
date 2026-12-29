@@ -75,9 +75,7 @@ export function PromptReferencesModal({
           <div className="plugento-prompt-ref-list">
             {refs.map((ref) => (
               <div key={`${ref.type}-${ref.id}`} className="plugento-prompt-ref-row">
-                <Tag color={TYPE_COLOR[ref.type] ?? 'default'}>
-                  {PROMPT_REFERENCE_TYPE_LABEL[ref.type] ?? ref.type}
-                </Tag>
+                <Tag color={TYPE_COLOR[ref.type] ?? 'default'}>{PROMPT_REFERENCE_TYPE_LABEL[ref.type] ?? ref.type}</Tag>
                 <span className="plugento-prompt-ref-name">{ref.name}</span>
                 <Typography.Text type="secondary" className="plugento-prompt-ref-detail">
                   {ref.detail}

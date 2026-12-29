@@ -39,9 +39,7 @@ export const promptsApi = {
     return api.delete<void>(`/api/v1/admin/prompts/${id}`);
   },
   versions(id: number, page = 1, size = 20): Promise<PageResult<PromptVersionView>> {
-    return api.get<PageResult<PromptVersionView>>(
-      `/api/v1/admin/prompts/${id}/versions?page=${page}&size=${size}`,
-    );
+    return api.get<PageResult<PromptVersionView>>(`/api/v1/admin/prompts/${id}/versions?page=${page}&size=${size}`);
   },
   version(id: number, versionNo: number): Promise<PromptVersionView> {
     return api.get<PromptVersionView>(`/api/v1/admin/prompts/${id}/versions/${versionNo}`);

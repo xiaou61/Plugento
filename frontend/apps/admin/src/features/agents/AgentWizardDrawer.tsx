@@ -21,11 +21,7 @@ import { DEFAULT_AGENT_AVATAR } from '@plugento/ui/avatar';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
 import { errorText } from '../../shared/format';
 import { promptsApi } from '../prompts/api';
-import type {
-  PromptPreviewResult,
-  PromptTemplateSummary,
-  PromptVersionView,
-} from '../prompts/types';
+import type { PromptPreviewResult, PromptTemplateSummary, PromptVersionView } from '../prompts/types';
 import { AgentAvatarStyleField } from './AgentAvatarStyleField';
 import { AgentIconUpload } from './AgentIconUpload';
 import { AGENT_CATEGORIES } from './constants';
@@ -153,7 +149,7 @@ export function AgentWizardDrawer({
       const detail = await promptsApi.get(templateId);
       const versionPage = await promptsApi.versions(templateId, 1, 100);
       setPromptVersions(versionPage.items);
-      const targetNo = versionNo > 0 ? versionNo : detail.publishedVersion ?? detail.currentVersion;
+      const targetNo = versionNo > 0 ? versionNo : (detail.publishedVersion ?? detail.currentVersion);
       const bound =
         versionPage.items.find((version) => version.versionNo === targetNo) ??
         (await promptsApi.version(templateId, targetNo));
@@ -255,8 +251,7 @@ export function AgentWizardDrawer({
 
   async function submit() {
     try {
-      const fields =
-        runtimeKind === 'NATIVE' ? [...AGENT_WIZARD_FIELDS[0], ...stepFields(1)] : AGENT_WIZARD_FIELDS[0];
+      const fields = runtimeKind === 'NATIVE' ? [...AGENT_WIZARD_FIELDS[0], ...stepFields(1)] : AGENT_WIZARD_FIELDS[0];
       await form.validateFields(fields);
       setSaving(true);
       const values = form.getFieldsValue(true) as AgentForm;
@@ -299,7 +294,8 @@ export function AgentWizardDrawer({
   ][step];
 
   const boundTemplateName = summary?.promptTemplateId
-    ? promptTemplates.find((template) => template.id === summary.promptTemplateId)?.name ?? `#${summary.promptTemplateId}`
+    ? (promptTemplates.find((template) => template.id === summary.promptTemplateId)?.name ??
+      `#${summary.promptTemplateId}`)
     : '';
 
   return (
@@ -601,7 +597,9 @@ export function AgentWizardDrawer({
                 </div>
               </Flex>
               {summary.description && (
-                <Typography.Paragraph style={{ margin: 'var(--pl-space-12) 0 0' }}>{summary.description}</Typography.Paragraph>
+                <Typography.Paragraph style={{ margin: 'var(--pl-space-12) 0 0' }}>
+                  {summary.description}
+                </Typography.Paragraph>
               )}
               <div className="plugento-agent-wizard-summary-row">
                 <span className="plugento-agent-wizard-summary-label">Token 限额（M）</span>

@@ -451,11 +451,7 @@ export default function ObservabilityPage() {
           >
             刷新
           </Button>
-          <Button
-            size="small"
-            onClick={() => navigate('/runs')}
-            className="plugento-obs-refresh"
-          >
+          <Button size="small" onClick={() => navigate('/runs')} className="plugento-obs-refresh">
             运行记录
           </Button>
         </Flex>
@@ -544,8 +540,7 @@ export default function ObservabilityPage() {
                           />
                         </div>
                         <span className="plugento-obs-tool-meta">
-                          {formatNumber(tool.calls)} 次
-                          {tool.errors > 0 ? ` · 失败 ${formatNumber(tool.errors)}` : ''}
+                          {formatNumber(tool.calls)} 次{tool.errors > 0 ? ` · 失败 ${formatNumber(tool.errors)}` : ''}
                         </span>
                       </div>
                     );
@@ -590,7 +585,11 @@ export default function ObservabilityPage() {
                             </td>
                             <td>{run.finishedAt ? formatMs(diffMs(run.startedAt, run.finishedAt)) : '—'}</td>
                             <td>{formatNumber(tokens)}</td>
-                            <td>{run.startedAt ? new Date(run.startedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '—'}</td>
+                            <td>
+                              {run.startedAt
+                                ? new Date(run.startedAt).toLocaleTimeString('zh-CN', { hour12: false })
+                                : '—'}
+                            </td>
                             <td className="plugento-obs-run-error" title={run.errorMessage ?? ''}>
                               {run.errorMessage || '—'}
                             </td>
@@ -606,9 +605,7 @@ export default function ObservabilityPage() {
             <section className="plugento-obs-panel">
               <div className="plugento-obs-panel-head">
                 <span className="plugento-obs-panel-title">追踪管线</span>
-                <span className={`plugento-obs-pipe-badge ${pipelineOk ? 'is-ok' : 'is-warn'}`}>
-                  {pipelineLabel}
-                </span>
+                <span className={`plugento-obs-pipe-badge ${pipelineOk ? 'is-ok' : 'is-warn'}`}>{pipelineLabel}</span>
               </div>
               {pipeline && (
                 <div className="plugento-obs-pipe-grid">
@@ -618,9 +615,7 @@ export default function ObservabilityPage() {
                   </div>
                   <div>
                     <span>采样</span>
-                    <strong>
-                      {pipeline.samplingEnabled ? `${Math.round(pipeline.samplingRate * 100)}%` : '关闭'}
-                    </strong>
+                    <strong>{pipeline.samplingEnabled ? `${Math.round(pipeline.samplingRate * 100)}%` : '关闭'}</strong>
                   </div>
                   <div>
                     <span>已入队</span>

@@ -1,15 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  App as AntApp,
-  Button,
-  Drawer,
-  Empty,
-  Flex,
-  Popconfirm,
-  Space,
-  Tag,
-  Typography,
-} from '@plugento/ui';
+import { App as AntApp, Button, Drawer, Empty, Flex, Popconfirm, Space, Tag, Typography } from '@plugento/ui';
 import { errorText, formatTime } from '../../shared/format';
 import { promptsApi } from './api';
 import { lineDiff } from './diff';
@@ -113,9 +103,7 @@ export function PromptVersionsDrawer({
             <Tag color={current.currentVersion === current.publishedVersion ? 'default' : 'orange'}>
               最新草稿 v{current.currentVersion}
             </Tag>
-            <Typography.Text type="secondary">
-              运行时使用线上版本；编辑只产生新草稿，发布后才切换线上。
-            </Typography.Text>
+            <Typography.Text type="secondary">运行时使用线上版本；编辑只产生新草稿，发布后才切换线上。</Typography.Text>
           </Flex>
 
           {loading && versions.length === 0 ? (
@@ -224,7 +212,9 @@ export function PromptVersionsDrawer({
               {selected.variables.length > 0 && (
                 <Typography.Text type="secondary" className="plugento-prompt-hint">
                   该版本声明的变量：
-                  {selected.variables.map((variable) => `{{${variable.name}}}${variable.required ? '（必填）' : ''}`).join('、')}
+                  {selected.variables
+                    .map((variable) => `{{${variable.name}}}${variable.required ? '（必填）' : ''}`)
+                    .join('、')}
                 </Typography.Text>
               )}
             </div>

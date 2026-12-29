@@ -142,7 +142,14 @@ export function SsoLoginButtons({ returnTo = '/' }: { returnTo?: string }) {
   if (providers.length === 0) return null;
   return (
     <div style={{ marginTop: 'var(--pl-space-12)' }}>
-      <Divider plain style={{ fontSize: 'var(--pl-font-sm)', color: 'var(--pl-ink-faint)', margin: 'var(--pl-space-8) 0 var(--pl-space-12)' }}>
+      <Divider
+        plain
+        style={{
+          fontSize: 'var(--pl-font-sm)',
+          color: 'var(--pl-ink-faint)',
+          margin: 'var(--pl-space-8) 0 var(--pl-space-12)',
+        }}
+      >
         或使用企业账号登录
       </Divider>
       {providers.map((provider) => (

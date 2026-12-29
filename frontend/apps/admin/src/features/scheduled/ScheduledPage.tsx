@@ -176,7 +176,10 @@ export default function ScheduledPage() {
             }
             onFinish={async (values) => {
               try {
-                await scheduledTasksApi.update(record.id, { ...values, promptTemplateId: values.promptTemplateId ?? 0 });
+                await scheduledTasksApi.update(record.id, {
+                  ...values,
+                  promptTemplateId: values.promptTemplateId ?? 0,
+                });
                 message.success('定时任务已更新');
                 reload();
                 return true;

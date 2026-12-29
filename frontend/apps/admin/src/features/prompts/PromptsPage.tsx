@@ -29,12 +29,7 @@ import { promptsApi } from './api';
 import { PromptEditorDrawer } from './PromptEditorDrawer';
 import { PromptReferencesModal } from './PromptReferencesModal';
 import { PromptVersionsDrawer } from './PromptVersionsDrawer';
-import {
-  PROMPT_CATEGORIES,
-  type PromptBuiltin,
-  type PromptTemplateSummary,
-  type PromptTemplateView,
-} from './types';
+import { PROMPT_CATEGORIES, type PromptBuiltin, type PromptTemplateSummary, type PromptTemplateView } from './types';
 import './prompts.css';
 
 export default function PromptsPage() {
@@ -188,9 +183,7 @@ export default function PromptsPage() {
                             <Tag key={tag}>{tag}</Tag>
                           ))}
                         </div>
-                        <div className="plugento-market-prompt plugento-prompt-card-prompt">
-                          {template.content}
-                        </div>
+                        <div className="plugento-market-prompt plugento-prompt-card-prompt">{template.content}</div>
                         <div className="plugento-market-meta">
                           <span className="plugento-market-label">变量</span>
                           {template.variables.length > 0 ? (
@@ -220,18 +213,10 @@ export default function PromptsPage() {
                           >
                             编辑
                           </Button>
-                          <Button
-                            size="small"
-                            icon={<HistoryOutlined />}
-                            onClick={() => setVersionsTemplate(template)}
-                          >
+                          <Button size="small" icon={<HistoryOutlined />} onClick={() => setVersionsTemplate(template)}>
                             版本 v{template.currentVersion}
                           </Button>
-                          <Button
-                            size="small"
-                            icon={<ShareAltOutlined />}
-                            onClick={() => setRefsTemplate(template)}
-                          >
+                          <Button size="small" icon={<ShareAltOutlined />} onClick={() => setRefsTemplate(template)}>
                             引用
                           </Button>
                           <Popconfirm
@@ -306,7 +291,9 @@ export default function PromptsPage() {
                 extra={
                   <Space size={4}>
                     <Tag>{template.category}</Tag>
-                    <Tag color={template.installed ? 'green' : 'default'}>{template.installed ? '已导入' : '可导入'}</Tag>
+                    <Tag color={template.installed ? 'green' : 'default'}>
+                      {template.installed ? '已导入' : '可导入'}
+                    </Tag>
                   </Space>
                 }
               >

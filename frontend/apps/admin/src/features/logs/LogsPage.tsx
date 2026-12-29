@@ -31,7 +31,9 @@ export default function LogsPage() {
       title: '时间',
       dataIndex: 'createdAt',
       width: 165,
-      render: (_, record) => <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>{formatTime(record.createdAt)}</Typography.Text>,
+      render: (_, record) => (
+        <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>{formatTime(record.createdAt)}</Typography.Text>
+      ),
     },
     {
       title: '操作人',

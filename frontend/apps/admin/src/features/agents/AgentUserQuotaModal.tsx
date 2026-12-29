@@ -221,7 +221,11 @@ export function AgentUserQuotaModal({
               options={memberOptions}
             />
           </Form.Item>
-          <Form.Item name="fiveHourM" label="5 小时（M）" style={{ flex: '0 1 130px', marginBottom: 'var(--pl-space-12)' }}>
+          <Form.Item
+            name="fiveHourM"
+            label="5 小时（M）"
+            style={{ flex: '0 1 130px', marginBottom: 'var(--pl-space-12)' }}
+          >
             <InputNumber min={0} step={0.1} style={{ width: '100%' }} placeholder="继承默认" />
           </Form.Item>
           <Form.Item name="weeklyM" label="周（M）" style={{ flex: '0 1 130px', marginBottom: 'var(--pl-space-12)' }}>

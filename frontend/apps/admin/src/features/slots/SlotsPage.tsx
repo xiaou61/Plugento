@@ -66,7 +66,10 @@ export default function SlotsPage() {
                             <Tag>{slot.slot}</Tag>
                             <Tag color={switchable ? 'blue' : 'default'}>{switchable ? '可切换' : '仅内置实现'}</Tag>
                           </Flex>
-                          <Typography.Paragraph type="secondary" style={{ fontSize: 'var(--pl-font-sm)', margin: 'var(--pl-space-4) 0 0' }}>
+                          <Typography.Paragraph
+                            type="secondary"
+                            style={{ fontSize: 'var(--pl-font-sm)', margin: 'var(--pl-space-4) 0 0' }}
+                          >
                             {slot.description}
                           </Typography.Paragraph>
                         </div>

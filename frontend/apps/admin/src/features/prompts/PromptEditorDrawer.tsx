@@ -523,7 +523,9 @@ export function PromptEditorDrawer({
               </pre>
               <Typography.Text type="secondary" className="plugento-prompt-hint">
                 片段引用 {'{{> key}}'} 按工作区内已发布版本解析；日期等内置变量自动填充。
-                {template ? ` 当前线上版本 v${template.publishedVersion ?? '-'}，保存后生成草稿 v${template.currentVersion + 1}，发布后运行时才生效。` : ''}
+                {template
+                  ? ` 当前线上版本 v${template.publishedVersion ?? '-'}，保存后生成草稿 v${template.currentVersion + 1}，发布后运行时才生效。`
+                  : ''}
               </Typography.Text>
             </div>
           </Col>

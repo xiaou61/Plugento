@@ -457,7 +457,12 @@ const AssistantRow = memo(function AssistantRow({
         {item.partial && <Tag color="warning">已中断</Tag>}
       </Space>
       {citations && citations.length > 0 && common.canCite && (
-        <Flex wrap gap="var(--pl-space-4)" align="center" style={{ marginTop: 'var(--pl-space-4)', paddingLeft: 'var(--pl-space-4)' }}>
+        <Flex
+          wrap
+          gap="var(--pl-space-4)"
+          align="center"
+          style={{ marginTop: 'var(--pl-space-4)', paddingLeft: 'var(--pl-space-4)' }}
+        >
           <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             引用：
           </Typography.Text>
