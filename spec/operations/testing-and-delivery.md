@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版） · 更新：2026-12-29
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地） · 更新：2026-12-29
 
 ## 1. 测试分层
 
@@ -139,10 +139,12 @@ cd backend && mvn -B -DskipTests package
 | --- | --- | --- |
 | `backend`（Backend tests） | ubuntu-latest，MySQL 8.0 service，Temurin Java 25，Python 3.12 | checkout → 安装 `openpyxl==3.1.5` → `bash scripts/test-db.sh mvn -B -pl plugento-app -am test` → `javac` 编译 Java 插件 SDK |
 | `gateway`（Model routing gateway (Go)） | ubuntu-latest，Go 1.26（`go-version-file: gateway/go.mod`） | checkout → `cd gateway && go test ./...` |
-| `frontend`（Frontend and SDK checks） | ubuntu-latest，pnpm 12，Node 24，Python 3.12 | checkout → `pnpm install --frozen-lockfile` → `pnpm -r build` → `node --test test/plugin.test.mjs` → `python -m py_compile ...` |
+| `mcp-gateway`（MCP gateway (Go)） | ubuntu-latest，Redis 7 service，Go 1.26（`go-version-file: mcp-gateway/go.mod`） | checkout → `cd mcp-gateway && go test ./...`（`MCP_GATEWAY_TEST_REDIS_URL` 指向 service） |
+| `docs`（Docs sites build） | ubuntu-latest，pnpm 12，Node 24 | checkout → `cd docs && pnpm install --frozen-lockfile && pnpm build`（技术架构站 + 业务手册站） |
+| `frontend`（Frontend and SDK checks） | ubuntu-latest，pnpm 12，Node 24，Python 3.12 | checkout → `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm format:check` → `pnpm test` → `pnpm -r typecheck` → `pnpm -r build` → `pnpm bundle:check` → `node --test test/plugin.test.mjs` → Python SDK 语法检查与脚手架单测 |
 
 - CI 中 MySQL 的 `root/root` 仅为一次性容器凭据；测试 profile 中的 auth/secret key 为测试专用假值。
-- 合并前必须三个 job 全绿；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
+- 合并前必须五个 job 全绿；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
 
 ## 4. 交付流程（Runbook）
 
@@ -160,7 +162,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4` 范围已全部落地、待打 tag 发版，已发布最新 Release `0.0.1-rc.3`）。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4`，已发布最新 Release `0.0.1-rc.4`）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 - **发版前必须核对语义图**（[architecture/semantic-graph.yaml](../architecture/semantic-graph.yaml)）：`python scripts/validate-graph.py` 通过；逐节点复核 `verifiedAt` 与自上次发版以来触及的断言，过期节点更新后重新生成离线视图 `python scripts/render-graph.py`（产出 `spec/architecture/semantic-graph.html`）。

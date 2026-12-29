@@ -1,7 +1,5 @@
 # Plugento 0.0.1-rc.4
 
-> 草稿：GitHub Release 正文，待打 tag 与发布时使用（尚未执行 `git tag` / `gh release create`）。
-
 Plugento **0.0.1-rc.4** 是在 rc.3 基础上的候选发布版本：在原有微内核 + 14 槽位、多 Agent、企业接入、知识库与双 Go 网关之上，新增意图与澄清 v2、会话分支协作、多 Agent 工作流编排与条件分支、提示词模板库、知识库 v2（检索流水线 / 证据判断 / 开放接入）、钉钉与飞书渠道、组织治理与 SCIM、Agent 评测中心、插件草稿生成、运行监控与可观测模块，以及工作台/管理端体验改版（动效头像、主题定制、命令面板、Fluent 2 / Carbon 模式）。
 
 ## 本版本亮点
@@ -71,7 +69,7 @@ Plugento **0.0.1-rc.4** 是在 rc.3 基础上的候选发布版本：在原有�
 - **后端**：`cd backend && mvn -B -DskipTests package`，产物 `backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar`。
 - **前端**：`cd frontend && pnpm install --frozen-lockfile && pnpm -r build`；部署 `apps/web/dist` 到 `/`、`apps/admin/dist` 到 `/admin/`，`apps/gateway` 产物输出到 `gateway/internal/web/dist` 并内嵌进 Go 网关。
 - **可选网关**：`plugento-gateway`、`plugento-mcp-gateway`、`plugento-mock-mcp` 构建方式同 rc.3，环境变量见 `.env.example` 与各目录 README。
-- **本 Release 附件（拟）**：
+- **本 Release 附件**：
   - `plugento-app-0.0.1-rc.4.jar`
   - `plugento-gateway-linux-amd64`
   - `plugento-mcp-gateway-linux-amd64`
@@ -83,7 +81,7 @@ Plugento **0.0.1-rc.4** 是在 rc.3 基础上的候选发布版本：在原有�
 - **发版前核对（2026-12-29）**：语义图 `python scripts/validate-graph.py` 通过（18 节点 / 58 codeSeeds / 37 specRefs / 28 边）并已 `python scripts/render-graph.py` 重新生成离线视图；3 个过期节点（`domain.chat-run`、`domain.auth-account`、`domain.frontend-shell`）已按 12-29 代码改动复核并更新 `verifiedAt`。8 张架构 SVG 已按 rc.4 现状更新（整体架构补 14 槽位更正与 rc.4 可选模块、业务架构补 rc.4 能力带、运行追踪两张标 plugento-observability 与监控大盘、会话协作补分支/所有者转移、模型路由网关补 CANCELLED 语义、MCP 网关补 OpenAPI 源与 Redis 多实例）。
 - **自动化检查（本次整理时执行）**：`cd gateway && go test ./...` 通过（含 CANCELLED 用例）；`plugento-builtin-llm` 单测（`OpenAiCompatibleModelProviderTest` 2 用例）通过；`cd frontend && pnpm -r build` 通过（含 `apps/gateway` 重新产出并同步 `gateway/internal/web/dist`）；`pnpm lint` 0 error（7 条既有 warning）、`pnpm test` 78/78 通过；`cd docs && pnpm build` 两个 VitePress 站点构建通过（修复模板 `{{...}}` 占位符的 Vue 插值转义）。
 - **全量后端测试（2026-12-29）**：`./scripts/test-db.sh mvn -B -pl plugento-app -am test` 跑完，各上游模块测试全部通过；`plugento-app` 74 用例首轮 1 失败（`SessionJournalIntegrationTest.queueAndCancelQueuedRun` 期望 `CANCELLED` 实际 `COMPLETED`，排队取消与 1500ms 延迟模型调用的时序竞态），单独重跑 `SessionJournalIntegrationTest` 3/3 通过，判定为既有偶发时序用例、与本次改动无关。
-- **CI 说明**：`ci.yml` 仅在 push 到 `master` 或 PR 时触发（含 backend / gateway / frontend / docs 四个 job），`rc4` 分支推送不会自动跑；合并到 `master` 后需确认四 job 全绿再打 tag。
+- **CI**：`.github/workflows/ci.yml` 在 push 到 `master` 或任意 PR 时触发五个 job（backend / gateway / mcp-gateway / docs / frontend）；`rc4` 分支推送不会自动跑，合并到 `master` 并确认五个 job 全绿后再打 tag。
 
 ## 已知限制
 
@@ -91,4 +89,4 @@ Plugento **0.0.1-rc.4** 是在 rc.3 基础上的候选发布版本：在原有�
 - **单实例前提**：会话实时（`SessionEventHub`）、会话锁、`RunEventHub` 与工具已披露集默认仍为单 JVM 内存态（配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis 广播/锁）；可观测实时指标为进程内内存桶，重启清空、多实例按实例统计。
 - **知识库 v2**：证据判断/多跳/外层 Rerank、OCR、ASR 需配置对应模型 Profile、`PLUGENTO_KNOWLEDGE_RERANK_URL`、`PLUGENTO_KNOWLEDGE_ASR_URL` 后才生效，未配置时按快速模式/回退路径工作。
 - **后续项**：钉钉/飞书群聊与主动推送、多租户与出站目录同步、子 Agent 委派与 DAG 并行、真实外部 ACP Agent / 企业微信 / IdP 生产联调、正式压测与 SLO、Playwright E2E 仍留待后续。
-- 详细范围与决策见 [`spec/README.md`](https://github.com/xiaou61/Plugento/blob/rc4/spec/README.md)、业务手册与 [`spec/adr/`](https://github.com/xiaou61/Plugento/blob/rc4/spec/adr/README.md)。
+- 详细范围与决策见 [`spec/README.md`](https://github.com/xiaou61/Plugento/blob/master/spec/README.md)、业务手册与 [`spec/adr/`](https://github.com/xiaou61/Plugento/blob/master/spec/adr/README.md)。

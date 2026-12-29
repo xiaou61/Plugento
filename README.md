@@ -409,7 +409,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.4`**（rc.4 范围已全部落地、待打 tag 发版）；最新已发布 Release：**`0.0.1-rc.3`**（[`v0.0.1-rc.3`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.3)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.4`**；最新已发布 Release：**`0.0.1-rc.4`**（[`v0.0.1-rc.4`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.4)）。后续按 `0.0.1-rc.N` 迭代。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
 - 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，多实例需配置 `PLUGENTO_CLUSTER_REDIS_URL` 启用 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。

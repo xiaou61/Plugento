@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版） · 更新：2026-12-29
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地） · 更新：2026-12-29
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.1-rc.4` 范围已全部落地、待打 tag 发版（`rc.1`/`rc.2`/`rc.3` 已发布；rc.4 在意图与澄清 v2、会话协作、工作流编排、知识库 v2、提示词模板库等方向扩展，持续按 rc.N 迭代）
+- 当前阶段：`0.0.1-rc.4` 已发布（`rc.1`–`rc.4` 均已发布；rc.4 在意图与澄清 v2、会话协作、工作流编排、知识库 v2、提示词模板库等方向扩展，持续按 rc.N 迭代）
 
 ## 2. 目标用户与角色
 
@@ -66,7 +66,7 @@
 8. **前端扩展点 2.0（[ADR-0041](../adr/ADR-0041-frontend-extension-points-2.md)）**：`@plugento/plugin-ui` 受控插槽注册表（`message.action`/`composer.toolbar`/`session.sidebar`/`run.detail.tab`/`settings.section`/`file.previewer`），内置聊天消息复制走同一接口。
 9. **MCP 网关 OpenAPI 源（[ADR-0042](../adr/ADR-0042-mcp-gateway-openapi-source.md)）**：第三类 Server 源 `openapi`，OpenAPI JSON 解析为 operation 列表，管理员白名单暴露、SSRF 默认拦截内网。
 
-### 3.3 rc.4 实现范围（范围已全部落地，待打 tag 发版）
+### 3.3 rc.4 实现范围（已发布）
 
 1. **意图与澄清 v2（[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，取代 ADR-0043 的前置分类设计）**：可选模块 `plugento-intent`（运行时开关 `features.intent` 默认关闭；无数据表、无新 REST/SSE 接口、不占槽位）。
    - **主模型内联澄清（v2-A）**：`intent.clarify=true` 时 NATIVE Run 获得内置只读工具 `ask_user_question`（`questions[1..intent.maxClarifyQuestions]`，每条 `{header?, question, options?[{label, description?}], multiSelect?}`）与 ≤100 tokens 澄清指引——由主模型自己决定是否提问；工具调用走现有工具事件/Trace，Run 正常结束，用户回答作为下一条 user 消息创建新 Run（软澄清，不改 Run 状态机与确认链路、不新增 SSE 事件）；同一 Run 第二次调用被拒绝。
@@ -110,5 +110,5 @@
 
 ## 6. 版本策略
 
-- 当前版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版）；最新已发布 Release：`0.0.1-rc.3`；后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：`0.0.1-rc.4`；最新已发布 Release：`0.0.1-rc.4`；后续按 `0.0.1-rc.N` 迭代。
 - 文档/代码/部署保持同一提交口径；不自行发版，提交推送由用户决定发布。

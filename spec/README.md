@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版：意图与澄清 v2、会话所有者转移与分支协作、提示词模板库、知识库 v2 与跟随 Agent 绑定/企业连接器、OpenSandbox 可选后端、多 Agent 工作流编排与条件分支、钉钉/飞书渠道、组织治理/SCIM、Agent 评测中心、插件草稿生成、运行监控与可观测；最新已发布 Release 为 `0.0.1-rc.3`） · 最后更新：2026-12-29
+> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地：意图与澄清 v2、会话所有者转移与分支协作、提示词模板库、知识库 v2 与跟随 Agent 绑定/企业连接器、OpenSandbox 可选后端、多 Agent 工作流编排与条件分支、钉钉/飞书渠道、组织治理/SCIM、Agent 评测中心、插件草稿生成、运行监控与可观测；最新已发布 Release 为 `0.0.1-rc.4`） · 最后更新：2026-12-29
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -92,5 +92,5 @@ spec/
 
 3. **ADR**：影响架构、数据模型、接口契约、安全边界、UI 体系、部署方式的决策，在 `adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [adr/README.md](adr/README.md)）；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
-5. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 范围已全部落地、待打 tag 发版，已发布最新 Release 为 `0.0.1-rc.3`），后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
+5. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 已全部落地，已发布最新 Release 为 `0.0.1-rc.4`），后续 `0.0.1-rc.N`；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
 6. **语义图复核**：[architecture/semantic-graph.yaml](architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核）与 `python scripts/render-graph.py` 重新生成离线视图 [semantic-graph.html](architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
