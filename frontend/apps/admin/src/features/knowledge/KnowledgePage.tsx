@@ -49,6 +49,9 @@ import {
   type KnowledgeChunkView,
   type KnowledgeDocumentView,
   type KnowledgeSourceView,
+  type KnowledgeTokenCreated,
+  type KnowledgeTokenForm,
+  type KnowledgeTokenView,
   type MemoryForm,
   type MemoryView,
   type SearchDebugView,
@@ -115,8 +118,47 @@ export default function KnowledgePage() {
   const [profiles, setProfiles] = useState<EmbeddingConfigView[]>([]);
   const [profilesModalOpen, setProfilesModalOpen] = useState(false);
   const [memories, setMemories] = useState<MemoryView[]>([]);
+  const [tokensModalOpen, setTokensModalOpen] = useState(false);
+  const [tokens, setTokens] = useState<KnowledgeTokenView[]>([]);
+  const [tokensLoading, setTokensLoading] = useState(false);
+  const [tokenBases, setTokenBases] = useState<KnowledgeBaseView[]>([]);
+  const [createdToken, setCreatedToken] = useState<KnowledgeTokenCreated | null>(null);
 
   const reload = () => setReloadKey((key) => key + 1);
+
+  const loadTokens = () => {
+    setTokensLoading(true);
+    knowledgeApi
+      .listTokens()
+      .then((list) => setTokens(list))
+      .catch((e) => message.error(errorText(e, '加载访问令牌失败')))
+      .finally(() => setTokensLoading(false));
+  };
+
+  const openTokensModal = () => {
+    setTokensModalOpen(true);
+    loadTokens();
+    fetchPaged<KnowledgeBaseView>('/api/v1/admin/knowledge-bases', { current: 1, pageSize: 100 }).then((result) =>
+      setTokenBases(result.data),
+    );
+  };
+
+  const mcpEndpoint = `${window.location.origin}/api/v1/mcp`;
+  const mcpConfigText = createdToken
+    ? JSON.stringify(
+        {
+          mcpServers: {
+            'plugento-knowledge': {
+              type: 'http',
+              url: mcpEndpoint,
+              headers: { Authorization: `Bearer ${createdToken.token}` },
+            },
+          },
+        },
+        null,
+        2,
+      )
+    : '';
 
   useEffect(() => {
     if (!knowledgeEnabled) {
@@ -433,6 +475,7 @@ export default function KnowledgePage() {
               测试 Embedding
             </Button>
             <Button onClick={() => setProfilesModalOpen(true)}>配置列表</Button>
+            <Button onClick={openTokensModal}>访问令牌</Button>
             <Button onClick={() => setEmbeddingModalOpen(true)}>
               Embedding 配置{embeddingConfig?.model ? ` · ${embeddingConfig.model}` : '（未配置）'}
             </Button>
@@ -900,6 +943,181 @@ export default function KnowledgePage() {
             <ProFormText.Password name="apiKey" label="API Key" placeholder="只写不回显" />
           </ModalForm>
         </Flex>
+      </Modal>
+
+      <Modal
+        open={tokensModalOpen}
+        title="知识库访问令牌（MCP / 外部 AI 工具）"
+        footer={null}
+        width={860}
+        onCancel={() => setTokensModalOpen(false)}
+      >
+        <Flex vertical gap="var(--pl-space-12)">
+          <Typography.Text type="secondary">
+            外部 AI 工具（Claude Code、Cursor、Dify 等）用令牌调用{' '}
+            <Typography.Text code copyable>
+              {mcpEndpoint}
+            </Typography.Text>
+            （MCP 协议，请求头 Authorization: Bearer 令牌），可检索限定范围内的知识库；令牌只读，可随时吊销。
+          </Typography.Text>
+          <Table<KnowledgeTokenView>
+            rowKey="id"
+            size="small"
+            loading={tokensLoading}
+            dataSource={tokens}
+            pagination={false}
+            locale={{ emptyText: '暂无访问令牌' }}
+            columns={[
+              {
+                title: '名称',
+                dataIndex: 'name',
+                render: (_, token) => (
+                  <Space size={6} wrap>
+                    <Typography.Text strong>{token.name}</Typography.Text>
+                    <Tag>{token.tokenPrefix}…</Tag>
+                  </Space>
+                ),
+              },
+              {
+                title: '知识库范围',
+                dataIndex: 'kbKeys',
+                render: (_, token) => {
+                  if (!token.kbKeys) return '全部已启用知识库';
+                  return token.kbKeys.length > 0 ? token.kbKeys.join('、') : '未限定任何知识库';
+                },
+              },
+              {
+                title: '最近使用',
+                dataIndex: 'lastUsedAt',
+                render: (value: string | null) => formatTime(value),
+              },
+              {
+                title: '有效期',
+                dataIndex: 'expiresAt',
+                render: (value: string | null) => {
+                  if (!value) return '永不过期';
+                  const expired = new Date(value).getTime() < Date.now();
+                  return (
+                    <Space size={4}>
+                      <span>{formatTime(value)}</span>
+                      {expired && <Tag>已过期</Tag>}
+                    </Space>
+                  );
+                },
+              },
+              {
+                title: '创建时间',
+                dataIndex: 'createdAt',
+                render: (value: string) => formatTime(value),
+              },
+              {
+                title: '操作',
+                key: 'actions',
+                render: (_, token) => (
+                  <Popconfirm
+                    title="确认吊销该令牌？吊销后使用它的外部工具将立即失效。"
+                    onConfirm={async () => {
+                      try {
+                        await knowledgeApi.revokeToken(token.id);
+                        message.success('访问令牌已吊销');
+                        loadTokens();
+                      } catch (e) {
+                        message.error(errorText(e, '吊销失败'));
+                      }
+                    }}
+                  >
+                    <Button size="small" danger type="link">
+                      吊销
+                    </Button>
+                  </Popconfirm>
+                ),
+              },
+            ]}
+          />
+          <ModalForm<KnowledgeTokenForm>
+            title="新增访问令牌"
+            width={520}
+            trigger={
+              <Button type="primary" icon={<PlusOutlined />}>
+                新增令牌
+              </Button>
+            }
+            onFinish={async (values) => {
+              try {
+                const created = await knowledgeApi.createToken(values);
+                setCreatedToken(created);
+                loadTokens();
+                return true;
+              } catch (e) {
+                message.error(errorText(e, '创建失败'));
+                return false;
+              }
+            }}
+          >
+            <ProFormText
+              name="name"
+              label="名称"
+              placeholder="例如 claude-code"
+              rules={[{ required: true, message: '请输入名称' }]}
+            />
+            <Form.Item name="kbKeys" label="限定知识库（可选）">
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder="不选 = 全部已启用知识库"
+                options={tokenBases.map((base) => ({
+                  value: base.key,
+                  label: `${base.name}（${base.key}）`,
+                }))}
+              />
+            </Form.Item>
+            <ProFormDigit name="expiresInDays" label="有效期（天，可选）" min={1} max={3650} />
+          </ModalForm>
+        </Flex>
+      </Modal>
+
+      <Modal
+        open={createdToken !== null}
+        title="访问令牌已创建"
+        width={640}
+        maskClosable={false}
+        onCancel={() => setCreatedToken(null)}
+        footer={
+          <Button type="primary" onClick={() => setCreatedToken(null)}>
+            我已保存
+          </Button>
+        }
+      >
+        {createdToken && (
+          <Flex vertical gap="var(--pl-space-12)">
+            <Alert type="warning" showIcon message="令牌明文只显示这一次，关闭后无法再次查看，请立即复制保存。" />
+            <div>
+              <Typography.Text type="secondary">访问令牌</Typography.Text>
+              <Typography.Paragraph code copyable style={{ margin: '4px 0 0', wordBreak: 'break-all' }}>
+                {createdToken.token}
+              </Typography.Paragraph>
+            </div>
+            <div>
+              <Typography.Text type="secondary">MCP 端点</Typography.Text>
+              <Typography.Paragraph code copyable style={{ margin: '4px 0 0', wordBreak: 'break-all' }}>
+                {mcpEndpoint}
+              </Typography.Paragraph>
+            </div>
+            <div>
+              <Typography.Text type="secondary">客户端配置示例（支持 HTTP MCP 的客户端）</Typography.Text>
+              <Typography.Paragraph
+                code
+                copyable={{ text: mcpConfigText }}
+                style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
+              >
+                {mcpConfigText}
+              </Typography.Paragraph>
+            </div>
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+              可用工具：knowledge_search（按问题检索）、knowledge_fetch（按 chunkId 读取原文与来源）。
+            </Typography.Text>
+          </Flex>
+        )}
       </Modal>
     </Flex>
   );

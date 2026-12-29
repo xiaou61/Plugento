@@ -14,6 +14,9 @@ import type {
   KnowledgeDocumentView,
   KnowledgeSourceView,
   KnowledgeSearchHit,
+  KnowledgeTokenCreated,
+  KnowledgeTokenForm,
+  KnowledgeTokenView,
   MemoryForm,
   MemoryView,
   SearchDebugView,
@@ -46,6 +49,20 @@ export const knowledgeApi = {
   },
   deleteEmbeddingProfile(id: number): Promise<void> {
     return api.delete<void>(`/api/v1/admin/knowledge-embedding/profiles/${id}`);
+  },
+  async listTokens(): Promise<KnowledgeTokenView[]> {
+    const list = await api.get<KnowledgeTokenView[]>('/api/v1/admin/knowledge-api-tokens');
+    return Array.isArray(list) ? list : [];
+  },
+  createToken(values: KnowledgeTokenForm): Promise<KnowledgeTokenCreated> {
+    return api.post<KnowledgeTokenCreated>('/api/v1/admin/knowledge-api-tokens', {
+      name: values.name,
+      kbKeys: values.kbKeys && values.kbKeys.length > 0 ? values.kbKeys : undefined,
+      expiresInDays: values.expiresInDays || undefined,
+    });
+  },
+  revokeToken(id: number): Promise<void> {
+    return api.delete<void>(`/api/v1/admin/knowledge-api-tokens/${id}`);
   },
   async listMemories(): Promise<MemoryView[]> {
     const items = await api.get<MemoryView[]>('/api/v1/memory');

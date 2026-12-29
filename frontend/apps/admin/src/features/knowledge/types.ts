@@ -181,3 +181,26 @@ export type SearchDebugView = {
 };
 
 export const EVAL_MODE_LABELS: Record<number, string> = { 0: '快速', 1: '均衡', 2: '深度' };
+
+export type KnowledgeTokenView = {
+  id: number;
+  name: string;
+  tokenPrefix: string;
+  kbKeys: string[] | null;
+  enabled: boolean;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export type KnowledgeTokenCreated = {
+  id: number;
+  name: string;
+  tokenPrefix: string;
+  token: string;
+  kbKeys: string[] | null;
+  createdAt: string;
+  expiresAt: string | null;
+};
+
+export type KnowledgeTokenForm = { name: string; kbKeys?: string[]; expiresInDays?: number };
