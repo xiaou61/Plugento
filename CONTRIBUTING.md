@@ -1,43 +1,48 @@
 # 贡献指南 · Plugento
 
-本文件说明 Plugento 的协作流程。架构约定、`spec/` 同步规则与测试命令以 [AGENTS.md](AGENTS.md) 和 [spec/README.md](spec/README.md) 为准，本文只约定 **Issue → 分支 → PR → 合并** 的流程。
+本文件说明 Plugento 的协作流程。架构约定、`spec/` 同步规则与测试命令以 [AGENTS.md](AGENTS.md) 和 [spec/README.md](spec/README.md) 为准，本文只约定 **Issue / 分支 / PR / 合并** 的轻量流程。
 
-## 1. 流程总览
+## 1. 流程总览（按改动大小分级）
 
 ```text
-Issue（Bug / 功能 / 任务）
-  → 从最新 master 切分支（fix|feat|docs|chore/<issue>-<slug>）
-  → 开发 + 测试 + spec 同步
-  → 创建 PR（Closes #N）→ CI 五 job 全绿
-  → 维护者审阅合并 → 删除分支
+大功能 / 大重构 / 需要讨论的 bug：
+  Issue → 从最新 master 切分支 → 开发 + 测试 + spec 同步 → PR（Closes #N）→ CI 五 job 全绿 → 维护者审阅合并
+
+小 bug / 文案 / 样式 / 小修：
+  直接从最新 master 切分支 → 开发 + 测试（+ spec 同步）→ PR（描述写清问题即可，不强制开 Issue）→ CI 五 job 全绿 → 维护者审阅合并
 ```
 
-- **修复 Bug 和新增功能都要先有 Issue，再创建 PR**；不直接向 `master` 提交（仓库初始化/紧急例外由维护者明确说明）。
-- 一个 Issue 对应一个聚焦的 PR；大方向拆 epic Issue + 子 Issue 分别实现。
+- **不强制「一个 bug 一个 Issue」**：小修可以直接提 PR，多个相关小修可以合在一个 PR 里；PR 描述写清问题与验证即可。
+- **大功能 / 大重构才需要先开 Issue**，用于对齐范围与验收；一个主题一个 PR。
+- 不直接向 `master` 提交（仓库初始化/紧急例外由维护者明确说明）。
 
-## 2. 提交 Issue
+## 2. 什么时候开 Issue
 
-在仓库 **Issues → New issue** 选择模板：
+需要开 Issue：
 
-| 模板 | 用途 | 默认标签 |
-| --- | --- | --- |
-| 🐛 Bug 报告 | 缺陷、异常行为、回归 | `bug` |
-| ✨ 功能需求 | 新功能、体验改进 | `enhancement` |
-| 🔧 任务 / 技术债 | 重构、文档、工程任务 | `task` |
+- 新功能 / 较大体验改进（用 **✨ 功能需求** 模板）
+- 大重构、技术债、跨模块工程任务（用 **🔧 任务 / 技术债** 模板）
+- 需要讨论、暂不确定原因或范围较大的 Bug（用 **🐛 Bug 报告** 模板）
+- 大方向可开一个主题 Issue，正文用清单列清范围与验收即可（不强制拆很多子 Issue）
 
-- 标题前缀：`[Bug] ` / `[Feature] ` / `[Task] `。
-- 需求类 Issue 写清 **背景、范围（做/不做）、验收标准**；Bug 写清 **复现步骤、期望/实际行为、环境**。
-- 指定 milestone（如 `0.0.1-rc.5`）与影响领域；大方向使用 `epic` 标签并列出子 Issue 清单。
+不需要开 Issue：
+
+- 明确的普通 Bug 修复、文案/样式调整、小范围重构：直接切分支提 PR 即可。
+- 如果 PR 顺带解决了一个已有 Issue，写 `Closes #N` 自动关闭；没有 Issue 就不写。
+
+Issue 约定：
+
+- 标题前缀：`[Bug] ` / `[Feature] ` / `[Task] `；按需指定 milestone（如 `0.0.1-rc.5`）。
 - 公开仓库脱敏红线：Issue / PR / 截图不得写入真实服务器地址、账号、口令、Token、API Key、私钥或连接串。
 
 ## 3. 分支与开发
 
-从最新 `master` 切分支，命名 `<type>/<issue号>-<短描述>`：
+从最新 `master` 切分支，命名 `<type>/<短描述>`（有 Issue 时可带编号，如 `fix/94-pg-baseline`）：
 
-- `fix/123-fix-login-cookie`（Bug 修复）
-- `feat/124-knowledge-filter`（新功能）
-- `docs/92-issue-pr-workflow`（文档 / 流程）
-- `chore/125-bump-deps`（工程任务）
+- `fix/...`（Bug 修复）
+- `feat/...`（新功能 / 增强）
+- `docs/...`（文档 / 流程）
+- `chore/...`（工程任务）
 
 开发约定：
 
@@ -55,10 +60,10 @@ Issue（Bug / 功能 / 任务）
 
 - 使用 `gh pr create` 或网页创建，目标分支 `master`，PR 正文使用 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md)。
 - 标题建议：`fix(<scope>): ...` / `feat(<scope>): ...` / `docs: ...`，与提交信息一致。
-- **正文必须关联 Issue**：`Closes #N`（关闭 Issue）或 `Refs #N`（引用不关闭）。
+- **关联 Issue 是可选的**：大功能/大重构请写 `Closes #N`；小修没有 Issue 可留空，把问题与复现写进 PR 描述即可。
 - 填清：改动说明、`spec/` 与 ADR 同步、验证命令与结果、风险与回滚、公开仓库脱敏确认。
 - **CI 五个 job 必须全绿**：`backend`、`gateway`、`mcp-gateway`、`docs`、`frontend`；若修改文档触发 Docs 工作流，也需通过。
-- PR 合并由维护者审阅后处理；开发者在评审意见后继续在**同一分支**追加提交或 amend。合并后删除分支。
+- PR 合并由维护者审阅后处理；评审意见在**同一分支**追加提交或 amend。合并后删除分支。
 
 ## 5. 合并与发布
 

@@ -7,6 +7,7 @@ body:
     attributes:
       value: |
         感谢反馈！公开仓库请勿填写真实服务器地址、账号、口令、Token、API Key 或连接串。
+        小 bug / 文案 / 样式小修可以直接切分支提 PR，不必先开 Issue。
   - type: textarea
     id: symptom
     attributes:

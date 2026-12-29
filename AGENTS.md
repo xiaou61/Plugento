@@ -40,7 +40,7 @@
 
 1. 读 `spec/README.md` 与相关文件夹文档；有重大取舍先写 ADR。
 2. 实现代码 + 自动化测试；同一提交里更新对应 `spec/` 文档与图。
-3. 修复 Bug / 新增功能统一走 **Issue → 分支 → PR**（见 [CONTRIBUTING.md](CONTRIBUTING.md)）：先建或关联 Issue，从最新 `master` 切分支，变更与 `spec/`、测试一起提交并创建 PR；CI 五个 job 全绿后由维护者审阅合并，不直接向 `master` 推送。
+3. 协作流程（见 [CONTRIBUTING.md](CONTRIBUTING.md)）：**大功能 / 大重构先开 Issue**，小 bug 与文案/样式小修**可直接从最新 `master` 切分支提 PR**（不强制一 bug 一 Issue）；一个主题一个 PR，有 Issue 时写 `Closes #N`；不直接向 `master` 推送，CI 五个 job 全绿后由维护者审阅合并。
 4. 验证（测试/构建/CI）通过；部署后自测（如适用）。
 
 ## 2. 工程约定
@@ -86,7 +86,7 @@ cd docs && pnpm install && pnpm build
 ## 4. Git、部署与协作
 
 - 提交信息风格：`feat:`、`fix:`、`docs:`、`style:`、`refactor:`、`chore:`；一次提交聚焦一个主题，代码与 `spec/` 同步。
-- Bug 修复与新增功能统一先建 Issue，再从最新 `master` 切分支（`fix/<issue>-…` / `feat/<issue>-…` / `docs/<issue>-…` / `chore/<issue>-…`）并创建关联 Issue 的 PR（`Closes #N`），流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；提交/推送/创建 PR 按当次任务授权执行，**不自行合并 PR、不自行发版、不打 tag、不创建 Release、不 force push**（除非用户明确要求）。
+- 协作流程：大功能 / 大重构先开 Issue，再从最新 `master` 切分支（`fix/…` / `feat/…` / `docs/…` / `chore/…`）提 PR；小 bug 可直接分支 + PR，不强制一 bug 一 Issue；有 Issue 时写 `Closes #N`，流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；提交/推送/创建 PR 按当次任务授权执行，**不自行合并 PR、不自行发版、不打 tag、不创建 Release、不 force push**（除非用户明确要求）。
 - 部署只到运维指定的当前服务器（quick-server 别名；旧服务器已停用不再同步）；地址、端口、账号、口令、服务器路径只存在运维本机/服务器，不入库、不写入本说明。
 - 不修改/提交 `.openidea/`、`.openviking/`、`.codegraph/`、`.secrets/`、`.tmp-*` 等本地目录；不擅自改本地仓库文件夹名（`F:\Paideia` 改名暂缓，由用户决定）。
 - 部署前确认 `mvn package` 成功且 jar 大小合理；部署后做健康检查与关键页面自测，且测试数据/凭据不得回写仓库。
