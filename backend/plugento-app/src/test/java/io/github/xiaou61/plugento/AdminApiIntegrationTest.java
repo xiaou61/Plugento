@@ -455,7 +455,12 @@ class AdminApiIntegrationTest {
         assertThat(logPage.path("items").isArray()).isTrue();
         assertThat(logPage.path("total").asLong()).isGreaterThan(0);
         String logItems = logPage.path("items").toString();
-        assertThat(logItems).contains("agent.create").contains("admin");
+        assertThat(logItems).contains("admin");
+        // 不过滤时首页只取最新 20 条，流程后续写操作会把更早的 agent.create 挤出首页；按动作过滤断言
+        HttpResponse<String> agentCreateLogs = send(
+                "GET", "/api/v1/admin/audit-logs?page=1&size=10&action=agent.create", null, adminToken);
+        assertThat(agentCreateLogs.statusCode()).isEqualTo(200);
+        assertThat(agentCreateLogs.body()).contains("agent.create").contains("admin");
         HttpResponse<String> loginLogs = send(
                 "GET", "/api/v1/admin/audit-logs?page=1&size=10&action=auth.login", null, adminToken);
         assertThat(loginLogs.statusCode()).isEqualTo(200);
