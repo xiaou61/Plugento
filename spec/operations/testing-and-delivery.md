@@ -175,12 +175,29 @@ cd backend && mvn -B -DskipTests package
 - **优雅停机**：`systemctl stop` 发送 SIGTERM 后最多等待 `PLUGENTO_SHUTDOWN_TIMEOUT`（默认 30s）排空在途 HTTP/SSE；SSE 超时会被断开，客户端重连/回放即可；Run、文档、同步状态持久化在数据库。
 - **健康探针**：`/actuator/health`（聚合）、`/actuator/health/liveness`（进程存活）、`/actuator/health/readiness`（就绪）；`show-details=never` 不暴露依赖细节。审计日志保留默认 `0`（不清理），生产按合规要求设置 `PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（如 180/365）与清理间隔。
 
+### 4.2 依赖与供应链扫描
+
+- `.github/dependabot.yml`：每周检查 `backend`（Maven）、`frontend` / `docs`（npm/pnpm）、`gateway` / `mcp-gateway`（Go modules）与 GitHub Actions 依赖更新。
+- `.github/workflows/security-scan.yml`：PR 改动依赖清单时运行 `dependency-review-action`（高危阻断）；每周定时与手动触发 `pnpm audit --audit-level=high`（frontend/docs）与 `govulncheck ./...`（两个 Go 网关）。
+- 后端发版前手动执行 OWASP dependency-check：`cd backend && mvn -B -DskipTests org.owasp:dependency-check-maven:aggregate -DfailBuildOnCVSS=9`（NVD 数据下载较慢，可配置 `NVD_API_KEY` 环境变量加速）；结果与处理结论写入发布说明。
+- 处理原则：高危/严重漏洞在发版前修复或升级依赖；暂无法升级的需在发布说明记录影响范围与缓解措施。
+
 ## 5. 版本与发布
 
 - 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4`，已发布最新 Release `0.0.1-rc.4`）；下一版本 `0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC（功能冻结 + 生产就绪），随后发布 `0.0.1` 正式版。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
+
+### 5.1 0.0.1 正式版发布检查表（ADR-0067）
+
+- [ ] 版本号收口：`backend/pom.xml`、`frontend/apps/*/package.json`、文档头（`spec/README.md`、`README.md`、`spec/product/overview.md` 等）统一为 `0.0.1`；`AGENTS.md` / `CONTRIBUTING.md` 版本口径同步。
+- [ ] 契约冻结复核：对照 [api.md](../api/api.md) §9 与 ADR-0067 检查本次版本是否有未走弃用流程的破坏性变更；实验性功能标注与默认关闭状态复核。
+- [ ] 迁移归档（ADR-0063）：执行 `scripts/archive-rc.sh generate` / `verify`，把 rc.4 及更早增量归档并生成 `baseline_rc4`，rc.5 增量留在活跃目录；`MigrationVersionFormatTest` 通过；升级逐 RC 验证（rc.4 → rc.5）。
+- [ ] 语义图全量核对：`python scripts/validate-graph.py` 通过，自上次发版以来触及的节点已复核并更新 `verifiedAt`，`python scripts/render-graph.py` 重新生成 HTML。
+- [ ] 自动化验证：CI 五个 job（Backend tests、Model routing gateway、MCP gateway、Docs sites build、Frontend and SDK checks）全绿；安全回归清单（security-and-config §6.1）逐项确认；依赖扫描无未处理高危项。
+- [ ] 发布说明与产物：更新发布说明（新功能、兼容性/弃用、升级步骤、已知问题）；`cd backend && mvn -B -DskipTests package` 产出 jar；交叉编译 Go 网关二进制；生成 `SHA256SUMS`。
+- [ ] GitHub Release 与文档站：打 tag、创建 Release 并上传 jar + Go 二进制 + `SHA256SUMS`；确认文档站部署（技术架构站 + 业务手册站）与线上健康检查/关键页面冒烟。
 - **发版前必须核对语义图**（[architecture/semantic-graph.yaml](../architecture/semantic-graph.yaml)）：`python scripts/validate-graph.py` 通过；逐节点复核 `verifiedAt` 与自上次发版以来触及的断言，过期节点更新后重新生成离线视图 `python scripts/render-graph.py`（产出 `spec/architecture/semantic-graph.html`）。
 
 ## 6. 质量门禁（合并/推送前）

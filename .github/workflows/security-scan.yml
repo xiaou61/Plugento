@@ -1,0 +1,73 @@
+name: Security scan
+
+on:
+  pull_request:
+    paths:
+      - "backend/pom.xml"
+      - "backend/**/pom.xml"
+      - "frontend/pnpm-lock.yaml"
+      - "docs/pnpm-lock.yaml"
+      - "gateway/go.mod"
+      - "gateway/go.sum"
+      - "mcp-gateway/go.mod"
+      - "mcp-gateway/go.sum"
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  frontend-audit:
+    name: Frontend and docs audit
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: pnpm audit (frontend)
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level=high
+      - name: pnpm audit (docs)
+        working-directory: docs
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level=high
+
+  go-vulncheck:
+    name: Go vulncheck (${{ matrix.dir }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [gateway, mcp-gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.dir }}/go.mod
+          cache-dependency-path: ${{ matrix.dir }}/go.sum
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: govulncheck
+        working-directory: ${{ matrix.dir }}
+        run: govulncheck ./...

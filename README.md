@@ -395,7 +395,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0044）。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0067）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md)。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
@@ -406,6 +406,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 - 扩展配置 secret、模型 API Key、外部底座密钥、MCP 上游凭据均使用 AES-256-GCM 加密保存，接口只回显配置状态、不回显明文；审计与日志自动脱敏。
 - zip 插件与技能文件做路径规范化与大小校验；插件子进程环境变量默认只继承白名单（`PATH`/`HOME`/`TEMP` 等）+ 插件声明的配置。
 - 生产部署请启用 HTTPS 并设置 `PLUGENTO_AUTH_COOKIE_SECURE=true`、强随机 `PLUGENTO_SECRET_KEY` 与网关内部 Token。
+- 功能开关默认值、可选模块支持矩阵与 0.0.1 安全回归清单见 [`spec/operations/security-and-config.md`](spec/operations/security-and-config.md) §5.8/§6.1；依赖扫描见 `.github/dependabot.yml` 与 `.github/workflows/security-scan.yml`。
 
 ## 版本与路线图
 
