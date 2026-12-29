@@ -70,6 +70,7 @@
 | [ADR-0064](ADR-0064-knowledge-organization-p0.md) | 知识组织层 P0：上下文索引文本、标签过滤、分块编辑修订、摘要目录与 MCP 工具面（含令牌工具范围与限流） | Accepted | 2026-12-29 |
 | [ADR-0065](ADR-0065-knowledge-wiki-and-document-acl.md) | 知识库 Wiki 知识编译（互链页面、来源锚点、编辑修订回滚）与文档级 ACL 检索过滤 | Accepted | 2026-12-29 |
 | [ADR-0066](ADR-0066-ops-readiness.md) | 运维就绪：启动配置校验（PLUGENTO_SECRET_KEY fail-fast）、liveness/readiness 探针与优雅停机 | Accepted | 2026-12-29 |
+| [ADR-0067](ADR-0067-contract-freeze-and-deprecation-policy.md) | 0.0.1 对外契约冻结与弃用政策（兼容/破坏性变更判定、弃用窗口、版本与发布检查表） | Accepted | 2026-12-29 |
 
 ## 模板
 

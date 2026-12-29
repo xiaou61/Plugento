@@ -268,6 +268,41 @@ PLUGENTO_TRACE_REDIS_URL=redis://<host>:6379/<db>
 PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 ```
 
+### 5.8 功能开关与可选模块支持矩阵（0.0.1）
+
+**功能开关（`features.*`，平台设置白名单，管理端「系统设置」可覆盖；默认值来自代码/环境变量）**
+
+| 平台设置 key | 对应模块 | 默认值 | 成熟度 | 开启前提 / 说明 |
+| --- | --- | --- | --- | --- |
+| `features.observability` | `observability`（`plugento-observability`） | `true`（`PLUGENTO_TRACE_ENABLED` 默认 true） | 稳定 | 运行追踪、OTLP 与实时监控大盘；关闭后监控接口 404、停止采集新 Trace（已有数据保留） |
+| `features.knowledge` | `knowledge`（`plugento-knowledge`） | `false`（`PLUGENTO_KNOWLEDGE_ENABLED`） | 稳定（可选） | 知识库、检索注入、引用、长期记忆、会话纪要；rc.4 知识库 v2，rc.5 知识组织层 P0 + Wiki/文档级 ACL |
+| `features.wecom-channel` | `wecom-channel`（`plugento-channel-wecom`） | `false` | 稳定（可选） | 企业微信双向渠道与互动卡片确认；需配置企业微信凭据 |
+| `features.im-channel` | `im-channel`（`plugento-channel-im`） | `false` | 稳定（可选） | 钉钉/飞书机器人双向渠道；需配置对应凭据 |
+| `features.code-sandbox` | `code-sandbox`（`plugento-code-sandbox`） | `false` | 实验性（可选） | `python_run` 代码执行；需本机 Docker 或配置 OpenSandbox 后端，默认每次调用需确认 |
+| `features.workflow` | `workflow`（`plugento-workflow`） | `false` | 稳定（可选，v1 固定步骤 + 条件分支） | 多 Agent 工作流编排与人工审批节点 |
+| `features.org` | `org`（`plugento-org`） | `false` | 稳定（可选） | 组织单元、SCIM 2.0 入站同步与组织级策略模板 |
+| `features.eval` | `eval`（`plugento-eval`） | `false` | 稳定（可选） | Agent 评测集、用例回归与通过率统计 |
+| `features.intent` | `intent`（`plugento-intent`） | `false` | 实验性（可选） | 意图与澄清：`intent.clarify` 内联 `ask_user_question`、`intent.shadow` 影子信号、`intent.fastPath`/`intent.embeddingRoute` 提示；默认关闭零额外模型调用 |
+
+> 非 `features.*` 的运行参数（`knowledge.*`、`memory.*`、`webhook.*`、`wecom.*`/`channels.*`、`tools.*`/`skills.*`、`intent.*`）白名单、范围与默认值见 [api.md](../api/api.md) 平台运行设置一节与 `GET /api/v1/admin/settings`。
+
+**可选模块支持矩阵（`ModuleDescriptor` / 能力清单）**
+
+| 模块 id | 实现 | 启用方式（默认） | 能力 | 管理端菜单 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `observability` | `plugento-observability` | `features.observability`（默认开） | `observability` | `observability` | 运行追踪/OTLP/实时指标 |
+| `knowledge` | `plugento-knowledge` | `features.knowledge`（默认关） | `knowledge` | `knowledge` | 知识库 v2 + rc.5 知识组织层/Wiki/文档级 ACL |
+| `wecom-channel` | `plugento-channel-wecom` | `features.wecom-channel`（默认关） | `wecom-channel` | `access` | 企业微信渠道 |
+| `im-channel` | `plugento-channel-im` | `features.im-channel`（默认关） | `im-channel` | `access` | 钉钉/飞书渠道 |
+| `code-sandbox` | `plugento-code-sandbox` | `features.code-sandbox`（默认关） | `code-sandbox` | 无 | `python_run` 容器沙箱（实验性） |
+| `workflow` | `plugento-workflow` | `features.workflow`（默认关） | `workflow` | `workflow` | 工作流编排 v1 |
+| `org` | `plugento-org` | `features.org`（默认关） | `org` | `org` | 组织治理/SCIM |
+| `eval` | `plugento-eval` | `features.eval`（默认关） | `eval` | `eval` | Agent 评测中心 |
+| `intent` | `plugento-intent` | `features.intent`（默认关） | `intent` | 无 | 意图与澄清（实验性） |
+| `external-agents` | `plugento-external-agent` | `PLUGENTO_EXTERNAL_AGENTS_ENABLED`（默认 false） | `external-agents` | `external` | 外部 Agent 运行底座（Docker 沙箱，ACP） |
+| `model-gateway` | 独立 Go 服务 `gateway/` | `PLUGENTO_GATEWAY_ENABLED`（默认 false） | `model-gateway` | `gateway` | 模型路由网关 |
+| `mcp-gateway` | 独立 Go 服务 `mcp-gateway/` | `PLUGENTO_MCP_GATEWAY_ENABLED`（默认 false） | `mcp-gateway` | `mcp-gateway` | MCP 网关 |
+
 ## 6. 变更安全相关代码时的检查清单
 
 - 新增对外端点：明确是否公开、是否需要 ADMIN、是否写审计、是否限制大小/频率。
@@ -276,3 +311,19 @@ PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 - 新增环境变量：同步更新本文件与 `.env.example`（只写名称与占位），并检查 `application.yml` 默认值不含真实值。
 - 修改认证/权限：补充或更新 `AdminApiIntegrationTest` 等集成测试，并更新 [api/api.md](../api/api.md) 与 ADR（如属架构决策）。
 - 新增会话相关接口：必须经 `SessionAccess`/`ChatApi` 角色判定，不得直接按 `findOwned` 或 `workspaceId` 放行；非成员保持 404、角色不足 403。
+
+### 6.1 0.0.1 安全回归清单
+
+| 领域 | 检查项 | 现有防线 / 回归测试 |
+| --- | --- | --- |
+| 认证与会话 | 不透明会话 Cookie HttpOnly/SameSite=Lax、SHA-256 存库、登出吊销、滑动/绝对 TTL、CSRF 同源校验、SSO state/PKCE 一次性 | `ChatFlowIntegrationTest`（跨站 POST 403、登出吊销）、`SsoIntegrationTest`、`SessionAuthIntegrationTest` |
+| 权限边界 | 管理端路径 ADMIN 校验、会话非成员 404/角色不足 403、通用 ACL（DENY 优先/ADMIN 放行/无条目默认放行）、知识库 KB/文档级 ACL | `AdminApiIntegrationTest`、`SessionCollaborationIntegrationTest`、`KnowledgeV2IntegrationTest`、`KnowledgeWikiAclIntegrationTest` |
+| 密钥与加密 | `SecretBox` AES-256-GCM、缺失 `PLUGENTO_SECRET_KEY` 启动失败、接口只回显 `hasApiKey`/`configuredSecrets`、审计/日志无明文 | `StartupConfigValidatorTest`、`AdminApiIntegrationTest`、`SettingsIntegrationTest`；密钥轮换需先迁移重加密（见 §3） |
+| 上传与路径 | 图标 ≤1MB magic 校验、扩展 zip ≤20MB 防路径逃逸、附件走 `FileStorage` 按 id 鉴权、Artifacts 限定 `PLUGENTO_ARTIFACT_DIR` | `AdminApiIntegrationTest`、`CommunityPluginTrustTest`、`PluginDraftIntegrationTest`、`McpArtifactStagingServiceTest` |
+| SSRF | Webhook/文档源连接器/OpenAPI 源拒绝内网地址（可配置放行）、MCP 网关仅访问登记的上游 | 各模块 SSRF 校验实现与 `McpGatewayAdminProxyIntegrationTest` / `GatewayAdminProxyIntegrationTest`；新增出站入口必须复用同一校验 |
+| 沙箱与前端 | 代码执行容器无网络/无宿主挂载/降权、交互式 HTML 产物严格 CSP + sandbox iframe、Markdown 默认安全渲染 | `CommunityPluginTrustTest`、前端单测与 `pnpm build`；CSP 响应头复核 |
+| 渠道回调 | 企业微信/钉钉/飞书验签解密、消息去重、凭据加密只写不回显、确认发起人校验与超时拒绝 | `WeComChannelIntegrationTest`、`ImChannelIntegrationTest` |
+| 审计脱敏 | 敏感键递归替换 `******`、请求体/响应截断、审计写入失败不影响业务 | `AdminApiIntegrationTest`、`SettingsIntegrationTest` |
+| 依赖漏洞 | 后端 Maven（Dependabot + 发版前 OWASP dependency-check）、前端/文档 `pnpm audit`、Go `govulncheck`、GitHub Actions 依赖评审 | `.github/dependabot.yml`、`.github/workflows/security-scan.yml`；高危项需修复或记录缓解措施后方可发版 |
+
+- 安全回归执行时机：每个 rc 发布前与 `0.0.1` 正式版发布前逐项过一遍；改动对应领域时补跑相关测试并在 PR 说明。
