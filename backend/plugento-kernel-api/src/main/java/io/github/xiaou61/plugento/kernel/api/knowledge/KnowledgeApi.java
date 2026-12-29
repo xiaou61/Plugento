@@ -330,6 +330,54 @@ public interface KnowledgeApi {
         throw new UnsupportedOperationException("当前知识库模块不支持按分块读取");
     }
 
+    // ---------- 知识库 Wiki 知识编译（rc.5，ADR-0065） ----------
+
+    record WikiSourceRef(long documentId, String documentName, String anchor) {}
+
+    record WikiPageView(long id, String slug, String title, String contentMd, List<WikiSourceRef> sourceRefs,
+            String status, int versionNo, Instant updatedAt) {
+        public WikiPageView {
+            sourceRefs = sourceRefs == null ? List.of() : List.copyOf(sourceRefs);
+            contentMd = contentMd == null ? "" : contentMd;
+            status = status == null ? "PUBLISHED" : status;
+        }
+    }
+
+    record WikiRevisionView(int versionNo, String title, String contentMd, List<WikiSourceRef> sourceRefs,
+            Instant createdAt, Long createdBy) {
+        public WikiRevisionView {
+            sourceRefs = sourceRefs == null ? List.of() : List.copyOf(sourceRefs);
+            contentMd = contentMd == null ? "" : contentMd;
+        }
+    }
+
+    record WikiCompileResult(int created, int updated, int skipped, int total) {}
+
+    default List<WikiPageView> listWikiPages(long workspaceId, String kbKey) {
+        return List.of();
+    }
+
+    default WikiPageView getWikiPage(long workspaceId, String kbKey, String slug) {
+        throw new UnsupportedOperationException("当前知识库模块不支持 Wiki 页面");
+    }
+
+    default WikiCompileResult compileWiki(long workspaceId, long actorId, String kbKey) {
+        throw new UnsupportedOperationException("当前知识库模块不支持 Wiki 编译");
+    }
+
+    default WikiPageView updateWikiPage(long workspaceId, long actorId, String kbKey, String slug, String title,
+            String contentMd) {
+        throw new UnsupportedOperationException("当前知识库模块不支持编辑 Wiki 页面");
+    }
+
+    default List<WikiRevisionView> listWikiRevisions(long workspaceId, String kbKey, String slug) {
+        return List.of();
+    }
+
+    default WikiPageView rollbackWikiPage(long workspaceId, long actorId, String kbKey, String slug, int versionNo) {
+        throw new UnsupportedOperationException("当前知识库模块不支持回滚 Wiki 页面");
+    }
+
     record KnowledgeTokenCreated(long id, String name, String tokenPrefix, String token, List<String> kbKeys,
             Instant createdAt, Instant expiresAt) {}
 

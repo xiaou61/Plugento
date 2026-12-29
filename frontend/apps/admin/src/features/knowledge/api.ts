@@ -23,6 +23,9 @@ import type {
   SearchDebugView,
   SourceRunView,
   SourceSyncResult,
+  WikiCompileResult,
+  WikiPageView,
+  WikiRevisionView,
 } from './types';
 
 const basePath = (key: string) => `/api/v1/admin/knowledge-bases/${encodeURIComponent(key)}`;
@@ -124,6 +127,28 @@ export const knowledgeApi = {
   },
   searchDebug(key: string, query: string, topK: number, mode?: number, tags?: string[]): Promise<SearchDebugView> {
     return api.post<SearchDebugView>(`${basePath(key)}/search`, { query, topK, mode, tags, debug: true });
+  },
+  compileWiki(key: string): Promise<WikiCompileResult> {
+    return api.post<WikiCompileResult>(`${basePath(key)}/wiki/compile`);
+  },
+  async listWikiPages(key: string): Promise<WikiPageView[]> {
+    const list = await api.get<WikiPageView[]>(`${basePath(key)}/wiki/pages`);
+    return Array.isArray(list) ? list : [];
+  },
+  getWikiPage(key: string, slug: string): Promise<WikiPageView> {
+    return api.get<WikiPageView>(`${basePath(key)}/wiki/pages/${encodeURIComponent(slug)}`);
+  },
+  updateWikiPage(key: string, slug: string, title: string, contentMd: string): Promise<WikiPageView> {
+    return api.patch<WikiPageView>(`${basePath(key)}/wiki/pages/${encodeURIComponent(slug)}`, { title, contentMd });
+  },
+  async listWikiRevisions(key: string, slug: string): Promise<WikiRevisionView[]> {
+    const list = await api.get<WikiRevisionView[]>(`${basePath(key)}/wiki/pages/${encodeURIComponent(slug)}/revisions`);
+    return Array.isArray(list) ? list : [];
+  },
+  rollbackWikiPage(key: string, slug: string, versionNo: number): Promise<WikiPageView> {
+    return api.post<WikiPageView>(
+      `${basePath(key)}/wiki/pages/${encodeURIComponent(slug)}/revisions/${versionNo}/rollback`,
+    );
   },
   evaluate(key: string, cases: EvalCaseInput[], topK = 5): Promise<EvalResult> {
     return api.post<EvalResult>(`${basePath(key)}/evaluate`, { cases, topK });

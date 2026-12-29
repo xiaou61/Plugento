@@ -57,6 +57,8 @@ import {
   type MemoryView,
   type SearchDebugView,
   type SourceRunView,
+  type WikiPageView,
+  type WikiRevisionView,
 } from './types';
 
 type MessageApi = ReturnType<typeof AntApp.useApp>['message'];
@@ -664,6 +666,11 @@ export default function KnowledgePage() {
                 key: 'eval',
                 label: '评测与缺口',
                 children: <EvalPanel kbKey={knowledgeBaseKey} reloadKey={reloadKey} message={message} />,
+              },
+              {
+                key: 'wiki',
+                label: 'Wiki 知识',
+                children: <WikiPanel kbKey={knowledgeBaseKey} message={message} />,
               },
             ]}
           />
@@ -1280,6 +1287,230 @@ export default function KnowledgePage() {
 }
 
 // ---------------- 文档源 ----------------
+
+function WikiPanel({ kbKey, message }: { kbKey: string; message: MessageApi }) {
+  const [pages, setPages] = useState<WikiPageView[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [compiling, setCompiling] = useState(false);
+  const [editing, setEditing] = useState<WikiPageView | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [revisionsSlug, setRevisionsSlug] = useState<string | null>(null);
+  const [revisions, setRevisions] = useState<WikiRevisionView[]>([]);
+  const [revisionsLoading, setRevisionsLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      setPages(await knowledgeApi.listWikiPages(kbKey));
+    } catch (e) {
+      message.error(errorText(e, '加载 Wiki 页面失败'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setPages([]);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kbKey]);
+
+  async function compile() {
+    setCompiling(true);
+    try {
+      const result = await knowledgeApi.compileWiki(kbKey);
+      message.success(`Wiki 编译完成：新增 ${result.created}、更新 ${result.updated}、跳过 ${result.skipped}`);
+      await load();
+    } catch (e) {
+      message.error(errorText(e, '编译 Wiki 失败'));
+    } finally {
+      setCompiling(false);
+    }
+  }
+
+  async function openRevisions(slug: string) {
+    setRevisionsSlug(slug);
+    setRevisions([]);
+    setRevisionsLoading(true);
+    try {
+      setRevisions(await knowledgeApi.listWikiRevisions(kbKey, slug));
+    } catch (e) {
+      message.error(errorText(e, '加载修订记录失败'));
+    } finally {
+      setRevisionsLoading(false);
+    }
+  }
+
+  return (
+    <Flex vertical gap="var(--pl-space-12)">
+      <Flex justify="space-between" align="center" wrap gap="var(--pl-space-8)">
+        <Typography.Text type="secondary">
+          从 READY 文档编译互链 Wiki 页面（知识索引 + 每篇文档一页，带来源锚点）；可编辑、查看修订并回滚。
+        </Typography.Text>
+        <Button type="primary" loading={compiling} onClick={() => void compile()}>
+          编译 Wiki
+        </Button>
+      </Flex>
+      <Table<WikiPageView>
+        rowKey="slug"
+        size="small"
+        loading={loading}
+        dataSource={pages}
+        pagination={false}
+        locale={{ emptyText: '暂无 Wiki 页面，点击「编译 Wiki」从文档生成' }}
+        columns={[
+          {
+            title: '页面',
+            dataIndex: 'title',
+            render: (_, page) => (
+              <Space size={6} wrap>
+                <Typography.Text strong>{page.title}</Typography.Text>
+                <Tag>{page.slug}</Tag>
+              </Space>
+            ),
+          },
+          {
+            title: '版本',
+            dataIndex: 'versionNo',
+            width: 70,
+            render: (_, page) => `v${page.versionNo}`,
+          },
+          {
+            title: '来源锚点',
+            dataIndex: 'sourceRefs',
+            width: 90,
+            render: (_, page) => page.sourceRefs.length,
+          },
+          {
+            title: '更新时间',
+            dataIndex: 'updatedAt',
+            width: 170,
+            render: (value: string) => formatTime(value),
+          },
+          {
+            title: '操作',
+            key: 'actions',
+            width: 160,
+            render: (_, page) => (
+              <Space size={4}>
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setEditing(page);
+                    setEditTitle(page.title);
+                    setEditContent(page.contentMd);
+                  }}
+                >
+                  编辑
+                </Button>
+                <Button size="small" type="link" onClick={() => void openRevisions(page.slug)}>
+                  修订记录
+                </Button>
+              </Space>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        open={editing !== null}
+        title={`编辑 Wiki · ${editing?.slug ?? ''}`}
+        width={860}
+        okText="保存（自动生成修订）"
+        confirmLoading={saving}
+        onCancel={() => setEditing(null)}
+        onOk={async () => {
+          if (!editing) return;
+          if (!editTitle.trim() || !editContent.trim()) {
+            message.warning('标题和正文不能为空');
+            return;
+          }
+          setSaving(true);
+          try {
+            await knowledgeApi.updateWikiPage(kbKey, editing.slug, editTitle.trim(), editContent.trim());
+            message.success('Wiki 页面已保存');
+            setEditing(null);
+            await load();
+          } catch (e) {
+            message.error(errorText(e, '保存 Wiki 页面失败'));
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <Flex vertical gap="var(--pl-space-8)">
+          <Input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} placeholder="页面标题" />
+          <Input.TextArea
+            rows={18}
+            value={editContent}
+            onChange={(event) => setEditContent(event.target.value)}
+            placeholder="Markdown 正文；可引用来源锚点，例如：来源：文档名#章节"
+          />
+        </Flex>
+      </Modal>
+
+      <Modal
+        open={revisionsSlug !== null}
+        title={`修订记录 · ${revisionsSlug ?? ''}`}
+        footer={null}
+        width={720}
+        onCancel={() => setRevisionsSlug(null)}
+      >
+        <List
+          loading={revisionsLoading}
+          dataSource={revisions}
+          locale={{ emptyText: '暂无修订（首次编辑或重新编译前会先保存当前内容）' }}
+          renderItem={(revision) => (
+            <List.Item
+              actions={[
+                <Popconfirm
+                  key="rollback"
+                  title="回滚到该版本？当前内容会先保存为新修订。"
+                  onConfirm={async () => {
+                    if (!revisionsSlug) return;
+                    try {
+                      await knowledgeApi.rollbackWikiPage(kbKey, revisionsSlug, revision.versionNo);
+                      message.success(`已回滚到 v${revision.versionNo}`);
+                      setRevisionsSlug(null);
+                      await load();
+                    } catch (e) {
+                      message.error(errorText(e, '回滚失败'));
+                    }
+                  }}
+                >
+                  <Button size="small" type="link">
+                    回滚
+                  </Button>
+                </Popconfirm>,
+              ]}
+            >
+              <div style={{ width: '100%' }}>
+                <Typography.Text strong>
+                  v{revision.versionNo} · {revision.title}
+                </Typography.Text>
+                <Typography.Text
+                  type="secondary"
+                  style={{ marginLeft: 'var(--pl-space-8)', fontSize: 'var(--pl-font-sm)' }}
+                >
+                  {formatTime(revision.createdAt)}
+                </Typography.Text>
+                <Typography.Paragraph
+                  style={{ margin: 'var(--pl-space-6) 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--pl-font-sm)' }}
+                  ellipsis={{ rows: 3, expandable: true, symbol: '展开' }}
+                >
+                  {revision.contentMd}
+                </Typography.Paragraph>
+              </div>
+            </List.Item>
+          )}
+        />
+      </Modal>
+    </Flex>
+  );
+}
 
 function SourcesPanel({ kbKey, message, onSynced }: { kbKey: string; message: MessageApi; onSynced: () => void }) {
   const [sources, setSources] = useState<KnowledgeSourceView[]>([]);

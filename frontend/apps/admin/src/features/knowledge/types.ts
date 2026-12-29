@@ -48,6 +48,30 @@ export type KnowledgeChunkView = {
   parentText?: string | null;
 };
 
+export type WikiSourceRef = { documentId: number; documentName: string; anchor: string };
+
+export type WikiPageView = {
+  id: number;
+  slug: string;
+  title: string;
+  contentMd: string;
+  sourceRefs: WikiSourceRef[];
+  status: string;
+  versionNo: number;
+  updatedAt: string;
+};
+
+export type WikiRevisionView = {
+  versionNo: number;
+  title: string;
+  contentMd: string;
+  sourceRefs: WikiSourceRef[];
+  createdAt: string;
+  createdBy: number | null;
+};
+
+export type WikiCompileResult = { created: number; updated: number; skipped: number; total: number };
+
 export type KnowledgeChunkRevisionView = {
   revisionNo: number;
   text: string;

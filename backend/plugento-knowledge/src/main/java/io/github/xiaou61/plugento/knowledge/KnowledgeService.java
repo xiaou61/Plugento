@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Digests;
 import io.github.xiaou61.plugento.common.util.Json;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
+import io.github.xiaou61.plugento.kernel.api.acl.AclEntryView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
@@ -93,6 +94,7 @@ public class KnowledgeService implements KnowledgeApi {
     private final KnowledgeEvalRunMapper evalRunMapper;
     private final KnowledgeApiTokenMapper tokenMapper;
     private final KnowledgeChunkRevisionMapper revisionMapper;
+    private final KnowledgeWikiService wikiService;
     private final DocumentSourceConnector sourceConnector;
     private final AclApi aclApi;
     private final Path storageRoot;
@@ -107,7 +109,7 @@ public class KnowledgeService implements KnowledgeApi {
             KnowledgeSourceRunMapper sourceRunMapper, KnowledgeRetrievalLogMapper retrievalLogMapper,
             KnowledgeEvalSetMapper evalSetMapper, KnowledgeEvalRunMapper evalRunMapper,
             KnowledgeApiTokenMapper tokenMapper, KnowledgeChunkRevisionMapper revisionMapper,
-            DocumentSourceConnector sourceConnector, AclApi aclApi,
+            KnowledgeWikiService wikiService, DocumentSourceConnector sourceConnector, AclApi aclApi,
             @Value("${plugento.knowledge.dir:data/knowledge}") String storageDir) {
         this.baseMapper = baseMapper;
         this.documentMapper = documentMapper;
@@ -130,6 +132,7 @@ public class KnowledgeService implements KnowledgeApi {
         this.evalRunMapper = evalRunMapper;
         this.tokenMapper = tokenMapper;
         this.revisionMapper = revisionMapper;
+        this.wikiService = wikiService;
         this.sourceConnector = sourceConnector;
         this.aclApi = aclApi;
         this.storageRoot = Path.of(storageDir).toAbsolutePath().normalize();
@@ -234,6 +237,7 @@ public class KnowledgeService implements KnowledgeApi {
             }
             for (KnowledgeDocumentRow doc : docs) {
                 deleteStoredFile(doc.storedPath);
+                clearDocumentAcl(workspaceId, doc.id);
             }
             if (docs.size() < 1000) {
                 break;
@@ -241,10 +245,24 @@ public class KnowledgeService implements KnowledgeApi {
             offset += docs.size();
         }
         revisionMapper.deleteByKb(workspaceId, row.id);
+        wikiService.deleteByKb(workspaceId, row.id);
         chunkMapper.deleteByKb(row.id, workspaceId);
         documentMapper.deleteByKb(row.id, workspaceId);
         baseMapper.delete(row.id, workspaceId);
         AuditChanges.record(before, null);
+    }
+
+    private void clearDocumentAcl(long workspaceId, long documentId) {
+        if (aclApi == null) {
+            return;
+        }
+        try {
+            for (AclEntryView entry : aclApi.list(workspaceId, "knowledge_document", documentId)) {
+                aclApi.revoke(workspaceId, "knowledge_document", documentId, entry.id());
+            }
+        } catch (RuntimeException ignored) {
+            // ACL 清理失败不阻塞文档删除
+        }
     }
 
     private KnowledgeBaseRow requireBase(long workspaceId, String kbKey) {
@@ -509,7 +527,9 @@ public class KnowledgeService implements KnowledgeApi {
     }
 
     private void removeDocumentRow(long workspaceId, String kbKey, KnowledgeDocumentRow row) {
+        clearDocumentAcl(workspaceId, row.id);
         revisionMapper.deleteByDocument(workspaceId, row.id);
+        wikiService.deleteDocumentPage(workspaceId, row.kbId, row.id);
         chunkMapper.deleteByDocument(row.id, workspaceId);
         documentMapper.delete(row.id, workspaceId);
         vectorIndex.deleteDocument(workspaceId, row.id);
@@ -1667,6 +1687,39 @@ public class KnowledgeService implements KnowledgeApi {
         } catch (RuntimeException e) {
             return true;
         }
+    }
+
+    // ---------- 知识库 Wiki 知识编译（ADR-0065） ----------
+
+    @Override
+    public List<WikiPageView> listWikiPages(long workspaceId, String kbKey) {
+        return wikiService.listPages(workspaceId, kbKey);
+    }
+
+    @Override
+    public WikiPageView getWikiPage(long workspaceId, String kbKey, String slug) {
+        return wikiService.getPage(workspaceId, kbKey, slug);
+    }
+
+    @Override
+    public WikiCompileResult compileWiki(long workspaceId, long actorId, String kbKey) {
+        return wikiService.compile(workspaceId, actorId, kbKey);
+    }
+
+    @Override
+    public WikiPageView updateWikiPage(long workspaceId, long actorId, String kbKey, String slug, String title,
+            String contentMd) {
+        return wikiService.updatePage(workspaceId, actorId, kbKey, slug, title, contentMd);
+    }
+
+    @Override
+    public List<WikiRevisionView> listWikiRevisions(long workspaceId, String kbKey, String slug) {
+        return wikiService.listRevisions(workspaceId, kbKey, slug);
+    }
+
+    @Override
+    public WikiPageView rollbackWikiPage(long workspaceId, long actorId, String kbKey, String slug, int versionNo) {
+        return wikiService.rollbackPage(workspaceId, actorId, kbKey, slug, versionNo);
     }
 
     @Override
