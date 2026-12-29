@@ -42,7 +42,7 @@ public class AgentController {
             out.add(new AgentCatalogItem(view.id(), nativeRuntime ? "NATIVE" : "EXTERNAL", null, null,
                     view.name(), view.description(), view.systemPrompt(), view.modelProfileId(),
                     view.isDefault(), view.enabled(), view.icon(), view.avatar(), view.category(), view.skillKeys(),
-                    null, null, null, runtimeKind));
+                    null, null, null, runtimeKind, view.knowledgeBaseKeys()));
         }
         for (AgentCatalogContributor contributor : catalogContributors) {
             out.addAll(contributor.listAgents(user.workspaceId()));

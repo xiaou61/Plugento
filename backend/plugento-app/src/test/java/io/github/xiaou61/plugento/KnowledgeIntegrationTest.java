@@ -250,6 +250,16 @@ class KnowledgeIntegrationTest {
                             Map.of("knowledgeBaseKeys", List.of(KB_KEY)), adminToken);
                     assertThat(bound.statusCode()).isEqualTo(200);
                     assertThat(JSON.readTree(bound.body()).path("knowledgeBaseKeys").toString()).contains(KB_KEY);
+                    // 工作台 Agent 目录同步返回绑定，用于会话头部展示
+                    HttpResponse<String> catalog = send("GET", "/api/v1/agents", null, adminToken);
+                    JsonNode catalogItem = null;
+                    for (JsonNode item : JSON.readTree(catalog.body())) {
+                        if (item.path("id").asLong() == agentId) {
+                            catalogItem = item;
+                        }
+                    }
+                    assertThat(catalogItem).isNotNull();
+                    assertThat(catalogItem.path("knowledgeBaseKeys").toString()).contains(KB_KEY);
                     boundSessionId = JSON.readTree(send("POST", "/api/v1/sessions",
                             Map.of("title", "指定知识库绑定", "agentProfileId", agentId), adminToken).body())
                             .get("id").asLong();

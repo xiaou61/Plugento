@@ -7,9 +7,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { Button, Empty, Flex, Layout, PaperClipOutlined, Space, Typography, theme } from '@plugento/ui';
+import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
 import type { AgentAvatarMotionState } from '@plugento/ui/avatar';
-import type { SessionRole } from '@plugento/core';
+import { apiRequest, type SessionRole } from '@plugento/core';
 import { isExternalAgent } from './shared/agent';
 import {
   LEFT_PANE_DEFAULT,
@@ -50,9 +50,6 @@ const PublicSharePage = lazy(() =>
   import('./features/sessions/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
 );
 const ShareModal = lazy(() => import('./features/sessions/ShareModal').then((m) => ({ default: m.ShareModal })));
-const KnowledgeAskPage = lazy(() =>
-  import('./features/knowledge/KnowledgeAskPage').then((m) => ({ default: m.KnowledgeAskPage })),
-);
 
 export default function App() {
   return (
@@ -60,14 +57,6 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Workbench />} />
         <Route path="/chat/:sessionId" element={<Workbench />} />
-        <Route
-          path="/knowledge"
-          element={
-            <Suspense fallback={null}>
-              <KnowledgeAskPage />
-            </Suspense>
-          }
-        />
         <Route
           path="/share/:token"
           element={
@@ -108,6 +97,26 @@ function Workbench() {
   );
   const [workMode, setWorkMode] = useState<WorkMode>(readWorkMode);
   const [dragActive, setDragActive] = useState(false);
+  const [knowledgeBases, setKnowledgeBases] = useState<Array<{ key: string; name: string }>>([]);
+
+  // 当前 Agent 绑定的知识库 key → 名称（只用于会话头部展示；无权限或失败时退化为显示 key）
+  useEffect(() => {
+    if (!knowledgeEnabled || !auth.token) {
+      setKnowledgeBases([]);
+      return;
+    }
+    let active = true;
+    apiRequest<Array<{ key: string; name: string }>>('/api/v1/knowledge/bases', auth.token)
+      .then((list) => {
+        if (active) setKnowledgeBases(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (active) setKnowledgeBases([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [knowledgeEnabled, auth.token]);
 
   useEffect(() => {
     void auth.restore(async () => {
@@ -340,6 +349,15 @@ function Workbench() {
     (agent) => agent.id === (currentSession?.agentProfileId ?? workspace.selectedAgentId),
   );
   const currentAgentIsExternal = isExternalAgent(currentAgent);
+  const knowledgeLabel = (() => {
+    if (!knowledgeEnabled || !currentAgent || currentAgent.knowledgeBaseKeys === undefined) return '';
+    if (currentAgent.knowledgeBaseKeys === null) return '知识库：全部已启用';
+    if (currentAgent.knowledgeBaseKeys.length === 0) return '知识库：未使用';
+    const names = currentAgent.knowledgeBaseKeys.map(
+      (key) => knowledgeBases.find((base) => base.key === key)?.name ?? key,
+    );
+    return `知识库：${names.join(' / ')}`;
+  })();
   // 动效头像状态：忙时按流式输出 / 工具执行 / 思考区分，空闲回到 idle
   const agentAvatarState: AgentAvatarMotionState = !chat.busy
     ? 'idle'
@@ -445,6 +463,7 @@ function Workbench() {
             currentAgentIsExternal={currentAgentIsExternal}
             avatarState={agentAvatarState}
             skillName={skillName}
+            knowledgeLabel={knowledgeLabel}
             knowledgeEnabled={knowledgeEnabled}
             currentSessionId={chat.currentSessionId}
             role={role}
@@ -471,20 +490,13 @@ function Workbench() {
             }
             onMergeBranch={() => void chat.mergeBranch()}
             headerExtra={
-              <Space size={8}>
-                {knowledgeEnabled && (
-                  <Button size="small" onClick={() => navigate('/knowledge')}>
-                    问知识库
-                  </Button>
-                )}
-                <Suspense fallback={null}>
-                  <NotificationBell
-                    token={activeToken}
-                    onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
-                    onError={chat.setError}
-                  />
-                </Suspense>
-              </Space>
+              <Suspense fallback={null}>
+                <NotificationBell
+                  token={activeToken}
+                  onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
+                  onError={chat.setError}
+                />
+              </Suspense>
             }
           />
         </Layout.Header>

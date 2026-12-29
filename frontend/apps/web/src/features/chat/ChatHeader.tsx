@@ -19,6 +19,7 @@ export function ChatHeader({
   currentAgentIsExternal,
   avatarState,
   skillName,
+  knowledgeLabel,
   knowledgeEnabled,
   currentSessionId,
   role,
@@ -48,6 +49,8 @@ export function ChatHeader({
   /** 当前 Agent 运行状态，驱动动效头像（空闲/思考/工具执行/流式输出） */
   avatarState?: AgentAvatarMotionState;
   skillName: (key: string) => string;
+  /** 当前 Agent 绑定的知识库展示文案（如「知识库：差旅报销制度」），为空不展示 */
+  knowledgeLabel?: string;
   knowledgeEnabled: boolean;
   currentSessionId: number | null;
   role: SessionRole;
@@ -84,7 +87,7 @@ export function ChatHeader({
           : currentAgent.skillKeys.length > 0
             ? ` · 技能：${currentAgent.skillKeys.map(skillName).join(' / ')}`
             : ''
-      }`
+      }${knowledgeLabel ? ` · ${knowledgeLabel}` : ''}`
     : '企业 Agent 工作台';
 
   const [moreOpen, setMoreOpen] = useState(false);

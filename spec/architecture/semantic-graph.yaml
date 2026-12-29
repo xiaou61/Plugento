@@ -356,7 +356,8 @@ nodes:
       技能组合与插件、知识库键由 parseSkillKeys / parsePluginKeys / parseKnowledgeBaseKeys 解析；
       动效头像外观由 normalizeAvatar 按白名单校验入库、parseAvatar 读取并在缺失/脏数据时回退默认（ADR-0056）；
       Agent 可绑定提示词模板（prompt_template_id / prompt_version_no / prompt_variables_json，ADR-0060），
-      绑定校验与运行时渲染走 PromptTemplateApi，systemPrompt 与模板二选一。
+      绑定校验与运行时渲染走 PromptTemplateApi，systemPrompt 与模板二选一；
+      工作台 /api/v1/agents 的 AgentCatalogItem 透出 knowledgeBaseKeys，会话头部据此展示绑定的知识库（ADR-0062）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java"
         symbol: "create"
@@ -366,7 +367,7 @@ nodes:
         symbol: "installTemplate"
     reaches:
       - "管理端 Agent 管理页"
-      - "工作台 Agent 选择与技能组合"
+      - "工作台 Agent 选择、技能组合与知识库绑定展示"
     edges:
       - to: "shared.pagination"
         rank: "should-inspect"
@@ -536,7 +537,8 @@ nodes:
       知识库 v2（ADR-0061）：KnowledgeService 管知识库 / 文档 / 分块 / 文档源 / 评测集 / 访问令牌；
       RetrievalPipeline 负责宽召回（词 + 向量加权 RRF，按 Embedding Profile 过滤）→ EvidenceJudge 证据判断（大模型或外部 Rerank）→
       深度模式扩展词多跳 → 父段注入组装；KnowledgeIndexWorker / KnowledgeSyncWorker 负责异步索引与定时同步；
-      connectors/* 为连接器 SPI（http-json/confluence/feishu-docx/web）；KnowledgeAskService 与 McpKnowledgeController 对外提供问知识库与 MCP。
+      connectors/* 为连接器 SPI（http-json/confluence/feishu-docx/web）；KnowledgeAskService 与 McpKnowledgeController 对外提供问答接口与 MCP；
+      知识库跟随 Agent 绑定（knowledgeBaseKeys），工作台不设独立「问知识库」入口，会话头部展示绑定（ADR-0062）。
       模块由运行时开关 features.knowledge 控制（默认关闭）。
     codeSeeds:
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java"
@@ -550,7 +552,7 @@ nodes:
     reaches:
       - "工作台知识库与引用"
       - "管理端知识库页"
-      - "工作台问知识库页面"
+      - "工作台会话头部知识库绑定显示"
       - "MCP 端点 /api/v1/mcp"
     edges:
       - to: "shared.pagination"
@@ -565,10 +567,12 @@ nodes:
       - "默认检索模式 0=快速 不调用判断模型；判断 / 多跳失败回退 RRF 顺序"
       - "knowledge_api_tokens 只存 SHA-256 哈希与前缀；MCP 端点由访问令牌鉴权"
       - "检索日志只记问题与计数、保留 30 天；引用快照存 chunk_hash 判过期"
+      - "知识库跟随 Agent 绑定（null=全部已启用 / []=不使用 / 列表=指定），工作台不设独立问知识库入口（ADR-0062）"
     specRefs:
       - "spec/architecture/data-model.md"
       - "spec/architecture/overview.md"
       - "spec/adr/ADR-0061-knowledge-v2.md"
+      - "spec/adr/ADR-0062-knowledge-bound-to-agent.md"
     verifiedAt: "2026-12-29"
 
   - id: "domain.frontend-shell"

@@ -1109,3 +1109,25 @@ describe('App Chat mode、提及与会话 SSE', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/chat/1'));
   });
 });
+
+describe('App 知识库与 Agent 绑定', () => {
+  it('会话头部展示当前 Agent 绑定的知识库，且顶栏不再提供「问知识库」独立入口', async () => {
+    mockApi({
+      '/api/v1/capabilities': { capabilities: ['knowledge'] },
+      '/api/v1/agents': [
+        {
+          ...externalAgent,
+          id: 9,
+          kind: 'NATIVE',
+          runtimeKind: 'NATIVE',
+          name: '差旅报销专员',
+          knowledgeBaseKeys: ['travel-policy'],
+        },
+      ],
+      '/api/v1/knowledge/bases': [{ key: 'travel-policy', name: '差旅报销制度', description: '' }],
+    });
+    render(<App />);
+    expect(await screen.findByText(/知识库：差旅报销制度/)).toBeTruthy();
+    expect(screen.queryByText('问知识库')).toBeNull();
+  });
+});

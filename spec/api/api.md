@@ -32,7 +32,7 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/capabilities` | 登录 | `CapabilitiesView{capabilities:string[], modules:[{id,name,description,capabilities,adminMenus}]}`：当前工作区已装配且功能开关启用的可选模块贡献的能力与模块清单（按 `workspace_settings` 的 `features.*` 动态过滤），前端据此渲染菜单/入口 |
-| GET | `/api/v1/agents` | 登录 | Agent 目录：`AgentCatalogItem[]`（`id,kind(NATIVE/EXTERNAL),runtimeKind,name,description,systemPrompt,modelProfileId,isDefault,enabled,icon,avatar{shape,color,material,expression},category,skillKeys,…`）；`runtimeKind=NATIVE` 的 Agent 为 `kind=NATIVE`，选择外部运行底座的 Agent 为 `kind=EXTERNAL` 且携带 `runtimeKind`（如 `claude-code`） |
+| GET | `/api/v1/agents` | 登录 | Agent 目录：`AgentCatalogItem[]`（`id,kind(NATIVE/EXTERNAL),runtimeKind,name,description,systemPrompt,modelProfileId,isDefault,enabled,icon,avatar{shape,color,material,expression},category,skillKeys,knowledgeBaseKeys(null=全部已启用知识库,[]=不使用,列表=指定知识库键),…`）；`runtimeKind=NATIVE` 的 Agent 为 `kind=NATIVE`，选择外部运行底座的 Agent 为 `kind=EXTERNAL` 且携带 `runtimeKind`（如 `claude-code`） |
 | GET | `/api/v1/skills` | 登录 | 合并插件技能与已启用自定义技能（`SkillView(key,name,description)`） |
 | POST | `/api/v1/sessions` | 登录 | `{title?, agentProfileId?}` → `SessionView(…,agentProfileId,agentKind)`；缺省用默认 Agent；若所选 Agent 的 `runtimeKind` 非 `NATIVE`，对应运行底座未启用/不存在返回 400；`agentKind` 记录运行时底座 kind |
 | GET | `/api/v1/sessions?page=&size=` | 登录 | 「我的 + 共享给我的」会话分页 `PageResult<SessionView>`（按 `updated_at DESC, id DESC`）；`SessionView` rc.3 增加 `ownerUserId`、`ownerName`、`role`（当前用户角色 `OWNER/EDITOR/PARTICIPANT/VIEWER`）、`memberCount`（含 Owner）；rc.4 增加 `parentSessionId`、`baseEventId`、`branchStatus`（`ACTIVE`/`MERGED`，主线为 null，ADR-0054）与 `branchTokenLimitM`（分支独立 Token 配额 M，NULL=不限，ADR-0055） |
@@ -165,7 +165,7 @@
 | GET / POST / DELETE | `/api/v1/admin/knowledge-api-tokens[/{id}]` | ADMIN | 知识库访问令牌列表 / 签发 `{name, kbKeys?(null=全部), expiresInDays?}` → `{id,name,tokenPrefix,token(仅一次, pkb_ 前缀),kbKeys,createdAt,expiresAt}` / 吊销；审计 `knowledge.token.create` / `knowledge.token.delete` |
 | POST | `/api/v1/mcp` | 公开（Bearer `pkb_` 访问令牌，AuthFilter 放行） | 无状态 MCP（JSON-RPC 2.0，Streamable HTTP）：`initialize`、`ping`、`tools/list`、`tools/call`（`knowledge_search{query,topK?}`、`knowledge_fetch{chunkId}`），令牌无效/过期 401；知识库检索按令牌 `kbKeys` 范围限定并记检索日志 `source=API` |
 | GET | `/api/v1/knowledge/bases` | 登录成员 | 成员可见的启用知识库 `[{key,name,description}]`（按 KB 级 ACL 过滤） |
-| POST | `/api/v1/knowledge/ask` | 登录成员 | 「问知识库」SSE（`text/event-stream`）：`{question, kbKeys?, history?[{role,content}]}`（历史最多取最近 8 条）；事件 `delta` → `{text}`、`citations` → `{citations:[{rank,kbId,kbName,documentName,anchor,snippet,sourceUrl,score}]}`、`done` → `{}`、`error` → `{error}`；不建会话不建 Run，检索记 `source=ASK`，按 KB 级 ACL 过滤 |
+| POST | `/api/v1/knowledge/ask` | 登录成员 | 知识库问答 SSE（无内置工作台页面入口，ADR-0062；供集成/API 调用）：`{question, kbKeys?, history?[{role,content}]}`（历史最多取最近 8 条）；事件 `delta` → `{text}`、`citations` → `{citations:[{rank,kbId,kbName,documentName,anchor,snippet,sourceUrl,score}]}`、`done` → `{}`、`error` → `{error}`；不建会话不建 Run，检索记 `source=ASK`，按 KB 级 ACL 过滤 |
 
 **知识库 v2 检索与注入**：`RetrievalPipeline` 顺序为 QueryPlan（原问题 1.0、改写变体 0.5、最近上下文变体 0.6）→ Recall（关键词 FTS + 按 Embedding Profile 过滤的向量分页扫描，候选池 40）→ `EvidenceJudge`（均衡/深度：大模型判断或外部 Rerank，失败回退 RRF）→ 深度模式扩展词多跳（≤`maxHops` 轮、仅召回未见块）→ 选定 topK（每文档 ≤`maxPerDocument`，父段注入或邻块 ±1）。`ContextAugmenter` 与 `knowledge_search` 均传 `userId` 做 `knowledge_base` 资源 ACL（`USE`）过滤；非 NATIVE 运行底座同样注入（追加到 fallbackPrompt）。新环境变量：`PLUGENTO_KNOWLEDGE_RERANK_URL` / `_API_KEY`、`PLUGENTO_KNOWLEDGE_ASR_URL` / `_API_KEY`。
 

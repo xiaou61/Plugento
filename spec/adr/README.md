@@ -65,6 +65,7 @@
 | [ADR-0059](ADR-0059-fluent2-workbench-and-carbon-admin-patterns.md) | 大厂设计规范落地：工作台 Fluent 2 模式 + 管理端 Carbon 表格模式（IBM Plex 字体、命令栏收纳、空态提示、批量操作条） | Accepted | 2026-12-28 |
 | [ADR-0060](ADR-0060-prompt-template-library.md) | 提示词模板库（独立菜单、版本化、变量与片段引用） | Accepted | 2026-12-29 |
 | [ADR-0061](ADR-0061-knowledge-v2.md) | 知识库 v2：证据判断 / 多跳检索、父段上下文、连接器与定时同步、运营闭环与访问令牌（含 MCP 端点、KB ACL、多 Embedding Profile） | Accepted | 2026-12-29 |
+| [ADR-0062](ADR-0062-knowledge-bound-to-agent.md) | 知识库跟随 Agent 绑定，工作台不设独立「问知识库」入口（会话头部展示绑定知识库） | Accepted | 2026-12-29 |
 
 ## 模板
 

@@ -1,6 +1,6 @@
 # ADR-0061 · 知识库 v2：证据判断 / 多跳检索、父段上下文、连接器与定时同步、运营闭环与访问令牌
 
-- 状态：Accepted（2026-12-29 落地，目标版本 `0.0.1-rc.4`）
+- 状态：Accepted（2026-12-29 落地，目标版本 `0.0.1-rc.4`；§7 工作台独立「问知识库」页面入口已按 [ADR-0062](ADR-0062-knowledge-bound-to-agent.md) 移除，接口保留）
 - 日期：2026-12-29
 - 相关：[data-model](../architecture/data-model.md)、[api](../api/api.md)、[security-and-config](../operations/security-and-config.md)、[ux](../frontend/ux.md)、[ADR-0025](ADR-0025-knowledge-base-and-memory.md)、[ADR-0040](ADR-0040-knowledge-phase3.md)、[ADR-0048](ADR-0048-knowledge-enterprise-connectors.md)
 - 设计草案：`.agent/topics/knowledge-v2-design.md`

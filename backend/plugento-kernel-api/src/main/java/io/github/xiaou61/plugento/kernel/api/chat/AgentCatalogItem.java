@@ -25,11 +25,14 @@ public record AgentCatalogItem(
         String protocol,
         String permissionMode,
         String sandboxMode,
-        String runtimeKind) {
+        String runtimeKind,
+        /** 可用知识库：null=全部已启用，[]=不使用，非空=指定 kbKey 列表 */
+        List<String> knowledgeBaseKeys) {
 
     public AgentCatalogItem {
         skillKeys = skillKeys == null ? List.of() : List.copyOf(skillKeys);
         runtimeKind = runtimeKind == null || runtimeKind.isBlank() ? "NATIVE" : runtimeKind;
         avatar = avatar == null ? AgentProfileApi.defaultAvatar() : avatar;
+        knowledgeBaseKeys = knowledgeBaseKeys == null ? null : List.copyOf(knowledgeBaseKeys);
     }
 }
