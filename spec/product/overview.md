@@ -86,7 +86,7 @@
 12. **Agent 评测中心（[ADR-0049](../adr/ADR-0049-agent-evaluation-center.md)）**：可选模块 `plugento-eval`（`features.eval` 默认关闭；4 张表）：评测集绑定 Agent、用例（CONTAINS/EXACT/REGEX）、逐用例真实发起 Run 并统计通过率/平均耗时，自动清理临时会话。
 13. **插件草稿生成（[ADR-0050](../adr/ADR-0050-plugin-draft-generation.md)）**：受控模板生成 Python MCP 工具插件草稿（`/api/v1/extensions/drafts/preview|install`），经现有 zip 校验/版本/安装/审计链路，不热改宿主。
 14. **运行监控与可观测（[ADR-0058](../adr/ADR-0058-observability-module-and-realtime-dashboard.md)）**：运行追踪 / OTLP / 实时指标拆为可选模块 `plugento-observability`（`features.observability` 默认开启；3 张 `trace_*` 表），内核只保留 `TraceRecorder` 端口与 `NoopTraceRecorder`；管理端新增「监控大盘」实时大屏（KPI、运行/Token/调用趋势、工具 Top、最近运行与追踪管线，3 秒轮询）。
-15. **工作台与管理端体验（ADR-0052 / ADR-0053 / ADR-0056 / ADR-0057 / ADR-0059）**：工作台默认白蓝企业风并保留暖白布局改版，支持白蓝/暖白预设与自定义强调色主题定制；Agent 动效头像（Bloub WebGL 2 懒加载，无 WebGL 2 / 减少动态偏好时回退静态 `AgentIcon`；管理端向导「图标」字段实时预览）；命令面板与拖拽排序组件；Fluent 2 工作台与 Carbon 管理端表格模式；管理端 JsonView 可读 JSON 展示。
+15. **工作台与管理端体验（ADR-0052 / ADR-0053 / ADR-0056 / ADR-0057 / ADR-0059）**：工作台默认白蓝企业风并保留暖白布局改版，支持白蓝/暖白预设与自定义强调色主题定制；Agent 动效头像（Bloub WebGL 2 懒加载，全页共享单个 WebGL 2 上下文；工作台顶栏/空态/侧栏与管理端市场卡片/外部底座/向导预览等所有展示位统一动效，无 WebGL 2 / 减少动态偏好时回退静态 `AgentIcon`）；命令面板与拖拽排序组件；Fluent 2 工作台与 Carbon 管理端表格模式；管理端 JsonView 可读 JSON 展示。
 16. **模型路由网关客户端取消语义**：请求日志区分 `COMPLETED / FAILED / CANCELLED`——客户端首字节前取消（HTTP 499）或流中取消记 `CANCELLED` 且不计入失败统计，流式结束标记（`[DONE]`/`response.completed`）后客户端断开记 `COMPLETED`；`/admin/api/stream` 新增 `request.cancelled`。
 17. **明确不纳入当前候选范围**：同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与新 Run 状态、意愿标签分类、外部 ACP 底座适配、意图槽位/可替换识别器槽位、管理端意图评测页（Phase C 视评测结果再评估）；子 Agent 委派与 DAG 并行、钉钉/飞书群聊与主动推送、多租户与出站目录同步留后续。
 

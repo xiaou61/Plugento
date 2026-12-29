@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { AgentTemplate } from '@plugento/core';
 import { useCapabilities } from '@plugento/app-kit';
 import {
-  AgentIcon,
   App as AntApp,
   Button,
   Card,
@@ -18,6 +17,7 @@ import {
   PlusOutlined,
   TeamOutlined,
 } from '@plugento/ui';
+import { AnimatedAgentAvatar } from '@plugento/ui/avatar';
 import { promptsApi } from '../prompts/api';
 import type { PromptTemplateSummary } from '../prompts/types';
 import { errorText } from '../../shared/format';
@@ -235,7 +235,7 @@ export default function AgentsPage() {
                   className="plugento-market-card"
                   title={
                     <Space size={10} className="plugento-market-title">
-                      <AgentIcon icon={agent.icon} size={36} />
+                      <AnimatedAgentAvatar icon={agent.icon} avatar={agent.avatar} size={36} />
                       <span className="plugento-market-name" title={agent.name}>
                         {agent.name}
                       </span>
@@ -374,7 +374,7 @@ export default function AgentsPage() {
                   className="plugento-market-card"
                   title={
                     <Space size={10} className="plugento-market-title">
-                      <AgentIcon icon={template.icon} size={36} />
+                      <AnimatedAgentAvatar icon={template.icon} size={36} />
                       <span className="plugento-market-name" title={template.name}>
                         {template.name}
                       </span>

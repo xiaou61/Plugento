@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import type { Agent, Session, SessionRole, User } from '@plugento/core';
 import {
-  AgentIcon,
   Avatar,
   Button,
   DownOutlined,
@@ -19,6 +18,7 @@ import {
   UserOutlined,
 } from '@plugento/ui';
 import type { InputRef } from '@plugento/ui';
+import { AnimatedAgentAvatar } from '@plugento/ui/avatar';
 import { isExternalAgent } from '../../shared/agent';
 import './sessions.css';
 import { formatRelativeTime, sortByUpdatedDesc } from '../../shared/format';
@@ -253,7 +253,7 @@ export function SessionSidebar({
                       }
                     }}
                   >
-                    <AgentIcon icon={agent.icon} size={26} />
+                    <AnimatedAgentAvatar icon={agent.icon} avatar={agent.avatar} size={26} />
                     <div className="plugento-agent-meta">
                       <span className="plugento-agent-name">
                         <span className="plugento-agent-name-text">{agent.name}</span>
@@ -300,7 +300,7 @@ export function SessionSidebar({
             {orphanRoots.length > 0 && (
               <div className="plugento-agent-group">
                 <div className="plugento-agent-card is-static">
-                  <AgentIcon icon="🤖" size={26} />
+                  <AnimatedAgentAvatar icon="🤖" size={26} />
                   <div className="plugento-agent-meta">
                     <span className="plugento-agent-name">
                       <span className="plugento-agent-name-text">其他对话</span>
@@ -314,7 +314,12 @@ export function SessionSidebar({
             {sharedRoots.length > 0 && (
               <div className="plugento-agent-group plugento-shared-group">
                 <div className="plugento-agent-card is-static">
-                  <AgentIcon icon="👥" size={26} />
+                  {/* 共享会话分组不是单 Agent，用不同外观与「其他对话」区分 */}
+                  <AnimatedAgentAvatar
+                    icon="👥"
+                    avatar={{ shape: 'cloud', color: 'purple', material: 'flat', expression: 'smile' }}
+                    size={26}
+                  />
                   <div className="plugento-agent-meta">
                     <span className="plugento-agent-name">
                       <span className="plugento-agent-name-text">共享给我的</span>

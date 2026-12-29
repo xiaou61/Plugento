@@ -200,7 +200,12 @@ export function MessageList({
           <Flex align="center" justify="center" style={{ height: '100%' }}>
             <div className="plugento-welcome">
               <span className="plugento-welcome-avatar" aria-hidden="true">
-                <AnimatedAgentAvatar icon={currentAgent?.icon ?? '🤖'} size={44} state="idle" />
+                <AnimatedAgentAvatar
+                  icon={currentAgent?.icon ?? '🤖'}
+                  avatar={currentAgent?.avatar}
+                  size={44}
+                  state="idle"
+                />
               </span>
               <h1>开始一次 Agent 任务</h1>
               <p>

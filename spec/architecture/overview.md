@@ -233,7 +233,7 @@ pnpm workspace（`frontend/`）：
 | `packages/gateway-admin` | 模型路由网关管理组件共享包（流转图、Provider/Key、模型路由、客户端 Key、请求日志、`GatewayClient` 上下文） |
 | `apps/gateway` | 网关独立管理 SPA（开发/可选）：复用 `@plugento/gateway-admin`；构建产物输出到 `gateway/internal/web/dist` 供 Go embed |
 | `packages/core` | 共享类型、`apiRequest`/`apiLogin`/`uploadForm`、`streamSse`、Token 存取 |
-| `packages/ui` | 组件库封装：Ant Design 6 + Ant Design X 2 + ProComponents 3、白蓝主题 token、`PagedTable`、`AgentIcon`、全局 base.css |
+| `packages/ui` | 组件库封装：Ant Design 6 + Ant Design X 2 + ProComponents 3、白蓝主题 token、`PagedTable`、`AgentIcon`（静态回退）、`AnimatedAgentAvatar`（`./avatar` 子路径，Bloub WebGL 2）、全局 base.css |
 | `packages/plugin-ui` | 插件 iframe UI 宿主 `PluginFrame`，实现 `plugin-ui/v1` postMessage 桥与安全校验 |
 
 前端约定：业务应用只从 `@plugento/ui` 导入组件；颜色/圆角/阴影/CSS 变量集中在 `packages/ui/src/theme.tsx` 与 `packages/ui/styles/base.css`。工作台路由化后生产 nginx 需把 `/chat/*` 回退到 `apps/web` 的 `index.html`（同 `/admin/*`）。

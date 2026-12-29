@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  AgentIcon,
   App as AntApp,
   Badge,
   Button,
@@ -17,6 +16,7 @@ import {
   Typography,
   type ProColumns,
 } from '@plugento/ui';
+import { AnimatedAgentAvatar } from '@plugento/ui/avatar';
 import { fetchPaged } from '../../shared/api';
 import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
@@ -75,7 +75,7 @@ export default function ExternalPage() {
       width: 230,
       render: (_, record) => (
         <Space size={8}>
-          <AgentIcon icon={record.icon} size={30} />
+          <AnimatedAgentAvatar icon={record.icon} size={30} />
           <div style={{ minWidth: 0 }}>
             <Typography.Text strong>{record.name}</Typography.Text>
             <div>

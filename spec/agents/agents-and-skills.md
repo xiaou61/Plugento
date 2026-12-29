@@ -50,14 +50,14 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 - 接口：`POST /api/v1/agent-profiles/icon`（管理员），multipart 字段 `file`；限制 ≤1MB，按 Content-Type 与文件头 magic 校验 PNG/JPG/WebP/GIF，拒绝伪装扩展名。
 - 存储：`data/files/agent-icons/<uuid>.<ext>`；返回 URL `/api/v1/agent-icons/<fileName>`。
 - 读取：`GET /api/v1/agent-icons/{fileName}` 公开（`AuthFilter` 放行 GET），`Cache-Control` 长缓存与 `X-Content-Type-Options: nosniff`，文件名白名单校验防路径穿越。
-- 审计：`agent.icon.upload`。列表、市场卡片与侧栏等静态位置以 `AgentIcon` 展示（图片或 emoji 回退）；动效头像不可用时也回退到该图标。
+- 审计：`agent.icon.upload`。`icon` 作为静态回退图标：所有展示位默认用动效头像（见 §2.3），仅 WebGL 2 不可用、渲染错误或减少动态偏好时由 `AgentIcon` 展示（图片或 emoji 回退）。
 
 ### 2.3 动效头像外观
 
-- 工作台顶栏的 Agent 头像使用 [Bloub](https://github.com/meowsora/bloub) WebGL 2 动效头像（`@plugento/ui/avatar` 的 `AnimatedAgentAvatar`，ADR-0056），外观取当前 Agent 的 `avatar` 配置；无 WebGL 2 / 减少动态偏好 / 渲染失败时回退静态 `AgentIcon`（`icon`）。
+- 所有 Agent 展示位使用 [Bloub](https://github.com/meowsora/bloub) WebGL 2 动效头像（`@plugento/ui/avatar` 的 `AnimatedAgentAvatar`，ADR-0056）：工作台顶栏 40px（按运行状态切换 `idle / think / work / speak`）、聊天页空态 44px、侧栏 Agent 列表与「其他对话 / 共享给我的」分组 26px、管理端 Agent 市场卡片与模板卡片 36px、向导确认摘要 44px、外部运行底座列表 30px、向导「图标」字段 64px 预览；外观取对应 Agent 的 `avatar` 配置（模板、外部底座与分组无配置时用默认或固定外观）。Bloub 3.0 全页共享一个离屏 WebGL 2 上下文（各画布以 `bitmaprenderer` 接收位图，视口外实例自动暂停）；无 WebGL 2 / 渲染错误 / 减少动态偏好时回退静态 `AgentIcon`（`icon`），上下文丢失自动恢复。
 - 可选值（Bloub 内置预设）：`shape`（circle/cloud/ghost/octopus/droplet/squircle/capsule/diamond/flower/hexagon/pebble/pentagon/spark/triangle）、`color`（ink/brown/red/orange/amber/green/turquoise/blue/purple/pink/gray）、`material`（flat/plush/sticker/matrix）、`expression`（natural/focus/curious/unsure/smile/surprise/concern/firm/drowsy）。
 - 存储：`agent_profiles.avatar_style_json`（NULL=默认）；保存时缺省字段补默认、非白名单值 400；读取时缺失/脏数据回退默认。
-- 管理端：Agent 向导「基本信息」的「图标」字段使用 64px `AnimatedAgentAvatar` 实时预览（外观取当前表单的 `avatar`，`icon` 作静态回退），下方「动效头像外观」字段（`AgentAvatarStyleField`）提供形状/颜色/材质/表情下拉与「恢复默认」，选择即更新该预览。
+- 管理端：Agent 向导「基本信息」的「图标」字段使用 64px `AnimatedAgentAvatar` 实时预览（外观取当前表单的 `avatar`，`icon` 作静态回退），下方「动效头像外观」字段（`AgentAvatarStyleField`）提供形状/颜色/材质/表情下拉与「恢复默认」，选择即更新该预览；Agent 市场卡片与管理端列表也以动效头像展示对应 Agent 的 `avatar` 外观。
 
 ## 3. 技能体系
 

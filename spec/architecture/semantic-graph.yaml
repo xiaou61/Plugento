@@ -188,7 +188,7 @@ sharedPoints:
       - "业务应用不直接依赖 antd / Ant Design X / ProComponents，只通过 @plugento/ui（ArchitectureGuardTest 校验）"
       - "业务应用不直接覆盖 antd 样式，主题改动集中在 packages/ui"
       - "字体栈 IBM Plex Sans → IBM Plex Sans SC → 系统中文回退，代码用 --pl-font-mono；圆角刻度 4/6/8/12/24/999（ADR-0059）"
-      - "动效头像 AnimatedAgentAvatar（@plugento/ui/avatar，Bloub WebGL 2）懒加载并在无 WebGL 2 / 减少动态偏好时回退静态 AgentIcon（ADR-0056）"
+      - "动效头像 AnimatedAgentAvatar（@plugento/ui/avatar，Bloub WebGL 2，全页共享单个离屏 WebGL 2 上下文，视口外自动暂停）用于全部 Agent 展示位（顶栏/空态/侧栏/管理端市场卡片与列表/外部底座/向导）；无 WebGL 2、渲染错误或减少动态偏好时回退静态 AgentIcon，上下文丢失自动恢复（ADR-0056）"
     specRefs:
       - "spec/frontend/ux.md"
     verifiedAt: "2026-12-29"

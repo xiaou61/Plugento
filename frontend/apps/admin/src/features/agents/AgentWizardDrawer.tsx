@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AgentIcon,
   Alert,
   App as AntApp,
   Button,
@@ -17,7 +16,7 @@ import {
   Tag,
   Typography,
 } from '@plugento/ui';
-import { DEFAULT_AGENT_AVATAR } from '@plugento/ui/avatar';
+import { AnimatedAgentAvatar, DEFAULT_AGENT_AVATAR } from '@plugento/ui/avatar';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
 import { errorText } from '../../shared/format';
 import { promptsApi } from '../prompts/api';
@@ -580,7 +579,7 @@ export function AgentWizardDrawer({
           {summary && (
             <div className="plugento-agent-wizard-summary">
               <Flex align="center" gap="var(--pl-space-12)">
-                <AgentIcon icon={summary.icon} size={44} />
+                <AnimatedAgentAvatar icon={summary.icon} avatar={avatarValue} size={44} />
                 <div style={{ minWidth: 0 }}>
                   <Typography.Text strong style={{ fontSize: 'var(--pl-font-lg)' }}>
                     {summary.name}

@@ -55,7 +55,8 @@ class AvatarErrorBoundary extends Component<{ fallback: ReactNode; children: Rea
 /**
  * @plugento/ui 的动效 Agent 头像：Bloub WebGL 2 实时渲染，状态驱动（idle / think / work / speak），
  * 外观由 avatar 配置（shape / color / material / expression）在懒加载画布内解析。
- * 无 WebGL 2、Chrome 上下文丢失、分包加载失败或 prefers-reduced-motion 时一律退回静态 AgentIcon。
+ * 全页共享一个 WebGL 2 上下文（视口外实例由 Bloub 自动暂停）；无 WebGL 2、渲染错误、分包加载失败
+ * 或 prefers-reduced-motion 时退回静态 AgentIcon，上下文丢失由 Bloub 自动恢复。
  */
 export function AnimatedAgentAvatar({ icon, state = 'idle', size = 40, avatar }: AnimatedAgentAvatarProps) {
   const [reduced] = useState(prefersReducedMotion);
