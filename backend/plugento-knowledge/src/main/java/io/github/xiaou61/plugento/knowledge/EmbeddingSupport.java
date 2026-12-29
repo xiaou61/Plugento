@@ -112,15 +112,15 @@ public class EmbeddingSupport {
         return secretCipher.decrypt(row.apiKeyEnc);
     }
 
-    /** 配置变更后清空该工作区的 Profile 与向量查询缓存。 */
+    /** 配置变更后清空该工作区的 Profile 缓存与全部向量查询缓存（缓存键不带工作区前缀）。 */
     public void invalidate(long workspaceId) {
         profileCache.keySet().removeIf(key -> key.startsWith(workspaceId + ":"));
-        embeddingCache.keySet().removeIf(key -> key.startsWith(workspaceId + ":"));
+        embeddingCache.clear();
     }
 
     /** 带 LRU/TTL 缓存与单飞合并的 Embedding 调用：相同文本只请求外部服务一次。 */
     public float[] embedCached(Profile profile, String text) {
-        String key = profile.id() + "|" + profile.model() + "|" + text;
+        String key = profile.id() + "|" + profile.model() + "|" + profile.dimensions() + "|" + text;
         long now = System.currentTimeMillis();
         CachedEmbedding cached = embeddingCache.get(key);
         if (cached != null && cached.expiresAt() > now) {
