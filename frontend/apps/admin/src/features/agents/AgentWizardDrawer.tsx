@@ -77,6 +77,7 @@ export function AgentWizardDrawer({
 }) {
   const { message } = AntApp.useApp();
   const [form] = Form.useForm<AgentForm>();
+  const avatarValue = Form.useWatch('avatar', form);
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [promptMode, setPromptMode] = useState<'TEXT' | 'TEMPLATE'>('TEXT');
@@ -353,7 +354,7 @@ export function AgentWizardDrawer({
       >
         <div hidden={step !== 0}>
           <Form.Item name="icon" label="图标">
-            <AgentIconUpload />
+            <AgentIconUpload avatar={avatarValue} />
           </Form.Item>
           <Form.Item name="avatar" label="动效头像外观">
             <AgentAvatarStyleField />

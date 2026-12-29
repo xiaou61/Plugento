@@ -5,7 +5,6 @@ import {
   AGENT_AVATAR_EXPRESSIONS,
   AGENT_AVATAR_MATERIALS,
   AGENT_AVATAR_SHAPES,
-  AnimatedAgentAvatar,
   DEFAULT_AGENT_AVATAR,
 } from '@plugento/ui/avatar';
 
@@ -63,7 +62,7 @@ function options(values: readonly string[], labels: Record<string, string>) {
   return values.map((value) => ({ value, label: labels[value] ?? value }));
 }
 
-/** 动效头像外观配置：实时预览 + 形状/颜色/材质/表情选择（Form.Item 受控注入 value/onChange）。 */
+/** 动效头像外观配置：形状/颜色/材质/表情选择（Form.Item 受控注入 value/onChange），预览在「图标」字段。 */
 export function AgentAvatarStyleField({
   value,
   onChange,
@@ -74,51 +73,48 @@ export function AgentAvatarStyleField({
   const current: AgentAvatarStyle = { ...DEFAULT_AGENT_AVATAR, ...(value ?? {}) };
   const update = (patch: Partial<AgentAvatarStyle>) => onChange?.({ ...current, ...patch });
   return (
-    <Flex align="center" gap="var(--pl-space-12)" wrap>
-      <AnimatedAgentAvatar avatar={current} size={64} />
-      <Flex vertical gap="var(--pl-space-8)" style={{ flex: 1, minWidth: 280 }}>
-        <Flex gap="var(--pl-space-8)" wrap>
-          <Select
-            size="small"
-            aria-label="头像形状"
-            value={current.shape}
-            onChange={(shape) => update({ shape })}
-            options={options(AGENT_AVATAR_SHAPES, SHAPE_LABELS)}
-            style={{ width: 108 }}
-          />
-          <Select
-            size="small"
-            aria-label="头像颜色"
-            value={current.color}
-            onChange={(color) => update({ color })}
-            options={options(AGENT_AVATAR_COLORS, COLOR_LABELS)}
-            style={{ width: 96 }}
-          />
-          <Select
-            size="small"
-            aria-label="头像材质"
-            value={current.material}
-            onChange={(material) => update({ material })}
-            options={options(AGENT_AVATAR_MATERIALS, MATERIAL_LABELS)}
-            style={{ width: 96 }}
-          />
-          <Select
-            size="small"
-            aria-label="头像表情"
-            value={current.expression}
-            onChange={(expression) => update({ expression })}
-            options={options(AGENT_AVATAR_EXPRESSIONS, EXPRESSION_LABELS)}
-            style={{ width: 96 }}
-          />
-        </Flex>
-        <Flex align="center" gap="var(--pl-space-8)" wrap>
-          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-            工作台顶栏的动效头像外观；WebGL 不可用时自动回退为左侧静态图标
-          </Typography.Text>
-          <Button size="small" type="link" onClick={() => onChange?.({ ...DEFAULT_AGENT_AVATAR })}>
-            恢复默认
-          </Button>
-        </Flex>
+    <Flex vertical gap="var(--pl-space-8)" style={{ minWidth: 280 }}>
+      <Flex gap="var(--pl-space-8)" wrap>
+        <Select
+          size="small"
+          aria-label="头像形状"
+          value={current.shape}
+          onChange={(shape) => update({ shape })}
+          options={options(AGENT_AVATAR_SHAPES, SHAPE_LABELS)}
+          style={{ width: 108 }}
+        />
+        <Select
+          size="small"
+          aria-label="头像颜色"
+          value={current.color}
+          onChange={(color) => update({ color })}
+          options={options(AGENT_AVATAR_COLORS, COLOR_LABELS)}
+          style={{ width: 96 }}
+        />
+        <Select
+          size="small"
+          aria-label="头像材质"
+          value={current.material}
+          onChange={(material) => update({ material })}
+          options={options(AGENT_AVATAR_MATERIALS, MATERIAL_LABELS)}
+          style={{ width: 96 }}
+        />
+        <Select
+          size="small"
+          aria-label="头像表情"
+          value={current.expression}
+          onChange={(expression) => update({ expression })}
+          options={options(AGENT_AVATAR_EXPRESSIONS, EXPRESSION_LABELS)}
+          style={{ width: 96 }}
+        />
+      </Flex>
+      <Flex align="center" gap="var(--pl-space-8)" wrap>
+        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+          工作台顶栏与上方「图标」的动效头像外观；WebGL 不可用时自动回退为上传的静态图标
+        </Typography.Text>
+        <Button size="small" type="link" onClick={() => onChange?.({ ...DEFAULT_AGENT_AVATAR })}>
+          恢复默认
+        </Button>
       </Flex>
     </Flex>
   );
