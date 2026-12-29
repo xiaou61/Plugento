@@ -33,14 +33,15 @@
 3. **有取舍就写 ADR**：架构、数据模型、技术选型、协议、UI 方向、安全边界、保留/采样策略等决策，在 `spec/adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [spec/adr/README.md](spec/adr/README.md)）并更新索引；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **图随架构更新**：架构、数据流、追踪流程变化时同步更新 `spec/architecture/diagrams/` 下对应 SVG。
 5. **公开仓库脱敏（红线）**：任何被 Git 跟踪的文件（源码、配置、文档、`spec/`、`.agent/`、提交信息、PR/Issue 正文、截图）一律不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串。只允许写**环境变量名**与占位符/示例值；真实值只放服务器本机或被 `.gitignore` 忽略的本地文件（`.env.local`、`application-local.yml`、`.secrets/`、`backend/config/test-db.local.env` 等）。提交前扫描 `git diff --cached`。
-6. **版本口径**：当前版本 `0.0.1-rc.4`（rc.4 已全部落地），已发布最新 Release 为 `0.0.1-rc.4`；按 `0.0.1-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
+6. **版本口径**：当前版本 `0.0.1-rc.4`（已发布，最新 Release 为 `0.0.1-rc.4`）；下一版本 `0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC，随后发布 `0.0.1` 正式版；按 `0.0.1-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
 7. **语义图同步**：[spec/architecture/semantic-graph.yaml](spec/architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核其 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核），再跑 `python scripts/render-graph.py` 重新生成离线视图 [spec/architecture/semantic-graph.html](spec/architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
 
 ### 1.2 工作流
 
 1. 读 `spec/README.md` 与相关文件夹文档；有重大取舍先写 ADR。
 2. 实现代码 + 自动化测试；同一提交里更新对应 `spec/` 文档与图。
-3. 验证（测试/构建/CI）→ 按授权提交、推送；部署后自测（如适用）。
+3. 修复 Bug / 新增功能统一走 **Issue → 分支 → PR**（见 [CONTRIBUTING.md](CONTRIBUTING.md)）：先建或关联 Issue，从最新 `master` 切分支，变更与 `spec/`、测试一起提交并创建 PR；CI 五个 job 全绿后由维护者审阅合并，不直接向 `master` 推送。
+4. 验证（测试/构建/CI）通过；部署后自测（如适用）。
 
 ## 2. 工程约定
 
@@ -85,7 +86,7 @@ cd docs && pnpm install && pnpm build
 ## 4. Git、部署与协作
 
 - 提交信息风格：`feat:`、`fix:`、`docs:`、`style:`、`refactor:`、`chore:`；一次提交聚焦一个主题，代码与 `spec/` 同步。
-- 提交/推送按用户授权执行；**不自行发版、不打 tag、不创建 Release、不 force push**。
+- Bug 修复与新增功能统一先建 Issue，再从最新 `master` 切分支（`fix/<issue>-…` / `feat/<issue>-…` / `docs/<issue>-…` / `chore/<issue>-…`）并创建关联 Issue 的 PR（`Closes #N`），流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；提交/推送/创建 PR 按当次任务授权执行，**不自行合并 PR、不自行发版、不打 tag、不创建 Release、不 force push**（除非用户明确要求）。
 - 部署只到运维指定的当前服务器（quick-server 别名；旧服务器已停用不再同步）；地址、端口、账号、口令、服务器路径只存在运维本机/服务器，不入库、不写入本说明。
 - 不修改/提交 `.openidea/`、`.openviking/`、`.codegraph/`、`.secrets/`、`.tmp-*` 等本地目录；不擅自改本地仓库文件夹名（`F:\Paideia` 改名暂缓，由用户决定）。
 - 部署前确认 `mvn package` 成功且 jar 大小合理；部署后做健康检查与关键页面自测，且测试数据/凭据不得回写仓库。

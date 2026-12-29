@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 技术架构文档
+    url: https://xiaou61.github.io/Plugento/
+    about: 提交前先查阅文档与 spec/
+  - name: 业务使用手册
+    url: https://xiaou61.github.io/Plugento/manual/
+    about: 业务功能与管理员操作说明

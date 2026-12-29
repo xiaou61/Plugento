@@ -1,0 +1,63 @@
+name: 🐛 Bug 报告
+description: 报告一个缺陷或异常行为
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！公开仓库请勿填写真实服务器地址、账号、口令、Token、API Key 或连接串。
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 一句话说明观察到的异常
+      placeholder: 例如：工作台发送消息后回答一直停在「运行中」
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 按顺序列出可复现的操作
+      placeholder: |
+        1. 登录工作台
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 实际结果、错误提示或截图（打码后）
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境信息
+      description: 版本（如 0.0.1-rc.4）、部署方式、数据库、相关模块/浏览器等
+      placeholder: 版本 0.0.1-rc.4 / MySQL 8 / 工作台 / Chromium
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或补充信息
+      description: 脱敏后的服务端日志、Trace ID、相关配置名（只写环境变量名）
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 修复完成时应满足的可验证条件（可选）
+    validations:
+      required: false

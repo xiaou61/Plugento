@@ -419,5 +419,5 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 贡献与许可
 
-- 欢迎提交 Issue 与 Pull Request：请先阅读 [`AGENTS.md`](AGENTS.md) 与 [`spec/README.md`](spec/README.md)，涉及行为的改动请同步更新对应 `spec/` 文档与测试。
+- 欢迎提交 Issue 与 Pull Request：修复 Bug 与新增功能请先按模板开 Issue，再切分支提交 PR 并关联 Issue（`Closes #N`）；请先阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)、[`AGENTS.md`](AGENTS.md) 与 [`spec/README.md`](spec/README.md)，涉及行为的改动请同步更新对应 `spec/` 文档与测试。
 - 开源协议：[MIT License](LICENSE)。
