@@ -128,29 +128,41 @@
   align-items: center;
   gap: var(--pl-space-8);
   max-width: 220px;
-  padding: var(--pl-space-4) var(--pl-space-12);
-  border: 1px solid var(--pl-border);
-  border-radius: var(--pl-radius);
-  background: var(--pl-surface-subtle);
+  padding-right: var(--pl-space-4);
 }
 
-.plugento-admin-user .ant-avatar {
-  background: var(--pl-primary-soft);
-  color: var(--pl-primary);
+.plugento-admin-user-avatar.ant-avatar {
+  flex: 0 0 auto;
+  background: linear-gradient(135deg, var(--pl-brand-bright), var(--pl-primary-strong));
+  color: var(--pl-on-accent);
+  font-size: var(--pl-font-base);
+  font-weight: 600;
 }
 
 .plugento-admin-user-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-width: 140px;
-  line-height: 1.2;
+  max-width: 160px;
+  line-height: 1.25;
 }
 
-.plugento-admin-user-text .ant-typography {
+.plugento-admin-user-name,
+.plugento-admin-user-account {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.plugento-admin-user-name {
+  font-size: var(--pl-font-base);
+  font-weight: 600;
+  color: var(--pl-ink);
+}
+
+.plugento-admin-user-account {
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
 }
 
 .plugento-admin-content {

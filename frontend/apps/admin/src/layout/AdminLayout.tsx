@@ -78,15 +78,13 @@ export function AdminLayout() {
               </Typography.Text>
             </div>
             <Flex align="center" gap="var(--pl-space-8)" className="plugento-admin-header-actions">
-              <div className="plugento-admin-user" title={`${user.displayName} · ${user.role}`}>
-                <Avatar size={28} icon={<UserOutlined />} />
+              <div className="plugento-admin-user" title={`${user.displayName}（${user.username}）`}>
+                <Avatar size={32} className="plugento-admin-user-avatar">
+                  {user.displayName.trim().slice(0, 1) || <UserOutlined />}
+                </Avatar>
                 <div className="plugento-admin-user-text">
-                  <Typography.Text strong ellipsis>
-                    {user.displayName}
-                  </Typography.Text>
-                  <Typography.Text type="secondary">
-                    {user.username} · {user.role}
-                  </Typography.Text>
+                  <span className="plugento-admin-user-name">{user.displayName}</span>
+                  <span className="plugento-admin-user-account">{user.username}</span>
                 </div>
               </div>
               <Button icon={<ReloadOutlined />} onClick={refresh}>
