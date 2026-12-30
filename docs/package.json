@@ -2,9 +2,11 @@
   "name": "plugento-docs",
   "private": true,
   "scripts": {
+    "dev:landing": "pnpm --filter @plugento/docs-landing dev",
     "dev:architecture": "pnpm --filter @plugento/docs-architecture dev",
     "dev:manual": "pnpm --filter @plugento/docs-manual dev",
     "build": "pnpm -r build",
+    "build:landing": "pnpm --filter @plugento/docs-landing build",
     "build:architecture": "pnpm --filter @plugento/docs-architecture build",
     "build:manual": "pnpm --filter @plugento/docs-manual build"
   }

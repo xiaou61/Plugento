@@ -11,7 +11,7 @@
 [![Go](https://img.shields.io/badge/Go-1.26.2-00add8)](gateway/go.mod)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[技术架构文档](https://xiaou61.github.io/Plugento/) · [业务使用手册](https://xiaou61.github.io/Plugento/manual/) · [演示副本](demo/rc1-walkthrough/README.md) · [设计规范（spec）](spec/README.md) · [插件开发指南](docs/plugin-development.md) · [发布记录](https://github.com/xiaou61/Plugento/releases)
+[官网](https://xiaou61.github.io/Plugento/) · [技术架构文档](https://xiaou61.github.io/Plugento/docs/) · [业务使用手册](https://xiaou61.github.io/Plugento/manual/) · [演示副本](https://xiaou61.github.io/Plugento/demo/) · [设计规范（spec）](spec/README.md) · [插件开发指南](docs/plugin-development.md) · [发布记录](https://github.com/xiaou61/Plugento/releases)
 
 </div>
 
@@ -48,16 +48,20 @@
   <img src="demo/rc1-walkthrough/images/12-agents-list.png" alt="管理端 Agent 市场：Agent 卡片、三步向导与 Token 配额配置" width="860">
 </p>
 
-## 文档站（双 VitePress）
+## 官网与文档站（三 VitePress 站点）
 
-仓库内维护两个独立的 VitePress 文档站，均随 `master` 自动构建并发布到 GitHub Pages：
+`docs/` 下维护三个独立的 VitePress 站点，均随 `master` 自动构建并发布到 GitHub Pages（含演示副本）：
 
 | 站点 | 地址 | 内容 |
 | --- | --- | --- |
-| **技术架构文档** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR-0001～ADR-0044（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
+| **官网** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 第一落点：定位、核心能力、界面预览、月末供应商对账场景、架构速览、快速开始、文档入口、FAQ 与开源许可（源码 `docs/landing/`） |
+| **技术架构文档** | [xiaou61.github.io/Plugento/docs](https://xiaou61.github.io/Plugento/docs/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR 决策记录（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
+| **演示副本** | [xiaou61.github.io/Plugento/demo](https://xiaou61.github.io/Plugento/demo/) | 37 页可翻页演示「月末供应商对账」（原样发布 `demo/rc1-walkthrough/`） |
 
-本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建两个站点）。
+三站共用 `docs/seo.mts` 的 SEO / GEO 基线（每页 description、canonical、OG 卡片、JSON-LD、sitemap），站点根提供 `robots.txt` 与 `llms.txt`（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)）。
+
+本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建三个站点）。
 
 ## 演示副本
 
@@ -386,7 +390,7 @@ mcp-gateway/               独立 Go MCP 网关（含 plugento-mock-mcp 联调�
 plugins/                   工具插件：excel（对账）、text-tools（示例）、_template（模板）
 sdk/                       Python / TypeScript / Java 插件 SDK、渠道 SDK、UI SDK、Harness 适配
 docker/agent-runtime/      外部运行底座统一镜像（Claude Code / Codex / Pi ACP 包装）
-docs/                      VitePress 文档站（architecture 直出 spec、manual 业务使用手册）与插件开发指南
+docs/                      三 VitePress 站点（landing 官网、architecture 直出 spec、manual 业务使用手册）与插件开发指南
 spec/                      设计与规范真源（product / architecture / api / frontend / agents / extensions / operations / adr）
 demo/rc1-walkthrough/      rc.1 演示副本（剧本、截图、PDF、旁白、实测记录）
 scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest/、线上 API 回归 e2e/
@@ -394,7 +398,7 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 文档与设计规范
 
-- **在线文档站**：[技术架构文档](https://xiaou61.github.io/Plugento/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
+- **在线文档站**：[官网](https://xiaou61.github.io/Plugento/)、[技术架构文档](https://xiaou61.github.io/Plugento/docs/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/landing/`、`docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
 - **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0067）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md)。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。

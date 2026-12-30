@@ -29,6 +29,6 @@ features:
 | 业务人员（MEMBER） | 选 Agent 开新会话、上传附件、对话、确认写操作、下载产物，分享会话与同事协作 | [工作台使用指南](/guide/workbench) / [团队协作会话](/guide/team-collaboration) |
 | 管理员（ADMIN） | 配成员、模型、插件、Agent、槽位与定时任务，管理系统设置，查看运行与审计 | [开始使用](/guide/getting-started) / [访问控制与跨工作区协作](/guide/admin/access-control) |
 | 首次落地实施 | 照着完整业务场景把系统流程走通一遍 | [场景示例：月末供应商对账](/guide/scenario-reconciliation) |
-| 插件开发者 / 运维 | 开发插件、部署与环境变量、架构与接口契约 | [技术架构文档](https://xiaou61.github.io/Plugento/) |
+| 插件开发者 / 运维 | 开发插件、部署与环境变量、架构与接口契约 | [技术架构文档](https://xiaou61.github.io/Plugento/docs/) |
 
 > 手册中的界面截图来自真实环境演示，账号、地址等敏感信息均已打码。

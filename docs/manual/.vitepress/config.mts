@@ -1,13 +1,39 @@
 import { defineConfig } from 'vitepress'
+import { DOCS_SITE, HOME_SITE, MANUAL_SITE, PRODUCT_NAME, REPO, seoHooks } from '../../seo.mts'
 
-const REPO = 'https://github.com/xiaou61/Plugento'
-const ARCH_SITE = 'https://xiaou61.github.io/Plugento/'
+const seo = seoHooks({
+  base: '/Plugento/manual/',
+  description: 'Plugento 业务人员与管理员的日常使用手册：工作台、Agent、插件、确认与审计',
+  jsonLd(pageData, { url, description }) {
+    if (pageData.relativePath === 'index.md') {
+      return {
+        '@context': 'https://schema.org',
+        '@graph': [
+          { '@type': 'Organization', '@id': `${HOME_SITE}#org`, name: PRODUCT_NAME, url: HOME_SITE, sameAs: [REPO] },
+          { '@type': 'WebSite', name: 'Plugento 业务使用手册', url, description, inLanguage: 'zh-CN', publisher: { '@id': `${HOME_SITE}#org` } },
+        ],
+      }
+    }
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'TechArticle',
+      headline: pageData.title,
+      description,
+      url,
+      inLanguage: 'zh-CN',
+      isPartOf: { '@type': 'WebSite', name: 'Plugento 业务使用手册', url: MANUAL_SITE },
+      author: { '@type': 'Organization', name: PRODUCT_NAME, url: REPO },
+    }
+  },
+})
 
 export default defineConfig({
+  ...seo,
   lang: 'zh-CN',
   title: 'Plugento 业务使用手册',
   description: 'Plugento 业务人员与管理员的日常使用手册：工作台、Agent、插件、确认与审计',
   base: '/Plugento/manual/',
+  lastUpdated: true,
   themeConfig: {
     nav: [
       { text: '开始使用', link: '/guide/getting-started', activeMatch: '/guide/getting-started' },
@@ -15,7 +41,8 @@ export default defineConfig({
       { text: '管理端', link: '/guide/admin/members', activeMatch: '/guide/admin/' },
       { text: '场景示例', link: '/guide/scenario-reconciliation', activeMatch: '/guide/scenario' },
       { text: '常见问题', link: '/faq', activeMatch: '/faq' },
-      { text: '技术架构', link: ARCH_SITE },
+      { text: '技术架构', link: DOCS_SITE },
+      { text: '官网', link: HOME_SITE },
       { text: 'GitHub', link: REPO },
     ],
     sidebar: [

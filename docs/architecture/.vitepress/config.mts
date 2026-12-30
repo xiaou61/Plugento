@@ -1,14 +1,15 @@
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { defineConfig } from 'vitepress'
+import { DOCS_SITE, HOME_SITE, MANUAL_SITE, PRODUCT_NAME, REPO, seoHooks } from '../../seo.mts'
 
 // spec/ 在文档工程之外，markdown 编译出的 vue / vue/server-renderer 导入从 spec/ 出发解析不到依赖，
 // 显式指到 docs 依赖树里的 vue（与 VitePress 主题共用同一份）
 const vpRequire = createRequire(createRequire(import.meta.url).resolve('vitepress/package.json'))
 const vueDir = dirname(vpRequire.resolve('vue/package.json'))
 
-const REPO = 'https://github.com/xiaou61/Plugento'
-const MANUAL_SITE = 'https://xiaou61.github.io/Plugento/manual/'
+const BASE = '/Plugento/docs/'
+const HOMEPAGE_DESC = 'Plugento 技术架构文档：直接渲染 spec/ 真源，覆盖插件化企业 Agent 工作台底座的定位、架构、数据模型、API、扩展与 ADR 决策记录。'
 
 // 侧边栏与导航的 ADR 条目（标题取自文件 H1，改 ADR 标题时同步这里）
 const adrs: [string, string, string][] = [
@@ -58,11 +59,39 @@ const adrs: [string, string, string][] = [
   ['ADR-0044', '意图与澄清 v2：内联澄清工具 + 影子信号', 'ADR-0044-intent-clarification-v2-inline-clarify'],
 ]
 
+const seo = seoHooks({
+  base: BASE,
+  description: 'Plugento —— 插件化企业 Agent 工作台底座的架构、契约与决策记录',
+  jsonLd(pageData, { url, description }) {
+    if (pageData.relativePath === 'README.md' || pageData.relativePath === 'index.md') {
+      return {
+        '@context': 'https://schema.org',
+        '@graph': [
+          { '@type': 'Organization', '@id': `${HOME_SITE}#org`, name: PRODUCT_NAME, url: HOME_SITE, sameAs: [REPO] },
+          { '@type': 'WebSite', name: 'Plugento 技术架构文档', url, description, inLanguage: 'zh-CN', publisher: { '@id': `${HOME_SITE}#org` } },
+        ],
+      }
+    }
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'TechArticle',
+      headline: pageData.title,
+      description,
+      url,
+      inLanguage: 'zh-CN',
+      isPartOf: { '@type': 'WebSite', name: 'Plugento 技术架构文档', url: DOCS_SITE },
+      author: { '@type': 'Organization', name: PRODUCT_NAME, url: REPO },
+    }
+  },
+})
+
 export default defineConfig({
+  ...seo,
   lang: 'zh-CN',
   title: 'Plugento 技术架构',
   description: 'Plugento —— 插件化企业 Agent 工作台底座的架构、契约与决策记录',
-  base: '/Plugento/',
+  base: BASE,
+  lastUpdated: true,
   // 直接以 spec/ 为内容源，spec 改动自动进站，不再维护第二份架构文档
   srcDir: '../../spec',
   rewrites: { 'README.md': 'index.md' },
@@ -76,10 +105,12 @@ export default defineConfig({
       ],
     },
   },
-  transformPageData(pageData) {
+  transformPageData(pageData, ctx) {
     if (pageData.relativePath === 'README.md' || pageData.relativePath === 'index.md') {
       pageData.frontmatter = {
         ...pageData.frontmatter,
+        title: 'Plugento 技术架构文档',
+        description: HOMEPAGE_DESC,
         layout: 'home',
         hero: {
           name: 'Plugento',
@@ -98,7 +129,10 @@ export default defineConfig({
           { title: '可审计、可追踪', details: '操作审计与运行追踪分离：审计强一致不采样，Trace 异步入队、分级采样并支持 OTLP 接入。' },
         ],
       }
+      // 首页不沿用 spec/README.md 的 H1 作为 <title>
+      return { ...seo.transformPageData(pageData, ctx), title: 'Plugento 技术架构文档', titleTemplate: false }
     }
+    return seo.transformPageData(pageData, ctx)
   },
   themeConfig: {
     nav: [
@@ -109,6 +143,7 @@ export default defineConfig({
       { text: '运维', link: '/operations/audit-and-tracing', activeMatch: '/operations/' },
       { text: 'ADR', link: '/adr/README', activeMatch: '/adr/' },
       { text: '使用手册', link: MANUAL_SITE },
+      { text: '官网', link: HOME_SITE },
       { text: 'GitHub', link: REPO },
     ],
     sidebar: [
