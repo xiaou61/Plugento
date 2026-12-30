@@ -12,7 +12,7 @@
 #      再跑 python scripts/render-graph.py 重新生成离线视图 semantic-graph.html。
 #   5) 发版前全量核对：逐节点复核 verifiedAt 与自上次发版以来触及的断言，更新后重新校验并生成 HTML。
 #
-# 覆盖范围（rc.4 首版，2026-12-28；rc.5 增 domain.acl-governance）：高频改动域 + 横切共享点。
+# 覆盖范围（rc.4 首版，2026-12-28；rc.5 增 domain.acl-governance、domain.outbound-webhook）：高频改动域 + 横切共享点。
 # 暂未覆盖：intent、eval、SCIM 入站同步与组织策略模板、IM 渠道（wecom / dingtalk / feishu）、external-agent、
 #           以及 gateway / mcp-gateway 两个独立 Go 服务。按需增补。
 #
@@ -212,6 +212,7 @@ nodes:
       系统提示词经 PromptTemplateApi 渲染（ADR-0060：Agent 绑定模板 / 自定义文本变量与片段引用，空则回退内置）；
       ContextAugmenter.ContextRequest 携带最近 1~2 轮对话文本（recentTurns）供多轮指代消解，
       知识/记忆上下文块同时注入 NATIVE 与外部运行底座并落引用快照（ADR-0061）。
+      Run 到达终态时经 EventBus 发布 RunTerminalEvent（出站 Webhook 订阅入队，ADR-0070）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -247,11 +248,12 @@ nodes:
       - "rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态"
       - "系统提示词统一走 PromptTemplateApi 渲染（ADR-0060），渲染为空时回退内置默认提示词"
       - "外部运行底座（非 NATIVE）同样注入 ContextAugmenter 上下文块（知识/记忆）并写引用与 Trace"
+      - "Run 终态（COMPLETED/FAILED/CANCELLED）经 EventBus 发布 RunTerminalEvent，订阅方异常不得影响 Run 收尾"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.tool-execution"
     label: "工具执行与确认（ToolGateway / ConfirmationGate）"
@@ -637,6 +639,45 @@ nodes:
       - "spec/api/api.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0069-acl-org-subject-and-query.md"
+    verifiedAt: "2026-12-30"
+
+  - id: "domain.outbound-webhook"
+    label: "出站 Webhook（事件订阅 / HMAC 签名投递 / 重试）"
+    intentTerms: ["出站 Webhook", "outbound webhook", "事件订阅", "HMAC", "签名", "重试", "投递记录"]
+    note: |
+      OutboundWebhookService 管订阅（outbound_webhooks）与待投递入队（outbound_webhook_deliveries）；
+      ChatService 在 Run 终态经 EventBus 发布 RunTerminalEvent，监听后为订阅了 run.completed/run.failed/run.cancelled 的启用 Webhook 生成 PENDING 投递；
+      OutboundWebhookDispatcher 轮询到期记录 POST JSON，附 X-Plugento-Event/Delivery/Timestamp/Signature（HMAC-SHA256(secret, timestamp + "." + body)），
+      非 2xx 或网络错误按 30/60/120/240 秒退避重试、最多 5 次后 FAILED；OutboundUrlGuard 做 SSRF 校验。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/OutboundWebhookService.java"
+        symbol: "enqueue"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/OutboundWebhookDispatcher.java"
+        symbol: "deliverDue"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/security/OutboundUrlGuard.java"
+        symbol: "validate"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/OutboundWebhookController.java"
+        symbol: "create"
+    reaches:
+      - "管理端 /api/v1/admin/outbound-webhooks 接口与审计"
+      - "Run 终态事件（ChatService 发布 RunTerminalEvent）"
+    edges:
+      - to: "domain.chat-run"
+        rank: "conditional"
+        why: "订阅 Run 终态事件（run.completed / run.failed / run.cancelled）入队投递"
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "管理接口写接口标注 @AuditAction，AuditChanges 记录订阅变更且不含签名密钥"
+    invariants:
+      - "签名密钥 whsec_ 仅创建响应返回一次，库内只存 SecretBox 密文与前缀；审计/日志不出现明文"
+      - "投递 URL 经 OutboundUrlGuard 校验（默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA，可用 PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE 放行），不跟随重定向、不保存响应体"
+      - "事件入队失败只记日志不影响 Run 收尾；失败投递 30/60/120/240 秒退避，最多 5 次后 FAILED"
+      - "出站负载只含 runId/sessionId/status/errorCode 等元数据，不含回答正文"
+    specRefs:
+      - "spec/operations/security-and-config.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/adr/ADR-0070-outbound-webhooks.md"
     verifiedAt: "2026-12-30"
 
   - id: "domain.frontend-shell"

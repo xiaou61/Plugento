@@ -79,6 +79,10 @@ plugento:
   webhook:
     # 默认限流值，管理端「系统设置」可覆盖
     rate-limit-per-minute: ${PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE:60}
+  outbound-webhook:
+    # 出站 Webhook（ADR-0070）：默认拒绝回环/内网/链路本地地址；轮询间隔（毫秒，<=0 回落 5000）
+    allow-private: ${PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE:false}
+    poll-interval-ms: ${PLUGENTO_OUTBOUND_WEBHOOK_POLL_INTERVAL_MS:5000}
   wecom-channel:
     # enabled / confirm-timeout-seconds 为默认值，管理端「系统设置」可覆盖；expiry-scan-seconds 为部署级扫描间隔
     enabled: ${PLUGENTO_WECOM_CHANNEL_ENABLED:false}
