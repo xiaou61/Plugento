@@ -159,7 +159,7 @@ class PostgresSmokeIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = FALSE", Integer.class)).isZero();
         for (String table : List.of("users", "sessions", "runs", "knowledge_chunks", "trace_spans",
-                "trace_runs", "scheduled_tasks", "push_deliveries", "knowledge_wiki_pages", "workflow_versions")) {
+                "trace_runs", "scheduled_tasks", "push_deliveries", "knowledge_wiki_pages", "workflow_definition_versions")) {
             Integer exists = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() "
                             + "AND table_name = ?", Integer.class, table);
