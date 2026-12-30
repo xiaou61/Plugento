@@ -3,7 +3,7 @@ module github.com/xiaou61/plugento/mcp-gateway
 go 1.26.2
 
 require (
-	github.com/redis/go-redis/v9 v9.24.0
+	github.com/redis/go-redis/v9 v9.24.1
 	modernc.org/sqlite v1.44.3
 )
 
