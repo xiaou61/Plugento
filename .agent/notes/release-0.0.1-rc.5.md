@@ -65,7 +65,7 @@ Plugento **0.0.1-rc.5** 是 `0.0.1` 正式版前的最后一个候选版本（�
 ## 升级与部署
 
 - **升级路径**：遵循 ADR-0063 逐 RC 升级（rc.4 → rc.5，不跨 RC 跳级）；升级前按 `spec/operations/upgrade-backup-restore-runbook.md` 备份业务库与 Trace 库。
-- **数据库迁移**：Flyway 启动时自动执行，本版本新增（相对 rc.4，共 11 个）：
+- **数据库迁移**：rc.4 的 8 个增量已归档为 `V20261227000000__baseline_rc4.sql`（MySQL 与 PostgreSQL 各一份，75 张表；新装从 `baseline_rc4` + 下述 11 个 rc.5 增量起步，既有 rc.4 库自动忽略旧基线与归档增量）。Flyway 启动时自动执行本版本新增（相对 rc.4，共 11 个）：
   - `V20261231100000__knowledge_org_p0.sql`
   - `V20261231120000__knowledge_wiki.sql`
   - `V20261231140000__personal_access_tokens.sql`
@@ -93,6 +93,7 @@ Plugento **0.0.1-rc.5** 是 `0.0.1` 正式版前的最后一个候选版本（�
 
 - **语义图发版前全量核对**：`python scripts/validate-graph.py` 通过（24 节点 / 94 codeSeeds / 72 specRefs / 42 边），逐节点复核 `verifiedAt` 后 `python scripts/render-graph.py` 重新生成 `spec/architecture/semantic-graph.html`。
 - **CI（六个 job）**：Backend tests（MySQL + 全量集成测试）、Backend tests (PostgreSQL)（`PostgresSmokeIntegrationTest` + 迁移守卫测试）、Frontend and SDK checks、Docs sites build（三站构建）、MCP gateway（Go）、Model routing gateway（Go）在 master 上全绿。
+- **迁移归档验证（2026-12-30）**：MySQL `scripts/archive-rc.sh generate rc.4 --version 20261227000000 --dialect mysql` 重放 38 个归档迁移生成 75 张表的 `baseline_rc4`，`verify rc.4` 通过；PostgreSQL 在 PG 16.2 重放 rc.4 迁移导出等价 `baseline_rc4`（75 张表）并逐表校验一致；新活跃链（`baseline_rc4` + 11 个 rc.5 增量）上全量 MySQL 集成测试 115 用例 0 失败、`PostgresSmokeIntegrationTest` 5 用例通过。
 - **本地定向验证**：`WorkflowV2IntegrationTest`、`OpenPlatformIntegrationTest`、`AppPackageSigningUnconfiguredIntegrationTest`、`GroupChatIntegrationTest`、`EmailPushIntegrationTest`、`WorkflowApprovalChannelIntegrationTest`、`ScheduledTaskPushIntegrationTest`、`WorkflowApprovalIntegrationTest`、`AppPackageIntegrationTest`、`PersonalAccessTokenIntegrationTest`、`PostgresMigrationDialectTest`、`MigrationVersionFormatTest`、`DialectMapperStatementTest`、`ModularityTest`、`ArchitectureGuardTest` 均通过；前端 `pnpm lint` / `format:check` / `pnpm test` / `pnpm -r build` / `bundle:check` 通过；文档两站本地构建通过。
 
 ## 已知限制
@@ -101,5 +102,5 @@ Plugento **0.0.1-rc.5** 是 `0.0.1` 正式版前的最后一个候选版本（�
 - **渠道范围**：群聊机器人与主动推送覆盖企业微信 / 钉钉 / 飞书 + 邮件 SMTP；Slack / Teams / Telegram / 微信客服未接入（ADR-0086）。
 - **画布 E2E**：管理端画布编排与回放已交付并有前端单测/构建验证，暂无浏览器 E2E 自动化用例。
 - **默认关闭的新能力**：`features.workflow`、`features.im-channel`、`features.wecom-channel`、`features.knowledge`、`features.org` 等仍默认关闭；PostgreSQL 方言需显式设置 `PLUGENTO_DB_DIALECT=postgres`。
-- **迁移归档**：rc.4 增量归档为 `baseline_rc4` 为 rc.5 发版前步骤（ADR-0063 / ADR-0087 §6），MySQL 使用 `scripts/archive-rc.sh generate/verify`，PostgreSQL 需具备 `pg_dump` 的环境手工生成同名基线并收敛版本集合。
+- **迁移归档**：rc.4 归档已于 2026-12-30 完成（两方言活跃链收敛为 `baseline_rc4` + rc.5 的 11 个增量，旧库升级只执行 rc.5 增量）；`0.0.1` 正式版发布前将按 ADR-0063 归档 rc.5 增量为 `baseline_rc5`。
 - 详细范围与决策见 [`spec/README.md`](https://github.com/xiaou61/Plugento/blob/master/spec/README.md)、业务手册与 [`spec/adr/`](https://github.com/xiaou61/Plugento/blob/master/spec/adr/README.md)。

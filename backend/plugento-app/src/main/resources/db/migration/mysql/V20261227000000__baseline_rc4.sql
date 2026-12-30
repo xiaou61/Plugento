@@ -1,6 +1,6 @@
--- 归档基线：rc.3 全量 schema（ADR-0063）
--- 由 scripts/archive-rc.sh 从 db/archive/rc.1..rc.3/mysql/ 的增量迁移重放生成，请勿手改。
--- 基线版本 20261224000000 位于上一 RC 最后增量与本 RC 首个增量之间：
+-- 归档基线：rc.4 全量 schema（ADR-0063）
+-- 由 scripts/archive-rc.sh 从 db/archive/rc.1..rc.4/mysql/ 的增量迁移重放生成，请勿手改。
+-- 基线版本 20261227000000 位于上一 RC 最后增量与本 RC 首个增量之间：
 -- 新装按序执行本基线 + 后续增量；已在上一 RC 的库升级时本基线按 out-of-order 忽略（见 ADR-0063）。
 
 CREATE TABLE `acl_entries` (
@@ -41,10 +41,14 @@ CREATE TABLE `agent_profiles` (
   `workspace_id` bigint NOT NULL,
   `name` varchar(100) NOT NULL,
   `icon` varchar(255) DEFAULT NULL,
+  `avatar_style_json` json DEFAULT NULL,
   `description` varchar(500) DEFAULT NULL,
   `category` varchar(64) NOT NULL DEFAULT '通用',
   `runtime_kind` varchar(64) NOT NULL DEFAULT 'NATIVE',
   `system_prompt` text NOT NULL,
+  `prompt_template_id` bigint DEFAULT NULL,
+  `prompt_version_no` int DEFAULT NULL,
+  `prompt_variables_json` json DEFAULT NULL,
   `model_profile_id` bigint DEFAULT NULL,
   `harness_extension_id` bigint DEFAULT NULL,
   `allowed_tools_json` json DEFAULT NULL,
@@ -122,7 +126,8 @@ CREATE TABLE `audit_logs` (
   PRIMARY KEY (`id`),
   KEY `idx_audit_logs_ws_time` (`workspace_id`,`created_at`),
   KEY `idx_audit_logs_ws_actor` (`workspace_id`,`actor_id`),
-  KEY `idx_audit_logs_ws_action` (`workspace_id`,`action`)
+  KEY `idx_audit_logs_ws_action` (`workspace_id`,`action`),
+  KEY `idx_audit_logs_ws_target` (`workspace_id`,`target_type`,`target_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `auth_sessions` (
@@ -219,6 +224,66 @@ CREATE TABLE `embedding_profiles` (
   `updated_at` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_embedding_profiles_ws` (`workspace_id`,`is_default`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `eval_cases` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `dataset_id` bigint NOT NULL,
+  `workspace_id` bigint NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `input_text` text NOT NULL,
+  `expected_text` text NOT NULL,
+  `match_mode` varchar(16) NOT NULL DEFAULT 'CONTAINS',
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_eval_cases_dataset` (`workspace_id`,`dataset_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `eval_datasets` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `description` varchar(500) DEFAULT NULL,
+  `agent_profile_id` bigint NOT NULL,
+  `created_by` bigint NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_eval_datasets_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `eval_results` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `run_id` bigint NOT NULL,
+  `case_id` bigint NOT NULL,
+  `case_name` varchar(120) NOT NULL,
+  `input_text` text NOT NULL,
+  `expected_text` text NOT NULL,
+  `actual_text` mediumtext,
+  `passed` tinyint(1) NOT NULL DEFAULT '0',
+  `latency_ms` bigint NOT NULL DEFAULT '0',
+  `error_message` varchar(1000) DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_eval_results_run` (`run_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `eval_runs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `dataset_id` bigint NOT NULL,
+  `agent_profile_id` bigint NOT NULL,
+  `triggered_by` bigint NOT NULL,
+  `status` varchar(16) NOT NULL,
+  `total_cases` int NOT NULL DEFAULT '0',
+  `passed_cases` int NOT NULL DEFAULT '0',
+  `avg_latency_ms` bigint DEFAULT NULL,
+  `error_message` varchar(1000) DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `started_at` datetime(3) DEFAULT NULL,
+  `finished_at` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_eval_runs_ws` (`workspace_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `event_outbox` (
@@ -349,6 +414,90 @@ CREATE TABLE `html_widgets` (
   KEY `idx_html_widgets_session` (`session_id`,`name`,`version`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `im_channels` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `channel_type` varchar(16) NOT NULL,
+  `channel_key` varchar(64) NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `default_agent_profile_id` bigint DEFAULT NULL,
+  `config_json` text NOT NULL,
+  `secret_enc` text,
+  `enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_by` bigint DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_im_channels_key` (`channel_key`),
+  KEY `idx_im_channels_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `im_confirmations` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `task_id` varchar(64) NOT NULL,
+  `channel_id` bigint NOT NULL,
+  `workspace_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `external_user_id` varchar(255) NOT NULL,
+  `session_id` bigint NOT NULL,
+  `run_id` bigint NOT NULL,
+  `step_id` bigint NOT NULL,
+  `tool_name` varchar(255) NOT NULL,
+  `arguments_preview` varchar(1000) DEFAULT NULL,
+  `status` varchar(16) NOT NULL,
+  `expires_at` datetime(3) NOT NULL,
+  `decided_at` datetime(3) DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_im_confirmations_task` (`task_id`),
+  KEY `idx_im_confirmations_pending` (`channel_id`,`external_user_id`,`status`),
+  KEY `idx_im_confirmations_run` (`run_id`,`status`),
+  KEY `idx_im_confirmations_expires` (`status`,`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `im_conversations` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `channel_id` bigint NOT NULL,
+  `external_user_id` varchar(255) NOT NULL,
+  `user_id` bigint NOT NULL,
+  `session_id` bigint DEFAULT NULL,
+  `agent_profile_id` bigint DEFAULT NULL,
+  `last_run_id` bigint DEFAULT NULL,
+  `reply_target` varchar(1000) DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_im_conversations_user` (`channel_id`,`external_user_id`),
+  KEY `idx_im_conversations_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `im_inbound_messages` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `channel_id` bigint NOT NULL,
+  `msg_id` varchar(128) NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_im_inbound_msg` (`channel_id`,`msg_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `knowledge_api_tokens` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `token_prefix` varchar(24) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `kb_keys_json` text,
+  `enabled` tinyint NOT NULL DEFAULT '1',
+  `expires_at` datetime(3) DEFAULT NULL,
+  `last_used_at` datetime(3) DEFAULT NULL,
+  `created_by` bigint DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_knowledge_api_tokens_hash` (`token_hash`),
+  KEY `idx_knowledge_api_tokens_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE `knowledge_bases` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `workspace_id` bigint NOT NULL,
@@ -359,6 +508,7 @@ CREATE TABLE `knowledge_bases` (
   `created_by` bigint DEFAULT NULL,
   `created_at` datetime(3) NOT NULL,
   `updated_at` datetime(3) NOT NULL,
+  `embedding_profile_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_knowledge_bases_key` (`workspace_id`,`kb_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -376,9 +526,13 @@ CREATE TABLE `knowledge_chunks` (
   `embedding` longblob,
   `embedding_model` varchar(100) DEFAULT NULL,
   `created_at` datetime(3) NOT NULL,
+  `parent_text` text,
+  `heading_path` varchar(500) DEFAULT NULL,
+  `embedding_profile_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_knowledge_chunks_doc` (`workspace_id`,`document_id`,`ordinal`),
   KEY `idx_knowledge_chunks_kb` (`workspace_id`,`kb_id`),
+  KEY `idx_knowledge_chunks_embedding` (`workspace_id`,`kb_id`,`embedding_profile_id`,`id`),
   FULLTEXT KEY `ft_knowledge_chunks_text` (`text`) /*!50100 WITH PARSER `ngram` */ 
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -398,9 +552,83 @@ CREATE TABLE `knowledge_documents` (
   `created_at` datetime(3) NOT NULL,
   `updated_at` datetime(3) NOT NULL,
   `indexed_at` datetime(3) DEFAULT NULL,
+  `embedding_profile_id` bigint DEFAULT NULL,
+  `embedding_model` varchar(160) DEFAULT NULL,
+  `source_id` bigint DEFAULT NULL,
+  `external_id` varchar(255) DEFAULT NULL,
+  `source_url` varchar(1000) DEFAULT NULL,
+  `source_updated_at` datetime(3) DEFAULT NULL,
+  `tags_json` text,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_knowledge_documents_source` (`workspace_id`,`kb_id`,`source_id`,`external_id`),
   KEY `idx_knowledge_documents_kb` (`workspace_id`,`kb_id`,`status`),
   KEY `idx_knowledge_documents_checksum` (`workspace_id`,`checksum_sha256`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `knowledge_eval_runs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `set_id` bigint NOT NULL,
+  `mode` tinyint NOT NULL DEFAULT '0',
+  `top_k` int NOT NULL DEFAULT '5',
+  `total` int NOT NULL DEFAULT '0',
+  `top1_accuracy` double NOT NULL DEFAULT '0',
+  `recall` double NOT NULL DEFAULT '0',
+  `mrr` double NOT NULL DEFAULT '0',
+  `detail_json` mediumtext,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_knowledge_eval_runs_set` (`workspace_id`,`set_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `knowledge_eval_sets` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `kb_id` bigint NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `cases_json` text NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_knowledge_eval_sets_kb` (`workspace_id`,`kb_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `knowledge_retrieval_logs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `kb_ids_json` varchar(500) NOT NULL,
+  `source` varchar(16) NOT NULL,
+  `run_id` bigint DEFAULT NULL,
+  `session_id` bigint DEFAULT NULL,
+  `query` varchar(500) NOT NULL,
+  `mode` tinyint NOT NULL DEFAULT '0',
+  `candidates` int NOT NULL DEFAULT '0',
+  `judged` int NOT NULL DEFAULT '0',
+  `hits` int NOT NULL DEFAULT '0',
+  `top_score` double NOT NULL DEFAULT '0',
+  `rounds` tinyint NOT NULL DEFAULT '0',
+  `latency_ms` int NOT NULL DEFAULT '0',
+  `no_hit` tinyint NOT NULL DEFAULT '0',
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_knowledge_retrieval_logs_ws` (`workspace_id`,`created_at`),
+  KEY `idx_knowledge_retrieval_logs_no_hit` (`workspace_id`,`no_hit`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `knowledge_source_runs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `source_id` bigint NOT NULL,
+  `trigger_type` varchar(16) NOT NULL,
+  `status` varchar(16) NOT NULL,
+  `synced` int NOT NULL DEFAULT '0',
+  `skipped` int NOT NULL DEFAULT '0',
+  `archived` int NOT NULL DEFAULT '0',
+  `error` varchar(1000) DEFAULT NULL,
+  `started_at` datetime(3) NOT NULL,
+  `finished_at` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_knowledge_source_runs` (`workspace_id`,`source_id`,`started_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `knowledge_sources` (
@@ -417,6 +645,10 @@ CREATE TABLE `knowledge_sources` (
   `created_by` bigint NOT NULL,
   `created_at` datetime(3) NOT NULL,
   `updated_at` datetime(3) NOT NULL,
+  `secrets_enc` text,
+  `sync_interval_minutes` int NOT NULL DEFAULT '0',
+  `next_sync_at` datetime(3) DEFAULT NULL,
+  `cursor_json` text,
   PRIMARY KEY (`id`),
   KEY `idx_knowledge_sources_kb` (`workspace_id`,`kb_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -478,6 +710,92 @@ CREATE TABLE `notifications` (
   KEY `idx_notifications_ws` (`workspace_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `org_policy_templates` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `description` varchar(500) DEFAULT NULL,
+  `settings_json` text NOT NULL,
+  `created_by` bigint NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_org_policy_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `org_scim_tokens` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `token_prefix` varchar(16) NOT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_by` bigint NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `last_used_at` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_org_scim_token_hash` (`token_hash`),
+  KEY `idx_org_scim_tokens_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `org_unit_members` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `org_unit_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_org_unit_member` (`org_unit_id`,`user_id`),
+  KEY `idx_org_unit_members_user` (`workspace_id`,`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `org_units` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `external_id` varchar(128) DEFAULT NULL,
+  `name` varchar(120) NOT NULL,
+  `parent_id` bigint DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_org_units_ext` (`workspace_id`,`external_id`),
+  KEY `idx_org_units_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `prompt_template_versions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `template_id` bigint NOT NULL,
+  `version_no` int NOT NULL,
+  `content` mediumtext NOT NULL,
+  `variables_json` json DEFAULT NULL,
+  `change_note` varchar(500) DEFAULT NULL,
+  `created_by` bigint DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_prompt_versions_template_no` (`template_id`,`version_no`),
+  KEY `idx_prompt_versions_ws_template` (`workspace_id`,`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `prompt_templates` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `template_key` varchar(100) NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `description` varchar(500) DEFAULT NULL,
+  `category` varchar(50) NOT NULL DEFAULT '通用',
+  `tags_json` json DEFAULT NULL,
+  `content` mediumtext NOT NULL,
+  `variables_json` json DEFAULT NULL,
+  `current_version` int NOT NULL DEFAULT '1',
+  `published_version` int DEFAULT NULL,
+  `created_by` bigint DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_prompt_templates_ws_key` (`workspace_id`,`template_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE `refresh_tokens` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `user_id` bigint NOT NULL,
@@ -519,6 +837,10 @@ CREATE TABLE `run_knowledge_citations` (
   `anchor_snapshot` varchar(255) DEFAULT NULL,
   `snippet_snapshot` varchar(2000) DEFAULT NULL,
   `created_at` datetime(3) NOT NULL,
+  `kb_name_snapshot` varchar(100) DEFAULT NULL,
+  `source_url` varchar(1000) DEFAULT NULL,
+  `chunk_hash` char(64) DEFAULT NULL,
+  `document_checksum` char(64) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_run_knowledge_citations_run` (`workspace_id`,`run_id`,`rank_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -570,6 +892,9 @@ CREATE TABLE `scheduled_tasks` (
   `name` varchar(100) NOT NULL,
   `cron_expression` varchar(100) NOT NULL,
   `prompt` text NOT NULL,
+  `prompt_template_id` bigint DEFAULT NULL,
+  `prompt_version_no` int DEFAULT NULL,
+  `prompt_variables_json` json DEFAULT NULL,
   `enabled` tinyint NOT NULL DEFAULT '1',
   `created_by` bigint NOT NULL,
   `last_run_at` datetime(3) DEFAULT NULL,
@@ -645,8 +970,14 @@ CREATE TABLE `sessions` (
   `updated_at` datetime(3) NOT NULL,
   `context_clear_message_id` bigint DEFAULT NULL,
   `chat_heard_event_id` bigint DEFAULT NULL,
+  `parent_session_id` bigint DEFAULT NULL,
+  `base_event_id` bigint DEFAULT NULL,
+  `branch_status` varchar(16) DEFAULT NULL,
+  `merged_at` datetime(3) DEFAULT NULL,
+  `branch_token_limit_m` decimal(12,6) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_sessions_ws_user` (`workspace_id`,`user_id`)
+  KEY `idx_sessions_ws_user` (`workspace_id`,`user_id`),
+  KEY `idx_sessions_parent` (`parent_session_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `skills` (
@@ -801,6 +1132,9 @@ CREATE TABLE `webhook_triggers` (
   `token_prefix` varchar(20) NOT NULL,
   `session_id` bigint NOT NULL,
   `prompt` text NOT NULL,
+  `prompt_template_id` bigint DEFAULT NULL,
+  `prompt_version_no` int DEFAULT NULL,
+  `prompt_variables_json` json DEFAULT NULL,
   `rate_limit_per_minute` int DEFAULT NULL,
   `enabled` tinyint NOT NULL DEFAULT '1',
   `created_by` bigint NOT NULL,
@@ -830,6 +1164,61 @@ CREATE TABLE `wecom_channels` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_wecom_channels_key` (`channel_key`),
   KEY `idx_wecom_channels_ws` (`workspace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `workflow_definitions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `description` varchar(500) DEFAULT NULL,
+  `steps_json` text NOT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_by` bigint NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_workflow_defs_workspace` (`workspace_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `workflow_run_steps` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `run_id` bigint NOT NULL,
+  `step_index` int NOT NULL,
+  `step_name` varchar(120) NOT NULL,
+  `step_type` varchar(32) NOT NULL,
+  `agent_profile_id` bigint DEFAULT NULL,
+  `prompt_text` text,
+  `status` varchar(32) NOT NULL,
+  `session_id` bigint DEFAULT NULL,
+  `child_run_id` bigint DEFAULT NULL,
+  `output_text` mediumtext,
+  `error_message` varchar(1000) DEFAULT NULL,
+  `started_at` datetime(3) DEFAULT NULL,
+  `finished_at` datetime(3) DEFAULT NULL,
+  `condition_text` varchar(500) DEFAULT NULL,
+  `true_step` int DEFAULT NULL,
+  `false_step` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_workflow_run_steps_run` (`run_id`,`step_index`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `workflow_runs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint NOT NULL,
+  `workflow_id` bigint NOT NULL,
+  `workflow_name` varchar(120) NOT NULL,
+  `triggered_by` bigint NOT NULL,
+  `source_session_id` bigint DEFAULT NULL,
+  `input_text` text NOT NULL,
+  `status` varchar(32) NOT NULL,
+  `current_step_index` int NOT NULL DEFAULT '0',
+  `error_message` varchar(1000) DEFAULT NULL,
+  `created_at` datetime(3) NOT NULL,
+  `updated_at` datetime(3) NOT NULL,
+  `finished_at` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_workflow_runs_workspace` (`workspace_id`,`id`),
+  KEY `idx_workflow_runs_workflow` (`workspace_id`,`workflow_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `workspace_settings` (
