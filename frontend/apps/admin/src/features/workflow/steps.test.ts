@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { reorderSteps, type DraftStep } from './steps';
+import { createDraftStep, draftFromTemplateSteps, draftToPayload, reorderSteps, type DraftStep } from './steps';
 
 function make(key: string, patch: Partial<DraftStep> = {}): DraftStep {
-  return {
-    key,
-    name: key,
-    type: 'agent',
-    agentProfileId: null,
-    prompt: '',
-    condition: '',
-    trueStep: null,
-    falseStep: null,
-    ...patch,
-  };
+  return createDraftStep({ name: key, key, ...patch });
 }
 
 describe('reorderSteps', () => {
@@ -51,5 +41,75 @@ describe('reorderSteps', () => {
     expect(result.resetTargets).toBe(0);
     expect(result.steps[0]).toBe(cond);
     expect(result.steps[1]).toBe(a);
+  });
+});
+
+describe('draftFromTemplateSteps', () => {
+  it('模板步骤转为编辑草稿，保留并行子步骤与子流程字段', () => {
+    const drafts = draftFromTemplateSteps([
+      {
+        name: '并行调研',
+        type: 'parallel',
+        agentProfileId: null,
+        prompt: '',
+        onError: 'continue',
+        subSteps: [
+          { name: '甲', agentProfileId: null, prompt: '甲 {{input}}' },
+          { name: '乙', agentProfileId: null, prompt: '乙 {{input}}' },
+        ],
+      },
+      { name: '子流程', type: 'subflow', agentProfileId: null, prompt: '', inputTemplate: '{{previous}}' },
+    ]);
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0].type).toBe('parallel');
+    expect(drafts[0].onError).toBe('continue');
+    expect(drafts[0].subSteps.map((sub) => sub.name)).toEqual(['甲', '乙']);
+    expect(drafts[0].subSteps[0].key).not.toBe(drafts[1].key);
+    expect(drafts[1].inputTemplate).toBe('{{previous}}');
+    expect(drafts[1].subWorkflowId).toBeNull();
+  });
+});
+
+describe('draftToPayload', () => {
+  it('按步骤类型裁剪无关字段并保留并行/子流程/审批配置', () => {
+    const steps = [
+      make('agent', { type: 'agent', agentProfileId: 7, prompt: '处理 {{input}}', timeoutSeconds: 60, maxRetries: 2 }),
+      make('approval', { type: 'approval', approvalMode: 'ALL', approverUserIds: [1, 2], timeoutMinutes: 30 }),
+      make('parallel', {
+        type: 'parallel',
+        onError: 'continue',
+        subSteps: [{ key: 's1', name: '甲', agentProfileId: 7, prompt: '甲' }],
+      }),
+      make('subflow', { type: 'subflow', subWorkflowId: 9, inputTemplate: ' 输入 {{previous}} ' }),
+    ];
+    const payload = draftToPayload(steps);
+    expect(payload[0]).toMatchObject({
+      type: 'agent',
+      agentProfileId: 7,
+      prompt: '处理 {{input}}',
+      timeoutSeconds: 60,
+      maxRetries: 2,
+      subSteps: null,
+      subWorkflowId: null,
+    });
+    expect(payload[1]).toMatchObject({
+      type: 'approval',
+      agentProfileId: null,
+      prompt: '',
+      approvalMode: 'ALL',
+      approverUserIds: [1, 2],
+      timeoutMinutes: 30,
+    });
+    expect(payload[2]).toMatchObject({
+      type: 'parallel',
+      onError: 'continue',
+      subSteps: [{ name: '甲', agentProfileId: 7, prompt: '甲' }],
+    });
+    expect(payload[3]).toMatchObject({
+      type: 'subflow',
+      subWorkflowId: 9,
+      inputTemplate: '输入 {{previous}}',
+    });
+    expect(payload[3].subSteps).toBeNull();
   });
 });

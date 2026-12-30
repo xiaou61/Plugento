@@ -4,7 +4,11 @@
 
 ## 1. 数据表总览（rc.4 共 68 张 + rc.5 新增 13 张（知识分块修订、Wiki 页面与修订、个人访问令牌、出站 Webhook 与投递记录、工作流定义版本历史、主动推送投递记录、开放平台 OAuth 应用/访问令牌/API Key/嵌入应用/访客会话映射）；当前代码已建 81 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite）
 
+<<<<<<< HEAD
 MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 29 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 4 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支；rc.5 `workflow_run_steps` 加 `approval_json` 审批运行态（ADR-0074）、`timeout_seconds`/`max_retries` 步骤级超时与重试（ADR-0075）、新增 `workflow_definition_versions` 版本历史（ADR-0077））、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）、`plugento-web` 5 张（rc.5 开放平台：`oauth_clients`/`oauth_access_tokens`/`app_api_keys`/`embed_apps`/`embed_conversations`，ADR-0085）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+=======
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 29 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 4 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支；rc.5 `workflow_run_steps` 加 `approval_json` 审批运行态（ADR-0074）、`timeout_seconds`/`max_retries` 步骤级超时与重试（ADR-0075）、新增 `workflow_definition_versions` 版本历史（ADR-0077）、`sub_steps_json` 并行步骤运行态与 `sub_workflow_id`/`input_template` 子流程快照（ADR-0084），`workflow_runs` 加 `parent_run_id` 子流程归属与索引（ADR-0084））、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+>>>>>>> origin/master
 
 ### 1.1 账号与工作区（`plugento-account`，10 张）
 
@@ -224,6 +228,9 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 - `workflow_run_steps.approval_json`（rc.5，ADR-0074）：审批步骤运行态 `{mode(ANY/ALL), approverUserIds, timeoutMinutes, pendingApproverUserIds, approvedUserIds, records:[{userId, action(APPROVE/REJECT/TRANSFER/TIMEOUT_REJECT), toUserId, comment, at}]}`；更新以 `status` + 旧 `approval_json` 为条件防并发覆盖。
 - `workflow_run_steps.timeout_seconds` / `max_retries`（rc.5，ADR-0075）：Agent 步骤单次子运行超时（1~7200 秒，默认 1800）与失败重试次数（0~5，默认 0），`startRun` 从定义快照写入；`STALE_RUNNING_SECONDS` 改为 `7200 + 300` 秒。
 - `workflow_definition_versions`（rc.5，ADR-0077）：工作流定义版本快照（`version_no` 在 workspace+workflow 内唯一；创建=1，更新/回滚追加 +1，保存 name/description/steps_json/enabled/created_by/created_at），供版本历史列表与回滚；删除工作流时同步删除。
+- `workflow_runs.parent_run_id`（rc.5，ADR-0084）：子流程运行时指向父运行 ID（普通运行/子流程内的普通步骤为空），索引 `(workspace_id, parent_run_id)`；子运行可见于运行分页并返回 `parentRunId`；子流程防环与嵌套深度（最大 3 层）运行时沿该列回溯祖先运行。
+- `workflow_run_steps.sub_steps_json`（rc.5，ADR-0084）：`parallel` 步骤运行态 `{onError(fail/continue), items:[{name, agentProfileId, prompt, status, sessionId, childRunId, output, errorMessage, startedAt, finishedAt}]}`，`startRun` 从定义初始化配置快照，执行中加锁同步更新；`RunStepView.subSteps` 返回。子步骤状态同步骤状态机（`PENDING/RUNNING/COMPLETED/FAILED/CANCELLED`），`fail` 策略失败则步骤/运行 `FAILED`，`continue` 策略失败项标注 `[子步骤名] 失败：...` 且步骤 `COMPLETED`（`errorMessage=部分子步骤失败：...`）。
+- `workflow_run_steps.sub_workflow_id` / `input_template`（rc.5，ADR-0084）：`subflow` 步骤的目标工作流 ID 与输入模板快照；运行以 `child_run_id` 记录子工作流运行 ID，子运行 `COMPLETED` 取最后一个非条件已完成步骤输出作为步骤输出，`FAILED`/超时则父运行 `FAILED`，`CANCELLED` 则父运行 `CANCELLED`；超时/取消父运行同步取消子运行及其子运行。`parallel`/`subflow` 步骤 `timeout_seconds` 分别为每个子步骤超时与等待子运行超时（默认 1800，1~7200）。
 
 ## 4. 迁移规则
 
@@ -284,6 +291,10 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   44. `V20261231200000__workflow_step_retry_timeout.sql` — rc.5 工作流 2.0 步骤级超时与重试（ADR-0075）：`workflow_run_steps.timeout_seconds`/`max_retries`
   45. `V20261231220000__workflow_versions.sql` — rc.5 工作流 2.0 版本历史（ADR-0077）：`workflow_definition_versions`
   46. `V20261231240000__scheduled_task_push.sql` — rc.5 主动推送（ADR-0081）：`scheduled_tasks` 推送配置列与 `push_deliveries`
+<<<<<<< HEAD
   47. `V20270101020000__open_platform.sql` — rc.5 开放平台（ADR-0085）：`oauth_clients`、`oauth_access_tokens`、`app_api_keys`、`embed_apps`、`embed_conversations`
+=======
+  47. `V20270101000000__workflow_parallel_subflow.sql` — rc.5 工作流 2.0 并行与子流程（ADR-0084）：`workflow_runs.parent_run_id` + 索引 `(workspace_id, parent_run_id)`；`workflow_run_steps.sub_steps_json`/`sub_workflow_id`/`input_template`
+>>>>>>> origin/master
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

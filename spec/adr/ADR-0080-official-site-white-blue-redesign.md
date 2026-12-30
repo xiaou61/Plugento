@@ -1,6 +1,6 @@
 # ADR-0080 · 官网白蓝改版：磁吸微内核 + 界面剧场 + 动效 Bento
 
-- 状态：Accepted
+- 状态：Accepted（交互与版式由 [ADR-0083](ADR-0083-official-site-interactive-upgrade.md) 修订：自动播放剧场、聚光镜头、四套剧本、插槽实验台、能玩的 Bento、Hero 电流）
 - 日期：2026-12-30
 - 相关：[ADR-0079](ADR-0079-official-site-custom-vite-three.md)（修订其视觉与 WebGL 场景实现）、[ADR-0076](ADR-0076-official-site-and-seo-geo.md)、[ADR-0003](ADR-0003-clean-white-blue-enterprise-ui.md)
 

@@ -15,7 +15,7 @@ public class WorkflowConfiguration {
     @Bean
     PlatformModule workflowPlatformModule() {
         return () -> new ModuleDescriptor("workflow", "工作流编排",
-                "多 Agent 工作流编排：固定步骤串行（Agent 步骤 + 人工审批节点），每步复用会话、Run、确认与审计（默认关闭）",
+                "多 Agent 工作流编排：串行/条件分支/并行步骤/子流程/人工审批，每步复用会话、Run、确认与审计（默认关闭）",
                 List.of("workflow"), List.of("workflow"), List.of(), "features.workflow");
     }
 }
