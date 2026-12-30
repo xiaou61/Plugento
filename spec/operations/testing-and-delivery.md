@@ -80,6 +80,7 @@
 - `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏 ≤950 KB、单 chunk ≤540 KB（Vite 8 Rolldown 合并共享 vendor 进入口 chunk，说明见 `scripts/check-bundle-budget.mjs`）、含懒加载合计 ≤1100 KB；工作台：首屏 ≤490 KB、单 chunk ≤490 KB、含懒加载合计 ≤1600 KB（首屏与入口 chunk 490 KB 见 ADR-0059）），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
+- `node --test scripts/cli/plugento-cli.test.mjs`：开放平台 CLI 自测（#116：PAT Bearer 鉴权、建会话 → 发起 Run → SSE 消费与最终回复、失败退出码、HTTP 错误与 `--help`；本地 mock HTTP）。
 - `node --test scripts/intent-eval/eval.test.mjs`：意图与澄清离线评测脚本自检（ADR-0044：tool 主路径 / signal 影子信号的指标、参数校验与阈值扫描，不调用模型）；`node scripts/intent-eval/eval.mjs --dry-run` 校验 120 条场景集。
 - `node --test docker/agent-runtime/plugento-acp-ws-bridge.test.mjs`：OpenSandbox ACP WebSocket 桥自检（本地起桥 + 假底座，验证 stdout/stderr 帧与文本帧写入 stdin，不依赖 OpenSandbox 服务）。
 - `cd mcp-gateway && go test ./...`：Go MCP 网关单测/集成测试（含 rc.3 OpenAPI 源：`TestOpenAPISourceFlow` 登记/刷新/白名单/调用与 `TestOpenAPISSRFBlockedByDefault` 默认拦截回环与私网地址）。
