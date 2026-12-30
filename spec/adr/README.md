@@ -86,10 +86,12 @@
 | [ADR-0080](ADR-0080-official-site-white-blue-redesign.md) | 官网白蓝改版：磁吸微内核（DOM/SVG/CSS 3D，移除 Three.js）+ 滚动驱动的界面剧场 + 6 张会动的 Bento 小机关（交互与版式由 ADR-0083 修订） | Accepted | 2026-12-30 |
 | [ADR-0081](ADR-0081-proactive-push-scheduled-tasks.md) | 主动推送：定时任务结果推送到企业微信/钉钉/飞书渠道（`pushText` 端口）+ 投递记录与失败重试 | Accepted | 2026-12-30 |
 | [ADR-0082](ADR-0082-app-package-export-import.md) | 应用包导出/导入：Agent + 提示词模板 + 仅引用该 Agent 的工作流打包为可移植 JSON 并导入重建 | Accepted | 2026-12-30 |
-| [ADR-0083](ADR-0083-official-site-interactive-upgrade.md) | 官网交互升级：自动播放电影式界面剧场（聚光镜头 + 四套剧本）、插槽实验台（货架换装实时预览）、能玩的 Bento 机关与 Hero 连线电流（交互与版式由 ADR-0086 修订） | Accepted | 2026-12-30 |
+| [ADR-0083](ADR-0083-official-site-interactive-upgrade.md) | 官网交互升级：自动播放电影式界面剧场（聚光镜头 + 四套剧本）、插槽实验台（货架换装实时预览）、能玩的 Bento 机关与 Hero 连线电流（交互与版式由 ADR-0088 修订） | Accepted | 2026-12-30 |
 | [ADR-0084](ADR-0084-workflow-parallel-subflow-and-canvas.md) | 工作流 2.0：并行步骤、子流程步骤与可视化画布 / 运行回放 | Accepted | 2026-12-31 |
 | [ADR-0085](ADR-0085-open-platform-oauth-embed-and-signing.md) | 开放平台：OAuth2 应用、应用级 API Key、网页嵌入与应用包签名 | Accepted | 2026-12-30 |
-| [ADR-0086](ADR-0086-official-site-cinema-scroll.md) | 官网二轮改版：钉住视口的 3D 滚动电影剧场（相机关键帧 + 四套剧本 + 自动播放按钮）、14 槽位横向滚动卡片走廊、Bento 进场自动演示与 3D 倾斜、大幅文案减法 | Accepted | 2026-12-30 |
+| [ADR-0086](ADR-0086-group-chat-email-cards-and-approval-push.md) | 群聊机器人（企微/钉钉/飞书 @机器人 → 群会话归属/去重/限流）、邮件推送通道、统一消息卡片、审批推送/渠道内回调/超时升级与成员端「我的待审批」页 | Accepted | 2026-12-30 |
+| [ADR-0087](ADR-0087-postgres-dialect-and-database-support-matrix.md) | 多数据库支持：`PLUGENTO_DB_DIALECT` 方言开关、PostgreSQL 等价迁移链与 MyBatis `databaseId` 分叉、CI PostgreSQL job 与信创支持矩阵（未在真实信创库烟测） | Accepted | 2026-12-30 |
+| [ADR-0088](ADR-0088-official-site-cinema-scroll.md) | 官网二轮改版：钉住视口的 3D 滚动电影剧场（相机关键帧 + 四套剧本 + 自动播放按钮）、14 槽位横向滚动卡片走廊、Bento 进场自动演示与 3D 倾斜、大幅文案减法 | Accepted | 2026-12-30 |
 
 ## 模板
 
