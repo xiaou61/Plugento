@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 应用包导出/导入（ADR-0076，仅 ADMIN；/api/v1/admin 前缀在 AuthFilter 管理员路径内）。 */
+/** 应用包导出/导入（ADR-0082，仅 ADMIN；/api/v1/admin 前缀在 AuthFilter 管理员路径内）。 */
 @RestController
 @RequestMapping("/api/v1/admin/app-packages")
 public class AppPackageController {

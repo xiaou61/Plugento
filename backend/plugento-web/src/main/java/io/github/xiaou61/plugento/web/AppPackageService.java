@@ -14,7 +14,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
- * 应用包（portable app package，ADR-0076）：把 Agent（含提示词模板内容与变量值）以及只引用该 Agent 的工作流定义
+ * 应用包（portable app package，ADR-0082）：把 Agent（含提示词模板内容与变量值）以及只引用该 Agent 的工作流定义
  * 导出为可移植 JSON，再导入到（同一或另一）工作区生成新的 Agent / 提示词模板 / 工作流。
  * 不打包模型配置（modelProfileId）、配额、知识库内容、插件/技能本体与审批人用户 ID（导入后为仅 ADMIN / 空审批人）。
  */
