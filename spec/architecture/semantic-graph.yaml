@@ -250,7 +250,7 @@ nodes:
         why: "Run / Span / Event 经 TraceRecorder 入队"
     invariants:
       - "Run 状态与业务数据落业务 MySQL 同步写，Trace 是独立库/表"
-      - "rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态"
+      - "0.0.1 单后端实例承诺（ADR-0072）：会话锁 / RunEventHub / SessionEventHub / 工具披露集 / 确认等待项 / 限流计数均为进程内状态；PLUGENTO_CLUSTER_REDIS_URL 仅扩会话广播与会话锁"
       - "系统提示词统一走 PromptTemplateApi 渲染（ADR-0060），渲染为空时回退内置默认提示词"
       - "外部运行底座（非 NATIVE）同样注入 ContextAugmenter 上下文块（知识/记忆）并写引用与 Trace"
       - "Run 终态（COMPLETED/FAILED/CANCELLED）经 EventBus 发布 RunTerminalEvent，订阅方异常不得影响 Run 收尾"
@@ -258,6 +258,7 @@ nodes:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
+      - "spec/adr/ADR-0072-deployment-topology-single-instance.md"
     verifiedAt: "2026-12-30"
 
   - id: "domain.tool-execution"

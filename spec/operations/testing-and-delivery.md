@@ -187,6 +187,14 @@ cd backend && mvn -B -DskipTests package
 - 后端发版前手动执行 OWASP dependency-check：`cd backend && mvn -B -DskipTests org.owasp:dependency-check-maven:aggregate -DfailBuildOnCVSS=9`（NVD 数据下载较慢，可配置 `NVD_API_KEY` 环境变量加速）；结果与处理结论写入发布说明。
 - 处理原则：高危/严重漏洞在发版前修复或升级依赖；暂无法升级的需在发布说明记录影响范围与缓解措施。
 
+### 4.3 部署拓扑（0.0.1，ADR-0072）
+
+- **单后端实例承诺**：0.0.1 只支持单个 `backend` 进程对外服务；nginx 只反代到一个 upstream，禁止横向扩后端副本。可横向扩展的只有无状态前端静态资源与独立 Go 网关（`gateway/`、`mcp-gateway/` 自带 Redis 多实例方案，不在本条承诺内）。
+- **进程内状态（不可跨实例共享）**：`SessionEventHub`/`RunEventHub` SSE、会话锁本地表、工具披露集、`ConfirmationGate` 待确认项、`WebhookRateLimiter` 计数、渠道澄清待选项/确认过期扫描、`RealtimeMetricsAggregator` 实时指标、定时线程（定时任务、工作流过期回收、知识库同步/索引、出站 Webhook 轮询等，多实例会重复执行或重复投递）。
+- **`PLUGENTO_CLUSTER_REDIS_URL`**：仅把 `session.event`/事件更新广播与会话级分布式锁扩到 Redis，属部分能力增强；启动时 `StartupConfigValidator` 打印部署拓扑提示（单实例 INFO / 配置 Redis 时 WARN）。
+- **容量边界**：单实例容量受 MySQL 连接池、SSE 长连接数、虚拟线程并发 Run、Trace 有界队列（默认 10000）与附件磁盘约束；定量 SLO 与真多人并发压测报告在 #112 压测批次补入 `scripts/loadtest/slo-baseline.md`。
+- **升级方式**：单实例滚动停机升级，依赖优雅停机（默认 30s，ADR-0066）排空在途 HTTP/SSE，见 §4.1。
+
 ## 5. 版本与发布
 
 - 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4`，已发布最新 Release `0.0.1-rc.4`）；下一版本 `0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC（功能冻结 + 生产就绪），随后发布 `0.0.1` 正式版。
