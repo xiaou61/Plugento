@@ -22,7 +22,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 44 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 45 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -44,6 +44,7 @@
 | `WorkflowApprovalIntegrationTest` | 1 | HITL 审批节点增强（ADR-0074）：审批模式/超时/审批人存在性校验 400；或签指定审批人（非审批人/非列表 ADMIN 403、成员待审批列表、审批意见入 records）；会签逐人累计（重复审批 400、部分通过保持 WAITING_APPROVAL、任一人拒绝即 FAILED 并带意见、全部通过 COMPLETED）；转交（pending 替换为目标、原审批人 403、目标审批通过、非法目标/转给自己 400）；超时自动拒绝（回拨 startedAt 调 `expireOverdueApprovals`，运行 FAILED/步骤 REJECTED/TIMEOUT_REJECT，未配置超时不受影响）；未指定审批人仅 ADMIN 可审批（旧行为兼容）；`audit_logs` 留痕 `workflow.run.decide/transfer` |
 | `WorkflowStepRetryIntegrationTest` | 1 | 工作流 2.0 步骤级超时与重试（ADR-0075）：`timeoutSeconds` 1~7200 / `maxRetries` 0~5 校验 400 与视图回显；失败一次后重试成功（两次子会话 1 FAILED + 1 COMPLETED、输出取成功结果、模型调用 2 次）；重试耗尽以 `重试 1 次后仍失败：` 开头；默认不重试不带重试前缀；`timeoutSeconds=1` 慢模型触发子运行超时取消（子运行 CANCELLED、步骤/运行 FAILED） |
 | `AppPackageIntegrationTest` | 1 | 应用包导出/导入（ADR-0076）：导出格式/版本/模板生效内容/工作流（Agent 步骤去 ID、审批人去审批人列表）；同工作区导入复用已有模板并新建 Agent 与工作流（Agent 步骤重映射、超时/重试/审批模式保留、审批人清空、modelProfileId=null）；新模板 key 导入创建模板并发布绑定；format/version/缺 agent 校验 400；工作流模块关闭时导入含工作流包 400 |
+| `WorkflowVersionDryRunIntegrationTest` | 1 | 工作流 2.0 版本与试运行（ADR-0077）：创建即版本 1、更新追加版本 2、版本历史倒序分页；回滚到 v1 恢复旧名称/提示词/审批模式并追加版本 3、不存在版本 404；dry-run 渲染 Agent 提示词（含 input 与 agent_name）与审批说明、不创建会话/workflow_runs、空/超长输入 400、未知工作流 404；`audit_logs` 留痕 `workflow.rollback`/`workflow.dry-run` |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |
@@ -98,6 +99,7 @@
 - 对外 OTLP：`POST /v1/traces`（JSON/Protobuf）正确/错误 key、采样行为；gRPC 4317 端口监听与鉴权（公网可达性取决于防火墙放行）。
 - 外部运行底座（模块开启时）：管理端「运行底座」查看/编辑内置底座；「Agent 市场」新建 Agent 选择运行底座（Claude Code / Codex / Pi）；工作台选择该 Agent → 新建会话 → 流式文本与工具卡片；运行记录/审计可见。
 - 模型路由网关（嵌入形态）：登录 Plugento 管理端 → 能力清单含 `model-gateway` 时出现「路由网关」菜单（无二次登录/Admin Token 输入）→ 新增 Provider/Key → 新增模型路由 → 签发客户端 Key → 用虚拟 Key 调 8042 `/v1/chat/completions`（流式/非流式）与 `/v1/responses` → 管理端流转图实时动画与最近请求更新、SSE 经后端代理「实时更新」→ 请求日志详情展示路由轨迹与上下文分块；验证 8042 根路径/`/admin/api` 404、`/v1/*` 无 Key 401、错误模型 403/404、失败回退与 Key 冷却。
+- 发版前固定 E2E 流程（ADR-0078）：按 `frontend/e2e/README.md` 依次执行 API smoke（含可选 Run 全链路）→ Playwright 管理端登录 → 手工核心链路 → 清理测试数据并记录结果。
 - 自测时使用临时测试数据并在必要时清理；不得把真实管理员口令、key 写入仓库或截图文档。
 
 ## 2. 本地运行测试
@@ -158,7 +160,7 @@ cd backend && mvn -B -DskipTests package
 
 - CI 中 MySQL 的 `root/root` 仅为一次性容器凭据；测试 profile 中的 auth/secret key 为测试专用假值。
 - 合并前必须五个 job 全绿；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
-- 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0077](../adr/ADR-0077-official-site-custom-vite-three.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个站点并合并发布到 GitHub Pages——`/Plugento/` 官网单页站（`docs/landing`，Vite + Three.js，产物 `dist/`）、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；官网在 `index.html` 静态内置 description / canonical / OG / JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description / canonical / OG / JSON-LD / sitemap）。`ci.yml` 的 `docs` job 只验证三站可构建。
+- 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](../adr/ADR-0079-official-site-custom-vite-three.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个站点并合并发布到 GitHub Pages——`/Plugento/` 官网单页站（`docs/landing`，Vite + Three.js，产物 `dist/`）、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；官网在 `index.html` 静态内置 description / canonical / OG / JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description / canonical / OG / JSON-LD / sitemap）。`ci.yml` 的 `docs` job 只验证三站可构建。
 
 ## 4. 交付流程（Runbook）
 
@@ -233,8 +235,8 @@ cd backend && mvn -B -DskipTests package
 
 ## 7. 当前测试与交付缺口
 
-- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话 → Run 的 smoke，`run_start_duration`/`chat_flow_fail_rate` 阈值）+ `scripts/loadtest/slo-baseline.md`（v0 草稿，正式 SLO 仍待拍板，见 `.agent/topics/agent-run-tracing.md` §6）。
-- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→创建会话→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke，`playwright.config.ts` + README）；仍以构建检查 + 部署后浏览器自测为主。
+- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话列表 → 新建会话 → 发起 Run →（默认）轮询终态 → 删除会话；支持 `LOADTEST_USERS` 多用户池、`LOADTEST_AGENT_ID`、`LOADTEST_WAIT_RUN`/`LOADTEST_RUN_TIMEOUT_MS`；阈值 `checks>0.99`/`chat_flow_fail_rate<0.01`/`run_start_duration p95<2s`/`run_terminal_duration p95<30s`）+ `scripts/loadtest/slo-baseline.md`（**SLO v1 已拍板**，ADR-0078；真多人压测报告待隔离环境执行后按模板补入）。
+- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→会话列表→创建会话→可选 `E2E_RUN_FLOW=1` 发起 Run 并等待终态→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke）；**发版前固定执行流程**（隔离环境、API smoke、Playwright、手工核心链路、数据清理与结果记录）见 `frontend/e2e/README.md`（ADR-0078），Playwright 暂不接入 CI。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 - rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。

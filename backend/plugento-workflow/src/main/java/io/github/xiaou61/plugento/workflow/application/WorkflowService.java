@@ -20,6 +20,8 @@ import io.github.xiaou61.plugento.workflow.persistence.WorkflowRunMapper;
 import io.github.xiaou61.plugento.workflow.persistence.WorkflowRunRow;
 import io.github.xiaou61.plugento.workflow.persistence.WorkflowRunStepMapper;
 import io.github.xiaou61.plugento.workflow.persistence.WorkflowRunStepRow;
+import io.github.xiaou61.plugento.workflow.persistence.WorkflowVersionMapper;
+import io.github.xiaou61.plugento.workflow.persistence.WorkflowVersionRow;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -77,6 +79,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final WorkflowDefinitionMapper definitionMapper;
     private final WorkflowRunMapper runMapper;
     private final WorkflowRunStepMapper stepMapper;
+    private final WorkflowVersionMapper versionMapper;
     private final ChatApi chatApi;
     private final AgentProfileApi agentProfileApi;
     private final PromptTemplateApi promptTemplateApi;
@@ -85,11 +88,12 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final ScheduledExecutorService staleReaper;
 
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
-            WorkflowRunStepMapper stepMapper, ChatApi chatApi, AgentProfileApi agentProfileApi,
-            PromptTemplateApi promptTemplateApi, AccountApi accountApi) {
+            WorkflowRunStepMapper stepMapper, WorkflowVersionMapper versionMapper, ChatApi chatApi,
+            AgentProfileApi agentProfileApi, PromptTemplateApi promptTemplateApi, AccountApi accountApi) {
         this.definitionMapper = definitionMapper;
         this.runMapper = runMapper;
         this.stepMapper = stepMapper;
+        this.versionMapper = versionMapper;
         this.chatApi = chatApi;
         this.agentProfileApi = agentProfileApi;
         this.promptTemplateApi = promptTemplateApi;
@@ -130,13 +134,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         row.createdAt = now;
         row.updatedAt = now;
         definitionMapper.insert(row);
+        saveVersion(row, userId);
         WorkflowView view = toView(row);
         AuditChanges.record("workflow", null, snapshot(view));
         return view;
     }
 
     @Override
-    public WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input) {
+    public WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input, long actorId) {
         WorkflowDefinitionRow row = requireDefinition(workspaceId, id);
         WorkflowView before = toView(row);
         List<StepInput> steps = validate(workspaceId, input);
@@ -146,16 +151,124 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         row.enabled = input.enabled() == null || input.enabled();
         row.updatedAt = Instant.now();
         definitionMapper.update(row);
+        saveVersion(row, actorId > 0 ? actorId : (row.createdBy == null ? 0L : row.createdBy));
         WorkflowView after = toView(row);
         AuditChanges.record("workflow", snapshot(before), snapshot(after));
         return after;
     }
 
     @Override
+    public PageResult<WorkflowVersionView> listVersions(long workspaceId, long workflowId, PageQuery query) {
+        requireDefinition(workspaceId, workflowId);
+        List<WorkflowVersionView> items = versionMapper.list(workspaceId, workflowId, query.offset(), query.size())
+                .stream().map(this::toVersionView).toList();
+        return PageResult.of(items, versionMapper.count(workspaceId, workflowId), query);
+    }
+
+    @Override
+    @Transactional
+    public WorkflowView rollbackWorkflow(long workspaceId, long id, int versionNo) {
+        WorkflowDefinitionRow row = requireDefinition(workspaceId, id);
+        WorkflowVersionRow version = versionMapper.find(workspaceId, id, versionNo)
+                .orElseThrow(() -> new NotFoundException("工作流版本不存在：" + versionNo));
+        WorkflowView before = toView(row);
+        row.name = version.name;
+        row.description = version.description;
+        row.stepsJson = version.stepsJson;
+        row.enabled = version.enabled == null || version.enabled;
+        row.updatedAt = Instant.now();
+        definitionMapper.update(row);
+        saveVersion(row, row.createdBy == null ? 0L : row.createdBy);
+        WorkflowView after = toView(row);
+        AuditChanges.record("workflow", snapshot(before), snapshot(after));
+        return after;
+    }
+
+    @Override
+    public DryRunView dryRun(long workspaceId, long id, String input) {
+        WorkflowDefinitionRow definition = requireDefinition(workspaceId, id);
+        String text = input == null ? "" : input.trim();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("运行输入不能为空");
+        }
+        if (text.length() > MAX_INPUT_CHARS) {
+            throw new IllegalArgumentException("运行输入过长（最多 " + MAX_INPUT_CHARS + " 字符）");
+        }
+        List<StepView> steps = parseSteps(definition.stepsJson);
+        List<DryRunStepView> out = new ArrayList<>();
+        for (StepView step : steps) {
+            if (TYPE_AGENT.equals(step.type())) {
+                String agentName = "";
+                String note = "试运行：仅渲染提示词，不创建会话、不调用模型";
+                if (step.agentProfileId() != null) {
+                    try {
+                        AgentProfileApi.AgentProfileView agent = agentProfileApi.get(workspaceId, step.agentProfileId());
+                        if (agent != null) {
+                            agentName = agent.name() == null ? "" : agent.name();
+                            if (!agent.enabled()) {
+                                note = "Agent 已停用：" + step.agentProfileId();
+                            }
+                        }
+                    } catch (RuntimeException e) {
+                        note = "Agent 不存在：" + step.agentProfileId();
+                    }
+                }
+                Map<String, String> context = new java.util.HashMap<>();
+                context.put("date", java.time.LocalDate.now().toString());
+                context.put("datetime", Utils.nowDateTimeText());
+                context.put("input", text);
+                context.put("previous", "");
+                context.put("agent_name", agentName);
+                String rendered = promptTemplateApi.renderText(workspaceId, step.prompt(), Map.of(), context);
+                String prompt = renderPrompt(rendered, text, "");
+                out.add(new DryRunStepView(step.index(), step.name(), step.type(), prompt, null, note));
+            } else if (TYPE_APPROVAL.equals(step.type())) {
+                String mode = step.approvalMode() == null ? APPROVAL_ANY : step.approvalMode();
+                StringBuilder note = new StringBuilder("审批模式 ").append(mode);
+                if (step.approverUserIds() != null && !step.approverUserIds().isEmpty()) {
+                    note.append("，审批人 ").append(step.approverUserIds());
+                } else {
+                    note.append("，未指定审批人（仅 ADMIN 可审批）");
+                }
+                if (step.timeoutMinutes() != null) {
+                    note.append("，超时 ").append(step.timeoutMinutes()).append(" 分钟自动拒绝");
+                }
+                out.add(new DryRunStepView(step.index(), step.name(), step.type(), null, null, note.toString()));
+            } else {
+                out.add(new DryRunStepView(step.index(), step.name(), step.type(), null, step.condition(),
+                        "条件步骤在运行时按前序步骤输出求值，试运行不判定分支"));
+            }
+        }
+        return new DryRunView(definition.id, definition.name, text, out);
+    }
+
+    @Override
     public void deleteWorkflow(long workspaceId, long id) {
         WorkflowDefinitionRow row = requireDefinition(workspaceId, id);
         definitionMapper.delete(id, workspaceId);
+        versionMapper.deleteByWorkflow(workspaceId, id);
         AuditChanges.record("workflow", snapshot(toView(row)), null);
+    }
+
+    private void saveVersion(WorkflowDefinitionRow row, long actorId) {
+        Integer max = versionMapper.maxVersionNo(row.workspaceId, row.id);
+        WorkflowVersionRow version = new WorkflowVersionRow();
+        version.workspaceId = row.workspaceId;
+        version.workflowId = row.id;
+        version.versionNo = (max == null ? 0 : max) + 1;
+        version.name = row.name;
+        version.description = row.description;
+        version.stepsJson = row.stepsJson;
+        version.enabled = row.enabled == null || row.enabled;
+        version.createdBy = actorId;
+        version.createdAt = Instant.now();
+        versionMapper.insert(version);
+    }
+
+    private WorkflowVersionView toVersionView(WorkflowVersionRow row) {
+        return new WorkflowVersionView(row.versionNo, row.name, row.description == null ? "" : row.description,
+                parseSteps(row.stepsJson), Boolean.TRUE.equals(row.enabled),
+                row.createdBy == null ? 0L : row.createdBy, row.createdAt);
     }
 
     // ---------- 运行 ----------

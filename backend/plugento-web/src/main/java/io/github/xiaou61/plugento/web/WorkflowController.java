@@ -31,6 +31,8 @@ public class WorkflowController {
 
     public record TransferRequest(Long toUserId, String comment) {}
 
+    public record DryRunRequest(String input) {}
+
     private final ObjectProvider<WorkflowApi> workflowApi;
     private final PlatformSettingsApi settingsApi;
 
@@ -72,8 +74,43 @@ public class WorkflowController {
             @PathVariable long id,
             @RequestBody WorkflowApi.WorkflowInput input,
             HttpServletRequest http) {
-        WorkflowApi.WorkflowView view = api(user.workspaceId()).updateWorkflow(user.workspaceId(), id, input);
+        WorkflowApi.WorkflowView view = api(user.workspaceId()).updateWorkflow(user.workspaceId(), id, input,
+                user.userId());
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
+    }
+
+    @GetMapping("/admin/workflows/{id}/versions")
+    public PageResult<WorkflowApi.WorkflowVersionView> listVersions(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return api(user.workspaceId()).listVersions(user.workspaceId(), id, new PageQuery(page, size));
+    }
+
+    @AuditAction(action = "workflow.rollback", description = "回滚工作流版本", targetType = "workflow")
+    @PostMapping("/admin/workflows/{id}/versions/{versionNo}/rollback")
+    public WorkflowApi.WorkflowView rollback(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @PathVariable int versionNo,
+            HttpServletRequest http) {
+        WorkflowApi.WorkflowView view = api(user.workspaceId()).rollbackWorkflow(user.workspaceId(), id, versionNo);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return view;
+    }
+
+    @AuditAction(action = "workflow.dry-run", description = "试运行工作流", targetType = "workflow")
+    @PostMapping("/admin/workflows/{id}/dry-run")
+    public WorkflowApi.DryRunView dryRun(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody(required = false) DryRunRequest request,
+            HttpServletRequest http) {
+        WorkflowApi.DryRunView view = api(user.workspaceId()).dryRun(user.workspaceId(), id,
+                request == null ? null : request.input());
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
         return view;
     }
 

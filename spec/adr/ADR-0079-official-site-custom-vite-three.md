@@ -1,4 +1,4 @@
-# ADR-0077 · 官网改用自定义 Vite + Three.js 单页站
+# ADR-0079 · 官网改用自定义 Vite + Three.js 单页站
 
 - 状态：Accepted
 - 日期：2026-12-30
