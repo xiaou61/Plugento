@@ -78,6 +78,7 @@
 | [ADR-0072](ADR-0072-deployment-topology-single-instance.md) | 0.0.1 部署拓扑：单后端实例承诺、容量边界与启动拓扑提示（`PLUGENTO_CLUSTER_REDIS_URL` 仅部分能力） | Accepted | 2026-12-30 |
 | [ADR-0073](ADR-0073-unified-utils.md) | 统一工具类 `Utils`：合并 common 原 6 个工具类，收口 truncate/日期格式化/CSV 转义/HMAC 等重复实现 | Accepted | 2026-12-30 |
 | [ADR-0074](ADR-0074-hitl-workflow-approval.md) | HITL 审批节点增强：指定审批人、或签/会签、审批意见、转交、超时自动拒绝与成员待审批接口 | Accepted | 2026-12-30 |
+| [ADR-0075](ADR-0075-workflow-step-retry-timeout.md) | 工作流 2.0 第一步：Agent 步骤级超时 `timeoutSeconds` 与失败重试 `maxRetries`（子运行失败/超时按次重试） | Accepted | 2026-12-30 |
 
 ## 模板
 

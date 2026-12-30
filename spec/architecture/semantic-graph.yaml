@@ -556,6 +556,7 @@ nodes:
       上限 10 步；agent 步骤通过 ChatApi 起子 Run 并轮询结果；
       步骤提示词经 PromptTemplateApi.renderText 展开 {{> key}} 片段与内置变量后再替换 {{input}}/{{previous}}（ADR-0060）。
       approval 步骤支持指定审批人、或签（ANY）/会签（ALL）、审批意见、转交与超时自动拒绝（ADR-0074），运行态存 workflow_run_steps.approval_json；成员经 /api/v1/workflow-approvals/** 审批，未指定审批人时仅 ADMIN。
+      Agent 步骤支持步骤级 timeoutSeconds（1~7200，默认 1800）与 maxRetries（0~5，默认 0）：子运行 FAILED 或超时按次重试，每次新建子会话（ADR-0075）。
     codeSeeds:
       - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
         symbol: "startRun"
@@ -586,10 +587,12 @@ nodes:
       - "子 Run 有超时与非活跃清理，不以无界轮询挂住"
       - "审批授权按 pendingApproverUserIds 或 ADMIN 判定；审批态更新走 approval_json 乐观条件更新（ADR-0074）"
       - "审批超时由回收线程 expireOverdueApprovals 自动拒绝（TIMEOUT_REJECT）；会签需全部指定审批人通过"
+      - "Agent 步骤级超时默认 1800 秒、最大 7200 秒；maxRetries 0~5；子运行 CANCELLED/查询异常/工作流取消不重试；STALE_RUNNING = 最大步骤超时 + 5 分钟"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0074-hitl-workflow-approval.md"
+      - "spec/adr/ADR-0075-workflow-step-retry-timeout.md"
     verifiedAt: "2026-12-30"
 
   - id: "domain.knowledge"

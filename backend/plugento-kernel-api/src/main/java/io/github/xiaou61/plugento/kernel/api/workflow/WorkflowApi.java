@@ -18,15 +18,15 @@ public interface WorkflowApi {
      */
     record StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
-            Integer timeoutMinutes) {
+            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {
         public StepInput(String name, String type, Long agentProfileId, String prompt) {
-            this(name, type, agentProfileId, prompt, null, null, null, null, null, null);
+            this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null);
         }
     }
 
     record StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
-            Integer timeoutMinutes) {}
+            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {}
 
 
     record WorkflowView(long id, String name, String description, List<StepView> steps, boolean enabled,
@@ -53,7 +53,8 @@ public interface WorkflowApi {
 
     record RunStepView(int index, String name, String type, Long agentProfileId, String prompt, String status,
             Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
-            Instant finishedAt, String condition, Integer trueStep, Integer falseStep, ApprovalStateView approval) {}
+            Instant finishedAt, String condition, Integer trueStep, Integer falseStep, ApprovalStateView approval,
+            Integer timeoutSeconds, Integer maxRetries) {}
 
     record WorkflowRunView(long id, long workflowId, String workflowName, long triggeredBy, String input,
             String status, int currentStepIndex, String errorMessage, Instant createdAt, Instant updatedAt,

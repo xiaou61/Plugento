@@ -12,6 +12,8 @@ export type WorkflowStep = {
   approvalMode?: 'ANY' | 'ALL' | null;
   approverUserIds?: number[] | null;
   timeoutMinutes?: number | null;
+  timeoutSeconds?: number | null;
+  maxRetries?: number | null;
 };
 
 export type WorkflowView = {
@@ -39,6 +41,8 @@ export type WorkflowForm = {
     approvalMode?: 'ANY' | 'ALL' | null;
     approverUserIds?: number[] | null;
     timeoutMinutes?: number | null;
+    timeoutSeconds?: number | null;
+    maxRetries?: number | null;
   }>;
   enabled?: boolean;
 };
@@ -60,6 +64,8 @@ export type WorkflowRunStep = {
   startedAt: string | null;
   finishedAt: string | null;
   approval?: WorkflowApprovalState | null;
+  timeoutSeconds?: number | null;
+  maxRetries?: number | null;
 };
 
 export type WorkflowApprovalRecord = {
