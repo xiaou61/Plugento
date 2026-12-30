@@ -439,3 +439,8 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 - **实验性功能**：默认关闭的功能（`features.intent`、`features.code-sandbox` 等）可在 minor 版本调整行为，但需在规格与发布说明标注，且不得影响未开启该功能的环境。
 - **版本规则**：补丁版本仅兼容修复；minor 可含兼容新功能；破坏性变更至少提升 minor 并附 ADR/弃用记录/迁移说明；`1.0.0` 表示契约稳定承诺。
 - **发布检查表**：见 [testing-and-delivery.md](../operations/testing-and-delivery.md)「0.0.1 正式版发布检查表」。
+
+## 10. 对外 OpenAPI 与 CLI（rc.5，#116 / ADR-0067）
+
+- **OpenAPI**：稳定对外子集见 `spec/api/openapi.yaml`（OpenAPI 3.0.3：`/api/v1/auth/*`、`/api/v1/agents`、`/api/v1/sessions/**`、`/api/v1/runs/**` 含 SSE `/events`、`/api/v1/knowledge/bases`、`/api/v1/pats/**`；认证为 PAT Bearer `pat_...` 或 `plugento_session` Cookie；错误体 `{"error":"..."}`）。
+- **CLI**：`scripts/cli/plugento-cli.mjs`（零依赖 Node 18+，PAT 鉴权）：环境变量 `PLUGENTO_URL`（实例地址）、`PLUGENTO_TOKEN`（PAT；`pats` 管理命令使用 `PLUGENTO_COOKIE` 浏览器会话）。命令：`agents` 列出可用 Agent、`chat <agentId> <message...>` 新建会话 → 发起 Run → 消费 SSE（`message.delta`/`tool.*`/`notice`/`error`/`run.finished`）并输出最终回复（`--json` 输出逐帧事件）、`run-status <runId>`、`cancel <runId>`、`pats list|create|revoke`。自测：`node --test scripts/cli/plugento-cli.test.mjs`（本地 mock HTTP，不访问真实环境）。

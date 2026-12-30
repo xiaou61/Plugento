@@ -1,0 +1,352 @@
+openapi: 3.0.3
+info:
+  title: Plugento Open API
+  version: 0.0.1
+  description: |
+    Plugento 面向外部系统与脚本的稳定 REST 子集（0.0.1 契约冻结口径，ADR-0067）。
+    - 认证：推荐使用个人访问令牌（PAT，`Authorization: Bearer pat_...`，scope 需包含 `read` / `write`）；
+      也可使用浏览器登录后的 `plugento_session` Cookie。PAT 不能调用 `/api/v1/pats` 管理接口。
+    - 路径前缀：`/api/v1`；列表接口统一返回 `{items,total,page,size}`（`PageResult`）。
+    - 错误：非 2xx 返回 `{"error":"中文错误信息"}`（400/401/403/404/429）。
+    - SSE 事件：`GET /api/v1/runs/{runId}/events` 推送 `event: <type>`，`data` 为 JSON；
+      事件类型含 `run.started`、`message.delta{text}`、`message.done{text}`、`thought.delta`、`plan.updated`、
+      `tool.started`、`tool.finished`、`notice`、`error{message}`、`run.finished{runId,status}`（收到后连接关闭）。
+  contact:
+    name: Plugento
+    url: https://github.com/xiaou61/Plugento
+servers:
+  - url: /
+    description: 当前 Plugento 实例（脚本中以 PLUGENTO_URL 指定）
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Auth
+  - name: Agents
+  - name: Sessions
+  - name: Runs
+  - name: Knowledge
+  - name: PersonalAccessTokens
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: 浏览器登录（签发 HttpOnly Cookie 会话）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        '200':
+          description: 登录成功，Set-Cookie 下发 plugento_session
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '400': {description: 参数不合法}
+        '401': {description: 用户名或密码错误}
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: 当前登录用户与工作区
+      responses:
+        '200':
+          description: 当前用户
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+  /api/v1/agents:
+    get:
+      tags: [Agents]
+      summary: 当前用户可用的 Agent 目录（受 agent/USE ACL 过滤）
+      responses:
+        '200':
+          description: Agent 列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Agent'}
+  /api/v1/sessions:
+    post:
+      tags: [Sessions]
+      summary: 创建会话
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: {type: string}
+                agentProfileId: {type: integer, format: int64, nullable: true}
+      responses:
+        '200':
+          description: 新建会话
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '400': {description: 参数不合法}
+    get:
+      tags: [Sessions]
+      summary: 我的会话分页
+      parameters:
+        - {name: page, in: query, schema: {type: integer, default: 1}}
+        - {name: size, in: query, schema: {type: integer, default: 10, maximum: 100}}
+      responses:
+        '200':
+          description: 会话分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: {$ref: '#/components/schemas/Session'}
+  /api/v1/sessions/{sessionId}:
+    get:
+      tags: [Sessions]
+      summary: 会话详情
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: 会话
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '404': {description: 会话不存在或无权限}
+  /api/v1/sessions/{sessionId}/runs:
+    post:
+      tags: [Runs]
+      summary: 在会话中发起一次 Run（开始对话）
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: {type: string, description: 用户消息正文}
+      responses:
+        '200':
+          description: 已入队/启动的 Run
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '400': {description: 参数不合法}
+        '403': {description: 权限不足或配额超限}
+  /api/v1/runs/{runId}:
+    get:
+      tags: [Runs]
+      summary: 查询 Run 状态
+      parameters:
+        - {name: runId, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '404': {description: 不存在}
+  /api/v1/runs/{runId}/events:
+    get:
+      tags: [Runs]
+      summary: 订阅 Run 的 SSE 事件流（到 run.finished 结束）
+      parameters:
+        - {name: runId, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: afterSeq, in: query, schema: {type: integer, format: int64, default: 0},
+           description: 断线重连时从该序号之后回放}
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+  /api/v1/runs/{runId}/cancel:
+    post:
+      tags: [Runs]
+      summary: 取消运行中的 Run
+      parameters:
+        - {name: runId, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: 取消后的 Run
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+  /api/v1/knowledge/bases:
+    get:
+      tags: [Knowledge]
+      summary: 当前用户可见的知识库（按 knowledge_base/USE ACL 过滤）
+      responses:
+        '200':
+          description: 知识库列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    key: {type: string}
+                    name: {type: string}
+                    description: {type: string}
+  /api/v1/pats:
+    get:
+      tags: [PersonalAccessTokens]
+      summary: 我的个人访问令牌列表（只返回前缀，不接受 PAT 调用）
+      responses:
+        '200':
+          description: 令牌列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/PatView'}
+        '403': {description: PAT 不能管理访问令牌；需使用浏览器会话}
+    post:
+      tags: [PersonalAccessTokens]
+      summary: 创建个人访问令牌（明文 secret 仅返回一次）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 100}
+                scopes:
+                  type: array
+                  items: {type: string, enum: [read, write]}
+                  default: [read]
+                expiresInDays: {type: integer, minimum: 1, maximum: 3650, default: 90}
+      responses:
+        '200':
+          description: 创建结果（token 仅此一次返回）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PatCreated'}
+        '400': {description: 参数不合法}
+  /api/v1/pats/{id}:
+    delete:
+      tags: [PersonalAccessTokens]
+      summary: 吊销个人访问令牌
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '204': {description: 已吊销}
+        '404': {description: 令牌不存在}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: PAT
+      description: '`Authorization: Bearer pat_...`（个人访问令牌，见 ADR-0068）'
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: plugento_session
+  schemas:
+    PageMeta:
+      type: object
+      properties:
+        total: {type: integer, format: int64}
+        page: {type: integer}
+        size: {type: integer}
+    User:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        username: {type: string}
+        displayName: {type: string}
+        role: {type: string}
+        workspaceId: {type: integer, format: int64}
+    Agent:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string}
+        runtimeId: {type: integer, format: int64, nullable: true}
+        runtimeKey: {type: string, nullable: true}
+        name: {type: string}
+        description: {type: string, nullable: true}
+        systemPrompt: {type: string, nullable: true}
+        modelProfileId: {type: integer, format: int64, nullable: true}
+        isDefault: {type: boolean}
+        enabled: {type: boolean}
+        icon: {type: string, nullable: true}
+        avatar: {type: string, nullable: true}
+        category: {type: string, nullable: true}
+        skillKeys:
+          type: array
+          items: {type: string}
+        runtimeKind: {type: string}
+        knowledgeBaseKeys:
+          type: array
+          items: {type: string}
+    Session:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        agentProfileId: {type: integer, format: int64, nullable: true}
+        agentKind: {type: string, nullable: true}
+        ownerUserId: {type: integer, format: int64, nullable: true}
+        ownerName: {type: string, nullable: true}
+        role: {type: string}
+        memberCount: {type: integer}
+    Run:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        sessionId: {type: integer, format: int64}
+        status: {type: string, enum: [PENDING, QUEUED, RUNNING, WAITING_CONFIRMATION, COMPLETED, FAILED, CANCELLED]}
+        promptTokens: {type: integer, format: int64, nullable: true}
+        completionTokens: {type: integer, format: int64, nullable: true}
+        errorCode: {type: string, nullable: true}
+        errorMessage: {type: string, nullable: true}
+        startedAt: {type: string, format: date-time, nullable: true}
+        finishedAt: {type: string, format: date-time, nullable: true}
+    PatView:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        tokenPrefix: {type: string}
+        scopes:
+          type: array
+          items: {type: string}
+        enabled: {type: boolean}
+        lastUsedAt: {type: string, format: date-time, nullable: true}
+        expiresAt: {type: string, format: date-time, nullable: true}
+        createdAt: {type: string, format: date-time}
+    PatCreated:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        tokenPrefix: {type: string}
+        token: {type: string, description: 明文令牌（仅创建时返回一次）}
+        scopes:
+          type: array
+          items: {type: string}
+        expiresAt: {type: string, format: date-time, nullable: true}
+        createdAt: {type: string, format: date-time}
