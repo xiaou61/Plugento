@@ -52,7 +52,7 @@
 | `RunFeedbackMapper.deleteByRunIds` / `deleteBySession` | 多表 `DELETE f FROM ... JOIN ...` | `DELETE FROM run_feedback WHERE id IN (SELECT f.id FROM run_feedback f JOIN runs r ...)` |
 | `RunFeedbackMapper.countSummaryByWorkspace` | `SUM(f.rating = 'UP')` | 改为双方言通用 `SUM(CASE WHEN ... THEN 1 ELSE 0 END)` |
 | `ScheduledTaskMapper.claimRun` | `enabled = 1 AND last_run_at <=> #{expectedLastRunAt}` | `enabled = TRUE AND last_run_at IS NOT DISTINCT FROM CAST(#{expectedLastRunAt} AS TIMESTAMP)`（显式 CAST 让 null 参数在 PG 可推断类型） |
-| `ScheduledTaskMapper.disable` / 各 Mapper 的布尔列比较 | `enabled/is_default/active = 1|0` | 统一改写为 `= TRUE|FALSE`（MySQL 8 兼容，PG `BOOLEAN` 必需） |
+| `ScheduledTaskMapper.disable` / 各 Mapper 的布尔列比较 | `enabled/is_default/active = 1\|0` | 统一改写为 `= TRUE\|FALSE`（MySQL 8 兼容，PG `BOOLEAN` 必需） |
 | `MembershipMapper` / `SessionMapper` 关键字搜索 | `LOCATE(#{q}, col) > 0` | 改为双方言通用的 `POSITION(LOWER(#{q}) IN LOWER(col)) > 0`（保持 MySQL 大小写不敏感语义） |
 | `KnowledgeChunkMapper.searchLexical` | `MATCH(c.index_text) AGAINST(...)` + `JSON_CONTAINS(tags_json, JSON_QUOTE(#{tag}))` | `POSITION(LOWER(#{query}) IN LOWER(COALESCE(c.index_text, c.text))) > 0` + `CAST(COALESCE(d.tags_json,'[]') AS JSONB) @> jsonb_build_array(CAST(#{tag} AS TEXT))`；`score` 固定 `1.0` |
 | `KnowledgeChunkMapper.searchLike` | `JSON_CONTAINS(...)` 标签过滤 | `CAST(COALESCE(d.tags_json,'[]') AS JSONB) @> jsonb_build_array(CAST(#{tag} AS TEXT))` |

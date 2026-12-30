@@ -40,7 +40,7 @@
 | `plugento-org`（rc.4，ADR-0047） | 组织治理可选模块（Bean 常驻，`features.org` 默认关闭）：组织单元树、SCIM 2.0 入站 Users/Groups 同步（令牌只存哈希）、组织级策略模板应用到平台设置、`OrgApi` 与 `PlatformModule` 注册 | `common`、`kernel-api`、`account` | 4 张：`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates` |
 | `plugento-eval`（rc.4，ADR-0049） | Agent 评测中心可选模块（Bean 常驻，`features.eval` 默认关闭）：评测集/用例（CONTAINS/EXACT/REGEX）、异步逐用例发起真实 Run 并统计通过率/耗时、自动清理临时会话、`EvalApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results` |
 | `plugento-observability`（rc.4，ADR-0058） | 运行监控与可观测可选模块（Bean 常驻，`features.observability` 默认开启）：运行追踪采集/队列/Worker/批量落库/保留清理、OTLP HTTP+gRPC 接入、Run trace 查询、实时指标分钟桶聚合（`RealtimeMetricsAggregator`）与监控大盘接口 `ObservabilityApi`；内核仅保留 `TraceRecorder` 端口与空实现兜底 | `common`、`kernel-api`、`account` | 3 张：`trace_runs`/`trace_spans`/`trace_events` |
-| `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移（`PLUGENTO_DB_DIALECT=mysql|postgres` 选择方言目录，ADR-0063/0086）、`DatabaseDialectConfiguration`（MyBatis `databaseId`）、`StartupConfigValidator`、`ModularityTest`、种子数据（按方言 `db/devdata/<dialect>`） | 全部模块 | 迁移脚本（MySQL/PostgreSQL 双方言等价 schema） |
+| `plugento-app` | Spring Boot 启动、`BuiltinExtensionsConfiguration` 装配、Flyway 迁移（`PLUGENTO_DB_DIALECT=mysql\|postgres` 选择方言目录，ADR-0063 / ADR-0087）、`DatabaseDialectConfiguration`（MyBatis `databaseId`）、`StartupConfigValidator`、`ModularityTest`、种子数据（按方言 `db/devdata/<dialect>`） | 全部模块 | 迁移脚本（MySQL/PostgreSQL 双方言等价 schema） |
 
 ### 2.1 依赖规则（`ModularityTest` 构建期强制）
 
