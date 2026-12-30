@@ -194,8 +194,8 @@
               </a>
             </div>
             <dl class="hero-facts" aria-label="关键事实">
-              <div><dd>14</dd><dt>个可替换槽位</dt></div>
-              <div><dd>5 步</dd><dt>工具调用受控链</dt></div>
+              <div><dd data-count="14">14</dd><dt>个可替换槽位</dt></div>
+              <div><dd data-count="5" data-suffix=" 步">5 步</dd><dt>工具调用受控链</dt></div>
               <div><dd>MIT</dd><dt>开源协议</dt></div>
               <div><dd>私有化</dd><dt>部署，不绑定云</dt></div>
             </dl>
@@ -271,57 +271,28 @@
         </div>
       </section>
 
-      <!-- 界面剧场：自动播放的产品电影，四套剧本可换 -->
-      <section class="theater" id="theater">
-        <div class="wrap sec-head" data-reveal>
-          <h2>一部会自己播的产品电影。</h2>
-          <p>不用滚：它一章章演给你看——交文件、看过程、写操作先确认、拿产物。换一套剧本，资料、工具和产物当场全变。</p>
-        </div>
-        <div class="wrap">
-          <div class="th-scenarios" role="group" aria-label="切换剧本场景">
-            <span class="th-sc-label">换套剧本</span>
-            <button type="button" class="th-sc" data-scenario="finance" aria-pressed="true">财务对账</button>
-            <button type="button" class="th-sc" data-scenario="ticket" aria-pressed="false">客服工单</button>
-            <button type="button" class="th-sc" data-scenario="weekly" aria-pressed="false">研发周报</button>
-            <button type="button" class="th-sc" data-scenario="contract" aria-pressed="false">合同审查</button>
-          </div>
-          <div class="theater-grid">
-            <div class="theater-copy">
-              <ol class="th-steps" id="th-steps">
-                <li data-th="0" class="active">
-                  <button type="button" class="th-step" aria-current="step">
-                    <span class="th-idx">01</span>
-                    <span class="th-body"><span class="th-h">交文件，说一句话</span><span class="th-p">上传资料，用一句话说清要办的事。</span></span>
-                  </button>
-                </li>
-                <li data-th="1">
-                  <button type="button" class="th-step">
-                    <span class="th-idx">02</span>
-                    <span class="th-body"><span class="th-h">过程看得见</span><span class="th-p">工具调用一步步展开：入参、结果、耗时。</span></span>
-                  </button>
-                </li>
-                <li data-th="2">
-                  <button type="button" class="th-step">
-                    <span class="th-idx">03</span>
-                    <span class="th-body"><span class="th-h">写操作，先确认</span><span class="th-p">写入前弹出确认卡，点「同意」才会盖章执行。</span></span>
-                  </button>
-                </li>
-                <li data-th="3">
-                  <button type="button" class="th-step">
-                    <span class="th-idx">04</span>
-                    <span class="th-body"><span class="th-h">拿产物，可追溯</span><span class="th-p">产物进入产物区，Trace 与审计同时留痕。</span></span>
-                  </button>
-                </li>
-              </ol>
-              <div class="th-controls">
-                <button type="button" class="th-ctrl" id="th-pause" aria-label="暂停播放">暂停</button>
-                <button type="button" class="th-ctrl" id="th-replay" aria-label="重播">↻ 重播</button>
-                <div class="th-progress" aria-hidden="true"><i id="th-progress-bar"></i></div>
+      <!-- 界面剧场：钉住视口的 3D 滚动电影（四套剧本） -->
+      <section class="theater" id="theater" data-step="0">
+        <div class="theater-track" id="theater-track">
+          <div class="theater-sticky">
+            <div class="wrap th-bar">
+              <h2 class="th-heading">四章，演完一件活。</h2>
+              <div class="th-scenarios" role="group" aria-label="切换场景">
+                <button type="button" class="th-sc" data-scenario="finance" aria-pressed="true">财务对账</button>
+                <button type="button" class="th-sc" data-scenario="ticket" aria-pressed="false">客服工单</button>
+                <button type="button" class="th-sc" data-scenario="weekly" aria-pressed="false">研发周报</button>
+                <button type="button" class="th-sc" data-scenario="contract" aria-pressed="false">合同审查</button>
               </div>
             </div>
-
-            <div class="theater-stage" id="theater-stage" data-step="0">
-              <div class="wb" id="wb" aria-hidden="true">
+            <div class="wrap th-body">
+              <div class="th-rail">
+                <span class="th-k-num" id="th-k-num">01</span>
+                <div class="th-k-mask"><span class="th-k-word" id="th-k-word">交文件</span></div>
+                <div class="th-seg" id="th-seg" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <button type="button" class="th-play" id="th-play">▶ 自动播放</button>
+              </div>
+              <div class="th-cinema">
+                <div class="wb" id="wb" aria-hidden="true">
                 <span class="wb-spot" id="wb-spot"></span>
                 <aside class="wb-side">
                   <div class="wb-brand"><img src="/favicon.svg" width="18" height="18" alt="" /><b>Plugento</b></div>
@@ -369,22 +340,21 @@
                   </div>
                 </aside>
               </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 能玩的 Bento：每张卡片一个能上手的小机关 -->
+      <!-- 能玩的 Bento：每张卡片都有机关，进场自动演一遍 -->
       <section class="section bento" id="bento">
         <div class="wrap">
           <div class="sec-head" data-reveal>
             <h2>每个细节，<br />都有一个小机关。</h2>
-            <p>六张卡片，六个能手玩的小机关：点一下、拖一下、切一下，看产品里每天都在发生的事。</p>
           </div>
           <div class="bento-grid" id="bento-grid">
             <article class="bcard span7 b-confirm" data-bento>
               <div class="bv">
-                <span class="b-hint">点「同意并执行」试试</span>
                 <div class="bmini-card">
                   <div class="bm-head"><span class="bm-tag">excel__write_result</span><span class="bm-pill">需确认</span></div>
                   <div class="bm-lines"><i style="width: 72%"></i><i style="width: 44%"></i></div>
@@ -394,12 +364,10 @@
                 </div>
               </div>
               <h3>写操作，先盖章</h3>
-              <p>写文件、改单据、调外部系统之前弹出确认卡，同意才执行，拒绝即中止。</p>
             </article>
 
             <article class="bcard span5 b-cite" data-bento>
               <div class="bv">
-                <span class="b-hint">点角标看出处</span>
                 <div class="bmini-cite">
                   <p class="bm-answer">住宿报销上限按职级分为三档<button type="button" class="bm-chip c1" aria-pressed="false" aria-label="查看出处 1">1</button>，出差补贴参照最新制度<button type="button" class="bm-chip c2" aria-pressed="false" aria-label="查看出处 2">2</button>。</p>
                   <div class="bm-srcs">
@@ -409,12 +377,10 @@
                 </div>
               </div>
               <h3>回答带出处</h3>
-              <p>引用只来自实际命中的知识分块，保存片段快照，点开角标就能核对原文。</p>
             </article>
 
             <article class="bcard span8 b-trace" data-bento>
               <div class="bv">
-                <span class="b-hint">点「回放」看时间线</span>
                 <div class="bmini-trace">
                   <div class="bt-head"><span>trace_4f2a9c · run_9c1d</span><span class="bt-right"><span class="bt-live"><i></i>实时</span><button type="button" class="bt-replay" id="bt-replay" aria-label="回放时间线">↻ 回放</button></span></div>
                   <div class="bt-rows">
@@ -426,26 +392,22 @@
                 </div>
               </div>
               <h3>每一步都留痕</h3>
-              <p>运行追踪与审计分离：过程可回放、支持 OTLP，敏感字段自动打码。</p>
             </article>
 
             <article class="bcard span4 b-quota" data-bento>
               <div class="bv">
-                <span class="b-hint">拖进度条试试</span>
                 <div class="bmini-quota">
-                  <div class="bq-row"><span>5 小时窗口</span><div class="bq-bar bq-bar-live"><i style="--w: 68%" id="bq-fill"></i><input type="range" id="bq-range" min="0" max="100" step="1" value="68" aria-label="拖动调整 5 小时窗口用量" /></div><em id="bq-val">68%</em></div>
+                  <div class="bq-row"><span>5 小时窗口</span><div class="bq-bar bq-bar-live"><i style="--w: 68%" id="bq-fill"></i><input type="range" id="bq-range" min="0" max="100" step="1" value="68" aria-label="调整 5 小时窗口用量" /></div><em id="bq-val">68%</em></div>
                   <div class="bq-row"><span>本周</span><div class="bq-bar"><i style="--w: 41%"></i></div><em>41%</em></div>
                   <div class="bq-row"><span>本月</span><div class="bq-bar"><i style="--w: 23%"></i></div><em>23%</em></div>
                   <div class="bq-note" id="bq-note">超额自动拒绝新 Run，可对单个用户提额。</div>
                 </div>
               </div>
-              <h3>Token 配额看得住</h3>
-              <p>按 Agent 设 5 小时 / 周 / 月上限，全站共享与单用户覆盖都支持。</p>
+              <h3>Token 配额</h3>
             </article>
 
             <article class="bcard span6 b-mcp" data-bento>
               <div class="bv">
-                <span class="b-hint">拨开关 / 切版本</span>
                 <div class="bmini-mcp">
                   <div class="bm2-head"><span class="bm2-tag">excel 对账插件</span><button type="button" class="bm2-toggle" id="bm2-toggle" role="switch" aria-checked="true" aria-label="启用插件"><i></i></button></div>
                   <div class="bm2-vers">
@@ -458,13 +420,11 @@
                   <div class="bm2-note" id="bm2-note">当前生效 v0.2.0 · zip 安装 · 按工作区生效</div>
                 </div>
               </div>
-              <h3>插件可装可回滚</h3>
-              <p>插件带版本归档与回滚，启停与卸载按工作区安全生效。</p>
+              <h3>插件可回滚</h3>
             </article>
 
             <article class="bcard span6 b-route" data-bento>
               <div class="bv">
-                <span class="b-hint">点一下发送</span>
                 <div class="bmini-route">
                   <button type="button" class="br-req" id="br-send">chat.completions <span aria-hidden="true">▶</span></button>
                   <div class="br-provs">
@@ -475,19 +435,17 @@
                   <div class="br-note"><i class="ok"></i><span id="br-note-text">点「发送」看一次超时切换</span></div>
                 </div>
               </div>
-              <h3>模型会自己找路</h3>
-              <p>多 Provider 与 Key 池，首字节前失败自动切换、冷却并回退。</p>
+              <h3>模型会找路</h3>
             </article>
           </div>
         </div>
       </section>
 
-      <!-- 插槽实验台 -->
+      <!-- 插槽实验台 + 14 槽位横向走廊 -->
       <section class="section slots" id="slots">
         <div class="wrap">
           <div class="sec-head" data-reveal>
             <h2>插槽实验台：<br />拔掉换一个，立刻生效。</h2>
-            <p>微内核很小，14 个槽位都能换。从货架上挑一个插件插进槽位——模型、工具、渠道当场变样；下面还有完整的 14 槽位清单。</p>
           </div>
           <div class="lab" data-reveal id="slot-lab">
             <div class="lab-top">
@@ -500,16 +458,15 @@
                 </svg>
                 <div class="lab-sockets">
                   <button type="button" class="lab-socket" data-slot="MODEL_PROVIDER">
-                    <span class="ls-en">MODEL_PROVIDER</span><span class="ls-zh">模型接入</span><b class="ls-cur" data-lab-cur="MODEL_PROVIDER">通义千问</b><i class="ls-dot" aria-hidden="true"></i>
+                    <span class="ls-zh">模型</span><b class="ls-cur" data-lab-cur="MODEL_PROVIDER">通义千问</b><i class="ls-dot" aria-hidden="true"></i>
                   </button>
                   <button type="button" class="lab-socket" data-slot="TOOL_PROVIDER">
-                    <span class="ls-en">TOOL_PROVIDER</span><span class="ls-zh">工具提供</span><b class="ls-cur" data-lab-cur="TOOL_PROVIDER">Excel 对账插件</b><i class="ls-dot" aria-hidden="true"></i>
+                    <span class="ls-zh">工具</span><b class="ls-cur" data-lab-cur="TOOL_PROVIDER">Excel 对账插件</b><i class="ls-dot" aria-hidden="true"></i>
                   </button>
                   <button type="button" class="lab-socket" data-slot="CHANNEL">
-                    <span class="ls-en">CHANNEL</span><span class="ls-zh">渠道</span><b class="ls-cur" data-lab-cur="CHANNEL">企业微信</b><i class="ls-dot" aria-hidden="true"></i>
+                    <span class="ls-zh">渠道</span><b class="ls-cur" data-lab-cur="CHANNEL">企业微信</b><i class="ls-dot" aria-hidden="true"></i>
                   </button>
                 </div>
-                <p class="rig-tip">点槽位循环换装，或从下面货架里挑一个插上。</p>
               </div>
               <div class="lab-preview" id="lab-preview" data-channel="wecom">
                 <div class="lp-head"><span class="lp-agent">月末对账专员</span><span class="lp-model" data-lab="model">通义千问 · qwen-max</span></div>
@@ -521,92 +478,52 @@
             </div>
             <div class="lab-shelf" role="group" aria-label="插件货架">
               <div class="lab-group" data-slot="MODEL_PROVIDER">
-                <span class="lg-label">模型接入</span>
+                <span class="lg-label">模型</span>
                 <div class="lg-cards">
-                  <button type="button" class="lab-plug" data-slot="MODEL_PROVIDER" data-plugin="qwen" aria-pressed="true"><b>通义千问</b><small>qwen-max · 内网直连</small></button>
-                  <button type="button" class="lab-plug" data-slot="MODEL_PROVIDER" data-plugin="claude" aria-pressed="false"><b>Claude</b><small>sonnet-5-6 · 经路由网关</small></button>
-                  <button type="button" class="lab-plug" data-slot="MODEL_PROVIDER" data-plugin="deepseek" aria-pressed="false"><b>DeepSeek</b><small>V3 · 按量计费</small></button>
+                  <button type="button" class="lab-plug" data-slot="MODEL_PROVIDER" data-plugin="qwen" aria-pressed="true"><b>通义千问</b></button>
+                  <button type="button" class="lab-plug" data-slot="MODEL_PROVIDER" data-plugin="claude" aria-pressed="false"><b>Claude</b></button>
+                  <button type="button" class="lab-plug" data-slot="MODEL_PROVIDER" data-plugin="deepseek" aria-pressed="false"><b>DeepSeek</b></button>
                 </div>
               </div>
               <div class="lab-group" data-slot="TOOL_PROVIDER">
-                <span class="lg-label">工具提供</span>
+                <span class="lg-label">工具</span>
                 <div class="lg-cards">
-                  <button type="button" class="lab-plug" data-slot="TOOL_PROVIDER" data-plugin="excel" aria-pressed="true"><b>Excel 对账插件</b><small>zip 插件 · 3 个工具</small></button>
-                  <button type="button" class="lab-plug" data-slot="TOOL_PROVIDER" data-plugin="mcp" aria-pressed="false"><b>ERP MCP Server</b><small>MCP 网关 · 远程工具</small></button>
-                  <button type="button" class="lab-plug" data-slot="TOOL_PROVIDER" data-plugin="sdk" aria-pressed="false"><b>自研对账插件</b><small>Python SDK · 自定义工具</small></button>
+                  <button type="button" class="lab-plug" data-slot="TOOL_PROVIDER" data-plugin="excel" aria-pressed="true"><b>Excel 对账插件</b></button>
+                  <button type="button" class="lab-plug" data-slot="TOOL_PROVIDER" data-plugin="mcp" aria-pressed="false"><b>ERP MCP Server</b></button>
+                  <button type="button" class="lab-plug" data-slot="TOOL_PROVIDER" data-plugin="sdk" aria-pressed="false"><b>自研对账插件</b></button>
                 </div>
               </div>
               <div class="lab-group" data-slot="CHANNEL">
                 <span class="lg-label">渠道</span>
                 <div class="lg-cards">
-                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="web" aria-pressed="false"><b>Web 工作台</b><small>主入口</small></button>
-                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="wecom" aria-pressed="true"><b>企业微信</b><small>群机器人</small></button>
-                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="feishu" aria-pressed="false"><b>飞书</b><small>机器人</small></button>
-                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="dingtalk" aria-pressed="false"><b>钉钉</b><small>机器人</small></button>
+                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="web" aria-pressed="false"><b>Web 工作台</b></button>
+                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="wecom" aria-pressed="true"><b>企业微信</b></button>
+                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="feishu" aria-pressed="false"><b>飞书</b></button>
+                  <button type="button" class="lab-plug" data-slot="CHANNEL" data-plugin="dingtalk" aria-pressed="false"><b>钉钉</b></button>
                 </div>
               </div>
             </div>
-            <div class="lab-summary" aria-live="polite">当前装配：<b data-lab="summary">通义千问 · Excel 对账插件 · 企业微信</b></div>
-          </div>
-          <h3 class="lab-sub" data-reveal>完整清单：14 个可替换槽位</h3>
-          <div class="slot-explorer" data-reveal>
-            <div class="slot-list" role="tablist" aria-label="14 个可替换槽位">
-              <button type="button" role="tab" class="slot-tab" id="tab-HARNESS" aria-controls="slot-panel" aria-selected="true" data-slot="HARNESS"><span class="s-en">HARNESS</span><span class="s-zh">执行引擎</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-MODEL_PROVIDER" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="MODEL_PROVIDER"><span class="s-en">MODEL_PROVIDER</span><span class="s-zh">模型接入</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-TOOL_PROVIDER" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="TOOL_PROVIDER"><span class="s-en">TOOL_PROVIDER</span><span class="s-zh">工具提供</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-MCP_HOST" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="MCP_HOST"><span class="s-en">MCP_HOST</span><span class="s-zh">MCP 宿主</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-CONTEXT" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="CONTEXT"><span class="s-en">CONTEXT</span><span class="s-zh">上下文</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-CHANNEL" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="CHANNEL"><span class="s-en">CHANNEL</span><span class="s-zh">渠道</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-TRIGGER" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="TRIGGER"><span class="s-en">TRIGGER</span><span class="s-zh">触发</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-EXECUTOR" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="EXECUTOR"><span class="s-en">EXECUTOR</span><span class="s-zh">执行器</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-POLICY" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="POLICY"><span class="s-en">POLICY</span><span class="s-zh">策略</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-IDENTITY" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="IDENTITY"><span class="s-en">IDENTITY</span><span class="s-zh">身份</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-FILE_STORAGE" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="FILE_STORAGE"><span class="s-en">FILE_STORAGE</span><span class="s-zh">文件存储</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-EXTENSION_SOURCE" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="EXTENSION_SOURCE"><span class="s-en">EXTENSION_SOURCE</span><span class="s-zh">扩展来源</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-TELEMETRY" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="TELEMETRY"><span class="s-en">TELEMETRY</span><span class="s-zh">遥测</span></button>
-              <button type="button" role="tab" class="slot-tab" id="tab-UI" aria-controls="slot-panel" aria-selected="false" tabindex="-1" data-slot="UI"><span class="s-en">UI</span><span class="s-zh">界面</span></button>
-            </div>
-            <div class="slot-panel" id="slot-panel" role="tabpanel" aria-labelledby="tab-HARNESS" aria-live="polite">
-              <div class="sp-en">HARNESS</div>
-              <h3 class="sp-zh">执行引擎</h3>
-              <p class="sp-desc">决定 Agent 怎么跑：内置引擎负责工具循环、上下文预算与事件流；也可以切到外部底座，让 Claude Code、Codex、Pi 在沙箱里执行。</p>
-              <dl class="sp-meta">
-                <div><dt>默认实现</dt><dd>NATIVE 内置 Harness 引擎</dd></div>
-                <div><dt>可替换为</dt><dd class="sp-chips"><span>外部 Claude Code</span><span>Codex</span><span>Pi（ACP + Docker）</span></dd></div>
-              </dl>
-            </div>
           </div>
         </div>
-      </section>
-
-      <!-- 场景 -->
-      <section class="section scenarios" id="scenarios">
-        <div class="wrap">
-          <div class="sec-head" data-reveal>
-            <h2>从一张对账表开始，<br />到每天的跨系统业务。</h2>
-            <p>同一个底座，接上不同的插件、知识库与触发方式，就是不同的业务助手。</p>
-          </div>
-          <div class="scenario-list" data-reveal>
-            <a class="scenario" href="https://xiaou61.github.io/Plugento/demo/" target="_blank" rel="noreferrer">
-              <span class="sc-tag">财务</span>
-              <div class="sc-body"><h3>月末供应商对账</h3><p>上传两份 Excel，比对差异、生成差异表与报告，写入前停下来等你确认。</p></div>
-              <span class="sc-go">看演示副本 <span aria-hidden="true">↗</span></span>
-            </a>
-            <a class="scenario" href="https://xiaou61.github.io/Plugento/manual/guide/admin/knowledge" target="_blank" rel="noreferrer">
-              <span class="sc-tag">知识</span>
-              <div class="sc-body"><h3>制度与文档问答</h3><p>把制度、手册、云文档接进知识库；回答带引用角标，点开就能核对原文。</p></div>
-              <span class="sc-go">使用手册 <span aria-hidden="true">↗</span></span>
-            </a>
-            <a class="scenario" href="https://xiaou61.github.io/Plugento/docs/architecture/overview" target="_blank" rel="noreferrer">
-              <span class="sc-tag">流程</span>
-              <div class="sc-body"><h3>审批型工作流</h3><p>Agent 步骤、人工审批节点与条件分支串起来，每一步都有会话、确认与审计。</p></div>
-              <span class="sc-go">架构文档 <span aria-hidden="true">↗</span></span>
-            </a>
-            <a class="scenario" href="https://xiaou61.github.io/Plugento/manual/guide/admin/scheduled-tasks" target="_blank" rel="noreferrer">
-              <span class="sc-tag">触发</span>
-              <div class="sc-body"><h3>定时与事件触发</h3><p>Cron、Webhook，或企业微信、钉钉、飞书里的一句话，都能直接唤起 Agent 开工。</p></div>
-              <span class="sc-go">使用手册 <span aria-hidden="true">↗</span></span>
-            </a>
+        <div class="slot-strip" id="slot-strip">
+          <div class="slot-strip-sticky">
+            <div class="wrap strip-head"><h2>14 个槽位，<br />全部可换。</h2></div>
+            <div class="slot-row" id="slot-row">
+              <div class="slot-card" data-slot="HARNESS"><span class="slot-num">01</span><span class="slot-en">HARNESS</span><b>执行引擎</b></div>
+              <div class="slot-card" data-slot="MODEL_PROVIDER"><span class="slot-num">02</span><span class="slot-en">MODEL_PROVIDER</span><b>模型接入</b></div>
+              <div class="slot-card" data-slot="TOOL_PROVIDER"><span class="slot-num">03</span><span class="slot-en">TOOL_PROVIDER</span><b>工具提供</b></div>
+              <div class="slot-card" data-slot="MCP_HOST"><span class="slot-num">04</span><span class="slot-en">MCP_HOST</span><b>MCP 宿主</b></div>
+              <div class="slot-card" data-slot="CONTEXT"><span class="slot-num">05</span><span class="slot-en">CONTEXT</span><b>上下文</b></div>
+              <div class="slot-card" data-slot="CHANNEL"><span class="slot-num">06</span><span class="slot-en">CHANNEL</span><b>渠道</b></div>
+              <div class="slot-card" data-slot="TRIGGER"><span class="slot-num">07</span><span class="slot-en">TRIGGER</span><b>触发</b></div>
+              <div class="slot-card" data-slot="EXECUTOR"><span class="slot-num">08</span><span class="slot-en">EXECUTOR</span><b>执行器</b></div>
+              <div class="slot-card" data-slot="POLICY"><span class="slot-num">09</span><span class="slot-en">POLICY</span><b>策略</b></div>
+              <div class="slot-card" data-slot="IDENTITY"><span class="slot-num">10</span><span class="slot-en">IDENTITY</span><b>身份</b></div>
+              <div class="slot-card" data-slot="FILE_STORAGE"><span class="slot-num">11</span><span class="slot-en">FILE_STORAGE</span><b>文件存储</b></div>
+              <div class="slot-card" data-slot="EXTENSION_SOURCE"><span class="slot-num">12</span><span class="slot-en">EXTENSION_SOURCE</span><b>扩展来源</b></div>
+              <div class="slot-card" data-slot="TELEMETRY"><span class="slot-num">13</span><span class="slot-en">TELEMETRY</span><b>遥测</b></div>
+              <div class="slot-card" data-slot="UI"><span class="slot-num">14</span><span class="slot-en">UI</span><b>界面</b></div>
+            </div>
           </div>
         </div>
       </section>
@@ -616,7 +533,6 @@
         <div class="wrap">
           <div class="sec-head" data-reveal>
             <h2>微内核很小，<br />边界很清楚。</h2>
-            <p>内核只依赖契约；业务能力都是可选模块，按需开关，不在主流程里堆 if。</p>
           </div>
           <div class="arch" data-reveal>
             <div class="arch-row">
@@ -644,8 +560,7 @@
               <div class="arch-cells"><span>MySQL 8</span><span>Redis（可选）</span><span>模型路由网关 · Go</span><span>MCP 网关 · Go</span></div>
             </div>
           </div>
-          <p class="arch-note" data-reveal>
-            后端 16 个 Maven 模块，模块之间只通过 <code>.api.</code> 契约引用，由架构守卫测试持续检查。
+          <p class="arch-more" data-reveal>
             <a href="https://xiaou61.github.io/Plugento/docs/architecture/overview" target="_blank" rel="noreferrer">系统架构总览 <span aria-hidden="true">↗</span></a>
           </p>
         </div>
@@ -656,7 +571,6 @@
         <div class="wrap">
           <div class="sec-head" data-reveal>
             <h2>五分钟，跑起来。</h2>
-            <p>准备好 JDK 25、Maven 3.9+ 与 MySQL 8；构建前端还需要 Node 20+ 和 pnpm。</p>
           </div>
           <div class="terminal" data-reveal>
             <div class="term-bar">
@@ -677,9 +591,9 @@ java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profi
 <span class="t-line"><span class="t-prompt">$</span> java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profiles.active=dev</span></code></pre>
           </div>
           <div class="qs-meta" data-reveal>
-            <div><span class="qs-k">管理员</span><code>/admin/</code><p>配成员、模型、插件、Agent 与定时任务</p></div>
-            <div><span class="qs-k">业务人员</span><code>/</code><p>选 Agent 开新会话，上传文件，一句话开工</p></div>
-            <div><span class="qs-k">完整步骤</span><a href="https://github.com/xiaou61/Plugento#快速开始" target="_blank" rel="noreferrer">README 快速开始 <span aria-hidden="true">↗</span></a><p>环境变量、Go 网关与外部运行底座</p></div>
+            <div><span class="qs-k">管理员</span><code>/admin/</code></div>
+            <div><span class="qs-k">业务人员</span><code>/</code></div>
+            <div><span class="qs-k">完整步骤</span><a href="https://github.com/xiaou61/Plugento#快速开始" target="_blank" rel="noreferrer">README <span aria-hidden="true">↗</span></a></div>
           </div>
         </div>
       </section>
@@ -689,27 +603,22 @@ java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profi
         <div class="wrap">
           <div class="sec-head" data-reveal>
             <h2>想深入看看？</h2>
-            <p>规格直出的技术文档、按角色组织的使用手册，还有一份能翻页的完整演示。</p>
           </div>
           <div class="doc-links" data-reveal>
             <a class="doc-link" href="https://xiaou61.github.io/Plugento/docs/" target="_blank" rel="noreferrer">
               <span class="dl-title">技术架构文档</span>
-              <span class="dl-desc">直接渲染 spec/ 真源：产品、架构、数据模型、API、扩展与 ADR 决策记录</span>
               <span class="dl-arrow" aria-hidden="true">↗</span>
             </a>
             <a class="doc-link" href="https://xiaou61.github.io/Plugento/manual/" target="_blank" rel="noreferrer">
               <span class="dl-title">业务使用手册</span>
-              <span class="dl-desc">面向业务人员与管理员：工作台、管理端逐页配置、完整场景与常见问题</span>
               <span class="dl-arrow" aria-hidden="true">↗</span>
             </a>
             <a class="doc-link" href="https://xiaou61.github.io/Plugento/demo/" target="_blank" rel="noreferrer">
               <span class="dl-title">演示副本</span>
-              <span class="dl-desc">37 页「月末供应商对账」可翻页演示、逐页旁白脚本与 PDF</span>
               <span class="dl-arrow" aria-hidden="true">↗</span>
             </a>
             <a class="doc-link" href="https://github.com/xiaou61/Plugento/blob/master/docs/plugin-development.md" target="_blank" rel="noreferrer">
               <span class="dl-title">插件开发指南</span>
-              <span class="dl-desc">Python / TypeScript / Java 多语言 SDK 与 MCP 工具插件开发</span>
               <span class="dl-arrow" aria-hidden="true">↗</span>
             </a>
           </div>
@@ -721,7 +630,6 @@ java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profi
         <div class="wrap">
           <div class="sec-head" data-reveal>
             <h2>常见问题</h2>
-            <p>选型时最常被问到的几个问题。</p>
           </div>
           <div class="faq-list" data-reveal>
             <details class="faq-item">
