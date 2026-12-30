@@ -21,7 +21,7 @@
 
 - `POST /api/v1/admin/workflows/{id}/dry-run` `{input}` → `DryRunView{workflowId, workflowName, input, steps:[{index,name,type,renderedPrompt,condition,note}]}`。
 - 校验输入与正式运行一致：trim 后非空、≤8000 字符，否则 400；工作流不存在 404。
-- 语义：纯只读渲染——Agent 步骤按定义顺序用 `PromptTemplateApi.renderText` + `{{input}}`/`{{previous}}` 规则渲染提示词（`input` 为传入文本、`previous` 为空、`agent_name` 取当前 Agent 名称；Agent 不存在/停用写入 `note`），审批步骤给出 `note`（审批模式、指定审批人或「未指定审批人（仅 ADMIN）」、超时分钟），条件步骤给出 `condition` 与说明（不判定分支）；**不创建会话、不发起 Run、不调用模型、不写 `workflow_runs`/`workflow_run_steps`**；审计 `workflow.dry-run`。
+- 语义：纯只读渲染——Agent 步骤按定义顺序用 `PromptTemplateApi.renderText` + <code v-pre>{{input}}</code>/<code v-pre>{{previous}}</code> 规则渲染提示词（`input` 为传入文本、`previous` 为空、`agent_name` 取当前 Agent 名称；Agent 不存在/停用写入 `note`），审批步骤给出 `note`（审批模式、指定审批人或「未指定审批人（仅 ADMIN）」、超时分钟），条件步骤给出 `condition` 与说明（不判定分支）；**不创建会话、不发起 Run、不调用模型、不写 `workflow_runs`/`workflow_run_steps`**；审计 `workflow.dry-run`。
 
 ### 3. 本期不包含
 
