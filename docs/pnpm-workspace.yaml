@@ -1,5 +1,6 @@
 packages:
   - architecture
   - manual
+  - landing
 allowBuilds:
   esbuild: true

@@ -1,0 +1,7 @@
+# 搜索与 AI 引擎均可抓取（GEO：允许 OpenAI / Anthropic / Perplexity / Google / Bing / 国内引擎爬虫）
+User-agent: *
+Allow: /
+
+Sitemap: https://xiaou61.github.io/Plugento/sitemap.xml
+Sitemap: https://xiaou61.github.io/Plugento/docs/sitemap.xml
+Sitemap: https://xiaou61.github.io/Plugento/manual/sitemap.xml

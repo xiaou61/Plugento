@@ -151,11 +151,12 @@ cd backend && mvn -B -DskipTests package
 | `backend`（Backend tests） | ubuntu-latest，MySQL 8.0 service，Temurin Java 25，Python 3.12 | checkout → 安装 `openpyxl==3.1.5` → `bash scripts/test-db.sh mvn -B -pl plugento-app -am test` → `javac` 编译 Java 插件 SDK |
 | `gateway`（Model routing gateway (Go)） | ubuntu-latest，Go 1.26（`go-version-file: gateway/go.mod`） | checkout → `cd gateway && go test ./...` |
 | `mcp-gateway`（MCP gateway (Go)） | ubuntu-latest，Redis 7 service，Go 1.26（`go-version-file: mcp-gateway/go.mod`） | checkout → `cd mcp-gateway && go test ./...`（`MCP_GATEWAY_TEST_REDIS_URL` 指向 service） |
-| `docs`（Docs sites build） | ubuntu-latest，pnpm 12，Node 24 | checkout → `cd docs && pnpm install --frozen-lockfile && pnpm build`（技术架构站 + 业务手册站） |
+| `docs`（Docs sites build） | ubuntu-latest，pnpm 12，Node 24 | checkout → `cd docs && pnpm install --frozen-lockfile && pnpm build`（官网落地页 + 技术架构站 + 业务手册站） |
 | `frontend`（Frontend and SDK checks） | ubuntu-latest，pnpm 12，Node 24，Python 3.12 | checkout → `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm format:check` → `pnpm test` → `pnpm -r typecheck` → `pnpm -r build` → `pnpm bundle:check` → `node --test test/plugin.test.mjs` → Python SDK 语法检查与脚手架单测 |
 
 - CI 中 MySQL 的 `root/root` 仅为一次性容器凭据；测试 profile 中的 auth/secret key 为测试专用假值。
 - 合并前必须五个 job 全绿；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
+- 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个 VitePress 站点并合并发布到 GitHub Pages——`/Plugento/` 官网落地页、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；三站共用 `docs/seo.mts` 的每页 description / canonical / OG / JSON-LD / sitemap，站点根发布 `robots.txt` 与 `llms.txt`。`ci.yml` 的 `docs` job 只验证三站可构建。
 
 ## 4. 交付流程（Runbook）
 
