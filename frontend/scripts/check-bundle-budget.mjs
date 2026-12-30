@@ -15,7 +15,8 @@ const budgets = [
     app: 'admin',
     label: '管理端',
     maxInitialGzipBytes: 950_000,
-    maxChunkGzipBytes: 420_000,
+    // Vite 8（Rolldown）把管理端共享 vendor 合并进入口 chunk：首屏 520 KB 仍低于 928 KB 上限，合计（含懒加载）反降至 982 KB，单 chunk 上限 420 KB → 540 KB
+    maxChunkGzipBytes: 540_000,
     // 监控大盘按路由懒加载 ECharts 折线图（约 180 KB gzip）、Agent 向导懒加载 Bloub 动效头像（约 33 KB gzip），首屏预算不变
     maxTotalGzipBytes: 1_100_000,
   },
