@@ -13,7 +13,7 @@
   <description>默认 McpHost 与 McpToolProvider（官方 MCP Java SDK）</description>
 
   <properties>
-    <mcp-sdk.version>0.17.2</mcp-sdk.version>
+    <mcp-sdk.version>2.2.1</mcp-sdk.version>
   </properties>
 
   <dependencies>
