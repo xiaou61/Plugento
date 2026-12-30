@@ -1,8 +1,8 @@
 # 0.0.1 正式版发布检查表（可执行清单）
 
-> 状态：**进行中**（版本号已收口为 `0.0.1-rc.5`，rc.4 迁移归档已于 2026-12-30 完成；最终 `0.0.1` 版本 bump、rc.5 归档、打 tag 与创建 Release 待维护者执行）
+> 状态：**进行中**（`0.0.1-rc.5` 已于 2026-12-30 发布，版本号、rc.4 迁移归档、语义图核对与发布均已完成；最终 `0.0.1` 版本 bump、rc.5 归档、打 tag 与创建 Release 待维护者执行）
 >
-> 版本口径：当前 `0.0.1-rc.5`（发版准备完成、待发布）；下一版本 **`0.0.1` 正式版**。
+> 版本口径：当前 `0.0.1-rc.5`（已发布）；下一版本 **`0.0.1` 正式版**。
 >
 > 关联：[ADR-0067 契约冻结与弃用政策](../adr/ADR-0067-contract-freeze-and-deprecation-policy.md)、[ADR-0063 多数据库与 RC 迁移归档](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)、[deprecation-policy.md](../api/deprecation-policy.md)、[testing-and-delivery.md](testing-and-delivery.md) §5/§6、[upgrade-backup-restore-runbook.md](upgrade-backup-restore-runbook.md)、[external-acceptance-rc5.md](external-acceptance-rc5.md)、[security-and-config.md](security-and-config.md) §5.8/§6.1
 >

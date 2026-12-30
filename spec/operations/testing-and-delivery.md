@@ -221,7 +221,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.5`，发版准备完成、待打 tag；最新已发布 Release `0.0.1-rc.4`）；下一版本为 `0.0.1` 正式版（功能冻结 + 生产就绪）。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.5`，已发布；最新已发布 Release `0.0.1-rc.5`）；下一版本为 `0.0.1` 正式版（功能冻结 + 生产就绪）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。`scripts/archive-rc.sh` 目前仅实现 `mysql` 方言；PostgreSQL 基线归档需在具备 `pg_dump` 的环境手工执行（`pg_dump --schema-only` 规范化），且需把 PG 活跃迁移收敛到与 MySQL 归档后相同的版本集合（[ADR-0087](../adr/ADR-0087-postgres-dialect-and-database-support-matrix.md) §6）。
 - **rc.4 归档（已执行，2026-12-30）**：rc.4 的 8 个增量（`V20261227120000`~`V20261229120000`）已移入 `db/archive/rc.4/mysql/`（PG 同名增量同步移入 `db/archive/rc.4/postgres/` 留档），旧 `baseline_rc3` 已从两方言活跃目录移除；活跃链统一为 `V20261227000000__baseline_rc4.sql` + rc.5 的 11 个增量（`V20261231100000`~`V20270101040000`），两方言等价 89 张表：
