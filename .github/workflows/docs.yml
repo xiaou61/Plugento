@@ -43,7 +43,7 @@ jobs:
           mkdir -p site/manual
           cp -r docs/architecture/.vitepress/dist/. site/
           cp -r docs/manual/.vitepress/dist/. site/manual/
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
