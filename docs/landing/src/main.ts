@@ -4,20 +4,32 @@ import './style.css'
 import { SLOTS } from './slots'
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
-const $$ = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel))
+const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)
+const $$ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => Array.from(root.querySelectorAll<T>(sel))
 
 /* ---------- 导航、滚动进度、移动端菜单 ---------- */
 const nav = $('#nav')
 const progress = $('#progress')
 const syncScroll = () => {
-  nav?.classList.toggle('scrolled', window.scrollY > 24)
+  nav?.classList.toggle('scrolled', window.scrollY > 16)
   if (progress) {
     const max = document.documentElement.scrollHeight - window.innerHeight
     progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`
   }
 }
-window.addEventListener('scroll', syncScroll, { passive: true })
+let scrollTick = 0
+window.addEventListener(
+  'scroll',
+  () => {
+    if (scrollTick) return
+    scrollTick = window.requestAnimationFrame(() => {
+      scrollTick = 0
+      syncScroll()
+      updateTheater()
+    })
+  },
+  { passive: true },
+)
 syncScroll()
 
 const navToggle = $('#nav-toggle')
@@ -27,7 +39,6 @@ const setMenu = (open: boolean) => {
   mobileMenu.hidden = !open
   navToggle.setAttribute('aria-expanded', String(open))
   navToggle.classList.toggle('open', open)
-  document.body.classList.toggle('menu-open', open)
 }
 navToggle?.addEventListener('click', () => setMenu(mobileMenu?.hidden ?? true))
 mobileMenu?.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setMenu(false)))
@@ -46,142 +57,242 @@ if (reduceMotion || !('IntersectionObserver' in window)) {
         }
       }
     },
-    { rootMargin: '0px 0px -8% 0px', threshold: 0.12 },
+    { rootMargin: '0px 0px -8% 0px', threshold: 0.1 },
   )
   revealEls.forEach((el) => revealIO.observe(el))
 }
 
-/* ---------- 受控调用链：光点沿五步循环 ---------- */
-const pipeline = $('.pipeline')
-const pSteps = $$('.p-step')
-const runner = $('.p-runner')
-let pipeIdx = -1
-let pipeTimer = 0
-const setStep = (i: number) => {
-  pipeIdx = i
-  pSteps.forEach((s, k) => s.classList.toggle('active', k === i))
-  const step = pSteps[i]
-  if (step && runner) runner.style.transform = `translateX(${step.offsetLeft + 5}px)`
-}
-if (pipeline && pSteps.length) {
-  if (reduceMotion) {
-    pSteps.forEach((s) => s.classList.add('active'))
+/* ---------- Hero：磁吸微内核 ---------- */
+const stage = $<HTMLElement>('#kernel-stage')
+const tilt = $<HTMLElement>('#kernel-tilt')
+const linksSvg = $<SVGSVGElement>('#k-links')
+const tip = $<HTMLElement>('#k-tip')
+
+if (stage && tilt && linksSvg) {
+  const mods = $$<HTMLButtonElement>('.k-mod', stage)
+  const NS = 'http://www.w3.org/2000/svg'
+  const lineBySlot = new Map<string, SVGLineElement>()
+  const CX = 300
+  const CY = 300
+
+  for (const mod of mods) {
+    const x = Number(mod.dataset.x)
+    const y = Number(mod.dataset.y)
+    const dx = x - CX
+    const dy = y - CY
+    const r = Math.hypot(dx, dy) || 1
+    const ux = dx / r
+    const uy = dy / r
+    const line = document.createElementNS(NS, 'line')
+    line.setAttribute('x1', String(CX + ux * 84))
+    line.setAttribute('y1', String(CY + uy * 84))
+    line.setAttribute('x2', String(x - ux * 44))
+    line.setAttribute('y2', String(y - uy * 44))
+    linksSvg.appendChild(line)
+    const len = Math.hypot(x - 40 * ux - (CX + 84 * ux), y - 44 * uy - (CY + 84 * uy))
+    line.style.strokeDasharray = `${len}`
+    line.style.strokeDashoffset = '0'
+    lineBySlot.set(mod.dataset.slot ?? '', line)
+    mod.style.setProperty('--i', String(mods.indexOf(mod)))
+  }
+
+  /* 悬停 / 聚焦提示 */
+  const showTip = (mod: HTMLButtonElement) => {
+    const en = mod.dataset.slot ?? ''
+    const info = SLOTS[en]
+    if (!info || !tip) return
+    tip.querySelector('.tip-en')!.textContent = en
+    tip.querySelector('.tip-zh')!.textContent = info.zh
+    const sx = stage.clientWidth / 600
+    const w = tip.offsetWidth
+    let left = (Number(mod.dataset.x) * sx) - w / 2
+    left = Math.max(6, Math.min(stage.clientWidth - w - 6, left))
+    const top = Number(mod.dataset.y) * sx - 46
+    tip.style.left = `${left}px`
+    tip.style.top = `${Math.max(4, top)}px`
+    tip.classList.add('show')
+    lineBySlot.get(en)?.classList.add('hot')
+  }
+  const hideTip = (mod: HTMLButtonElement) => {
+    tip?.classList.remove('show')
+    lineBySlot.get(mod.dataset.slot ?? '')?.classList.remove('hot')
+  }
+  for (const mod of mods) {
+    mod.addEventListener('mouseenter', () => showTip(mod))
+    mod.addEventListener('mouseleave', () => hideTip(mod))
+    mod.addEventListener('focus', () => showTip(mod))
+    mod.addEventListener('blur', () => hideTip(mod))
+  }
+
+  /* 指针 3D 倾斜 */
+  if (!reduceMotion && window.matchMedia('(hover: hover)').matches) {
+    stage.addEventListener('pointermove', (e) => {
+      const r = stage.getBoundingClientRect()
+      const px = (e.clientX - r.left) / r.width - 0.5
+      const py = (e.clientY - r.top) / r.height - 0.5
+      tilt.style.transform = `rotateX(${(-py * 5.5).toFixed(2)}deg) rotateY(${(px * 7).toFixed(2)}deg)`
+    })
+    stage.addEventListener('pointerleave', () => {
+      tilt.style.transform = ''
+    })
+  }
+
+  /* 磁吸入场：模块从轨道外吸到插座上 */
+  if (!reduceMotion) {
+    const k = stage.clientWidth / 600
+    mods.forEach((mod, i) => {
+      const x = Number(mod.dataset.x)
+      const y = Number(mod.dataset.y)
+      const fx = (x - CX) * k * 1.75
+      const fy = (y - CY) * k * 1.75
+      const line = lineBySlot.get(mod.dataset.slot ?? '')
+      if (line) {
+        const len = Number(line.style.strokeDasharray)
+        line.style.strokeDashoffset = `${len}`
+        window.setTimeout(() => {
+          line.style.transition = 'stroke-dashoffset 0.5s ease'
+          line.style.strokeDashoffset = '0'
+        }, 180 + i * 70)
+      }
+      const anim = mod.animate(
+        [
+          { transform: `translate(calc(-50% + ${fx}px), calc(-50% + ${fy}px)) translateZ(34px) scale(0.42)`, opacity: 0 },
+          { opacity: 1, offset: 0.35 },
+          { transform: 'translate(-50%, -50%) translateZ(34px) scale(1)', opacity: 1 },
+        ],
+        { duration: 640, delay: 140 + i * 70, easing: 'cubic-bezier(0.2, 1.3, 0.3, 1)', fill: 'backwards' },
+      )
+      anim.onfinish = () => {
+        if (reduceMotion) return
+        const ripple = document.createElement('i')
+        ripple.className = 'k-ripple'
+        ripple.style.left = `${(x / 600) * 100}%`
+        ripple.style.top = `${(y / 600) * 100}%`
+        tilt.appendChild(ripple)
+        window.setTimeout(() => ripple.remove(), 750)
+      }
+    })
+    window.setTimeout(() => stage.classList.add('ready'), 140 + mods.length * 70 + 500)
   } else {
-    const cycle = () => setStep((pipeIdx + 1) % pSteps.length)
-    const pipeIO = new IntersectionObserver(
+    stage.classList.add('ready')
+  }
+}
+
+/* ---------- 界面剧场：滚动驱动 4 步（窄屏自动播放，减弱动效静态） ---------- */
+const track = $<HTMLElement>('#theater-track')
+const tStage = $<HTMLElement>('#theater-stage')
+const thSteps = $$<HTMLElement>('#th-steps li')
+const thBar = $<HTMLElement>('#th-progress-bar')
+const wbChat = $<HTMLElement>('.wb-chat')
+const wcApprove = $<HTMLElement>('#wc-approve')
+const narrowMQ = window.matchMedia('(max-width: 820px)')
+let thLastStep = -1
+let thLastClicked: boolean | null = null
+let thAutoplay = 0
+
+function applyTheater(step: number, sub: number, progressRatio: number) {
+  if (!tStage) return
+  tStage.dataset.step = String(step)
+  thSteps.forEach((li) => li.classList.toggle('active', Number(li.dataset.th) === step))
+  if (thBar) thBar.style.transform = `scaleX(${Math.min(1, Math.max(0, progressRatio)).toFixed(3)})`
+  $$('[data-th]', tStage).forEach((el) => {
+    el.classList.toggle('on', Number((el as HTMLElement).dataset.th) <= step)
+  })
+  const clicked = step > 2 || (step === 2 && sub > 0.45)
+  if (thLastStep !== step || thLastClicked !== clicked) {
+    if (step === 2 && wbChat && wcApprove) {
+      const c = wbChat.getBoundingClientRect()
+      const a = wcApprove.getBoundingClientRect()
+      tStage.style.setProperty('--cx', `${Math.round(a.left - c.left + a.width * 0.6)}px`)
+      tStage.style.setProperty('--cy', `${Math.round(a.top - c.top + a.height * 0.55)}px`)
+    } else if (step !== 2) {
+      tStage.style.setProperty('--cx', '86%')
+      tStage.style.setProperty('--cy', '86%')
+    }
+    thLastStep = step
+    thLastClicked = clicked
+  }
+  tStage.classList.toggle('clicked', clicked)
+}
+
+function updateTheater() {
+  if (!track || !tStage || reduceMotion || narrowMQ.matches) return
+  const sticky = track.querySelector<HTMLElement>('.theater-sticky')
+  if (!sticky) return
+  const rect = track.getBoundingClientRect()
+  const denom = Math.max(1, track.offsetHeight - sticky.offsetHeight)
+  const p = Math.min(1, Math.max(0, -rect.top / denom))
+  const fp = p * 4
+  let step = Math.floor(fp)
+  if (step > 3) step = 3
+  const sub = fp - step
+  applyTheater(step, sub, p)
+}
+
+if (track && tStage) {
+  if (reduceMotion) {
+    $$('[data-th]', tStage).forEach((el) => el.classList.add('on'))
+    tStage.dataset.step = '3'
+    tStage.classList.add('clicked')
+    thSteps.forEach((li) => li.classList.add('active'))
+  } else {
+    const startAutoplay = () => {
+      if (thAutoplay) return
+      let step = 0
+      applyTheater(0, 0, 0.02)
+      thAutoplay = window.setInterval(() => {
+        step = (step + 1) % 4
+        applyTheater(step, step === 2 ? 0.7 : step / 4, (step + 0.5) / 4)
+      }, 1700)
+    }
+    const stopAutoplay = () => {
+      if (thAutoplay) {
+        clearInterval(thAutoplay)
+        thAutoplay = 0
+      }
+    }
+    const syncMode = () => {
+      stopAutoplay()
+      thLastStep = -1
+      thLastClicked = null
+      if (narrowMQ.matches) {
+        applyTheater(0, 0, 0)
+      } else {
+        updateTheater()
+      }
+    }
+    narrowMQ.addEventListener?.('change', syncMode)
+    const thIO = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            if (!pipeTimer) {
-              cycle()
-              pipeTimer = window.setInterval(cycle, 1700)
-            }
-          } else if (pipeTimer) {
-            clearInterval(pipeTimer)
-            pipeTimer = 0
-          }
+          if (!narrowMQ.matches) continue
+          if (entry.isIntersecting) startAutoplay()
+          else stopAutoplay()
         }
       },
-      { threshold: 0.3 },
+      { threshold: 0.2 },
     )
-    pipeIO.observe(pipeline)
-    window.addEventListener('resize', () => {
-      if (pipeIdx >= 0 && pSteps[pipeIdx] && runner) runner.style.transform = `translateX(${pSteps[pipeIdx].offsetLeft + 5}px)`
-    })
+    thIO.observe(tStage)
+    syncMode()
+    window.addEventListener('resize', updateTheater)
+    window.addEventListener('scroll', updateTheater, { passive: true })
   }
 }
 
-/* ---------- 确认卡交互演示 ---------- */
-const demoCard = $('#demo-card')
-if (demoCard) {
-  const approveBtn = demoCard.querySelector<HTMLButtonElement>('[data-action="approve"]')!
-  const denyBtn = demoCard.querySelector<HTMLButtonElement>('[data-action="deny"]')!
-  const resetBtn = demoCard.querySelector<HTMLButtonElement>('[data-action="reset"]')!
-  const stepsEl = demoCard.querySelector<HTMLOListElement>('.dc-steps')!
-  const stepItems = Array.from(stepsEl.querySelectorAll<HTMLLIElement>('li'))
-  const resultEl = demoCard.querySelector<HTMLDivElement>('.dc-result')!
-  let timers: number[] = []
-  const clearTimers = () => {
-    timers.forEach((t) => clearTimeout(t))
-    timers = []
-  }
-  const reset = () => {
-    clearTimers()
-    demoCard.dataset.state = 'idle'
-    approveBtn.disabled = false
-    denyBtn.disabled = false
-    stepsEl.hidden = true
-    stepItems.forEach((li) => li.classList.remove('active', 'done'))
-    resultEl.hidden = true
-    resultEl.className = 'dc-result'
-    resultEl.textContent = ''
-    resetBtn.hidden = true
-  }
-  approveBtn.addEventListener('click', () => {
-    clearTimers()
-    demoCard.dataset.state = 'running'
-    approveBtn.disabled = true
-    denyBtn.disabled = true
-    resultEl.hidden = true
-    resetBtn.hidden = true
-    stepsEl.hidden = false
-    stepItems.forEach((li) => li.classList.remove('active', 'done'))
-    stepItems.forEach((li, i) => {
-      timers.push(
-        window.setTimeout(() => {
-          stepItems.forEach((x) => x.classList.remove('active'))
-          li.classList.add('active')
-        }, i * 420),
-      )
-      timers.push(
-        window.setTimeout(() => {
-          li.classList.remove('active')
-          li.classList.add('done')
-        }, i * 420 + 300),
-      )
-    })
-    const end = stepItems.length * 420
-    timers.push(
-      window.setTimeout(() => {
-        demoCard.dataset.state = 'approved'
-        resultEl.className = 'dc-result ok'
-        resultEl.textContent = '已执行 · 3 条差异写入 差异表.xlsx · 产物已登记 · 操作已写入审计'
-        resultEl.hidden = false
-        resetBtn.hidden = false
-      }, end),
+/* ---------- Bento：进入视口才开始播放小机关 ---------- */
+const bentoGrid = $('#bento-grid')
+if (bentoGrid) {
+  if (reduceMotion) {
+    bentoGrid.classList.add('playing')
+  } else {
+    const bentoIO = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) bentoGrid.classList.toggle('playing', entry.isIntersecting)
+      },
+      { threshold: 0.12 },
     )
-  })
-  denyBtn.addEventListener('click', () => {
-    clearTimers()
-    demoCard.dataset.state = 'denied'
-    approveBtn.disabled = false
-    denyBtn.disabled = true
-    stepsEl.hidden = true
-    resultEl.className = 'dc-result warn'
-    resultEl.textContent = '已拒绝 · 文件没有被修改 · 拒绝已记录到审计'
-    resultEl.hidden = false
-    resetBtn.hidden = false
-  })
-  resetBtn.addEventListener('click', reset)
-}
-
-/* ---------- 工作台截图：指针 3D 倾斜与高光 ---------- */
-const stage = $('.stage')
-const tiltCard = $('#tilt-card')
-if (stage && tiltCard && !reduceMotion && window.matchMedia('(hover: hover)').matches) {
-  stage.addEventListener('pointermove', (e) => {
-    const r = tiltCard.getBoundingClientRect()
-    const px = (e.clientX - r.left) / r.width - 0.5
-    const py = (e.clientY - r.top) / r.height - 0.5
-    tiltCard.style.setProperty('--ry', `${(px * 6).toFixed(2)}deg`)
-    tiltCard.style.setProperty('--rx', `${(-py * 5).toFixed(2)}deg`)
-    tiltCard.style.setProperty('--gx', `${((px + 0.5) * 100).toFixed(1)}%`)
-    tiltCard.style.setProperty('--gy', `${((py + 0.5) * 100).toFixed(1)}%`)
-  })
-  stage.addEventListener('pointerleave', () => {
-    tiltCard.style.setProperty('--ry', '0deg')
-    tiltCard.style.setProperty('--rx', '0deg')
-  })
+    bentoIO.observe(bentoGrid)
+  }
 }
 
 /* ---------- 槽位浏览器 ---------- */
@@ -275,45 +386,3 @@ copyBtn?.addEventListener('click', async () => {
     copyBtn.classList.remove('ok')
   }, 1600)
 })
-
-/* ---------- Hero 3D 场景（WebGL 不可用时由 CSS 兜底） ---------- */
-const canvas = $<HTMLCanvasElement>('#kernel-canvas')
-const hero = $('.hero')
-const tip = $('#slot-tip')
-if (canvas && hero) {
-  const tipEn = tip?.querySelector<HTMLElement>('.tip-en')
-  const tipZh = tip?.querySelector<HTMLElement>('.tip-zh')
-  let lastTip: string | null = null
-  import('./scene')
-    .then(({ initKernelScene }) => {
-      try {
-        initKernelScene(canvas, {
-          reduceMotion,
-          onHover: (h) => {
-            if (!tip || !tipEn || !tipZh) return
-            if (h) {
-              tipEn.textContent = h.en
-              tipZh.textContent = h.zh
-              if (lastTip !== h.en) {
-                tip.classList.remove('show')
-                void tip.offsetWidth
-                tip.classList.add('show')
-                lastTip = h.en
-              }
-              const tw = tip.offsetWidth
-              const th = tip.offsetHeight
-              const x = Math.min(window.innerWidth - tw - 12, h.x + 16)
-              const y = Math.max(12, h.y - th - 14)
-              tip.style.transform = `translate(${x}px, ${y}px)`
-            } else if (lastTip !== null) {
-              tip.classList.remove('show')
-              lastTip = null
-            }
-          },
-        })
-      } catch {
-        hero.classList.add('no-webgl')
-      }
-    })
-    .catch(() => hero.classList.add('no-webgl'))
-}

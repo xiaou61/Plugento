@@ -9,8 +9,8 @@
       content="Plugento 是面向传统企业的插件化 Agent 工作台底座：微内核 + 14 个可替换槽位，把 Excel、OA、ERP、IM 等企业已有系统接成插件，让业务人员用一句话完成跨系统任务；所有工具调用经策略判定、人工确认、产物登记与审计。"
     />
     <meta name="author" content="Plugento" />
-    <meta name="theme-color" content="#05070e" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light" />
     <link rel="canonical" href="https://xiaou61.github.io/Plugento/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" href="/favicon.ico" />
@@ -35,6 +35,10 @@
       content="把 Excel、OA、ERP、IM 等企业已有系统接成插件，让业务人员用一句话把活干完；所有工具调用受控、可审计、可追踪。"
     />
     <meta name="twitter:image" content="https://xiaou61.github.io/Plugento/og.png" />
+
+    <script>
+      document.documentElement.classList.add('js')
+    </script>
 
     <script type="application/ld+json">
       {
@@ -136,8 +140,8 @@
           <span>Plugento</span>
         </a>
         <nav class="nav-links" aria-label="主导航">
-          <a href="#gateway">受控调用</a>
-          <a href="#workbench">工作台</a>
+          <a href="#theater">界面剧场</a>
+          <a href="#bento">细节机关</a>
           <a href="#slots">槽位</a>
           <a href="#architecture">架构</a>
           <a href="#quickstart">快速开始</a>
@@ -154,8 +158,8 @@
         </div>
       </div>
       <div class="mobile-menu" id="mobile-menu" hidden>
-        <a href="#gateway">受控调用</a>
-        <a href="#workbench">工作台</a>
+        <a href="#theater">界面剧场</a>
+        <a href="#bento">细节机关</a>
         <a href="#slots">槽位</a>
         <a href="#architecture">架构</a>
         <a href="#quickstart">快速开始</a>
@@ -164,10 +168,9 @@
     </header>
 
     <main id="main">
-      <!-- Hero -->
+      <!-- Hero：磁吸微内核 -->
       <section class="hero" id="top">
-        <canvas id="kernel-canvas" aria-hidden="true"></canvas>
-        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="hero-bg" aria-hidden="true"></div>
         <div class="wrap hero-inner">
           <div class="hero-copy">
             <a class="release-pill" href="https://github.com/xiaou61/Plugento/releases" target="_blank" rel="noreferrer">
@@ -176,8 +179,8 @@
               <span class="arr" aria-hidden="true">↗</span>
             </a>
             <h1 class="hero-title">
-              <span class="t-line">把企业已有系统</span>
-              <span class="t-line">接成 Agent 的<em class="plug">插件<svg class="plug-mark" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="5" fill="currentColor"/><circle cx="14" cy="14" r="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 5"/></svg></em></span>
+              <span class="t-line">把企业已有系统，</span>
+              <span class="t-line">接成 Agent 的<em class="plug">插件<svg class="plug-mark" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="5" fill="currentColor"/><circle cx="14" cy="14" r="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="4 5"/></svg></em>。</span>
             </h1>
             <p class="hero-lead">
               <strong>Plugento</strong> 是插件化企业 Agent 工作台底座。业务人员一句话把跨系统的活干完；所有工具调用先经策略判定、人工确认，再执行、登记产物——全程可审计、可追踪。
@@ -190,15 +193,43 @@
                 <span>在 GitHub 查看</span>
               </a>
             </div>
+            <dl class="hero-facts" aria-label="关键事实">
+              <div><dd>14</dd><dt>个可替换槽位</dt></div>
+              <div><dd>5 步</dd><dt>工具调用受控链</dt></div>
+              <div><dd>MIT</dd><dt>开源协议</dt></div>
+              <div><dd>私有化</dd><dt>部署，不绑定云</dt></div>
+            </dl>
           </div>
-          <dl class="hero-facts" aria-label="关键事实">
-            <div><dd>14</dd><dt>个可替换槽位</dt></div>
-            <div><dd>5 步</dd><dt>工具调用受控链</dt></div>
-            <div><dd>MIT</dd><dt>开源协议</dt></div>
-            <div><dd>私有化</dd><dt>部署，不绑定云</dt></div>
-          </dl>
+
+          <div class="kernel-stage" id="kernel-stage" aria-label="微内核与 14 个可替换槽位的示意图">
+            <div class="kernel-persp">
+              <div class="kernel-tilt" id="kernel-tilt">
+                <div class="k-rings" aria-hidden="true"><i class="kr kr-in"></i><i class="kr kr-out"></i></div>
+                <svg class="k-links" id="k-links" viewBox="0 0 600 600" aria-hidden="true"></svg>
+                <div class="kernel-core" id="kernel-core">
+                  <div class="core-orbit" aria-hidden="true"></div>
+                  <div class="core-orb" aria-hidden="true"></div>
+                  <span class="core-tag">plugento-kernel</span>
+                </div>
+                <button type="button" class="k-mod" data-slot="MODEL_PROVIDER" data-x="430" data-y="375" style="left: 71.67%; top: 62.5%" aria-label="MODEL_PROVIDER 模型接入"><span class="km-inner"><i class="km-dot"></i>模型</span></button>
+                <button type="button" class="k-mod" data-slot="TOOL_PROVIDER" data-x="300" data-y="450" style="left: 50%; top: 75%" aria-label="TOOL_PROVIDER 工具提供"><span class="km-inner"><i class="km-dot"></i>工具</span></button>
+                <button type="button" class="k-mod" data-slot="MCP_HOST" data-x="170" data-y="375" style="left: 28.33%; top: 62.5%" aria-label="MCP_HOST MCP 宿主"><span class="km-inner"><i class="km-dot"></i>MCP</span></button>
+                <button type="button" class="k-mod" data-slot="CONTEXT" data-x="170" data-y="225" style="left: 28.33%; top: 37.5%" aria-label="CONTEXT 上下文"><span class="km-inner"><i class="km-dot"></i>上下文</span></button>
+                <button type="button" class="k-mod" data-slot="CHANNEL" data-x="300" data-y="150" style="left: 50%; top: 25%" aria-label="CHANNEL 渠道"><span class="km-inner"><i class="km-dot"></i>渠道</span></button>
+                <button type="button" class="k-mod" data-slot="TRIGGER" data-x="430" data-y="225" style="left: 71.67%; top: 37.5%" aria-label="TRIGGER 触发"><span class="km-inner"><i class="km-dot"></i>触发</span></button>
+                <button type="button" class="k-mod" data-slot="HARNESS" data-x="525" data-y="300" style="left: 87.5%; top: 50%" aria-label="HARNESS 执行引擎"><span class="km-inner"><i class="km-dot"></i>引擎</span></button>
+                <button type="button" class="k-mod" data-slot="EXECUTOR" data-x="459" data-y="459" style="left: 76.5%; top: 76.5%" aria-label="EXECUTOR 执行器"><span class="km-inner"><i class="km-dot"></i>执行器</span></button>
+                <button type="button" class="k-mod" data-slot="POLICY" data-x="300" data-y="525" style="left: 50%; top: 87.5%" aria-label="POLICY 策略"><span class="km-inner"><i class="km-dot"></i>策略</span></button>
+                <button type="button" class="k-mod" data-slot="IDENTITY" data-x="141" data-y="459" style="left: 23.5%; top: 76.5%" aria-label="IDENTITY 身份"><span class="km-inner"><i class="km-dot"></i>身份</span></button>
+                <button type="button" class="k-mod" data-slot="FILE_STORAGE" data-x="75" data-y="300" style="left: 12.5%; top: 50%" aria-label="FILE_STORAGE 文件存储"><span class="km-inner"><i class="km-dot"></i>存储</span></button>
+                <button type="button" class="k-mod" data-slot="EXTENSION_SOURCE" data-x="141" data-y="141" style="left: 23.5%; top: 23.5%" aria-label="EXTENSION_SOURCE 扩展来源"><span class="km-inner"><i class="km-dot"></i>扩展</span></button>
+                <button type="button" class="k-mod" data-slot="TELEMETRY" data-x="300" data-y="75" style="left: 50%; top: 12.5%" aria-label="TELEMETRY 遥测"><span class="km-inner"><i class="km-dot"></i>遥测</span></button>
+                <button type="button" class="k-mod" data-slot="UI" data-x="459" data-y="141" style="left: 76.5%; top: 23.5%" aria-label="UI 界面"><span class="km-inner"><i class="km-dot"></i>界面</span></button>
+              </div>
+            </div>
+            <div class="k-tip" id="k-tip" role="tooltip"><span class="tip-en"></span><span class="tip-zh"></span></div>
+          </div>
         </div>
-        <div class="slot-tip" id="slot-tip" aria-hidden="true"><span class="tip-en"></span><span class="tip-zh"></span></div>
         <a class="scroll-cue" href="#marquee" aria-label="向下滚动"><span></span></a>
       </section>
 
@@ -240,87 +271,177 @@
         </div>
       </section>
 
-      <!-- 受控工具调用 -->
-      <section class="section gateway" id="gateway">
-        <div class="wrap">
-          <div class="sec-head" data-reveal>
-            <h2>每一次工具调用，<br />都管得住。</h2>
-            <p>内置工具、插件工具、MCP 工具，只走一条链路。策略先判定，写操作必须由人确认——不会悄悄改数据。</p>
-          </div>
-          <ol class="pipeline" data-reveal aria-label="工具调用受控链的五个步骤">
-            <li class="p-step" data-step="0"><span class="p-idx">01</span><h3>策略判定</h3><p>按槽位策略决定放行、拒绝，还是转人工确认。</p></li>
-            <li class="p-step" data-step="1"><span class="p-idx">02</span><h3>人工确认</h3><p>写操作与 community 插件工具，停下来等人点同意。</p></li>
-            <li class="p-step" data-step="2"><span class="p-idx">03</span><h3>执行</h3><p>用托管凭据执行，密钥加密保存、只写不回显。</p></li>
-            <li class="p-step" data-step="3"><span class="p-idx">04</span><h3>产物登记</h3><p>产出的文件登记在产物区，右侧直接下载。</p></li>
-            <li class="p-step" data-step="4"><span class="p-idx">05</span><h3>事件推送</h3><p>过程写入事件流、运行追踪与审计，可回放可追溯。</p></li>
-            <span class="p-runner" aria-hidden="true"></span>
-          </ol>
+      <!-- 界面剧场：跟着一笔月末对账走完闭环 -->
+      <section class="theater" id="theater">
+        <div class="wrap sec-head" data-reveal>
+          <h2>跟着一笔月末对账，<br />走完整个闭环。</h2>
+          <p>往下滚，就是业务员 finance01 的真实操作路径：交文件、看过程、点确认、拿产物。每一步都能在界面里看到。</p>
+        </div>
+        <div class="theater-track" id="theater-track">
+          <div class="theater-sticky">
+            <div class="wrap theater-grid">
+              <div class="theater-copy">
+                <ol class="th-steps" id="th-steps">
+                  <li data-th="0"><span class="th-idx">01</span><div><h3>交文件，说一句话</h3><p>上传两份 Excel，用自然语言下达对账任务。</p></div></li>
+                  <li data-th="1"><span class="th-idx">02</span><div><h3>过程看得见</h3><p>工具调用一步步展开：入参、结果、耗时。</p></div></li>
+                  <li data-th="2"><span class="th-idx">03</span><div><h3>写操作，先确认</h3><p>写入差异表前弹出确认卡，点「同意」才会盖章执行。</p></div></li>
+                  <li data-th="3"><span class="th-idx">04</span><div><h3>拿产物，可追溯</h3><p>差异表进入产物区，Trace 与审计同时留痕。</p></div></li>
+                </ol>
+                <div class="th-progress" aria-hidden="true"><i id="th-progress-bar"></i></div>
+              </div>
 
-          <div class="confirm-lab" data-reveal>
-            <div class="confirm-copy">
-              <h3>写操作，先问过你。</h3>
-              <p>这是工作台里确认卡的样子：Agent 想写入差异表，会先停下来等你点「同意」。点「拒绝」，就什么都不会发生。</p>
-              <p class="lab-hint"><span aria-hidden="true">←</span> 点右侧按钮，实际操作一遍</p>
-            </div>
-            <div class="demo-card" id="demo-card" data-state="idle">
-              <div class="dc-head">
-                <span class="dc-tool"><span class="dc-dot" aria-hidden="true"></span>excel__write_result</span>
-                <span class="dc-badge">需确认</span>
+              <div class="theater-stage" id="theater-stage" data-step="0">
+                <div class="wb" id="wb" aria-hidden="true">
+                  <aside class="wb-side">
+                    <div class="wb-brand"><img src="/favicon.svg" width="18" height="18" alt="" /><b>Plugento</b></div>
+                    <div class="wb-new">＋ 新会话</div>
+                    <div class="wb-agent active"><span class="wa-ic">对</span><div><b>月末对账专员</b><small>0 个对话</small></div></div>
+                    <div class="wb-agent"><span class="wa-ic c2">通</span><div><b>通用办公助手</b><small>0 个对话</small></div></div>
+                    <div class="wb-agent"><span class="wa-ic c3">外</span><div><b>Claude Code</b><small>外部底座</small></div></div>
+                    <div class="wb-user"><span class="wa-ic c4">f</span>finance01 · 成员</div>
+                  </aside>
+                  <div class="wb-main">
+                    <div class="wb-top"><b>新会话</b><span class="wb-chip"><i></i>月末对账专员</span></div>
+                    <div class="wb-chat">
+                      <div class="wb-files" data-th="0">
+                        <div class="wb-file"><span class="wf-x">X</span><div><b>9月供应商对账单.xlsx</b><small>上传完成 · 128 KB</small></div></div>
+                        <div class="wb-file"><span class="wf-x">Y</span><div><b>系统台账.xlsx</b><small>上传完成 · 96 KB</small></div></div>
+                      </div>
+                      <div class="wb-msg" data-th="0">把两份表按供应商名称和数量比一下，有差异的生成差异表。</div>
+                      <div class="wb-tools" data-th="1">
+                        <div class="wt-row"><i class="wt-dot"></i><b>excel__list_sheets</b><span>2 个工作表 · 12ms</span></div>
+                        <div class="wt-row"><i class="wt-dot"></i><b>excel__read_table</b><span>读取 58 行 · 24ms</span></div>
+                        <pre class="wt-code">{"supplier": "采购方", "qty": "应收数量", "sheet": "对账单"}</pre>
+                        <div class="wt-row"><i class="wt-dot"></i><b>excel__diff</b><span>发现 3 条差异 · 31ms</span></div>
+                      </div>
+                      <div class="wb-confirm" data-th="2" data-th-hide="3">
+                        <div class="wc-head"><span class="wc-tool"><i></i>excel__write_result</span><span class="wc-badge">需确认</span></div>
+                        <p class="wc-desc">该工具会修改或生成文件，确认后执行：</p>
+                        <pre class="wc-args">{"target": "差异表.xlsx", "rows": 3}</pre>
+                        <div class="wc-actions"><span class="wc-btn primary" id="wc-approve">同意并执行</span><span class="wc-btn">拒绝</span></div>
+                        <div class="wc-stamp" id="wc-stamp"><svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 10.5l4 4L16 6"/></svg>已确认</div>
+                      </div>
+                      <div class="wb-reply" data-th="3">已生成差异表：共 3 条差异（供应商名称不一致 2 条、数量不一致 1 条），并写入文本报告。</div>
+                      <div class="wb-input"><span>给 月末对账专员 发送消息…</span><i class="wb-send"></i></div>
+                      <div class="wb-cursor" id="wb-cursor" aria-hidden="true"><svg viewBox="0 0 20 20" width="20" height="20"><path fill="#0f172a" stroke="#fff" stroke-width="1.4" d="M4 2.5l11 6.2-5.1 1.3-2.4 4.7z"/></svg></div>
+                    </div>
+                  </div>
+                  <aside class="wb-art">
+                    <div class="wb-art-title">产物文件</div>
+                    <div class="wb-art-empty" data-th="0">运行生成的文件会出现在这里</div>
+                    <div class="wb-art-file" data-th="3"><span class="wf-x">Z</span><div><b>差异表.xlsx</b><small>3 条差异 · 刚刚</small></div><i class="dl">↓</i></div>
+                    <div class="wb-trace" data-th="3">
+                      <div class="wt-title">运行追踪</div>
+                      <div class="tr-row"><i></i>tool.call · excel__diff <em>31ms</em></div>
+                      <div class="tr-row"><i></i>confirmation.approved <em>—</em></div>
+                      <div class="tr-row"><i></i>artifact.registered <em>2ms</em></div>
+                    </div>
+                  </aside>
+                </div>
               </div>
-              <p class="dc-desc">该工具会修改或生成文件，确认后执行：</p>
-              <pre class="dc-args">{"target": "差异表.xlsx", "sheet": "差异明细", "rows": 3}</pre>
-              <div class="dc-summary">
-                <span class="dc-sum-item">供应商名称不一致 <b>2</b></span>
-                <span class="dc-sum-item">数量不一致 <b>1</b></span>
-              </div>
-              <div class="dc-actions">
-                <button class="dc-btn dc-approve" type="button" data-action="approve">同意并执行</button>
-                <button class="dc-btn dc-deny" type="button" data-action="deny">拒绝</button>
-              </div>
-              <ol class="dc-steps" aria-live="polite" hidden>
-                <li data-dc-step="0">校验入参</li>
-                <li data-dc-step="1">写入差异表</li>
-                <li data-dc-step="2">登记产物</li>
-                <li data-dc-step="3">写入审计</li>
-              </ol>
-              <div class="dc-result" aria-live="polite" hidden></div>
-              <button class="dc-reset" type="button" data-action="reset" hidden>再试一次</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 工作台 -->
-      <section class="section workbench" id="workbench">
+      <!-- 会动的 Bento：每张卡片一个小机关 -->
+      <section class="section bento" id="bento">
         <div class="wrap">
           <div class="sec-head" data-reveal>
-            <h2>在一个工作台里，<br />把活干完。</h2>
-            <p>选 Agent、交文件、看过程、点确认、拿产物。业务人员不用学新系统，管理员在后台把模型、插件、权限配好。</p>
+            <h2>每个细节，<br />都有一个小机关。</h2>
+            <p>把鼠标放上去试试——六张卡片，六段循环的小演示，对应产品里每天都在发生的事。</p>
           </div>
-          <div class="stage" data-reveal>
-            <div class="browser" id="tilt-card">
-              <div class="browser-bar">
-                <span class="b-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="b-url">工作台 · 月末供应商对账</span>
+          <div class="bento-grid" id="bento-grid">
+            <article class="bcard span7 b-confirm" data-bento>
+              <div class="bv">
+                <div class="bmini-card">
+                  <div class="bm-head"><span class="bm-tag">excel__write_result</span><span class="bm-pill">需确认</span></div>
+                  <div class="bm-lines"><i style="width: 72%"></i><i style="width: 44%"></i></div>
+                  <div class="bm-btns"><span class="bm-btn primary">同意并执行</span><span class="bm-btn">拒绝</span></div>
+                  <div class="bm-stamp">✓ 已确认</div>
+                  <svg class="bm-cursor" viewBox="0 0 20 20" width="20" height="20"><path fill="#0f172a" stroke="#fff" stroke-width="1.4" d="M4 2.5l11 6.2-5.1 1.3-2.4 4.7z"/></svg>
+                </div>
               </div>
-              <img src="/images/14-workbench-home.png" alt="Plugento 工作台：按 Agent 分组会话、对话主区与产物区" loading="lazy" decoding="async" />
-              <div class="browser-glare" aria-hidden="true"></div>
-            </div>
-          </div>
-          <div class="glance">
-            <div class="glance-item" data-reveal><h3>过程看得见</h3><p>每一步工具调用实时展开：入参、结果、耗时；思考、计划与确认都留在时间线上。</p></div>
-            <div class="glance-item" data-reveal><h3>写操作先确认</h3><p>写文件、改单据、调外部系统之前弹出确认卡，同意才继续，拒绝即中止。</p></div>
-            <div class="glance-item" data-reveal><h3>产物直接下载</h3><p>产出的差异表与报告登记在右侧产物区，点一下保存到本地。</p></div>
-          </div>
-          <div class="shots">
-            <figure data-reveal>
-              <img src="/images/16-confirm-card.png" alt="写操作确认卡：人工同意或拒绝后才执行" loading="lazy" decoding="async" />
-              <figcaption>写操作确认卡：同意或拒绝之后才执行</figcaption>
-            </figure>
-            <figure data-reveal>
-              <img src="/images/12-agents-list.png" alt="管理端 Agent 市场：三步向导与 Token 配额配置" loading="lazy" decoding="async" />
-              <figcaption>管理端 Agent 市场：三步向导、技能组合与 Token 配额</figcaption>
-            </figure>
+              <h3>写操作，先盖章</h3>
+              <p>写文件、改单据、调外部系统之前弹出确认卡，同意才执行，拒绝即中止。</p>
+            </article>
+
+            <article class="bcard span5 b-cite" data-bento>
+              <div class="bv">
+                <div class="bmini-cite">
+                  <p class="bm-answer">住宿报销上限按职级分为三档<span class="bm-chip c1">1</span>，出差补贴参照最新制度<span class="bm-chip c2">2</span>。</p>
+                  <div class="bm-srcs">
+                    <div class="bm-src s1"><i>1</i><div><b>员工手册 2026.pdf</b><small>第 12 页 · 已保存快照</small></div></div>
+                    <div class="bm-src s2"><i>2</i><div><b>差旅报销制度.docx</b><small>第 3 页 · 已保存快照</small></div></div>
+                  </div>
+                </div>
+              </div>
+              <h3>回答带出处</h3>
+              <p>引用只来自实际命中的知识分块，保存片段快照，点开支角就能核对原文。</p>
+            </article>
+
+            <article class="bcard span8 b-trace" data-bento>
+              <div class="bv">
+                <div class="bmini-trace">
+                  <div class="bt-head"><span>trace_4f2a9c · run_9c1d</span><span class="bt-live"><i></i>实时</span></div>
+                  <div class="bt-rows">
+                    <div class="bt-row r1"><span>model.call · gpt-4.1 → 2,140 tok</span><i style="--w: 62%"></i><em>1.8s</em></div>
+                    <div class="bt-row r2"><span>tool.call · excel__read_table</span><i style="--w: 34%"></i><em>24ms</em></div>
+                    <div class="bt-row r3"><span>confirmation.approved · finance01</span><i style="--w: 12%"></i><em>—</em></div>
+                    <div class="bt-row r4"><span>artifact.registered · 差异表.xlsx</span><i style="--w: 18%"></i><em>2ms</em></div>
+                  </div>
+                </div>
+              </div>
+              <h3>每一步都留痕</h3>
+              <p>运行追踪与审计分离：过程可回放、支持 OTLP，敏感字段自动打码。</p>
+            </article>
+
+            <article class="bcard span4 b-quota" data-bento>
+              <div class="bv">
+                <div class="bmini-quota">
+                  <div class="bq-row"><span>5 小时窗口</span><div class="bq-bar"><i style="--w: 68%"></i></div><em>68%</em></div>
+                  <div class="bq-row"><span>本周</span><div class="bq-bar"><i style="--w: 41%"></i></div><em>41%</em></div>
+                  <div class="bq-row"><span>本月</span><div class="bq-bar"><i style="--w: 23%"></i></div><em>23%</em></div>
+                  <div class="bq-note">超额自动拒绝新 Run，可对单个用户提额。</div>
+                </div>
+              </div>
+              <h3>Token 配额看得住</h3>
+              <p>按 Agent 设 5 小时 / 周 / 月上限，全站共享与单用户覆盖都支持。</p>
+            </article>
+
+            <article class="bcard span6 b-mcp" data-bento>
+              <div class="bv">
+                <div class="bmini-mcp">
+                  <div class="bm2-head"><span class="bm2-tag">excel 对账插件</span><span class="bm2-toggle"><i></i></span></div>
+                  <div class="bm2-vers">
+                    <span class="ver v1">v0.1.0</span>
+                    <span class="bm2-arrow">→</span>
+                    <span class="ver v2">v0.2.0</span>
+                    <span class="bm2-arrow">→</span>
+                    <span class="ver v3">回滚 v0.1.0</span>
+                  </div>
+                  <div class="bm2-note">zip 安装 · 版本归档 · 一键回滚 · 按工作区生效</div>
+                </div>
+              </div>
+              <h3>插件可装可回滚</h3>
+              <p>插件带版本归档与回滚，启停与卸载按工作区安全生效。</p>
+            </article>
+
+            <article class="bcard span6 b-route" data-bento>
+              <div class="bv">
+                <div class="bmini-route">
+                  <div class="br-req">chat.completions</div>
+                  <div class="br-provs">
+                    <span class="prov p1">Provider A</span>
+                    <span class="prov p2">Provider B</span>
+                    <span class="prov p3">Provider C</span>
+                  </div>
+                  <div class="br-note"><i class="ok"></i>A 超时 2.4s → 自动切到 B · 200 OK</div>
+                </div>
+              </div>
+              <h3>模型会自己找路</h3>
+              <p>多 Provider 与 Key 池，首字节前失败自动切换、冷却并回退。</p>
+            </article>
           </div>
         </div>
       </section>
