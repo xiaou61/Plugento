@@ -71,6 +71,8 @@
 
 rc.5 在企业接入页新增「开放平台」区块，用于让外部系统安全地调用 Plugento（OpenAPI 描述见 `spec/api/openapi.yaml`，CLI 见 `scripts/cli/plugento-cli.mjs`）：
 
+![企业接入：钉钉 / 飞书渠道、OAuth 应用、API Key 与网页嵌入](/images/admin-open-platform.png)
+
 - **OAuth2 应用（client_credentials）**：新建时填写名称与 scope，创建成功后**只显示一次** `clientSecret`，之后只显示前缀，请立即保存。外部系统用 `POST /api/v1/oauth/token` 以 `grant_type=client_credentials`、`client_id`、`client_secret` 换取 `access_token`（`oat_` 前缀），随后以 `Authorization: Bearer oat_...` 调用 `/api/v1/**`；scope 决定可调用的路径范围（如 `chat`、`workflows`、`sessions`、`knowledge`），不能授予管理员权限，签发时还可以收窄。停用、过期或删除后令牌立即失效。
 - **应用级 API Key**：新建时填写名称、scope，可选地**绑定一个 Agent**（绑定后该 Key 只能使用这个 Agent 的会话与运行，指定其他 Agent 会被拒绝）；创建成功后同样只显示一次 `pak_` 明文。调用时使用请求头 `X-API-Key: pak_...` 或 `Authorization: Bearer pak_...`。用于无独立会话管理需求的脚本或服务端集成。
 - **网页嵌入应用**：填写名称、绑定 Agent、页面标题与「允许的来源域名」（每行或逗号分隔，例如 `https://example.com`；留空表示仅允许同源嵌入）。创建后得到 `publicKey`（`emb_` 前缀），在目标网页中引入 `widget.js` 即可在右下角显示悬浮聊天入口：

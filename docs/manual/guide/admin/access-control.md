@@ -22,6 +22,8 @@
 - **组织单元（ORG）主体**：`subjectId` 填组织单元 ID（在「组织管理 → 组织治理」查看）。某个组织单元的条目对其成员生效，并自动覆盖下级单元的成员（成员继承直属单元与全部上级单元）；删除组织单元时会一并清理该单元的 ORG 条目。
 - **接入范围**：Agent 使用权限（`agent`）、知识库（`knowledge_base`）与知识文档（`knowledge_document`）。工作台的 Agent 目录会按当前用户的权限过滤；被拒绝的 Agent 不会出现在工作台，直接用该 Agent 创建会话也会被拒绝。
 - **管理端「权限治理」页（rc.5）**：在「组织管理 → 权限治理」中集中维护本工作区 ACL：
+
+  ![权限治理：通用 ACL 条目与筛选、授予、撤销](/images/admin-permissions.png)
   - 列表按资源类型、资源 ID、主体类型、主体 ID 筛选（资源类型支持 `agent` / `knowledge_base` / `knowledge_document`）；每行显示资源、主体、权限、效果（ALLOW / DENY）与创建时间，可直接「撤销」。
   - 「授予权限」：选择资源类型与资源 ID、主体类型（USER / ROLE / ORG）与主体 ID（USER 填成员 ID，ROLE 填 `ADMIN` / `MEMBER`，ORG 填组织单元 ID）、权限（默认 `USE`）与效果（`ALLOW` / `DENY`）。
   - 「权限判定」：选择资源类型、资源 ID、用户 ID 与权限，立即给出该用户对资源的有效权限结论（允许 / 拒绝），用于排查继承与 DENY 规则是否符合预期。
