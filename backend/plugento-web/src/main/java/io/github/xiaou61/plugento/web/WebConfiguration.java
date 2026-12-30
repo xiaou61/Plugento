@@ -7,7 +7,7 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(WebProperties.class)
+@EnableConfigurationProperties({WebProperties.class, OpenPlatformProperties.class})
 public class WebConfiguration implements WebMvcConfigurer {
 
     private final WebProperties properties;
@@ -34,6 +34,12 @@ public class WebConfiguration implements WebMvcConfigurer {
                 .allowedOriginPatterns("*")
                 .allowedMethods("POST", "OPTIONS")
                 .allowedHeaders("Content-Type", "Accept", "Authorization");
+        // 网页嵌入公开端点按嵌入应用 allowedOrigins 自行校验来源并回写 CORS 头（ADR-0085）
+        registry.addMapping("/api/v1/public/embed/**")
+                .allowedOriginPatterns("*")
+                .allowedMethods("GET", "POST", "OPTIONS")
+                .allowedHeaders("Content-Type", "Accept")
+                .maxAge(3600);
         registry.addMapping("/api/**")
                 .allowedOrigins(properties.allowedOrigins().toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")

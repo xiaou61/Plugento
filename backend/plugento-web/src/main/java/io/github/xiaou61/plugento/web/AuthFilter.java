@@ -13,6 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -22,16 +23,23 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class AuthFilter extends OncePerRequestFilter {
 
     public static final String PRINCIPAL_ATTRIBUTE = "plugento.principal";
+    /** 应用级 API Key 绑定的 AgentProfileId（绑定后仅可对该 Agent 创建会话/发起 Run）。 */
+    public static final String API_KEY_AGENT_ATTRIBUTE = "plugento.apiKey.agentProfileId";
 
     private final AccountApi accountApi;
     private final PersonalAccessTokenApi personalAccessTokenApi;
+    private final OAuthClientService oauthClientService;
+    private final AppApiKeyService appApiKeyService;
     private final AuthProperties authProperties;
     private final WebProperties webProperties;
 
     public AuthFilter(AccountApi accountApi, PersonalAccessTokenApi personalAccessTokenApi,
+            OAuthClientService oauthClientService, AppApiKeyService appApiKeyService,
             AuthProperties authProperties, WebProperties webProperties) {
         this.accountApi = accountApi;
         this.personalAccessTokenApi = personalAccessTokenApi;
+        this.oauthClientService = oauthClientService;
+        this.appApiKeyService = appApiKeyService;
         this.authProperties = authProperties;
         this.webProperties = webProperties;
     }
@@ -62,14 +70,24 @@ public class AuthFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        String token = readSessionToken(request);
-        if (token == null) {
+        String apiKeyHeader = trim(request.getHeader("X-API-Key"));
+        String token = apiKeyHeader.isEmpty() ? readSessionToken(request) : null;
+        if (apiKeyHeader.isEmpty() && token == null) {
             writeUnauthorized(response, "未登录");
             return;
         }
         try {
             AuthenticatedUser user;
-            if (token.startsWith("pat_")) {
+            if (!apiKeyHeader.isEmpty()) {
+                AppApiKeyService.Authentication auth = appApiKeyService.authenticate(apiKeyHeader);
+                if (!enforceOpenPlatformScopes(response, auth.scopes(), path)) {
+                    return;
+                }
+                user = auth.user();
+                if (auth.agentProfileId() != null) {
+                    request.setAttribute(API_KEY_AGENT_ATTRIBUTE, auth.agentProfileId());
+                }
+            } else if (token.startsWith("pat_")) {
                 if (path.startsWith("/api/v1/pats")) {
                     writeError(response, HttpServletResponse.SC_FORBIDDEN, "个人访问令牌不能管理访问令牌");
                     return;
@@ -83,6 +101,21 @@ public class AuthFilter extends OncePerRequestFilter {
                     return;
                 }
                 user = auth.user();
+            } else if (token.startsWith("oat_")) {
+                OAuthClientService.Authentication auth = oauthClientService.authenticateAccessToken(token);
+                if (!enforceOpenPlatformScopes(response, auth.scopes(), path)) {
+                    return;
+                }
+                user = auth.user();
+            } else if (token.startsWith("pak_")) {
+                AppApiKeyService.Authentication auth = appApiKeyService.authenticate(token);
+                if (!enforceOpenPlatformScopes(response, auth.scopes(), path)) {
+                    return;
+                }
+                user = auth.user();
+                if (auth.agentProfileId() != null) {
+                    request.setAttribute(API_KEY_AGENT_ATTRIBUTE, auth.agentProfileId());
+                }
             } else {
                 user = accountApi.authenticate(token);
             }
@@ -183,7 +216,9 @@ public class AuthFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/v1/channels/feishu/")
                 || path.startsWith("/api/v1/scim/v2/")
                 || "/api/v1/internal/mcp-gateway/artifacts".equals(path)
-                || "/api/v1/mcp".equals(path);
+                || "/api/v1/mcp".equals(path)
+                || "/api/v1/oauth/token".equals(path)
+                || path.startsWith("/api/v1/public/embed/");
     }
 
     private static boolean isPublic(String method, String path) {
@@ -199,7 +234,20 @@ public class AuthFilter extends OncePerRequestFilter {
                         || path.startsWith("/api/v1/channels/feishu/")))
                 || path.startsWith("/api/v1/scim/v2/")
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/agent-icons/"))
-                || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/public/shares/"));
+                || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/public/shares/"))
+                || ("POST".equalsIgnoreCase(method) && "/api/v1/oauth/token".equals(path))
+                || (("GET".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method))
+                        && path.startsWith("/api/v1/public/embed/"));
+    }
+
+    private static boolean enforceOpenPlatformScopes(HttpServletResponse response, List<String> scopes, String path)
+            throws IOException {
+        if (OpenPlatformScopes.allows(scopes, path)) {
+            return true;
+        }
+        writeError(response, HttpServletResponse.SC_FORBIDDEN,
+                "访问凭证缺少所需权限范围：" + OpenPlatformScopes.requiredLabel(path));
+        return false;
     }
 
     private static boolean isAdminPath(String path) {

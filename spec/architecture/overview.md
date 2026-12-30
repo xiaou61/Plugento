@@ -28,7 +28,7 @@
 | `plugento-builtin-mcp` | `StdioMcpHost`（官方 MCP Java SDK）、`McpToolProvider`、工具懒启动/缓存/重连、stderr 日志环形缓冲 | `common`、`kernel-api` | 无 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProvider`（流式 + tool_calls 归一化） | `common`、`kernel-api` | 无 |
 | `plugento-builtin-files` | `LocalFileStorage` | `common`、`kernel-api` | 无 |
-| `plugento-web` | REST/SSE 控制器（含可观测管理端薄壳 `ObservabilityController`、应用包导出/导入 `AppPackageService`，ADR-0082）、`AuthFilter`、`AuditLogInterceptor`、CORS、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
+| `plugento-web` | REST/SSE 控制器（含可观测管理端薄壳 `ObservabilityController`、应用包导出/导入与签名 `AppPackageService`/`AppPackageSigningService`，ADR-0082/ADR-0085、开放平台 OAuth2 应用/API Key/网页嵌入 `OAuthClientService`/`AppApiKeyService`/`EmbedAppService`/`EmbedChatService`，ADR-0085）、`AuthFilter`（Cookie/PAT/OAuth/API Key 统一鉴权与 scope 授权）、`AuditLogInterceptor`、CORS、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 5 张（rc.5 开放平台：`oauth_clients`/`oauth_access_tokens`/`app_api_keys`/`embed_apps`/`embed_conversations`） |
 | `plugento-extension-sdk-java` | Java 扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit | `common`、`kernel-api` | 无 |
 | `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、可插拔沙箱后端（`SandboxBackend`/`SandboxSession`/`SandboxProcess`，内置 Docker 云端沙箱与测试用 LOCAL 沙箱）、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 2 张：`agent_runtimes`、`external_agent_sessions` |
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
@@ -262,7 +262,7 @@ pnpm workspace（`frontend/`）：
 
 > 实际地址、端口映射、凭据、服务器信息不在仓库内记录，见部署环境本机配置与 [operations/security-and-config.md](../operations/security-and-config.md)/[operations/testing-and-delivery.md](../operations/testing-and-delivery.md)。
 
-- **0.0.1 部署拓扑（[ADR-0072](../adr/ADR-0072-deployment-topology-single-instance.md)）**：后端为**单实例承诺**——nginx 只反代到一个 `backend`，不横向扩后端副本；`SessionEventHub`/`RunEventHub` SSE、会话锁本地表、工具披露集、`ConfirmationGate` 待确认项、`WebhookRateLimiter` 计数、渠道澄清待选项/确认过期扫描、`RealtimeMetricsAggregator` 与定时线程（定时任务、工作流过期回收、知识库同步、出站 Webhook 轮询）均为进程内状态。配置 `PLUGENTO_CLUSTER_REDIS_URL` 仅把 `session.event`/事件更新广播与会话级锁扩到 Redis，不代表完整多实例支持；启动日志由 `StartupConfigValidator` 打印当前部署拓扑提示（单实例 INFO / 配置 Redis 时 WARN）。
+- **0.0.1 部署拓扑（[ADR-0072](../adr/ADR-0072-deployment-topology-single-instance.md)）**：后端为**单实例承诺**——nginx 只反代到一个 `backend`，不横向扩后端副本；`SessionEventHub`/`RunEventHub` SSE、会话锁本地表、工具披露集、`ConfirmationGate` 待确认项、`WebhookRateLimiter` 与 `EmbedRateLimiter` 计数、渠道澄清待选项/确认过期扫描、`RealtimeMetricsAggregator` 与定时线程（定时任务、工作流过期回收、知识库同步、出站 Webhook 轮询）均为进程内状态。配置 `PLUGENTO_CLUSTER_REDIS_URL` 仅把 `session.event`/事件更新广播与会话级锁扩到 Redis，不代表完整多实例支持；启动日志由 `StartupConfigValidator` 打印当前部署拓扑提示（单实例 INFO / 配置 Redis 时 WARN）。
 
 ## 7. 关键架构决策索引
 
