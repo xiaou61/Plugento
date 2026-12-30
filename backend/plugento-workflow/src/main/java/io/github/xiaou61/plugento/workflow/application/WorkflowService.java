@@ -25,8 +25,11 @@ import io.github.xiaou61.plugento.workflow.persistence.WorkflowVersionRow;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -68,6 +71,12 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private static final String TYPE_AGENT = "agent";
     private static final String TYPE_APPROVAL = "approval";
     private static final String TYPE_CONDITION = "condition";
+    private static final String TYPE_PARALLEL = "parallel";
+    private static final String TYPE_SUBFLOW = "subflow";
+    private static final int MAX_SUB_STEPS = 8;
+    private static final int MAX_SUBFLOW_DEPTH = 3;
+    private static final String ON_ERROR_FAIL = "fail";
+    private static final String ON_ERROR_CONTINUE = "continue";
     private static final int MAX_CONDITION_CHARS = 500;
     private static final String APPROVAL_ANY = "ANY";
     private static final String APPROVAL_ALL = "ALL";
@@ -126,7 +135,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
 
     @Override
     public WorkflowView createWorkflow(long workspaceId, long userId, WorkflowInput input) {
-        List<StepInput> steps = validate(workspaceId, input);
+        List<StepInput> steps = validate(workspaceId, input, null);
         Instant now = Instant.now();
         WorkflowDefinitionRow row = new WorkflowDefinitionRow();
         row.workspaceId = workspaceId;
@@ -148,7 +157,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     public WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input, long actorId) {
         WorkflowDefinitionRow row = requireDefinition(workspaceId, id);
         WorkflowView before = toView(row);
-        List<StepInput> steps = validate(workspaceId, input);
+        List<StepInput> steps = validate(workspaceId, input, id);
         row.name = input.name().trim();
         row.description = Utils.trimToNull(input.description());
         row.stepsJson = serializeSteps(steps);
@@ -159,6 +168,40 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         WorkflowView after = toView(row);
         AuditChanges.record("workflow", snapshot(before), snapshot(after));
         return after;
+    }
+
+    @Override
+    public List<WorkflowTemplateView> listTemplates() {
+        ParallelSubStep research1 = new ParallelSubStep("行业现状", null, "请从行业现状角度调研并给出要点：{{input}}");
+        ParallelSubStep research2 = new ParallelSubStep("竞品分析", null, "请从主要竞品与差异角度分析：{{input}}");
+        ParallelSubStep research3 = new ParallelSubStep("风险提示", null, "请从潜在风险与合规角度分析：{{input}}");
+        List<WorkflowTemplateView> templates = new ArrayList<>();
+        templates.add(new WorkflowTemplateView("parallel-research", "并行调研",
+                "并行调用多个 Agent 从行业、竞品、风险角度调研同一输入，再汇总为结构化结果（需为每个步骤选择 Agent）",
+                List.of(
+                        new StepInput("并行调研", TYPE_PARALLEL, null, "", null, null, null, null, null, null, null,
+                                null, List.of(research1, research2, research3), ON_ERROR_FAIL, null, null),
+                        new StepInput("汇总调研", TYPE_AGENT, null, "基于以下并行调研结果，输出结构化汇总：\n{{previous}}",
+                                null, null, null, null, null, null, null, null, null, null, null, null))));
+        templates.add(new WorkflowTemplateView("approval-publish", "审批后发布",
+                "Agent 生成发布稿，经人工审批（或签）后由后续 Agent 整理最终发布稿（需选择 Agent，可选审批人）",
+                List.of(
+                        new StepInput("生成发布稿", TYPE_AGENT, null, "根据以下输入撰写发布稿：{{input}}", null, null,
+                                null, null, null, null, null, null, null, null, null, null),
+                        new StepInput("人工审批", TYPE_APPROVAL, null, "", null, null, null, APPROVAL_ANY, List.of(),
+                                null, null, null, null, null, null, null),
+                        new StepInput("发布整理", TYPE_AGENT, null, "基于已审批内容整理最终发布稿：{{previous}}", null,
+                                null, null, null, null, null, null, null, null, null, null, null))));
+        templates.add(new WorkflowTemplateView("subflow-example", "子流程示例",
+                "先预处理输入，再调用另一个工作流作为子流程并汇总其结果（需选择子流程工作流与 Agent）",
+                List.of(
+                        new StepInput("预处理", TYPE_AGENT, null, "整理输入要点：{{input}}", null, null, null, null,
+                                null, null, null, null, null, null, null, null),
+                        new StepInput("执行子流程", TYPE_SUBFLOW, null, "", null, null, null, null, null, null, null,
+                                null, null, null, null, "{{previous}}"),
+                        new StepInput("汇总结果", TYPE_AGENT, null, "基于子流程结果汇总：{{previous}}", null, null, null,
+                                null, null, null, null, null, null, null, null, null))));
+        return List.copyOf(templates);
     }
 
     @Override
@@ -238,6 +281,50 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                     note.append("，超时 ").append(step.timeoutMinutes()).append(" 分钟自动拒绝");
                 }
                 out.add(new DryRunStepView(step.index(), step.name(), step.type(), null, null, note.toString()));
+            } else if (TYPE_PARALLEL.equals(step.type())) {
+                List<String> lines = new ArrayList<>();
+                List<ParallelSubStep> subSteps = step.subSteps() == null ? List.of() : step.subSteps();
+                for (ParallelSubStep sub : subSteps) {
+                    String agentName = "";
+                    if (sub.agentProfileId() != null) {
+                        try {
+                            AgentProfileApi.AgentProfileView agent = agentProfileApi.get(workspaceId,
+                                    sub.agentProfileId());
+                            if (agent != null) {
+                                agentName = agent.name() == null ? "" : agent.name();
+                            }
+                        } catch (RuntimeException ignored) {
+                            agentName = "Agent #" + sub.agentProfileId();
+                        }
+                    }
+                    Map<String, String> ctx = new java.util.HashMap<>();
+                    ctx.put("date", java.time.LocalDate.now().toString());
+                    ctx.put("datetime", Utils.nowDateTimeText());
+                    ctx.put("input", text);
+                    ctx.put("previous", "");
+                    ctx.put("agent_name", agentName);
+                    String rendered = promptTemplateApi.renderText(workspaceId, sub.prompt() == null ? "" : sub.prompt(),
+                            Map.of(), ctx);
+                    lines.add("[" + sub.name() + "] " + renderPrompt(rendered, text, "")
+                            + (sub.agentProfileId() == null ? "（待选择 Agent）" : ""));
+                }
+                String onError = step.onError() == null ? ON_ERROR_FAIL : step.onError();
+                out.add(new DryRunStepView(step.index(), step.name(), step.type(), String.join("\n", lines), null,
+                        "试运行：并行 " + subSteps.size() + " 个子步骤（失败策略 " + onError
+                                + "），仅渲染提示词，不创建会话、不调用模型"));
+            } else if (TYPE_SUBFLOW.equals(step.type())) {
+                String template = step.inputTemplate() == null ? "" : step.inputTemplate();
+                Map<String, String> ctx = new java.util.HashMap<>();
+                ctx.put("date", java.time.LocalDate.now().toString());
+                ctx.put("datetime", Utils.nowDateTimeText());
+                ctx.put("input", text);
+                ctx.put("previous", "");
+                String rendered = promptTemplateApi.renderText(workspaceId, template, Map.of(), ctx);
+                String childInput = renderPrompt(rendered, text, "");
+                String note = "子流程：调用工作流 #" + step.subWorkflowId() + "，等待子运行完成，超时 "
+                        + (step.timeoutSeconds() == null ? DEFAULT_STEP_TIMEOUT_SECONDS : step.timeoutSeconds())
+                        + " 秒；试运行不创建子运行";
+                out.add(new DryRunStepView(step.index(), step.name(), step.type(), childInput, null, note));
             } else {
                 out.add(new DryRunStepView(step.index(), step.name(), step.type(), null, step.condition(),
                         "条件步骤在运行时按前序步骤输出求值，试运行不判定分支"));
@@ -300,13 +387,22 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             chatApi.requireSessionAccess(workspaceId, userId, sourceSessionId,
                     io.github.xiaou61.plugento.kernel.api.chat.SessionRole.EDITOR);
         }
+        WorkflowRunRow run = createRunRecord(workspaceId, userId, definition, steps, text, sourceSessionId, null);
+        submitAfterCommit(workspaceId, run.id);
+        return toRunView(run, stepMapper.listByRun(run.id));
+    }
+
+    /** 创建运行与步骤快照（供 startRun 与子流程子运行复用；不负责提交执行线程）。 */
+    private WorkflowRunRow createRunRecord(long workspaceId, long userId, WorkflowDefinitionRow definition,
+            List<StepView> steps, String text, Long sourceSessionId, Long parentRunId) {
         Instant now = Instant.now();
         WorkflowRunRow run = new WorkflowRunRow();
         run.workspaceId = workspaceId;
-        run.workflowId = workflowId;
+        run.workflowId = definition.id;
         run.workflowName = definition.name;
         run.triggeredBy = userId;
         run.sourceSessionId = sourceSessionId;
+        run.parentRunId = parentRunId;
         run.inputText = text;
         run.status = "PENDING";
         run.currentStepIndex = 0;
@@ -330,10 +426,16 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             if (TYPE_APPROVAL.equals(step.type())) {
                 row.approvalJson = initialApprovalJson(step);
             }
+            if (TYPE_PARALLEL.equals(step.type())) {
+                row.subStepsJson = initialSubStepsJson(step);
+            }
+            if (TYPE_SUBFLOW.equals(step.type())) {
+                row.subWorkflowId = step.subWorkflowId();
+                row.inputTemplate = step.inputTemplate();
+            }
             stepMapper.insert(row);
         }
-        submitAfterCommit(workspaceId, run.id);
-        return toRunView(run, stepMapper.listByRun(run.id));
+        return run;
     }
 
     @Override
@@ -575,32 +677,89 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         if (!List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(run.status)) {
             throw new IllegalArgumentException("工作流运行已结束，无法取消");
         }
-        Instant now = Instant.now();
-        int index = run.currentStepIndex == null ? 0 : run.currentStepIndex;
-        if (runMapper.cancelActive(runId, "CANCELLED", index, "已取消", now, now) == 0) {
+        List<Long> chatChildIds = new ArrayList<>();
+        List<Long> workflowChildIds = new ArrayList<>();
+        if (!cancelRunInternal(run, "已取消", chatChildIds, workflowChildIds)) {
             throw new IllegalArgumentException("工作流运行已结束，无法取消");
         }
-        // 同步收敛当前步骤并取消进行中的子运行；执行线程随后看到 CANCELLED 会直接退出。
-        List<WorkflowRunStepRow> steps = stepMapper.listByRun(runId);
-        Long childToCancel = null;
-        if (index >= 0 && index < steps.size()) {
-            WorkflowRunStepRow step = steps.get(index);
+        AuditChanges.record("workflow-run", Map.of("status", run.status), Map.of("status", "CANCELLED"));
+        if (!chatChildIds.isEmpty() || !workflowChildIds.isEmpty()) {
+            runAfterCommit(() -> {
+                for (Long childRunId : chatChildIds) {
+                    cancelChildQuietly(run, childRunId);
+                }
+                for (Long childWorkflowRunId : workflowChildIds) {
+                    cancelWorkflowChildQuietly(run.workspaceId, childWorkflowRunId);
+                }
+            });
+        }
+        return getRun(workspaceId, runId);
+    }
+
+    /**
+     * 取消未终态运行的内部实现：条件迁移运行状态、收敛当前步骤（并行步骤标记未完成子步骤 CANCELLED 并收集其子会话运行、
+     * 子流程步骤收集子工作流运行），返回是否取消成功；子运行取消由调用方在事务提交后执行。
+     */
+    private boolean cancelRunInternal(WorkflowRunRow run, String errorMessage, List<Long> chatChildIds,
+            List<Long> workflowChildIds) {
+        Instant now = Instant.now();
+        int index = run.currentStepIndex == null ? 0 : run.currentStepIndex;
+        if (runMapper.cancelActive(run.id, "CANCELLED", index, errorMessage, now, now) == 0) {
+            return false;
+        }
+        List<WorkflowRunStepRow> steps = stepMapper.listByRun(run.id);
+        WorkflowRunStepRow step = steps.stream().filter(s -> s.stepIndex != null && s.stepIndex == index)
+                .findFirst().orElse(null);
+        if (step != null) {
             String stepStatus = step.status;
             if (List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(stepStatus)) {
+                if ("RUNNING".equals(stepStatus) && TYPE_PARALLEL.equals(step.stepType)) {
+                    ParallelState state = parseParallelState(step.subStepsJson);
+                    for (ParallelState.SubStep item : state.safeItems()) {
+                        if (!List.of("COMPLETED", "FAILED", "CANCELLED").contains(item.status)) {
+                            if (item.childRunId != null) {
+                                chatChildIds.add(item.childRunId);
+                            }
+                            item.status = "CANCELLED";
+                            item.errorMessage = errorMessage;
+                            item.finishedAt = now.toString();
+                        }
+                    }
+                    step.subStepsJson = Utils.stringify(state);
+                } else if ("RUNNING".equals(stepStatus) && TYPE_SUBFLOW.equals(step.stepType)) {
+                    if (step.childRunId != null) {
+                        workflowChildIds.add(step.childRunId);
+                    }
+                } else if ("RUNNING".equals(stepStatus) && step.childRunId != null) {
+                    chatChildIds.add(step.childRunId);
+                }
                 step.status = "CANCELLED";
                 step.finishedAt = now;
                 stepMapper.updateIfStatus(step, stepStatus);
             }
-            if ("RUNNING".equals(stepStatus) && step.childRunId != null) {
-                childToCancel = step.childRunId;
+        }
+        return true;
+    }
+
+    /** 取消子流程运行（连同其当前步骤的子运行），忽略不存在/已终态等异常。 */
+    private void cancelWorkflowChildQuietly(long workspaceId, long childWorkflowRunId) {
+        try {
+            WorkflowRunRow child = runMapper.find(childWorkflowRunId, workspaceId).orElse(null);
+            if (child == null || !List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(child.status)) {
+                return;
             }
+            List<Long> chatIds = new ArrayList<>();
+            List<Long> workflowIds = new ArrayList<>();
+            cancelRunInternal(child, "父运行已取消或超时", chatIds, workflowIds);
+            for (Long chatId : chatIds) {
+                cancelChildQuietly(child, chatId);
+            }
+            for (Long nestedId : workflowIds) {
+                cancelWorkflowChildQuietly(workspaceId, nestedId);
+            }
+        } catch (RuntimeException e) {
+            log.warn("取消子流程运行失败（run={}）：{}", childWorkflowRunId, e.getMessage());
         }
-        AuditChanges.record("workflow-run", Map.of("status", run.status), Map.of("status", "CANCELLED"));
-        final Long childRunId = childToCancel;
-        if (childRunId != null) {
-            runAfterCommit(() -> cancelChildQuietly(run, childRunId));
-        }
-        return getRun(workspaceId, runId);
     }
 
     private void submit(long workspaceId, long runId) {
@@ -699,6 +858,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                     stepMapper.updateIfStatus(step, "PENDING");
                 });
                 return;
+            }
+            if (TYPE_PARALLEL.equals(step.stepType)) {
+                executeParallelStep(run, step, steps);
+                continue;
+            }
+            if (TYPE_SUBFLOW.equals(step.stepType)) {
+                executeSubflowStep(run, step, steps);
+                continue;
             }
             executeAgentStep(run, step, steps);
         }
@@ -887,6 +1054,417 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         }
     }
 
+    private void executeParallelStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
+        Instant now = Instant.now();
+        if (runMapper.transition(run.id, run.status, "RUNNING", step.stepIndex, null, now, null) == 0) {
+            return;
+        }
+        step.status = "RUNNING";
+        step.startedAt = now;
+        step.errorMessage = null;
+        if (stepMapper.updateIfStatus(step, "PENDING") == 0) {
+            return;
+        }
+        ParallelState state = parseParallelState(step.subStepsJson);
+        List<ParallelState.SubStep> items = state.safeItems();
+        if (items.isEmpty()) {
+            failRunningStep(run, step, "并行步骤缺少子步骤");
+            return;
+        }
+        int timeoutSeconds = step.timeoutSeconds == null ? DEFAULT_STEP_TIMEOUT_SECONDS : step.timeoutSeconds;
+        String previousOutput = previousOutput(steps, step.stepIndex);
+        Object lock = new Object();
+        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        for (ParallelState.SubStep item : items) {
+            futures.add(CompletableFuture.runAsync(
+                    () -> runParallelSubStep(run, step, state, item, previousOutput, timeoutSeconds, lock),
+                    executor));
+        }
+        try {
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+        } catch (CompletionException e) {
+            log.warn("并行步骤子步骤执行异常（run={}, step={}）：{}", run.id, step.stepIndex,
+                    e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
+        }
+        WorkflowRunRow latest = runMapper.find(run.id, run.workspaceId).orElse(null);
+        if (latest == null) {
+            return;
+        }
+        if ("CANCELLED".equals(latest.status)) {
+            for (ParallelState.SubStep item : items) {
+                if (!List.of("COMPLETED", "FAILED", "CANCELLED").contains(item.status)) {
+                    item.status = "CANCELLED";
+                    item.errorMessage = "已取消";
+                    item.finishedAt = Instant.now().toString();
+                }
+            }
+            step.subStepsJson = Utils.stringify(state);
+            step.status = "CANCELLED";
+            step.finishedAt = Instant.now();
+            stepMapper.updateIfStatus(step, "RUNNING");
+            return;
+        }
+        List<ParallelState.SubStep> failed = items.stream()
+                .filter(item -> !"COMPLETED".equals(item.status)).toList();
+        boolean continueOnError = ON_ERROR_CONTINUE.equals(state.safeOnError());
+        if (!failed.isEmpty() && !continueOnError) {
+            StringBuilder message = new StringBuilder("并行步骤失败：");
+            for (int i = 0; i < failed.size(); i++) {
+                ParallelState.SubStep item = failed.get(i);
+                if (i > 0) {
+                    message.append("；");
+                }
+                message.append("[").append(item.name).append("] ")
+                        .append(item.errorMessage == null ? "子步骤未完成（" + item.status + "）" : item.errorMessage);
+            }
+            String error = Utils.truncate(message.toString(), 900);
+            step.subStepsJson = Utils.stringify(state);
+            step.status = "FAILED";
+            step.outputText = aggregateParallelOutput(items, false);
+            step.errorMessage = error;
+            step.finishedAt = Instant.now();
+            stepMapper.updateIfStatus(step, "RUNNING");
+            runMapper.transition(run.id, "RUNNING", "FAILED", step.stepIndex, error, Instant.now(), Instant.now());
+            return;
+        }
+        String output = aggregateParallelOutput(items, continueOnError);
+        step.subStepsJson = Utils.stringify(state);
+        step.status = "COMPLETED";
+        step.outputText = output;
+        step.errorMessage = failed.isEmpty() ? null
+                : Utils.truncate("部分子步骤失败：" + failed.stream()
+                        .map(item -> "[" + item.name + "] " + (item.errorMessage == null ? item.status
+                                : item.errorMessage)).reduce((a, b) -> a + "；" + b).orElse(""), 900);
+        step.finishedAt = Instant.now();
+        if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+            return;
+        }
+        runMapper.transition(run.id, "RUNNING", "RUNNING", step.stepIndex + 1, null, Instant.now(), null);
+    }
+
+    /** 并行子步骤：以触发者身份创建子会话与普通 Run 并等待终态（单个子步骤独立超时，不重试）。 */
+    private void runParallelSubStep(WorkflowRunRow run, WorkflowRunStepRow step, ParallelState state,
+            ParallelState.SubStep item, String previousOutput, int timeoutSeconds, Object lock) {
+        Long agentId = item.agentProfileId;
+        if (agentId == null) {
+            markSubStep(item, step, state, lock, "FAILED", "子步骤缺少 agentProfileId", null);
+            return;
+        }
+        AgentProfileApi.AgentProfileView agent;
+        try {
+            agent = agentProfileApi.get(run.workspaceId, agentId);
+        } catch (RuntimeException e) {
+            markSubStep(item, step, state, lock, "FAILED", "Agent 不存在：" + agentId, null);
+            return;
+        }
+        if (agent == null || !agent.enabled()) {
+            markSubStep(item, step, state, lock, "FAILED", "Agent 不存在或已停用：" + agentId, null);
+            return;
+        }
+        try {
+            Map<String, String> promptContext = buildPromptContext(run, agent, previousOutput);
+            String renderedStepPrompt = promptTemplateApi.renderText(run.workspaceId,
+                    item.prompt == null ? "" : item.prompt, Map.of(), promptContext);
+            String prompt = renderPrompt(renderedStepPrompt, run.inputText, previousOutput);
+            String sessionTitle = Utils.truncate(
+                    "工作流「" + run.workflowName + "」· " + step.stepName + " · " + item.name, 200);
+            SessionView session = run.sourceSessionId != null
+                    ? chatApi.createBranch(run.workspaceId, run.triggeredBy, run.sourceSessionId, null, sessionTitle,
+                            null, agentId)
+                    : chatApi.createSession(run.workspaceId, run.triggeredBy, sessionTitle, agentId);
+            RunView started = chatApi.startRun(run.workspaceId, run.triggeredBy, session.id(), prompt, List.of(),
+                    null);
+            boolean alive;
+            synchronized (lock) {
+                item.sessionId = session.id();
+                item.childRunId = started.id();
+                item.status = "RUNNING";
+                item.startedAt = Instant.now().toString();
+                step.subStepsJson = Utils.stringify(state);
+                alive = stepMapper.updateIfStatus(step, "RUNNING") > 0;
+            }
+            if (!alive) {
+                cancelChildQuietly(run, started.id());
+                return;
+            }
+            long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+            while (true) {
+                if (System.currentTimeMillis() > deadline) {
+                    cancelChildQuietly(run, started.id());
+                    markSubStep(item, step, state, lock, "FAILED", "子运行超时（" + timeoutSeconds + " 秒）", null);
+                    return;
+                }
+                sleepQuietly();
+                WorkflowRunRow latest = runMapper.find(run.id, run.workspaceId).orElse(null);
+                if (latest == null || "CANCELLED".equals(latest.status)) {
+                    cancelChildQuietly(run, started.id());
+                    markSubStep(item, step, state, lock, "CANCELLED", "已取消", null);
+                    return;
+                }
+                RunView current;
+                try {
+                    current = chatApi.getRun(run.workspaceId, run.triggeredBy, started.id());
+                } catch (RuntimeException e) {
+                    markSubStep(item, step, state, lock, "FAILED", "查询子运行失败：" + e.getMessage(), null);
+                    return;
+                }
+                String status = current.status();
+                if ("COMPLETED".equals(status)) {
+                    markSubStep(item, step, state, lock, "COMPLETED", null,
+                            lastAssistantMessage(run, session.id(), started.id()));
+                    return;
+                }
+                if ("FAILED".equals(status)) {
+                    markSubStep(item, step, state, lock, "FAILED",
+                            current.errorMessage() == null ? "子运行FAILED" : current.errorMessage(), null);
+                    return;
+                }
+                if ("CANCELLED".equals(status)) {
+                    markSubStep(item, step, state, lock, "CANCELLED",
+                            current.errorMessage() == null ? "子运行CANCELLED" : current.errorMessage(), null);
+                    return;
+                }
+            }
+        } catch (RuntimeException e) {
+            markSubStep(item, step, state, lock, "FAILED", e.getMessage() == null ? "子步骤执行异常" : e.getMessage(),
+                    null);
+        }
+    }
+
+    private void markSubStep(ParallelState.SubStep item, WorkflowRunStepRow step, ParallelState state, Object lock,
+            String status, String errorMessage, String output) {
+        synchronized (lock) {
+            item.status = status;
+            item.errorMessage = errorMessage == null ? null : Utils.truncate(errorMessage, 900);
+            if (output != null) {
+                item.output = output;
+            }
+            item.finishedAt = Instant.now().toString();
+            step.subStepsJson = Utils.stringify(state);
+            stepMapper.updateIfStatus(step, "RUNNING");
+        }
+    }
+
+    /** 并行聚合输出：成功为「[子步骤名] 输出」，失败策略 continue 时失败项标注「[子步骤名] 失败：错误」。 */
+    static String aggregateParallelOutput(List<ParallelState.SubStep> items, boolean annotateFailures) {
+        List<String> parts = new ArrayList<>();
+        for (ParallelState.SubStep item : items) {
+            if ("COMPLETED".equals(item.status)) {
+                parts.add("[" + item.name + "] " + (item.output == null ? "" : item.output));
+            } else if (annotateFailures) {
+                parts.add("[" + item.name + "] 失败：" + (item.errorMessage == null ? item.status : item.errorMessage));
+            }
+        }
+        return String.join("\n\n", parts);
+    }
+
+    private void executeSubflowStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
+        Instant now = Instant.now();
+        if (runMapper.transition(run.id, run.status, "RUNNING", step.stepIndex, null, now, null) == 0) {
+            return;
+        }
+        step.status = "RUNNING";
+        step.startedAt = now;
+        step.errorMessage = null;
+        if (stepMapper.updateIfStatus(step, "PENDING") == 0) {
+            return;
+        }
+        Long subWorkflowId = step.subWorkflowId;
+        if (subWorkflowId == null) {
+            failRunningStep(run, step, "子流程步骤缺少 subWorkflowId");
+            return;
+        }
+        WorkflowDefinitionRow target = definitionMapper.find(subWorkflowId, run.workspaceId).orElse(null);
+        if (target == null) {
+            failRunningStep(run, step, "子流程工作流不存在：" + subWorkflowId);
+            return;
+        }
+        if (!Boolean.TRUE.equals(target.enabled)) {
+            failRunningStep(run, step, "子流程工作流已停用：" + subWorkflowId);
+            return;
+        }
+        List<Long> ancestors = ancestorWorkflowIds(run);
+        if (ancestors.contains(subWorkflowId)) {
+            failRunningStep(run, step, "子流程不能引用自身或形成环");
+            return;
+        }
+        int depth = ancestors.size() - 1;
+        if (depth + 1 > MAX_SUBFLOW_DEPTH) {
+            failRunningStep(run, step, "子流程嵌套深度超过上限（" + MAX_SUBFLOW_DEPTH + "）");
+            return;
+        }
+        List<StepView> targetSteps = parseSteps(target.stepsJson);
+        if (targetSteps.isEmpty()) {
+            failRunningStep(run, step, "子流程工作流没有步骤：" + subWorkflowId);
+            return;
+        }
+        String previous = previousOutput(steps, step.stepIndex);
+        String template = step.inputTemplate == null ? "" : step.inputTemplate;
+        Map<String, String> ctx = new java.util.HashMap<>();
+        ctx.put("date", java.time.LocalDate.now().toString());
+        ctx.put("datetime", Utils.nowDateTimeText());
+        ctx.put("input", run.inputText == null ? "" : run.inputText);
+        ctx.put("previous", previous == null ? "" : previous);
+        String renderedTemplate = promptTemplateApi.renderText(run.workspaceId, template, Map.of(), ctx);
+        String childInput = renderPrompt(renderedTemplate, run.inputText, previous);
+        if (childInput == null || childInput.isBlank()) {
+            childInput = run.inputText == null ? "" : run.inputText;
+        }
+        WorkflowRunRow child;
+        try {
+            final String inputForChild = childInput;
+            final WorkflowDefinitionRow targetDef = target;
+            final List<StepView> childSteps = targetSteps;
+            child = transactionTemplate.execute(status -> createRunRecord(run.workspaceId, run.triggeredBy, targetDef,
+                    childSteps, inputForChild, run.sourceSessionId, run.id));
+        } catch (RuntimeException e) {
+            failRunningStep(run, step, "创建子流程运行失败：" + e.getMessage());
+            return;
+        }
+        if (child == null || child.id == null) {
+            failRunningStep(run, step, "创建子流程运行失败");
+            return;
+        }
+        step.childRunId = child.id;
+        if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+            cancelWorkflowChildQuietly(run.workspaceId, child.id);
+            return;
+        }
+        submit(run.workspaceId, child.id);
+        int timeoutSeconds = step.timeoutSeconds == null ? DEFAULT_STEP_TIMEOUT_SECONDS : step.timeoutSeconds;
+        long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+        while (true) {
+            if (System.currentTimeMillis() > deadline) {
+                cancelWorkflowChildQuietly(run.workspaceId, child.id);
+                failRunningStep(run, step, "子流程超时（" + timeoutSeconds + " 秒）");
+                return;
+            }
+            sleepQuietly();
+            WorkflowRunRow parent = runMapper.find(run.id, run.workspaceId).orElse(null);
+            if (parent == null) {
+                cancelWorkflowChildQuietly(run.workspaceId, child.id);
+                return;
+            }
+            if ("CANCELLED".equals(parent.status)) {
+                cancelWorkflowChildQuietly(run.workspaceId, child.id);
+                step.status = "CANCELLED";
+                step.errorMessage = "已取消";
+                step.finishedAt = Instant.now();
+                stepMapper.updateIfStatus(step, "RUNNING");
+                return;
+            }
+            WorkflowRunRow childLatest = runMapper.find(child.id, run.workspaceId).orElse(null);
+            if (childLatest == null) {
+                failRunningStep(run, step, "子流程运行不存在：" + child.id);
+                return;
+            }
+            String status = childLatest.status;
+            if ("COMPLETED".equals(status)) {
+                step.status = "COMPLETED";
+                step.outputText = finalOutput(childLatest);
+                step.errorMessage = null;
+                step.finishedAt = Instant.now();
+                if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+                    return;
+                }
+                runMapper.transition(run.id, "RUNNING", "RUNNING", step.stepIndex + 1, null, Instant.now(), null);
+                return;
+            }
+            if ("FAILED".equals(status)) {
+                String message = childLatest.errorMessage == null ? "子流程运行FAILED" : childLatest.errorMessage;
+                failRunningStep(run, step, "子流程失败：" + message);
+                return;
+            }
+            if ("CANCELLED".equals(status)) {
+                step.status = "CANCELLED";
+                step.errorMessage = Utils.truncate(childLatest.errorMessage == null ? "子流程运行CANCELLED"
+                        : childLatest.errorMessage, 900);
+                step.finishedAt = Instant.now();
+                stepMapper.updateIfStatus(step, "RUNNING");
+                runMapper.transition(run.id, "RUNNING", "CANCELLED", step.stepIndex, step.errorMessage,
+                        Instant.now(), Instant.now());
+                return;
+            }
+        }
+    }
+
+    private void failRunningStep(WorkflowRunRow run, WorkflowRunStepRow step, String message) {
+        Instant now = Instant.now();
+        String truncated = Utils.truncate(message == null ? "步骤执行失败" : message, 900);
+        step.status = "FAILED";
+        step.errorMessage = truncated;
+        step.finishedAt = now;
+        stepMapper.updateIfStatus(step, "RUNNING");
+        runMapper.transition(run.id, "RUNNING", "FAILED", step.stepIndex, truncated, now, now);
+    }
+
+    /** 运行所属工作流及全部祖先运行的 workflowId（首元素为当前运行），供子流程防环与深度校验。 */
+    private List<Long> ancestorWorkflowIds(WorkflowRunRow run) {
+        List<Long> ids = new ArrayList<>();
+        ids.add(run.workflowId);
+        WorkflowRunRow current = run;
+        int guard = 0;
+        while (current.parentRunId != null && guard++ < 50) {
+            WorkflowRunRow parent = runMapper.find(current.parentRunId, current.workspaceId).orElse(null);
+            if (parent == null) {
+                break;
+            }
+            ids.add(parent.workflowId);
+            current = parent;
+        }
+        return ids;
+    }
+
+    /** 运行最终输出：最后一个 COMPLETED 的非条件步骤输出。 */
+    private String finalOutput(WorkflowRunRow childRun) {
+        List<WorkflowRunStepRow> steps = stepMapper.listByRun(childRun.id);
+        for (int i = steps.size() - 1; i >= 0; i--) {
+            WorkflowRunStepRow row = steps.get(i);
+            if ("COMPLETED".equals(row.status) && !TYPE_CONDITION.equals(row.stepType)
+                    && row.outputText != null && !row.outputText.isBlank()) {
+                return row.outputText;
+            }
+        }
+        return "";
+    }
+
+    private Map<String, String> buildPromptContext(WorkflowRunRow run, AgentProfileApi.AgentProfileView agent,
+            String previousOutput) {
+        Map<String, String> promptContext = new java.util.HashMap<>();
+        promptContext.put("date", java.time.LocalDate.now().toString());
+        promptContext.put("datetime", Utils.nowDateTimeText());
+        promptContext.put("input", run.inputText == null ? "" : run.inputText);
+        promptContext.put("previous", previousOutput == null ? "" : previousOutput);
+        promptContext.put("agent_name", agent == null || agent.name() == null ? "" : agent.name());
+        return promptContext;
+    }
+
+    private static ParallelState parseParallelState(String json) {
+        if (json == null || json.isBlank()) {
+            return new ParallelState();
+        }
+        try {
+            ParallelState state = Utils.jsonMapper().readValue(json, ParallelState.class);
+            return state == null ? new ParallelState() : state;
+        } catch (Exception e) {
+            return new ParallelState();
+        }
+    }
+
+    private static String initialSubStepsJson(StepView step) {
+        ParallelState state = new ParallelState();
+        state.onError = step.onError() == null ? ON_ERROR_FAIL : step.onError();
+        List<ParallelSubStep> subSteps = step.subSteps() == null ? List.of() : step.subSteps();
+        for (ParallelSubStep sub : subSteps) {
+            ParallelState.SubStep item = new ParallelState.SubStep();
+            item.name = sub.name();
+            item.agentProfileId = sub.agentProfileId();
+            item.prompt = sub.prompt();
+            state.safeItems().add(item);
+        }
+        return Utils.stringify(state);
+    }
+
     private void cancelChildQuietly(WorkflowRunRow run, long childRunId) {
         try {
             chatApi.cancelRun(run.workspaceId, run.triggeredBy, childRunId);
@@ -1011,7 +1589,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 .orElseThrow(() -> new NotFoundException("工作流运行不存在"));
     }
 
-    private List<StepInput> validate(long workspaceId, WorkflowInput input) {
+    private List<StepInput> validate(long workspaceId, WorkflowInput input, Long selfWorkflowId) {
         if (input == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
@@ -1048,8 +1626,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 throw new IllegalArgumentException(prefix + "名称过长（最多 " + MAX_NAME_CHARS + " 字符）");
             }
             String type = step.type() == null ? "" : step.type().trim().toLowerCase(java.util.Locale.ROOT);
-            if (!TYPE_AGENT.equals(type) && !TYPE_APPROVAL.equals(type) && !TYPE_CONDITION.equals(type)) {
-                throw new IllegalArgumentException(prefix + "类型只支持 agent、approval 或 condition");
+            if (!TYPE_AGENT.equals(type) && !TYPE_APPROVAL.equals(type) && !TYPE_CONDITION.equals(type)
+                    && !TYPE_PARALLEL.equals(type) && !TYPE_SUBFLOW.equals(type)) {
+                throw new IllegalArgumentException(prefix + "类型只支持 agent、approval、condition、parallel 或 subflow");
             }
             Long agentProfileId = step.agentProfileId();
             String prompt = step.prompt() == null ? "" : step.prompt().trim();
@@ -1061,6 +1640,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             Integer timeoutMinutes = null;
             Integer timeoutSeconds = null;
             Integer maxRetries = null;
+            List<ParallelSubStep> subSteps = null;
+            String onError = null;
+            Long subWorkflowId = null;
+            String inputTemplate = null;
             if (TYPE_AGENT.equals(type)) {
                 if (agentProfileId == null) {
                     throw new IllegalArgumentException(prefix + "需要选择 Agent");
@@ -1101,6 +1684,63 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 if (APPROVAL_ALL.equals(approvalMode) && approverIds.isEmpty()) {
                     throw new IllegalArgumentException(prefix + "会签（ALL）需要至少指定一名审批人");
                 }
+            } else if (TYPE_PARALLEL.equals(type)) {
+                agentProfileId = null;
+                prompt = "";
+                List<ParallelSubStep> inputSubSteps = step.subSteps() == null ? List.of() : step.subSteps();
+                if (inputSubSteps.isEmpty() || inputSubSteps.size() > MAX_SUB_STEPS) {
+                    throw new IllegalArgumentException(prefix + "并行子步骤数量需在 1~" + MAX_SUB_STEPS + " 之间");
+                }
+                List<ParallelSubStep> normalizedSubSteps = new ArrayList<>();
+                for (int j = 0; j < inputSubSteps.size(); j++) {
+                    ParallelSubStep sub = inputSubSteps.get(j);
+                    String subPrefix = prefix + "第 " + (j + 1) + " 个子步骤";
+                    if (sub == null) {
+                        throw new IllegalArgumentException(subPrefix + "不能为空");
+                    }
+                    String subName = sub.name() == null ? "" : sub.name().trim();
+                    if (subName.isEmpty()) {
+                        throw new IllegalArgumentException(subPrefix + "名称不能为空");
+                    }
+                    if (subName.length() > MAX_NAME_CHARS) {
+                        throw new IllegalArgumentException(subPrefix + "名称过长（最多 " + MAX_NAME_CHARS + " 字符）");
+                    }
+                    if (sub.agentProfileId() == null) {
+                        throw new IllegalArgumentException(subPrefix + "需要选择 Agent");
+                    }
+                    requireEnabledAgent(workspaceId, sub.agentProfileId(), subPrefix);
+                    String subPrompt = sub.prompt() == null ? "" : sub.prompt().trim();
+                    if (subPrompt.length() > MAX_PROMPT_CHARS) {
+                        throw new IllegalArgumentException(subPrefix + "提示词过长（最多 " + MAX_PROMPT_CHARS + " 字符）");
+                    }
+                    normalizedSubSteps.add(new ParallelSubStep(subName, sub.agentProfileId(), subPrompt));
+                }
+                subSteps = List.copyOf(normalizedSubSteps);
+                onError = normalizeOnError(step.onError(), prefix);
+                timeoutSeconds = step.timeoutSeconds();
+                if (timeoutSeconds != null && (timeoutSeconds < MIN_STEP_TIMEOUT_SECONDS
+                        || timeoutSeconds > MAX_STEP_TIMEOUT_SECONDS)) {
+                    throw new IllegalArgumentException(prefix + "超时需在 1~" + MAX_STEP_TIMEOUT_SECONDS + " 秒之间");
+                }
+            } else if (TYPE_SUBFLOW.equals(type)) {
+                agentProfileId = null;
+                prompt = "";
+                subWorkflowId = step.subWorkflowId();
+                if (subWorkflowId == null || subWorkflowId <= 0) {
+                    throw new IllegalArgumentException(prefix + "需要选择子流程工作流");
+                }
+                if (selfWorkflowId != null && selfWorkflowId.equals(subWorkflowId)) {
+                    throw new IllegalArgumentException(prefix + "的子流程不能引用自身");
+                }
+                inputTemplate = step.inputTemplate() == null ? "" : step.inputTemplate().trim();
+                if (inputTemplate.length() > MAX_PROMPT_CHARS) {
+                    throw new IllegalArgumentException(prefix + "输入模板过长（最多 " + MAX_PROMPT_CHARS + " 字符）");
+                }
+                timeoutSeconds = step.timeoutSeconds();
+                if (timeoutSeconds != null && (timeoutSeconds < MIN_STEP_TIMEOUT_SECONDS
+                        || timeoutSeconds > MAX_STEP_TIMEOUT_SECONDS)) {
+                    throw new IllegalArgumentException(prefix + "超时需在 1~" + MAX_STEP_TIMEOUT_SECONDS + " 秒之间");
+                }
             } else {
                 agentProfileId = null;
                 prompt = "";
@@ -1114,11 +1754,89 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             boolean approval = TYPE_APPROVAL.equals(type);
             boolean agent = TYPE_AGENT.equals(type);
+            boolean timed = agent || TYPE_PARALLEL.equals(type) || TYPE_SUBFLOW.equals(type);
             cleaned.add(new StepInput(stepName, type, agentProfileId, prompt, conditionText, trueStep, falseStep,
                     approval ? approvalMode : null, approval ? approverIds : null, approval ? timeoutMinutes : null,
-                    agent ? timeoutSeconds : null, agent ? maxRetries : null));
+                    timed ? timeoutSeconds : null, agent ? maxRetries : null,
+                    TYPE_PARALLEL.equals(type) ? subSteps : null,
+                    TYPE_PARALLEL.equals(type) ? onError : null,
+                    TYPE_SUBFLOW.equals(type) ? subWorkflowId : null,
+                    TYPE_SUBFLOW.equals(type) ? inputTemplate : null));
+        }
+        // 子流程目标存在性、防环与嵌套深度（保存时校验；运行时会再次按运行父子链复核）
+        LinkedHashSet<Long> path = new LinkedHashSet<>();
+        if (selfWorkflowId != null) {
+            path.add(selfWorkflowId);
+        }
+        for (int i = 0; i < cleaned.size(); i++) {
+            StepInput step = cleaned.get(i);
+            if (!TYPE_SUBFLOW.equals(step.type())) {
+                continue;
+            }
+            String prefix = "第 " + (i + 1) + " 个步骤";
+            if (definitionMapper.find(step.subWorkflowId(), workspaceId).isEmpty()) {
+                throw new IllegalArgumentException(prefix + "的子流程工作流不存在：" + step.subWorkflowId());
+            }
+            validateSubflowGraph(workspaceId, step.subWorkflowId(), 1, path, prefix);
         }
         return cleaned;
+    }
+
+    private void requireEnabledAgent(long workspaceId, long agentProfileId, String prefix) {
+        AgentProfileApi.AgentProfileView agent;
+        try {
+            agent = agentProfileApi.get(workspaceId, agentProfileId);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(prefix + "的 Agent 不存在：" + agentProfileId);
+        }
+        if (agent == null) {
+            throw new IllegalArgumentException(prefix + "的 Agent 不存在：" + agentProfileId);
+        }
+        if (!agent.enabled()) {
+            throw new IllegalArgumentException(prefix + "的 Agent 已停用：" + agentProfileId);
+        }
+    }
+
+    private void validateSubflowGraph(long workspaceId, long workflowId, int depth, LinkedHashSet<Long> path,
+            String prefix) {
+        if (path.contains(workflowId)) {
+            throw new IllegalArgumentException(prefix + "的子流程不能形成环");
+        }
+        if (depth > MAX_SUBFLOW_DEPTH) {
+            throw new IllegalArgumentException(prefix + "的子流程嵌套深度超过上限（" + MAX_SUBFLOW_DEPTH + "）");
+        }
+        WorkflowDefinitionRow target = definitionMapper.find(workflowId, workspaceId)
+                .orElseThrow(() -> new IllegalArgumentException(prefix + "的子流程工作流不存在：" + workflowId));
+        path.add(workflowId);
+        try {
+            List<StepView> targetSteps;
+            try {
+                targetSteps = parseSteps(target.stepsJson);
+            } catch (RuntimeException e) {
+                targetSteps = List.of();
+            }
+            for (StepView targetStep : targetSteps) {
+                if (TYPE_SUBFLOW.equals(targetStep.type()) && targetStep.subWorkflowId() != null) {
+                    if (definitionMapper.find(targetStep.subWorkflowId(), workspaceId).isEmpty()) {
+                        throw new IllegalArgumentException(prefix + "的子流程工作流不存在：" + targetStep.subWorkflowId());
+                    }
+                    validateSubflowGraph(workspaceId, targetStep.subWorkflowId(), depth + 1, path, prefix);
+                }
+            }
+        } finally {
+            path.remove(workflowId);
+        }
+    }
+
+    private static String normalizeOnError(String value, String prefix) {
+        if (value == null || value.isBlank()) {
+            return ON_ERROR_FAIL;
+        }
+        String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!ON_ERROR_FAIL.equals(normalized) && !ON_ERROR_CONTINUE.equals(normalized)) {
+            throw new IllegalArgumentException(prefix + "失败策略只支持 fail 或 continue");
+        }
+        return normalized;
     }
 
     private WorkflowView toView(WorkflowDefinitionRow row) {
@@ -1133,10 +1851,36 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 step.outputText, step.errorMessage, step.startedAt, step.finishedAt,
                 step.conditionText, step.trueStep, step.falseStep,
                 TYPE_APPROVAL.equals(step.stepType) ? toApprovalView(parseApproval(step)) : null,
-                step.timeoutSeconds, step.maxRetries)).toList();
+                step.timeoutSeconds, step.maxRetries,
+                TYPE_PARALLEL.equals(step.stepType) ? toRunSubStepViews(step.subStepsJson) : List.of(),
+                step.subWorkflowId, step.inputTemplate)).toList();
         return new WorkflowRunView(run.id, run.workflowId, run.workflowName, run.triggeredBy, run.inputText,
                 run.status, run.currentStepIndex == null ? 0 : run.currentStepIndex, run.errorMessage,
-                run.createdAt, run.updatedAt, run.finishedAt, views, run.sourceSessionId);
+                run.createdAt, run.updatedAt, run.finishedAt, views, run.sourceSessionId, run.parentRunId);
+    }
+
+    private static List<RunSubStepView> toRunSubStepViews(String json) {
+        List<RunSubStepView> out = new ArrayList<>();
+        if (json == null || json.isBlank()) {
+            return out;
+        }
+        for (ParallelState.SubStep item : parseParallelState(json).safeItems()) {
+            out.add(new RunSubStepView(item.name, item.agentProfileId, item.prompt,
+                    item.status == null ? "PENDING" : item.status, item.sessionId, item.childRunId, item.output,
+                    item.errorMessage, parseInstantOrNull(item.startedAt), parseInstantOrNull(item.finishedAt)));
+        }
+        return out;
+    }
+
+    private static Instant parseInstantOrNull(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return Instant.parse(text);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static String serializeSteps(List<StepInput> steps) {
@@ -1171,6 +1915,26 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             if (step.maxRetries() != null) {
                 item.put("maxRetries", step.maxRetries());
             }
+            if (step.subSteps() != null && !step.subSteps().isEmpty()) {
+                List<Map<String, Object>> subs = new ArrayList<>();
+                for (ParallelSubStep sub : step.subSteps()) {
+                    Map<String, Object> subItem = new LinkedHashMap<>();
+                    subItem.put("name", sub.name());
+                    subItem.put("agentProfileId", sub.agentProfileId());
+                    subItem.put("prompt", sub.prompt());
+                    subs.add(subItem);
+                }
+                item.put("subSteps", subs);
+            }
+            if (step.onError() != null) {
+                item.put("onError", step.onError());
+            }
+            if (step.subWorkflowId() != null) {
+                item.put("subWorkflowId", step.subWorkflowId());
+            }
+            if (step.inputTemplate() != null) {
+                item.put("inputTemplate", step.inputTemplate());
+            }
             out.add(item);
         }
         return Utils.stringify(out);
@@ -1187,7 +1951,11 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             List<Integer> indexes = new ArrayList<>();
             try {
                 for (StepView step : parseSteps(row.stepsJson)) {
-                    if (step.prompt() != null && include.matcher(step.prompt()).find()) {
+                    boolean referenced = (step.prompt() != null && include.matcher(step.prompt()).find())
+                            || (step.inputTemplate() != null && include.matcher(step.inputTemplate()).find())
+                            || (step.subSteps() != null && step.subSteps().stream()
+                                    .anyMatch(sub -> sub.prompt() != null && include.matcher(sub.prompt()).find()));
+                    if (referenced) {
                         indexes.add(step.index());
                     }
                 }
@@ -1237,9 +2005,25 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                         ? item.get("timeoutSeconds").asInt() : null;
                 Integer maxRetries = item.has("maxRetries") && item.get("maxRetries").isNumber()
                         ? item.get("maxRetries").asInt() : null;
+                List<ParallelSubStep> subSteps = new ArrayList<>();
+                if (item.has("subSteps") && item.get("subSteps").isArray()) {
+                    for (JsonNode subNode : item.get("subSteps")) {
+                        Long subAgentId = subNode.has("agentProfileId") && subNode.get("agentProfileId").isNumber()
+                                ? subNode.get("agentProfileId").asLong() : null;
+                        subSteps.add(new ParallelSubStep(subNode.path("name").asText(""), subAgentId,
+                                subNode.path("prompt").asText("")));
+                    }
+                }
+                String onError = item.has("onError") && item.get("onError").isString()
+                        ? item.get("onError").asText("") : null;
+                Long subWorkflowId = item.has("subWorkflowId") && item.get("subWorkflowId").isNumber()
+                        ? item.get("subWorkflowId").asLong() : null;
+                String inputTemplate = item.has("inputTemplate") && item.get("inputTemplate").isString()
+                        ? item.get("inputTemplate").asText("") : null;
                 out.add(new StepView(index++, item.path("name").asText(""), item.path("type").asText(""),
                         agentId, item.path("prompt").asText(""), condition, trueStep, falseStep,
-                        approvalMode, List.copyOf(approverIds), timeoutMinutes, timeoutSeconds, maxRetries));
+                        approvalMode, List.copyOf(approverIds), timeoutMinutes, timeoutSeconds, maxRetries,
+                        List.copyOf(subSteps), onError, subWorkflowId, inputTemplate));
             }
         } catch (Exception e) {
             throw new IllegalStateException("工作流步骤配置损坏", e);

@@ -14,15 +14,16 @@ public interface WorkflowRunStepMapper {
 
     String COLUMNS = "id, run_id, step_index, step_name, step_type, agent_profile_id, prompt_text, condition_text, "
             + "true_step, false_step, status, session_id, child_run_id, output_text, error_message, approval_json, "
-            + "timeout_seconds, max_retries, started_at, finished_at";
+            + "timeout_seconds, max_retries, sub_steps_json, sub_workflow_id, input_template, started_at, finished_at";
 
     @Insert("""
             INSERT INTO workflow_run_steps (run_id, step_index, step_name, step_type, agent_profile_id, prompt_text,
                                             condition_text, true_step, false_step, status, approval_json,
-                                            timeout_seconds, max_retries)
+                                            timeout_seconds, max_retries, sub_steps_json, sub_workflow_id,
+                                            input_template)
             VALUES (#{runId}, #{stepIndex}, #{stepName}, #{stepType}, #{agentProfileId}, #{promptText},
                     #{conditionText}, #{trueStep}, #{falseStep}, #{status}, #{approvalJson},
-                    #{timeoutSeconds}, #{maxRetries})
+                    #{timeoutSeconds}, #{maxRetries}, #{subStepsJson}, #{subWorkflowId}, #{inputTemplate})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(WorkflowRunStepRow row);
@@ -30,7 +31,9 @@ public interface WorkflowRunStepMapper {
     @Update("""
             UPDATE workflow_run_steps SET status = #{status}, session_id = #{sessionId},
                    child_run_id = #{childRunId}, output_text = #{outputText}, error_message = #{errorMessage},
-                   approval_json = #{approvalJson}, started_at = #{startedAt}, finished_at = #{finishedAt}
+                   approval_json = #{approvalJson}, sub_steps_json = #{subStepsJson},
+                   sub_workflow_id = #{subWorkflowId}, input_template = #{inputTemplate},
+                   started_at = #{startedAt}, finished_at = #{finishedAt}
             WHERE id = #{id}
             """)
     int update(WorkflowRunStepRow row);
@@ -39,6 +42,8 @@ public interface WorkflowRunStepMapper {
             UPDATE workflow_run_steps SET status = #{row.status}, session_id = #{row.sessionId},
                    child_run_id = #{row.childRunId}, output_text = #{row.outputText},
                    error_message = #{row.errorMessage}, approval_json = #{row.approvalJson},
+                   sub_steps_json = #{row.subStepsJson}, sub_workflow_id = #{row.subWorkflowId},
+                   input_template = #{row.inputTemplate},
                    started_at = #{row.startedAt}, finished_at = #{row.finishedAt}
             WHERE id = #{row.id} AND status = #{expectedStatus}
             """)

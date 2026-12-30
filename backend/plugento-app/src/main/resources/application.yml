@@ -167,6 +167,9 @@ plugento:
     base-url: ${PLUGENTO_MCP_GATEWAY_URL:http://127.0.0.1:9100}
     token: ${PLUGENTO_MCP_GATEWAY_TOKEN:}
     max-artifact-mb: ${PLUGENTO_MCP_GATEWAY_MAX_ARTIFACT_MB:20}
+  open-platform:
+    # 应用包 HMAC-SHA256 签名密钥（可选；配置后导出写入 signature/signatureAlg，导入校验签名；留空不签名）
+    app-package-signing-key: ${PLUGENTO_APP_PACKAGE_SIGNING_KEY:}
   web:
     allowed-origins:
       - http://localhost:5173

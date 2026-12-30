@@ -65,4 +65,49 @@ class WorkflowServiceTest {
         assertThat(steps.get(0).trueStep()).isEqualTo(2);
         assertThat(steps.get(0).falseStep()).isEqualTo(3);
     }
+
+    @Test
+    @DisplayName("步骤 JSON 解析：并行步骤保留子步骤与失败策略，子流程步骤保留目标与输入模板（ADR-0084）")
+    void parsesParallelAndSubflowSteps() {
+        var steps = WorkflowService.parseSteps("""
+                [{"name":"并行","type":"parallel","onError":"continue","timeoutSeconds":60,
+                  "subSteps":[{"name":"甲","agentProfileId":11,"prompt":"处理：{{input}}"},
+                              {"name":"乙","agentProfileId":22,"prompt":"复核：{{previous}}"}]},
+                 {"name":"子流程","type":"subflow","subWorkflowId":9,"inputTemplate":"输入：{{previous}}"}]
+                """);
+        assertThat(steps).hasSize(2);
+        var parallel = steps.get(0);
+        assertThat(parallel.type()).isEqualTo("parallel");
+        assertThat(parallel.onError()).isEqualTo("continue");
+        assertThat(parallel.timeoutSeconds()).isEqualTo(60);
+        assertThat(parallel.subSteps()).hasSize(2);
+        assertThat(parallel.subSteps().get(0).name()).isEqualTo("甲");
+        assertThat(parallel.subSteps().get(0).agentProfileId()).isEqualTo(11L);
+        assertThat(parallel.subSteps().get(1).prompt()).isEqualTo("复核：{{previous}}");
+        var subflow = steps.get(1);
+        assertThat(subflow.type()).isEqualTo("subflow");
+        assertThat(subflow.subWorkflowId()).isEqualTo(9L);
+        assertThat(subflow.inputTemplate()).isEqualTo("输入：{{previous}}");
+    }
+
+    @Test
+    @DisplayName("并行聚合输出：[子步骤名] 输出；continue 策略标注失败项")
+    void aggregatesParallelOutput() {
+        ParallelState.SubStep ok1 = new ParallelState.SubStep();
+        ok1.name = "甲";
+        ok1.status = "COMPLETED";
+        ok1.output = "结果A";
+        ParallelState.SubStep ok2 = new ParallelState.SubStep();
+        ok2.name = "乙";
+        ok2.status = "COMPLETED";
+        ok2.output = "结果B";
+        ParallelState.SubStep failed = new ParallelState.SubStep();
+        failed.name = "丙";
+        failed.status = "FAILED";
+        failed.errorMessage = "模型超时";
+        String success = WorkflowService.aggregateParallelOutput(java.util.List.of(ok1, ok2), false);
+        assertThat(success).isEqualTo("[甲] 结果A\n\n[乙] 结果B");
+        String withFailure = WorkflowService.aggregateParallelOutput(java.util.List.of(ok1, failed), true);
+        assertThat(withFailure).isEqualTo("[甲] 结果A\n\n[丙] 失败：模型超时");
+    }
 }

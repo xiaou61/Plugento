@@ -11,6 +11,7 @@
 | `plugento-common` | `UtilsTest`（7） | 统一工具类（ADR-0073）：截断/单行化/trimToNull/requireText、CSV 转义与公式注入防护、时间格式化与 ISO/yyyy-MM-dd 边界解析、SHA-256/HMAC 标准向量、JSON/错误/Token 估算 |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
 | `plugento-builtin-mcp` | `StdioMcpHostEnvironmentTest`（1） | 插件子进程环境变量白名单：不继承宿主密钥、显式 env 注入 |
+| `plugento-web` | `OpenPlatformScopesTest`（4）、`AppPackageSigningServiceTest`（3）、`EmbedOriginPolicyTest`（3）、`EmbedRateLimiterTest`（1） | 开放平台 scope 规范化与路径授权/收窄（admin 不可分配、未知路径拒绝）；应用包规范化 JSON 与 HMAC-SHA256 签名/篡改/未配置校验；嵌入来源白名单规范化与同源判定；嵌入访客固定窗口限流 |
 | `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1）、`TraceWorkerPoisonBatchTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库；毒丸批次达到最大重试次数后 ack 丢弃并继续消费 |
 | `plugento-kernel` | `ContextBudgetTest`（3）、`WebhookRateLimiterTest`（2） | 上下文 80% 预算裁剪历史/截断最新消息/TokenEstimates；Webhook 固定窗口限流 |
@@ -22,7 +23,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，真实 MySQL + 真实插件进程；PostgreSQL 方言由 CI `backend-postgres` job 定向运行）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 49 个，真实 MySQL + 真实插件进程；PostgreSQL 方言由 CI `backend-postgres` job 定向运行）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -46,7 +47,9 @@
 | `WorkflowApprovalIntegrationTest` | 1 | HITL 审批节点增强（ADR-0074）：审批模式/超时/审批人存在性校验 400；或签指定审批人（非审批人/非列表 ADMIN 403、成员待审批列表、审批意见入 records）；会签逐人累计（重复审批 400、部分通过保持 WAITING_APPROVAL、任一人拒绝即 FAILED 并带意见、全部通过 COMPLETED）；转交（pending 替换为目标、原审批人 403、目标审批通过、非法目标/转给自己 400）；超时自动拒绝（回拨 startedAt 调 `expireOverdueApprovals`，运行 FAILED/步骤 REJECTED/TIMEOUT_REJECT，未配置超时不受影响）；未指定审批人仅 ADMIN 可审批（旧行为兼容）；`audit_logs` 留痕 `workflow.run.decide/transfer` |
 | `WorkflowStepRetryIntegrationTest` | 1 | 工作流 2.0 步骤级超时与重试（ADR-0075）：`timeoutSeconds` 1~7200 / `maxRetries` 0~5 校验 400 与视图回显；失败一次后重试成功（两次子会话 1 FAILED + 1 COMPLETED、输出取成功结果、模型调用 2 次）；重试耗尽以 `重试 1 次后仍失败：` 开头；默认不重试不带重试前缀；`timeoutSeconds=1` 慢模型触发子运行超时取消（子运行 CANCELLED、步骤/运行 FAILED） |
 | `AppPackageIntegrationTest` | 1 | 应用包导出/导入（ADR-0082）：导出格式/版本/模板生效内容/工作流（Agent 步骤去 ID、审批人去审批人列表）；同工作区导入复用已有模板并新建 Agent 与工作流（Agent 步骤重映射、超时/重试/审批模式保留、审批人清空、modelProfileId=null）；新模板 key 导入创建模板并发布绑定；format/version/缺 agent 校验 400；工作流模块关闭时导入含工作流包 400 |
+| `OpenPlatformIntegrationTest` | 4 | 开放平台剩余项（ADR-0085）：OAuth2 应用创建只回显一次 clientSecret、JSON/表单/Basic 换 token、scope 收窄与越权 403（admin/未映射路径/越界 scope 400）、停用/过期/删除 401、审计无明文 secret；应用级 API Key 创建只回显一次、X-API-Key/Bearer 鉴权、绑定 Agent 创建会话/Run 限制与越权 403、启停/清除绑定/过期/删除、审计无明文；网页嵌入管理/公开 config/widget.js/page/messages（mock 模型同步回复）、Origin 白名单与同源、访客会话复用与隔离、空/超长/非法 visitorId 400、不存在/停用 404、审计；应用包导出带自定义技能定义与知识库绑定并签名、导入复用、篡改内容/签名 400、旧包兼容与审计；`AppPackageSigningUnconfiguredIntegrationTest` 覆盖未配置签名密钥导出不签名与带签名包 400 |
 | `WorkflowVersionDryRunIntegrationTest` | 1 | 工作流 2.0 版本与试运行（ADR-0077）：创建即版本 1、更新追加版本 2、版本历史倒序分页；回滚到 v1 恢复旧名称/提示词/审批模式并追加版本 3、不存在版本 404；dry-run 渲染 Agent 提示词（含 input 与 agent_name）与审批说明、不创建会话/workflow_runs、空/超长输入 400、未知工作流 404；`audit_logs` 留痕 `workflow.rollback`/`workflow.dry-run` |
+| `WorkflowV2IntegrationTest` | 4 | 工作流 2.0 并行/子流程/模板（ADR-0084）：并行步骤并发子步骤并聚合 `[子步骤名] 输出` 供后续 `{{previous}}` 使用、视图暴露子步骤状态/输出/子会话/子运行号、dry-run 渲染子步骤提示词；并行 fail 策略步骤/运行 FAILED、continue 策略标注失败项且步骤 COMPLETED；子流程以触发者创建子运行（`parentRunId`/`parent_run_id`）并取子运行最终输出、自引用/成环/不存在目标 400、子步骤数量/失败策略校验 400；`GET /api/v1/workflow-templates` 返回 3 个内置模板（并行调研/审批后发布/子流程示例），版本列表与 dry-run 接口可用；`plugento-workflow` 单测补充并行/子流程步骤解析与聚合输出 |
 | `ScheduledTaskPushIntegrationTest` | 1 | 主动推送（ADR-0081）：定时任务配置飞书推送（部分字段/非法类型 400）；到期触发 Run 完成后向飞书 mock 发送「【定时任务】+ 任务名 + COMPLETED + 最终助手回复」并落 `push_deliveries` SUCCESS；`/api/v1/admin/push-deliveries` 状态过滤分页（非法状态 400）；投递首次失败重试成功（attempts=2）；不存在渠道重试耗尽 FAILED（attempts=3 保留错误）；非法渠道类型 400；PATCH 空串清空推送配置；手动重投接口成功新建 SUCCESS 投递与不存在记录 404 |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
@@ -173,7 +176,7 @@ cd backend && mvn -B -DskipTests package
 
 - CI 中 MySQL 的 `root/root` 仅为一次性容器凭据；测试 profile 中的 auth/secret key 为测试专用假值。
 - 合并前必须六个 job 全绿（backend / backend-postgres / gateway / mcp-gateway / docs / frontend）；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
-- 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](../adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](../adr/ADR-0080-official-site-white-blue-redesign.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个站点并合并发布到 GitHub Pages——`/Plugento/` 官网单页站（`docs/landing`，Vite + 原生 HTML/CSS/TS，白蓝风磁吸微内核 + 界面剧场 + 动效 Bento，产物 `dist/`）、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；官网在 `index.html` 静态内置 description / canonical / OG / JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description / canonical / OG / JSON-LD / sitemap）。`ci.yml` 的 `docs` job 只验证三站可构建。
+- 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](../adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](../adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](../adr/ADR-0083-official-site-interactive-upgrade.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个站点并合并发布到 GitHub Pages——`/Plugento/` 官网单页站（`docs/landing`，Vite + 原生 HTML/CSS/TS，白蓝风磁吸微内核 + 自动播放界面剧场（四套剧本）+ 插槽实验台 + 能玩的 Bento，产物 `dist/`）、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；官网在 `index.html` 静态内置 description / canonical / OG / JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description / canonical / OG / JSON-LD / sitemap）。`ci.yml` 的 `docs` job 只验证三站可构建。
 
 ## 4. 交付流程（Runbook）
 

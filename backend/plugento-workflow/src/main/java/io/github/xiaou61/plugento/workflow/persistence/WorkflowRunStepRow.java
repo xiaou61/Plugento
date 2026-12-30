@@ -20,6 +20,11 @@ public class WorkflowRunStepRow {
     /** Agent 步骤级超时（秒，null=默认 1800）与失败重试次数（null=0，ADR-0075）。 */
     public Integer timeoutSeconds;
     public Integer maxRetries;
+    /** 并行步骤运行态 JSON：{onError, items:[{name,agentProfileId,prompt,status,sessionId,childRunId,output,errorMessage,startedAt,finishedAt}]}（ADR-0084）。 */
+    public String subStepsJson;
+    /** 子流程步骤引用的工作流 ID 与输入模板快照（ADR-0084）。 */
+    public Long subWorkflowId;
+    public String inputTemplate;
     public String conditionText;
     public Integer trueStep;
     public Integer falseStep;
