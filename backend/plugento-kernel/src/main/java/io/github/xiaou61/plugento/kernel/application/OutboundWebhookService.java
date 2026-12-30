@@ -14,6 +14,7 @@ import io.github.xiaou61.plugento.kernel.security.OutboundUrlGuard;
 import io.github.xiaou61.plugento.kernel.security.SecretBox;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -186,7 +187,8 @@ public class OutboundWebhookService implements OutboundWebhookApi {
 
     private OutboundWebhookDeliveryRow insertDelivery(OutboundWebhookRow hook, String eventType,
             Map<String, Object> data) {
-        Instant now = Instant.now();
+        // DATETIME(3) 会四舍五入到毫秒，截断后 next_attempt_at 不会落到未来导致刚入队的投递查不到
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         String eventId = UUID.randomUUID().toString();
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId", eventId);
