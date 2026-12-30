@@ -19,6 +19,22 @@ export type ScheduledTaskView = {
   pushTarget?: string | null;
 };
 
+export type PushDeliveryView = {
+  id: number;
+  workspaceId: number;
+  sourceType: string;
+  sourceId: number | null;
+  channelType: string;
+  channelKey: string;
+  target: string;
+  content: string;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | string;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type ScheduledTaskForm = {
   name: string;
   sessionId: number;

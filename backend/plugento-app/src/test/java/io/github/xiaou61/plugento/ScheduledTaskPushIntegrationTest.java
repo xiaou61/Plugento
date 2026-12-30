@@ -183,12 +183,30 @@ class ScheduledTaskPushIntegrationTest {
             assertThat(sentMessages.size()).isEqualTo(before + 2);
             assertThat(sentMessages.get(sentMessages.size() - 1).path("receive_id").asText()).isEqualTo("ou_retry");
 
-            // 重试耗尽：渠道不存在连续 3 次失败 → FAILED 并保留最后错误
-            var failed = pushDeliveryService.deliver(1L, "manual", null, "feishu", "missing-channel-key", "ou_x",
+            // 重试耗尽：飞书连续 3 次业务错误 → FAILED 并保留最后错误
+            failMessages.set(3);
+            var failed = pushDeliveryService.deliver(1L, "manual", null, "feishu", channelKey, "ou_fail3",
                     "失败内容");
             assertThat(failed.status()).isEqualTo("FAILED");
             assertThat(failed.attempts()).isEqualTo(3);
-            assertThat(failed.lastError()).contains("IM 渠道不存在或已停用");
+            assertThat(failed.lastError()).contains("飞书消息发送失败");
+            // 手动重投：按原内容新建一条投递并成功；不存在记录 404
+            HttpResponse<String> retryResp = send("POST",
+                    "/api/v1/admin/push-deliveries/" + failed.id() + "/retry", Map.of(), admin);
+            assertThat(retryResp.statusCode()).as(retryResp.body()).isEqualTo(200);
+            JsonNode retriedView = JSON.readTree(retryResp.body());
+            assertThat(retriedView.path("status").asText()).isEqualTo("SUCCESS");
+            assertThat(retriedView.path("target").asText()).isEqualTo("ou_fail3");
+            assertThat(retriedView.path("sourceType").asText()).isEqualTo("manual");
+            assertThat(retriedView.path("id").asLong()).isNotEqualTo(failed.id());
+            assertThat(send("POST", "/api/v1/admin/push-deliveries/999999999/retry", Map.of(), admin).statusCode())
+                    .isEqualTo(404);
+            // 渠道不存在：重试耗尽 FAILED（渠道校验错误）
+            var missing = pushDeliveryService.deliver(1L, "manual", null, "feishu", "missing-channel-key", "ou_x",
+                    "失败内容");
+            assertThat(missing.status()).isEqualTo("FAILED");
+            assertThat(missing.attempts()).isEqualTo(3);
+            assertThat(missing.lastError()).contains("IM 渠道不存在或已停用");
             assertThatThrownBy(() -> pushDeliveryService.deliver(1L, "manual", null, "email", channelKey, "ou_x", "x"))
                     .isInstanceOf(IllegalArgumentException.class);
 

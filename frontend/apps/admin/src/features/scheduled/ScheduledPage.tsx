@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   App as AntApp,
   Button,
+  Drawer,
   ModalForm,
   PagedTable,
   PlusOutlined,
@@ -14,6 +15,7 @@ import {
   ProFormTextArea,
   Space,
   Switch,
+  Tag,
   Typography,
   type ProColumns,
 } from '@plugento/ui';
@@ -23,8 +25,8 @@ import { useAdminRefreshToken } from '../../shared/hooks';
 import { BulkActionBar, ListPanel } from '../../shared/ui';
 import { promptsApi } from '../prompts/api';
 import type { PromptTemplateSummary } from '../prompts/types';
-import { scheduledTasksApi } from './api';
-import type { ScheduledTaskForm, ScheduledTaskView } from './types';
+import { pushDeliveriesApi, scheduledTasksApi } from './api';
+import type { PushDeliveryView, ScheduledTaskForm, ScheduledTaskView } from './types';
 
 export default function ScheduledPage() {
   const { message } = AntApp.useApp();
@@ -32,7 +34,27 @@ export default function ScheduledPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [promptOptions, setPromptOptions] = useState<PromptTemplateSummary[]>([]);
+  const [pushOpen, setPushOpen] = useState(false);
+  const [pushReload, setPushReload] = useState(0);
+  const [retrying, setRetrying] = useState<number | null>(null);
   const reload = () => setReloadKey((key) => key + 1);
+
+  async function retryPush(id: number) {
+    setRetrying(id);
+    try {
+      const result = await pushDeliveriesApi.retry(id);
+      if (result.status === 'SUCCESS') {
+        message.success('已重试推送并发送成功');
+      } else {
+        message.warning(`已重试推送，仍未成功：${result.lastError ?? result.status}`);
+      }
+      setPushReload((key) => key + 1);
+    } catch (e) {
+      message.error(errorText(e, '重试失败'));
+    } finally {
+      setRetrying(null);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -129,6 +151,73 @@ export default function ScheduledPage() {
       </ProFormDependency>
     </>
   );
+
+  const pushColumns: ProColumns<PushDeliveryView>[] = [
+    {
+      title: '时间',
+      dataIndex: 'createdAt',
+      width: 160,
+      render: (_, record) => (
+        <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>{formatTime(record.createdAt)}</Typography.Text>
+      ),
+    },
+    {
+      title: '来源',
+      dataIndex: 'sourceType',
+      width: 130,
+      render: (_, record) => (
+        <Typography.Text code>
+          {record.sourceType}
+          {record.sourceId ? ` #${record.sourceId}` : ''}
+        </Typography.Text>
+      ),
+    },
+    {
+      title: '渠道 / 目标',
+      dataIndex: 'target',
+      width: 170,
+      render: (_, record) => (
+        <Space direction="vertical" size={0}>
+          <Tag style={{ width: 'fit-content', marginInlineEnd: 0 }}>{record.channelType}</Tag>
+          <Typography.Text style={{ fontSize: 'var(--pl-font-sm)' }}>{record.target}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 100,
+      render: (_, record) => (
+        <Tag color={record.status === 'SUCCESS' ? 'green' : record.status === 'FAILED' ? 'red' : 'gold'}>
+          {record.status}
+        </Tag>
+      ),
+    },
+    { title: '尝试', dataIndex: 'attempts', width: 60 },
+    {
+      title: '最近错误',
+      dataIndex: 'lastError',
+      ellipsis: true,
+      render: (_, record) =>
+        record.lastError ? (
+          <Typography.Text type="danger" ellipsis={{ tooltip: record.lastError }} style={{ maxWidth: 200 }}>
+            {record.lastError}
+          </Typography.Text>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      title: '操作',
+      valueType: 'option',
+      width: 70,
+      render: (_, record) => (
+        <Button size="small" type="link" loading={retrying === record.id} onClick={() => void retryPush(record.id)}>
+          重试
+        </Button>
+      ),
+    },
+  ];
 
   const scheduledColumns: ProColumns<ScheduledTaskView>[] = [
     { title: 'ID', dataIndex: 'id', width: 70 },
@@ -228,92 +317,110 @@ export default function ScheduledPage() {
   ];
 
   return (
-    <ListPanel
-      title="定时任务"
-      hint="按 cron（UTC，6 段：秒 分 时 日 月 周）周期向会话发起 Run"
-      extra={
-        <ModalForm<ScheduledTaskForm>
-          title="新建定时任务"
-          width={560}
-          trigger={
-            <Button type="primary" icon={<PlusOutlined />}>
-              新建定时任务
-            </Button>
-          }
-          onFinish={async (values) => {
-            try {
-              await scheduledTasksApi.create({
-                ...values,
-                promptTemplateId: values.promptTemplateId ?? 0,
-                pushChannelType: values.pushChannelType ?? '',
-                pushChannelKey: (values.pushChannelKey ?? '').trim(),
-                pushTarget: (values.pushTarget ?? '').trim(),
-              });
-              message.success('定时任务已创建');
-              reload();
-              return true;
-            } catch (e) {
-              message.error(errorText(e, '创建失败'));
-              return false;
-            }
-          }}
-        >
-          <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
-          <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
-          <ProFormText
-            name="cronExpression"
-            label="cron 表达式（UTC，6 段）"
-            initialValue="0 9 * * * *"
-            rules={[{ required: true, message: '请输入 cron 表达式' }]}
-          />
-          <ProFormSelect
-            name="pushChannelType"
-            label="结果推送渠道（可选，需同时填写 Key 与目标）"
-            allowClear
-            options={[
-              { value: 'wecom', label: '企业微信' },
-              { value: 'dingtalk', label: '钉钉' },
-              { value: 'feishu', label: '飞书' },
-            ]}
-          />
-          <ProFormText name="pushChannelKey" label="推送渠道 Key" placeholder="渠道管理中的 channelKey" />
-          <ProFormText name="pushTarget" label="推送目标" placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id" />
-          {promptFields}
-          <ProFormSwitch name="enabled" label="启用" initialValue />
-        </ModalForm>
-      }
-    >
-      <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
-        <Button size="small" onClick={() => void runBulk((id) => scheduledTasksApi.setEnabled(id, true), '启用')}>
-          批量启用
-        </Button>
-        <Button size="small" onClick={() => void runBulk((id) => scheduledTasksApi.setEnabled(id, false), '停用')}>
-          批量停用
-        </Button>
-        <Popconfirm
-          title={`确认删除选中的 ${selectedIds.length} 个定时任务？`}
-          onConfirm={() => void runBulk((id) => scheduledTasksApi.remove(id), '删除')}
-        >
-          <Button size="small" danger>
-            批量删除
-          </Button>
-        </Popconfirm>
-      </BulkActionBar>
-      <PagedTable<ScheduledTaskView>
-        rowKey="id"
-        columns={scheduledColumns}
-        search={false}
-        options={false}
-        rowSelection={{
-          selectedRowKeys: selectedIds,
-          onChange: (keys) => setSelectedIds(keys.map(Number)),
-        }}
-        params={{ refreshToken, reload: reloadKey }}
-        request={(params) =>
-          fetchPaged<ScheduledTaskView>('/api/v1/admin/scheduled-tasks', params, [], (msg) => message.error(msg))
+    <>
+      <ListPanel
+        title="定时任务"
+        hint="按 cron（UTC，6 段：秒 分 时 日 月 周）周期向会话发起 Run，可按任务配置结果推送到企业微信/钉钉/飞书"
+        extra={
+          <Space>
+            <Button onClick={() => setPushOpen(true)}>推送记录</Button>
+            <ModalForm<ScheduledTaskForm>
+              title="新建定时任务"
+              width={560}
+              trigger={
+                <Button type="primary" icon={<PlusOutlined />}>
+                  新建定时任务
+                </Button>
+              }
+              onFinish={async (values) => {
+                try {
+                  await scheduledTasksApi.create({
+                    ...values,
+                    promptTemplateId: values.promptTemplateId ?? 0,
+                    pushChannelType: values.pushChannelType ?? '',
+                    pushChannelKey: (values.pushChannelKey ?? '').trim(),
+                    pushTarget: (values.pushTarget ?? '').trim(),
+                  });
+                  message.success('定时任务已创建');
+                  reload();
+                  return true;
+                } catch (e) {
+                  message.error(errorText(e, '创建失败'));
+                  return false;
+                }
+              }}
+            >
+              <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
+              <ProFormDigit name="sessionId" label="会话 ID" rules={[{ required: true, message: '请输入会话 ID' }]} />
+              <ProFormText
+                name="cronExpression"
+                label="cron 表达式（UTC，6 段）"
+                initialValue="0 9 * * * *"
+                rules={[{ required: true, message: '请输入 cron 表达式' }]}
+              />
+              <ProFormSelect
+                name="pushChannelType"
+                label="结果推送渠道（可选，需同时填写 Key 与目标）"
+                allowClear
+                options={[
+                  { value: 'wecom', label: '企业微信' },
+                  { value: 'dingtalk', label: '钉钉' },
+                  { value: 'feishu', label: '飞书' },
+                ]}
+              />
+              <ProFormText name="pushChannelKey" label="推送渠道 Key" placeholder="渠道管理中的 channelKey" />
+              <ProFormText name="pushTarget" label="推送目标" placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id" />
+              {promptFields}
+              <ProFormSwitch name="enabled" label="启用" initialValue />
+            </ModalForm>
+          </Space>
         }
-        scroll={{ x: 1050 }}
-      />
-    </ListPanel>
+      >
+        <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button size="small" onClick={() => void runBulk((id) => scheduledTasksApi.setEnabled(id, true), '启用')}>
+            批量启用
+          </Button>
+          <Button size="small" onClick={() => void runBulk((id) => scheduledTasksApi.setEnabled(id, false), '停用')}>
+            批量停用
+          </Button>
+          <Popconfirm
+            title={`确认删除选中的 ${selectedIds.length} 个定时任务？`}
+            onConfirm={() => void runBulk((id) => scheduledTasksApi.remove(id), '删除')}
+          >
+            <Button size="small" danger>
+              批量删除
+            </Button>
+          </Popconfirm>
+        </BulkActionBar>
+        <PagedTable<ScheduledTaskView>
+          rowKey="id"
+          columns={scheduledColumns}
+          search={false}
+          options={false}
+          rowSelection={{
+            selectedRowKeys: selectedIds,
+            onChange: (keys) => setSelectedIds(keys.map(Number)),
+          }}
+          params={{ refreshToken, reload: reloadKey }}
+          request={(params) =>
+            fetchPaged<ScheduledTaskView>('/api/v1/admin/scheduled-tasks', params, [], (msg) => message.error(msg))
+          }
+          scroll={{ x: 1050 }}
+        />
+      </ListPanel>
+      <Drawer open={pushOpen} title="主动推送投递记录" width={880} onClose={() => setPushOpen(false)}>
+        <PagedTable<PushDeliveryView>
+          rowKey="id"
+          columns={pushColumns}
+          search={false}
+          options={false}
+          params={{ refreshToken, reload: pushReload }}
+          request={(params) =>
+            fetchPaged<PushDeliveryView>('/api/v1/admin/push-deliveries', params, [], (msg) => message.error(msg))
+          }
+          scroll={{ x: 860 }}
+        />
+      </Drawer>
+    </>
   );
 }

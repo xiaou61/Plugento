@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
 import java.util.List;
+import java.util.Optional;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -34,6 +35,9 @@ public interface PushDeliveryMapper {
             """)
     List<PushDeliveryRow> list(@Param("workspaceId") long workspaceId, @Param("status") String status,
             @Param("limit") int limit, @Param("offset") long offset);
+
+    @Select("SELECT " + COLS + " FROM push_deliveries WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    Optional<PushDeliveryRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
     @Select("""
             <script>

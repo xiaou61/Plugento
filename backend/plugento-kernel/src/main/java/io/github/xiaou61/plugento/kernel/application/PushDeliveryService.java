@@ -5,6 +5,7 @@ import io.github.xiaou61.plugento.kernel.api.admin.PushDeliveryApi;
 import io.github.xiaou61.plugento.kernel.api.channel.ImChannelApi;
 import io.github.xiaou61.plugento.kernel.api.channel.WeComChannelApi;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.persistence.PushDeliveryMapper;
 import io.github.xiaou61.plugento.kernel.persistence.PushDeliveryRow;
@@ -52,6 +53,14 @@ public class PushDeliveryService implements PushDeliveryApi {
         List<PushDeliveryView> items = mapper.list(workspaceId, filter, pageQuery.size(), pageQuery.offset())
                 .stream().map(PushDeliveryService::toView).toList();
         return PageResult.of(items, mapper.count(workspaceId, filter), pageQuery);
+    }
+
+    @Override
+    public PushDeliveryView retry(long workspaceId, long id) {
+        PushDeliveryRow row = mapper.find(id, workspaceId)
+                .orElseThrow(() -> new NotFoundException("推送投递记录不存在：" + id));
+        return deliver(workspaceId, row.sourceType, row.sourceId, row.channelType, row.channelKey, row.target,
+                row.content);
     }
 
     /** 投递一条文本到指定渠道（最多 maxAttempts 次、间隔 retryDelayMs）；始终落一条投递记录并返回最终视图。 */
