@@ -4,7 +4,7 @@
 
 ## 1. 数据表总览（rc.4 共 68 张 + rc.5 新增 6 张（知识分块修订、Wiki 页面与修订、个人访问令牌、出站 Webhook 与投递记录）；当前代码已建 74 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite）
 
-MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 29 张（§1.2 业务/扩展 28 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支；rc.5 `workflow_run_steps` 加 `approval_json` 审批运行态，ADR-0074）、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 29 张（§1.2 业务/扩展 28 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 3 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支；rc.5 `workflow_run_steps` 加 `approval_json` 审批运行态（ADR-0074）、`timeout_seconds`/`max_retries` 步骤级超时与重试（ADR-0075））、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
 ### 1.1 账号与工作区（`plugento-account`，10 张）
 
@@ -211,6 +211,7 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 - `workflow_runs.status`：`PENDING` → `RUNNING` →（`WAITING_APPROVAL` ↔ `RUNNING`）→ `COMPLETED` / `FAILED` / `CANCELLED`；任一未终态可 `CANCELLED`（同步取消进行中的子运行）。
 - `workflow_run_steps.status`：`PENDING` → `RUNNING` → `COMPLETED` / `FAILED` / `CANCELLED`；审批步骤 `PENDING` → `WAITING_APPROVAL` → `COMPLETED`（通过）或 `REJECTED`（拒绝 / 超时自动拒绝，ADR-0074）；条件分支跳过的中间 `PENDING` 步骤置 `CANCELLED`（errorMessage=条件分支跳过，ADR-0051）。
 - `workflow_run_steps.approval_json`（rc.5，ADR-0074）：审批步骤运行态 `{mode(ANY/ALL), approverUserIds, timeoutMinutes, pendingApproverUserIds, approvedUserIds, records:[{userId, action(APPROVE/REJECT/TRANSFER/TIMEOUT_REJECT), toUserId, comment, at}]}`；更新以 `status` + 旧 `approval_json` 为条件防并发覆盖。
+- `workflow_run_steps.timeout_seconds` / `max_retries`（rc.5，ADR-0075）：Agent 步骤单次子运行超时（1~7200 秒，默认 1800）与失败重试次数（0~5，默认 0），`startRun` 从定义快照写入；`STALE_RUNNING_SECONDS` 改为 `7200 + 300` 秒。
 
 ## 4. 迁移规则
 
@@ -268,5 +269,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   41. `V20261231140000__personal_access_tokens.sql` — rc.5 个人访问令牌（ADR-0068）：`personal_access_tokens`
   42. `V20261231160000__outbound_webhooks.sql` — rc.5 出站 Webhook（ADR-0070）：`outbound_webhooks`、`outbound_webhook_deliveries`
   43. `V20261231180000__workflow_approval_state.sql` — rc.5 HITL 审批节点增强（ADR-0074）：`workflow_run_steps.approval_json`
+  44. `V20261231200000__workflow_step_retry_timeout.sql` — rc.5 工作流 2.0 步骤级超时与重试（ADR-0075）：`workflow_run_steps.timeout_seconds`/`max_retries`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。
