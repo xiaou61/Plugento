@@ -25,6 +25,47 @@ export default function LogsPage() {
   const refreshToken = useAdminRefreshToken();
   const [logFilters, setLogFilters] = useState<LogFilters>({});
   const [auditDetail, setAuditDetail] = useState<AuditLogView | null>(null);
+  const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
+  const [exporting, setExporting] = useState(false);
+
+  async function exportLogs() {
+    const params = new URLSearchParams({ format: exportFormat });
+    if (logFilters.keyword) params.set('keyword', logFilters.keyword);
+    if (logFilters.action) params.set('action', logFilters.action);
+    if (logFilters.success) params.set('success', logFilters.success);
+    setExporting(true);
+    try {
+      const response = await fetch(`/api/v1/admin/audit-logs/export?${params.toString()}`, {
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        let detail = '';
+        try {
+          detail = ((await response.json()) as { error?: string }).error ?? '';
+        } catch {
+          detail = '';
+        }
+        throw new Error(detail || `导出失败（HTTP ${response.status}）`);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') ?? '';
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      const filename = match ? match[1] : `audit-logs.${exportFormat}`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      message.success(`已导出 ${exportFormat.toUpperCase()}`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '导出失败');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const logColumns: ProColumns<AuditLogView>[] = [
     {
@@ -161,6 +202,19 @@ export default function LogsPage() {
               ]}
             />
             <Button onClick={() => setLogFilters({})}>重置筛选</Button>
+            <Select
+              style={{ width: 96 }}
+              value={exportFormat}
+              onChange={(value: 'xlsx' | 'csv' | 'json') => setExportFormat(value)}
+              options={[
+                { value: 'xlsx', label: 'XLSX' },
+                { value: 'csv', label: 'CSV' },
+                { value: 'json', label: 'JSON' },
+              ]}
+            />
+            <Button loading={exporting} onClick={() => void exportLogs()}>
+              导出（当前筛选）
+            </Button>
           </>
         }
       >
