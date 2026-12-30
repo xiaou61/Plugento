@@ -6,42 +6,70 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * 多 Agent 工作流编排（可选模块 plugento-workflow）：固定步骤串行（agent 步骤调用指定 Agent，approval 步骤等待人工审批），
- * 每个 agent 步骤复用普通会话与 Run（沿用确认卡、配额、审计与运行追踪）。
+ * 多 Agent 工作流编排（可选模块 plugento-workflow）：固定步骤串行（agent 步骤调用指定 Agent，approval 步骤等待人工审批，
+ * condition 步骤条件分支，parallel 步骤虚拟线程并行子步骤，subflow 步骤调用同工作区子工作流），
+ * 每个 agent 步骤/并行子步骤复用普通会话与 Run（沿用确认卡、配额、审计与运行追踪）。
  * approval 步骤支持或签（ANY，默认）/ 会签（ALL）、指定审批人、转交、审批意见与超时自动拒绝（ADR-0074）。
+ * 并行/子流程见 ADR-0084。
  */
 public interface WorkflowApi {
 
+    /** 并行步骤的子步骤配置：名称、Agent 与提示词模板（支持 {{input}} / {{previous}} / {{> key}}）。 */
+    record ParallelSubStep(String name, Long agentProfileId, String prompt) {}
+
     /**
      * approval 步骤可选字段：approvalMode=ANY（默认）/ALL；approverUserIds 为空时任意 ADMIN 可审批；
-     * timeoutMinutes=1~1440，超时自动拒绝（null 不超时）。
-     * ADR-0086 追加：notifyOnCreate（进入待审批时是否推送，缺省视为开启）、notifyChannel（auto/email/wecom/dingtalk/feishu）、
-     * escalateUserIds + escalateBeforeMinutes（超时前向升级对象提醒，需配合 timeoutMinutes 且提前分钟数小于超时）。
+     * timeoutMinutes=1~1440，超时自动拒绝（null 不超时）；ADR-0086 追加 notifyOnCreate（进入待审批时是否推送，缺省视为开启）、
+     * notifyChannel（auto/email/wecom/dingtalk/feishu）、escalateUserIds + escalateBeforeMinutes（超时前向升级对象提醒，
+     * 需配合 timeoutMinutes 且提前分钟数小于超时）。
+     * parallel 步骤：subSteps 1~8 个子步骤，onError=fail（默认）/continue，timeoutSeconds 为每个子步骤超时；
+     * subflow 步骤：subWorkflowId 同工作区工作流 ID，inputTemplate 输入模板，timeoutSeconds 等待子运行超时（默认 1800）。
      */
     record StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
-            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries,
+            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+            String onError, Long subWorkflowId, String inputTemplate,
             Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
             Integer escalateBeforeMinutes) {
         public StepInput(String name, String type, Long agentProfileId, String prompt) {
             this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null, null, null,
-                    null, null);
+                    null, null, null, null, null, null);
         }
 
         public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
                 Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
                 Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {
             this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
-                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null);
+                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null, null, null, null, null);
+        }
+
+        /** 兼容 16 参构造：并行/子流程字段（工作流 2.0，ADR-0084）。 */
+        public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+                String onError, Long subWorkflowId, String inputTemplate) {
+            this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
+                    timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId, inputTemplate,
+                    null, null, null, null);
         }
     }
 
     record StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
-            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries,
+            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+            String onError, Long subWorkflowId, String inputTemplate,
             Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
-            Integer escalateBeforeMinutes) {}
-
+            Integer escalateBeforeMinutes) {
+        /** 兼容 16 参构造：不含审批通知/升级字段。 */
+        public StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+                String onError, Long subWorkflowId, String inputTemplate) {
+            this(index, name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode,
+                    approverUserIds, timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId,
+                    inputTemplate, null, null, null, null);
+        }
+    }
 
     record WorkflowView(long id, String name, String description, List<StepView> steps, boolean enabled,
             long createdBy, Instant createdAt, Instant updatedAt) {}
@@ -51,6 +79,9 @@ public interface WorkflowApi {
     /** 工作流定义版本快照（创建/更新/回滚各追加一个版本号）。 */
     record WorkflowVersionView(int versionNo, String name, String description, List<StepView> steps, boolean enabled,
             long createdBy, Instant createdAt) {}
+
+    /** 内置工作流模板（无需数据库）：steps 可直接填入创建/编辑表单，Agent 步骤需用户自行选择 Agent。 */
+    record WorkflowTemplateView(String key, String name, String description, List<StepInput> steps) {}
 
     /** 试运行单步结果：Agent 步骤给出渲染后的提示词，其他步骤给出配置说明。 */
     record DryRunStepView(int index, String name, String type, String renderedPrompt, String condition,
@@ -75,14 +106,19 @@ public interface WorkflowApi {
         }
     }
 
+    /** 并行步骤子步骤运行态（随运行步骤返回）：状态、输出、子会话/子运行号与错误。 */
+    record RunSubStepView(String name, Long agentProfileId, String prompt, String status, Long sessionId,
+            Long childRunId, String output, String errorMessage, Instant startedAt, Instant finishedAt) {}
+
     record RunStepView(int index, String name, String type, Long agentProfileId, String prompt, String status,
             Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
             Instant finishedAt, String condition, Integer trueStep, Integer falseStep, ApprovalStateView approval,
-            Integer timeoutSeconds, Integer maxRetries) {}
+            Integer timeoutSeconds, Integer maxRetries, List<RunSubStepView> subSteps, Long subWorkflowId,
+            String inputTemplate) {}
 
     record WorkflowRunView(long id, long workflowId, String workflowName, long triggeredBy, String input,
             String status, int currentStepIndex, String errorMessage, Instant createdAt, Instant updatedAt,
-            Instant finishedAt, List<RunStepView> steps, Long sourceSessionId) {}
+            Instant finishedAt, List<RunStepView> steps, Long sourceSessionId, Long parentRunId) {}
 
     PageResult<WorkflowView> listWorkflows(long workspaceId, PageQuery query);
 
@@ -97,13 +133,16 @@ public interface WorkflowApi {
     /** 修改工作流并追加一个版本快照（actorId 记入版本历史）。 */
     WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input, long actorId);
 
+    /** 内置工作流模板列表（并行调研、审批后发布、子流程示例）。 */
+    List<WorkflowTemplateView> listTemplates();
+
     /** 工作流定义版本历史（按版本号倒序分页）。 */
     PageResult<WorkflowVersionView> listVersions(long workspaceId, long workflowId, PageQuery query);
 
     /** 回滚到指定历史版本：把该版本内容恢复为当前定义并追加一个新版本快照。 */
     WorkflowView rollbackWorkflow(long workspaceId, long id, int versionNo);
 
-    /** 试运行：按输入渲染步骤提示词与审批/条件配置说明，不创建会话/运行、不调用模型、不落库。 */
+    /** 试运行：按输入渲染步骤提示词与审批/条件/并行/子流程配置说明，不创建会话/运行、不调用模型、不落库。 */
     DryRunView dryRun(long workspaceId, long id, String input);
 
     void deleteWorkflow(long workspaceId, long id);

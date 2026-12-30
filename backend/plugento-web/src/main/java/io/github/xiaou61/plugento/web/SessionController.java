@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.common.util.Utils;
+import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.BranchMergeResult;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
@@ -91,10 +92,17 @@ public class SessionController {
     @AuditAction(action = "session.create", description = "新建会话", targetType = "session")
     @PostMapping
     public SessionView create(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
-            @RequestBody(required = false) CreateSessionRequest request) {
+            @RequestBody(required = false) CreateSessionRequest request, HttpServletRequest http) {
+        Long agentProfileId = request == null ? null : request.agentProfileId();
+        Long boundAgentId = boundAgentId(http);
+        if (boundAgentId != null) {
+            if (agentProfileId != null && !agentProfileId.equals(boundAgentId)) {
+                throw new AccessDeniedException("该 API Key 仅可访问绑定的 Agent");
+            }
+            agentProfileId = boundAgentId;
+        }
         return chatApi.createSession(user.workspaceId(), user.userId(),
-                request == null ? null : request.title(),
-                request == null ? null : request.agentProfileId());
+                request == null ? null : request.title(), agentProfileId);
     }
 
     @GetMapping
@@ -187,6 +195,7 @@ public class SessionController {
             @PathVariable long sessionId,
             @RequestBody StartRunRequest request,
             HttpServletRequest http) {
+        requireBoundAgentSession(user, sessionId, http);
         RunView run = chatApi.startRun(user.workspaceId(), user.userId(), sessionId,
                 request == null ? null : request.content(),
                 request == null ? null : request.attachmentIds(),
@@ -407,8 +416,26 @@ public class SessionController {
     public RunView regenerate(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long sessionId,
             HttpServletRequest http) {
+        requireBoundAgentSession(user, sessionId, http);
         RunView run = chatApi.regenerateLast(user.workspaceId(), user.userId(), sessionId);
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(run.id()));
         return run;
+    }
+
+    private void requireBoundAgentSession(AuthenticatedUser user, long sessionId, HttpServletRequest http) {
+        Long boundAgentId = boundAgentId(http);
+        if (boundAgentId == null) {
+            return;
+        }
+        SessionDetail detail = chatApi.getSession(user.workspaceId(), user.userId(), sessionId);
+        Long agentId = detail.session() == null ? null : detail.session().agentProfileId();
+        if (agentId == null || !agentId.equals(boundAgentId)) {
+            throw new AccessDeniedException("该 API Key 仅可访问绑定的 Agent");
+        }
+    }
+
+    private static Long boundAgentId(HttpServletRequest http) {
+        Object value = http.getAttribute(AuthFilter.API_KEY_AGENT_ATTRIBUTE);
+        return value instanceof Number number ? number.longValue() : null;
     }
 }

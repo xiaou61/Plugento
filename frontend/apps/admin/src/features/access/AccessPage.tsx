@@ -22,6 +22,7 @@ import { errorText } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { ListPanel } from '../../shared/ui';
 import { accessApi } from './api';
+import OpenPlatformSection from './OpenPlatformSection';
 import type {
   ImChannelForm,
   ImChannelView,
@@ -367,6 +368,8 @@ export default function AccessPage() {
           />
         </ListPanel>
       )}
+
+      <OpenPlatformSection />
 
       <ModalForm<SsoProviderForm>
         key={editingSso ? `sso-${editingSso.id}` : 'sso-new'}
