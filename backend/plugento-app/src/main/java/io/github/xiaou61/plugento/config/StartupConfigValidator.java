@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 启动配置校验（ADR-0066）：生产环境缺少 PLUGENTO_SECRET_KEY 时 fail-fast，
- * 避免服务看似启动成功、实际在首次加解密密钥时才报错。
+ * 避免服务看似启动成功、实际在首次加解密密钥时才报错；同时打印 0.0.1 部署拓扑提示（ADR-0072）。
  */
 @Component
 public class StartupConfigValidator implements ApplicationRunner {
@@ -18,15 +18,23 @@ public class StartupConfigValidator implements ApplicationRunner {
 
     private final String secretKey;
     private final boolean allowEmptySecretKey;
+    private final String clusterRedisUrl;
 
     public StartupConfigValidator(@Value("${plugento.security.secret-key:}") String secretKey,
-            @Value("${plugento.security.allow-empty-secret-key:false}") boolean allowEmptySecretKey) {
+            @Value("${plugento.security.allow-empty-secret-key:false}") boolean allowEmptySecretKey,
+            @Value("${plugento.cluster.redis-url:}") String clusterRedisUrl) {
         this.secretKey = secretKey == null ? "" : secretKey;
         this.allowEmptySecretKey = allowEmptySecretKey;
+        this.clusterRedisUrl = clusterRedisUrl == null ? "" : clusterRedisUrl;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if (clusterRedisUrl.isBlank()) {
+            log.info(topologyMessage(clusterRedisUrl));
+        } else {
+            log.warn(topologyMessage(clusterRedisUrl));
+        }
         if (secretKey.isBlank()) {
             if (!allowEmptySecretKey) {
                 throw new IllegalStateException(
@@ -38,5 +46,14 @@ public class StartupConfigValidator implements ApplicationRunner {
         if (secretKey.trim().length() < 16) {
             log.warn("PLUGENTO_SECRET_KEY 长度较短（{} 字符），建议使用至少 32 字符随机密钥", secretKey.trim().length());
         }
+    }
+
+    /** 部署拓扑提示（ADR-0072）：0.0.1 为单后端实例承诺；配置 Redis 也只扩会话广播与会话锁。 */
+    public static String topologyMessage(String clusterRedisUrl) {
+        if (clusterRedisUrl == null || clusterRedisUrl.isBlank()) {
+            return "部署拓扑：单后端实例模式（未配置 PLUGENTO_CLUSTER_REDIS_URL）；0.0.1 仅在单后端实例下保证会话锁、SSE 实时、限流、确认等待项等进程内状态一致（ADR-0072）";
+        }
+        return "已配置 PLUGENTO_CLUSTER_REDIS_URL：仅会话事件广播与会话锁跨实例共享；RunEventHub、限流、工具确认、"
+                + "渠道澄清待选项、实时指标与定时线程仍为进程内状态，0.0.1 不承诺完整多实例部署（ADR-0072）";
     }
 }

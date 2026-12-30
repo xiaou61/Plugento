@@ -118,7 +118,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认等待秒数默认值（超时按拒绝处理）；管理端「系统设置」`wecom.confirmTimeoutSeconds` 可覆盖 |
 | `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒，部署级） |
 | `PLUGENTO_KNOWLEDGE_ENABLED` | `false` | 知识库与记忆运行时开关 `features.knowledge` 的默认值（模块 Bean 常驻）；管理端「系统设置」可覆盖 |
-| `PLUGENTO_CLUSTER_REDIS_URL` 🔒 | 空 | rc.3 可选集群：非空启用会话事件 Redis Pub/Sub 广播与分布式会话锁（`ClusterEventBus`/`ClusterLock`，ADR-0038）；留空为单实例零依赖 |
+| `PLUGENTO_CLUSTER_REDIS_URL` 🔒 | 空 | rc.3 可选集群：非空启用会话事件 Redis Pub/Sub 广播与分布式会话锁（`ClusterEventBus`/`ClusterLock`，ADR-0038）；留空为单实例零依赖。0.0.1 整体仍为单后端实例部署承诺，该变量仅覆盖会话广播与会话锁，不构成完整多实例支持（ADR-0072） |
 | `PLUGENTO_CLUSTER_CHANNEL` | `plugento:session-events` | 集群会话事件 Pub/Sub 频道名 |
 | `PLUGENTO_KNOWLEDGE_VECTOR_INDEX_URL` | 空 | rc.3 知识库 Phase 3：外部向量索引 HTTP 服务地址；留空使用 MySQL 内置向量检索（ADR-0040） |
 | `PLUGENTO_KNOWLEDGE_VECTOR_INDEX_API_KEY` 🔒 | 空 | 外部向量索引服务 API Key |
