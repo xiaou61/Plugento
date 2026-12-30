@@ -23,7 +23,10 @@ public interface ScheduledTaskApi {
             Instant updatedAt,
             Long promptTemplateId,
             Integer promptVersionNo,
-            Map<String, String> promptVariables) {
+            Map<String, String> promptVariables,
+            String pushChannelType,
+            String pushChannelKey,
+            String pushTarget) {
         public ScheduledTaskView {
             promptVariables = promptVariables == null ? Map.of() : Map.copyOf(promptVariables);
         }
@@ -31,7 +34,8 @@ public interface ScheduledTaskApi {
 
     /** promptTemplateId：null=不修改（更新时）、0=清除引用改回文本提示词、>0=引用提示词模板（此时 prompt 可空）。 */
     record ScheduledTaskInput(String name, Long sessionId, String cronExpression, String prompt, Boolean enabled,
-            Long promptTemplateId, Integer promptVersionNo, Map<String, String> promptVariables) {}
+            Long promptTemplateId, Integer promptVersionNo, Map<String, String> promptVariables,
+            String pushChannelType, String pushChannelKey, String pushTarget) {}
 
     PageResult<ScheduledTaskView> list(long workspaceId, PageQuery query);
 

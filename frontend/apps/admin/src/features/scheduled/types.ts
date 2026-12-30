@@ -14,6 +14,9 @@ export type ScheduledTaskView = {
   promptTemplateId?: number | null;
   promptVersionNo?: number | null;
   promptVariables?: Record<string, string>;
+  pushChannelType?: string | null;
+  pushChannelKey?: string | null;
+  pushTarget?: string | null;
 };
 
 export type ScheduledTaskForm = {
@@ -25,4 +28,7 @@ export type ScheduledTaskForm = {
   promptTemplateId?: number | null;
   promptVersionNo?: number | null;
   promptVariables?: Record<string, string>;
+  pushChannelType?: string | null;
+  pushChannelKey?: string | null;
+  pushTarget?: string | null;
 };

@@ -630,6 +630,22 @@ public class WeComChannelService implements WeComChannelApi {
         }
     }
 
+    @Override
+    public void pushText(long workspaceId, String channelKey, String externalUserId, String content) {
+        String user = requireText(externalUserId, "externalUserId", 128);
+        String text = requireText(content, "content", 2000);
+        WeComChannelRow row = channelKey == null ? null : channelMapper.findByKey(channelKey).orElse(null);
+        if (row == null || row.enabled == null || !row.enabled || row.workspaceId == null
+                || row.workspaceId != workspaceId) {
+            throw new NotFoundException("企业微信渠道不存在或已停用");
+        }
+        if (!settingsApi.isFeatureEnabled(workspaceId, "wecom-channel")) {
+            throw new NotFoundException("企业微信渠道模块未启用");
+        }
+        WeComCredentialProvider.Credentials creds = credentialProvider.wecomCredentials(row.providerId, workspaceId);
+        client.sendText(creds, user, text);
+    }
+
     // ---------- helpers ----------
 
     private record CallbackContext(WeComChannelRow channel, WeComCredentialProvider.Credentials creds,

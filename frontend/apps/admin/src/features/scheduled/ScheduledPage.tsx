@@ -167,6 +167,9 @@ export default function ScheduledPage() {
               prompt: record.prompt,
               promptTemplateId: record.promptTemplateId ?? undefined,
               promptVariables: record.promptVariables ?? {},
+              pushChannelType: record.pushChannelType ?? undefined,
+              pushChannelKey: record.pushChannelKey ?? undefined,
+              pushTarget: record.pushTarget ?? undefined,
               enabled: record.enabled,
             }}
             trigger={
@@ -179,6 +182,9 @@ export default function ScheduledPage() {
                 await scheduledTasksApi.update(record.id, {
                   ...values,
                   promptTemplateId: values.promptTemplateId ?? 0,
+                  pushChannelType: values.pushChannelType ?? '',
+                  pushChannelKey: (values.pushChannelKey ?? '').trim(),
+                  pushTarget: (values.pushTarget ?? '').trim(),
                 });
                 message.success('定时任务已更新');
                 reload();
@@ -196,6 +202,18 @@ export default function ScheduledPage() {
               label="cron 表达式（UTC，6 段）"
               rules={[{ required: true, message: '请输入 cron 表达式' }]}
             />
+            <ProFormSelect
+              name="pushChannelType"
+              label="结果推送渠道（可选，需同时填写 Key 与目标）"
+              allowClear
+              options={[
+                { value: 'wecom', label: '企业微信' },
+                { value: 'dingtalk', label: '钉钉' },
+                { value: 'feishu', label: '飞书' },
+              ]}
+            />
+            <ProFormText name="pushChannelKey" label="推送渠道 Key" placeholder="渠道管理中的 channelKey" />
+            <ProFormText name="pushTarget" label="推送目标" placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id" />
             {promptFields}
             <ProFormSwitch name="enabled" label="启用" />
           </ModalForm>
@@ -224,7 +242,13 @@ export default function ScheduledPage() {
           }
           onFinish={async (values) => {
             try {
-              await scheduledTasksApi.create({ ...values, promptTemplateId: values.promptTemplateId ?? 0 });
+              await scheduledTasksApi.create({
+                ...values,
+                promptTemplateId: values.promptTemplateId ?? 0,
+                pushChannelType: values.pushChannelType ?? '',
+                pushChannelKey: (values.pushChannelKey ?? '').trim(),
+                pushTarget: (values.pushTarget ?? '').trim(),
+              });
               message.success('定时任务已创建');
               reload();
               return true;
@@ -242,6 +266,18 @@ export default function ScheduledPage() {
             initialValue="0 9 * * * *"
             rules={[{ required: true, message: '请输入 cron 表达式' }]}
           />
+          <ProFormSelect
+            name="pushChannelType"
+            label="结果推送渠道（可选，需同时填写 Key 与目标）"
+            allowClear
+            options={[
+              { value: 'wecom', label: '企业微信' },
+              { value: 'dingtalk', label: '钉钉' },
+              { value: 'feishu', label: '飞书' },
+            ]}
+          />
+          <ProFormText name="pushChannelKey" label="推送渠道 Key" placeholder="渠道管理中的 channelKey" />
+          <ProFormText name="pushTarget" label="推送目标" placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id" />
           {promptFields}
           <ProFormSwitch name="enabled" label="启用" initialValue />
         </ModalForm>
