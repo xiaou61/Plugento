@@ -17,7 +17,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * 主动推送投递（ADR-0079）：把文本推送到企业微信/钉钉/飞书渠道并记录到 push_deliveries；
+ * 主动推送投递（ADR-0081）：把文本推送到企业微信/钉钉/飞书渠道并记录到 push_deliveries；
  * 失败按 plugento.push.max-attempts / retry-delay-ms 重试，成功或耗尽后落 SUCCESS/FAILED 与最后错误。
  */
 @Service

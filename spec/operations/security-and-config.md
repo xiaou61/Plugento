@@ -111,7 +111,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_ARTIFACTS_DIR` | `data/artifacts` | 插件产出目录 |
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
 | `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
-| `PLUGENTO_PUSH_MAX_ATTEMPTS` | `3` | 主动推送（定时任务结果推送到企微/钉钉/飞书）最多尝试次数（≥1，ADR-0079） |
+| `PLUGENTO_PUSH_MAX_ATTEMPTS` | `3` | 主动推送（定时任务结果推送到企微/钉钉/飞书）最多尝试次数（≥1，ADR-0081） |
 | `PLUGENTO_PUSH_RETRY_DELAY_MS` | `2000` | 主动推送失败重试间隔（毫秒，≥0） |
 | `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流的默认值（次/分钟，0 关闭；单实例内存计数）；管理端「系统设置」`webhook.rateLimitPerMin` 可覆盖 |
 | `PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE` | `false` | 出站 Webhook SSRF 防护：默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA 地址；设为 `true` 允许内网与本机（仅测试/可信环境，ADR-0070） |
