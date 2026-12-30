@@ -4,6 +4,9 @@ import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.acl.AclEntryView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.org.OrgApi;
 import io.github.xiaou61.plugento.kernel.persistence.AclEntryMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AclEntryRow;
 import java.time.Instant;
@@ -11,24 +14,41 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
-/** 通用 ACL 引擎（rc.3）：条目存储 + 判定（无条目默认允许、DENY 优先、ADMIN 始终允许）。 */
+/** 通用 ACL 引擎（rc.3）：条目存储 + 判定（无条目默认允许、DENY 优先、ADMIN 始终允许；rc.5 增加 ORG 组织单元主体）。 */
 @Service
 public class AclService implements AclApi {
 
     private static final String ADMIN_ROLE = "ADMIN";
 
     private final AclEntryMapper mapper;
+    private final ObjectProvider<OrgApi> orgApi;
 
-    public AclService(AclEntryMapper mapper) {
+    public AclService(AclEntryMapper mapper, ObjectProvider<OrgApi> orgApi) {
         this.mapper = mapper;
+        this.orgApi = orgApi;
     }
 
     @Override
     public List<AclEntryView> list(long workspaceId, String resourceType, long resourceId) {
         String type = requireResourceType(resourceType);
         return mapper.list(workspaceId, type, resourceId).stream().map(this::toView).toList();
+    }
+
+    @Override
+    public PageResult<AclEntryView> search(long workspaceId, String resourceType, Long resourceId,
+            String subjectType, String subjectId, PageQuery query) {
+        PageQuery pageQuery = query == null ? new PageQuery(1, 10) : query;
+        String type = resourceType == null || resourceType.isBlank() ? null : requireResourceType(resourceType);
+        String subjectKind = subjectType == null || subjectType.isBlank() ? null : normalizeSubjectType(subjectType);
+        String subject = subjectId == null || subjectId.isBlank() ? null : subjectId.trim();
+        List<AclEntryView> items = mapper
+                .search(workspaceId, type, resourceId, subjectKind, subject, pageQuery.size(), pageQuery.offset())
+                .stream().map(this::toView).toList();
+        long total = mapper.count(workspaceId, type, resourceId, subjectKind, subject);
+        return PageResult.of(items, total, pageQuery);
     }
 
     @Override
@@ -39,6 +59,9 @@ public class AclService implements AclApi {
         String subject = subjectId == null ? "" : subjectId.trim();
         if (subject.isEmpty() || subject.length() > 64) {
             throw new IllegalArgumentException("subjectId 不能为空且不超过 64 字符");
+        }
+        if ("ORG".equals(subjectKind)) {
+            requireOrgUnit(workspaceId, subject);
         }
         String perm = normalizePermission(permission);
         String effectValue = normalizeEffect(effect);
@@ -71,6 +94,12 @@ public class AclService implements AclApi {
     }
 
     @Override
+    public int removeSubject(long workspaceId, String subjectType, String subjectId) {
+        String subjectKind = normalizeSubjectType(subjectType);
+        return mapper.deleteBySubject(workspaceId, subjectKind, subjectId == null ? "" : subjectId.trim());
+    }
+
+    @Override
     public boolean isAllowed(long workspaceId, String resourceType, long resourceId, Long userId, String userRole,
             String permission) {
         String type = resourceType == null ? "" : resourceType.trim().toLowerCase(Locale.ROOT);
@@ -94,6 +123,7 @@ public class AclService implements AclApi {
         }
         String perm = permission == null ? "" : permission.trim().toUpperCase(Locale.ROOT);
         boolean allowed = false;
+        List<Long> orgUnits = null;
         for (AclEntryRow entry : entries) {
             if (!perm.equalsIgnoreCase(entry.permission)) {
                 continue;
@@ -101,6 +131,12 @@ public class AclService implements AclApi {
             boolean matches = ("USER".equals(entry.subjectType) && userId != null
                     && entry.subjectId.equals(String.valueOf(userId)))
                     || ("ROLE".equals(entry.subjectType) && role != null && entry.subjectId.equalsIgnoreCase(role));
+            if (!matches && "ORG".equals(entry.subjectType) && userId != null) {
+                if (orgUnits == null) {
+                    orgUnits = effectiveOrgUnits(workspaceId, userId);
+                }
+                matches = orgUnits.contains(parseLongOrNull(entry.subjectId));
+            }
             if (!matches) {
                 continue;
             }
@@ -114,6 +150,37 @@ public class AclService implements AclApi {
         return allowed;
     }
 
+    private void requireOrgUnit(long workspaceId, String subjectId) {
+        Long unitId = parseLongOrNull(subjectId);
+        OrgApi org = orgApi.getIfAvailable();
+        boolean exists = org != null && unitId != null && unitId > 0
+                && org.listUnits(workspaceId).stream().anyMatch(unit -> unit.id() == unitId);
+        if (!exists) {
+            throw new IllegalArgumentException("组织单元不存在：" + subjectId);
+        }
+    }
+
+    private List<Long> effectiveOrgUnits(long workspaceId, long userId) {
+        OrgApi org = orgApi.getIfAvailable();
+        if (org == null) {
+            return List.of();
+        }
+        try {
+            List<Long> units = org.listEffectiveUnitIds(workspaceId, userId);
+            return units == null ? List.of() : units;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private static Long parseLongOrNull(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private static String requireResourceType(String resourceType) {
         String type = resourceType == null ? "" : resourceType.trim().toLowerCase(Locale.ROOT);
         if (type.isEmpty() || type.length() > 32 || !type.matches("[a-z0-9_-]+")) {
@@ -124,8 +191,8 @@ public class AclService implements AclApi {
 
     private static String normalizeSubjectType(String subjectType) {
         String value = subjectType == null ? "" : subjectType.trim().toUpperCase(Locale.ROOT);
-        if (!"USER".equals(value) && !"ROLE".equals(value)) {
-            throw new IllegalArgumentException("主体类型只能是 USER 或 ROLE");
+        if (!"USER".equals(value) && !"ROLE".equals(value) && !"ORG".equals(value)) {
+            throw new IllegalArgumentException("主体类型只能是 USER、ROLE 或 ORG");
         }
         return value;
     }

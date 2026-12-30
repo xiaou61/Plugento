@@ -49,6 +49,40 @@ public interface AclEntryMapper {
     int deleteById(@Param("id") long id, @Param("workspaceId") long workspaceId,
             @Param("resourceType") String resourceType, @Param("resourceId") long resourceId);
 
+    @Select("""
+            <script>
+            SELECT id, workspace_id, resource_type, resource_id, subject_type, subject_id, permission, effect,
+                   created_by, created_at, updated_at
+            FROM acl_entries WHERE workspace_id = #{workspaceId}
+            <if test="resourceType != null">AND resource_type = #{resourceType}</if>
+            <if test="resourceId != null">AND resource_id = #{resourceId}</if>
+            <if test="subjectType != null">AND subject_type = #{subjectType}</if>
+            <if test="subjectId != null">AND subject_id = #{subjectId}</if>
+            ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<AclEntryRow> search(@Param("workspaceId") long workspaceId, @Param("resourceType") String resourceType,
+            @Param("resourceId") Long resourceId, @Param("subjectType") String subjectType,
+            @Param("subjectId") String subjectId, @Param("limit") int limit, @Param("offset") long offset);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM acl_entries WHERE workspace_id = #{workspaceId}
+            <if test="resourceType != null">AND resource_type = #{resourceType}</if>
+            <if test="resourceId != null">AND resource_id = #{resourceId}</if>
+            <if test="subjectType != null">AND subject_type = #{subjectType}</if>
+            <if test="subjectId != null">AND subject_id = #{subjectId}</if>
+            </script>
+            """)
+    long count(@Param("workspaceId") long workspaceId, @Param("resourceType") String resourceType,
+            @Param("resourceId") Long resourceId, @Param("subjectType") String subjectType,
+            @Param("subjectId") String subjectId);
+
+    @Delete("DELETE FROM acl_entries WHERE workspace_id = #{workspaceId} AND subject_type = #{subjectType} "
+            + "AND subject_id = #{subjectId}")
+    int deleteBySubject(@Param("workspaceId") long workspaceId, @Param("subjectType") String subjectType,
+            @Param("subjectId") String subjectId);
+
     @Select("SELECT role FROM memberships WHERE workspace_id = #{workspaceId} AND user_id = #{userId} LIMIT 1")
     String findUserRole(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
 }

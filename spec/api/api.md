@@ -151,7 +151,9 @@
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/sources` | ADMIN | `{name, config(JSON字符串)}` 登记文档源（`http-json`：`{"url":"..."}`）；审计 `knowledge.source.create` |
 | DELETE | `/api/v1/admin/knowledge-bases/{kbKey}/sources/{id}` | ADMIN | 204 删除文档源；审计 `knowledge.source.delete` |
 | POST | `/api/v1/admin/knowledge-bases/{kbKey}/sources/{id}/sync` | ADMIN | 同步文档源 → `SourceSyncResult{synced,status,lastError}`；审计 `knowledge.source.sync` |
-| GET/POST | `/api/v1/acl/{resourceType}/{resourceId}` | ADMIN | 查询/授予 ACL 条目 `{subjectType(USER/ROLE), subjectId, permission, effect(ALLOW/DENY)}`；授予审计 `acl.grant` |
+| GET/POST | `/api/v1/acl/{resourceType}/{resourceId}` | ADMIN | 查询/授予 ACL 条目 `{subjectType(USER/ROLE/ORG), subjectId, permission, effect(ALLOW/DENY)}`；`ORG` 的 subjectId 为本工作区组织单元 ID（成员继承直属单元及全部上级单元，单元不存在 400）；授予审计 `acl.grant` |
+| GET | `/api/v1/acl/entries?resourceType=&resourceId=&subjectType=&subjectId=&page=&size=` | ADMIN | 管理端统一查询：按可选条件过滤本工作区 ACL 条目，`id DESC` 分页返回 `PageResult`（`items` 为 `AclEntryView`，ADR-0069） |
+| GET | `/api/v1/acl/{resourceType}/{resourceId}/check?userId=&permission=USE` | ADMIN | 判定某用户对资源的有效权限（含组织单元继承、DENY 优先、ADMIN 恒放行）→ `{resourceType,resourceId,userId,permission,allowed}` |
 | DELETE | `/api/v1/acl/{resourceType}/{resourceId}/{entryId}` | ADMIN | 删除 ACL 条目；审计 `acl.revoke` |
 
 ### 4.2.2 知识库 v2（rc.4，[ADR-0061](../adr/ADR-0061-knowledge-v2.md)）
