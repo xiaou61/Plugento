@@ -41,6 +41,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -84,12 +85,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final AgentProfileApi agentProfileApi;
     private final PromptTemplateApi promptTemplateApi;
     private final AccountApi accountApi;
+    private final TransactionTemplate transactionTemplate;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService staleReaper;
 
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
             WorkflowRunStepMapper stepMapper, WorkflowVersionMapper versionMapper, ChatApi chatApi,
-            AgentProfileApi agentProfileApi, PromptTemplateApi promptTemplateApi, AccountApi accountApi) {
+            AgentProfileApi agentProfileApi, PromptTemplateApi promptTemplateApi, AccountApi accountApi,
+            TransactionTemplate transactionTemplate) {
         this.definitionMapper = definitionMapper;
         this.runMapper = runMapper;
         this.stepMapper = stepMapper;
@@ -98,6 +101,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         this.agentProfileApi = agentProfileApi;
         this.promptTemplateApi = promptTemplateApi;
         this.accountApi = accountApi;
+        this.transactionTemplate = transactionTemplate;
         this.staleReaper = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "workflow-stale-reaper");
             thread.setDaemon(true);
@@ -685,12 +689,15 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             if (TYPE_APPROVAL.equals(step.stepType)) {
                 Instant now = Instant.now();
-                if (runMapper.transition(runId, run.status, "WAITING_APPROVAL", index, null, now, null) == 0) {
-                    return;
-                }
-                step.status = "WAITING_APPROVAL";
-                step.startedAt = now;
-                stepMapper.updateIfStatus(step, "PENDING");
+                // 运行状态与审批步骤状态在同一事务提交：轮询不会读到 WAITING_APPROVAL 但步骤仍 PENDING / startedAt 为空
+                transactionTemplate.executeWithoutResult(status -> {
+                    if (runMapper.transition(runId, run.status, "WAITING_APPROVAL", index, null, now, null) == 0) {
+                        return;
+                    }
+                    step.status = "WAITING_APPROVAL";
+                    step.startedAt = now;
+                    stepMapper.updateIfStatus(step, "PENDING");
+                });
                 return;
             }
             executeAgentStep(run, step, steps);
