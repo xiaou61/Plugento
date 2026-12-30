@@ -15,7 +15,8 @@ import org.apache.ibatis.annotations.Update;
 public interface ScheduledTaskMapper {
 
     String COLUMNS = "id, workspace_id, session_id, name, cron_expression, prompt, prompt_template_id, prompt_version_no, "
-            + "prompt_variables_json, enabled, created_by, last_run_at, last_error, created_at, updated_at";
+            + "prompt_variables_json, push_channel_type, push_channel_key, push_target, enabled, created_by, "
+            + "last_run_at, last_error, created_at, updated_at";
 
     @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE workspace_id = #{workspaceId} ORDER BY id DESC")
     List<ScheduledTaskRow> listByWorkspace(@Param("workspaceId") long workspaceId);
@@ -33,10 +34,11 @@ public interface ScheduledTaskMapper {
 
     @Insert("""
             INSERT INTO scheduled_tasks (workspace_id, session_id, name, cron_expression, prompt, prompt_template_id,
-                                         prompt_version_no, prompt_variables_json, enabled, created_by, created_at,
-                                         updated_at)
+                                         prompt_version_no, prompt_variables_json, push_channel_type,
+                                         push_channel_key, push_target, enabled, created_by, created_at, updated_at)
             VALUES (#{workspaceId}, #{sessionId}, #{name}, #{cronExpression}, #{prompt}, #{promptTemplateId},
-                    #{promptVersionNo}, #{promptVariablesJson}, #{enabled}, #{createdBy}, #{createdAt}, #{updatedAt})
+                    #{promptVersionNo}, #{promptVariablesJson}, #{pushChannelType}, #{pushChannelKey}, #{pushTarget},
+                    #{enabled}, #{createdBy}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ScheduledTaskRow row);
@@ -45,7 +47,8 @@ public interface ScheduledTaskMapper {
             UPDATE scheduled_tasks SET name = #{name}, session_id = #{sessionId}, cron_expression = #{cronExpression},
                    prompt = #{prompt}, prompt_template_id = #{promptTemplateId},
                    prompt_version_no = #{promptVersionNo}, prompt_variables_json = #{promptVariablesJson},
-                   enabled = #{enabled}, updated_at = #{updatedAt}
+                   push_channel_type = #{pushChannelType}, push_channel_key = #{pushChannelKey},
+                   push_target = #{pushTarget}, enabled = #{enabled}, updated_at = #{updatedAt}
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int update(ScheduledTaskRow row);

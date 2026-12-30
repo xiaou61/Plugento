@@ -762,6 +762,37 @@ public class ImChannelService implements ImChannelApi {
         }
     }
 
+    @Override
+    public void pushText(long workspaceId, String channelKey, String externalUserId, String content) {
+        String user = externalUserId == null ? "" : externalUserId.trim();
+        if (user.isEmpty() || user.length() > 128) {
+            throw new IllegalArgumentException("externalUserId 不能为空且不超过 128 字符");
+        }
+        String text = content == null ? "" : content.trim();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("content 不能为空");
+        }
+        ImChannelRow row = channelKey == null ? null : channelMapper.findByKey(channelKey).orElse(null);
+        if (row == null || row.enabled == null || !row.enabled || row.workspaceId == null
+                || row.workspaceId != workspaceId) {
+            throw new NotFoundException("IM 渠道不存在或已停用");
+        }
+        if (!settingsApi.isFeatureEnabled(workspaceId, "im-channel")) {
+            throw new NotFoundException("IM 渠道模块未启用");
+        }
+        Ctx ctx = ctxFor(row);
+        if ("dingtalk".equals(row.channelType)) {
+            ImConversationRow conv = conversationMapper.find(row.id, user).orElse(null);
+            String webhook = conv == null ? null : conv.replyTarget;
+            if (webhook == null || webhook.isBlank()) {
+                throw new IllegalStateException("钉钉渠道缺少会话 Webhook（用户需先与该机器人会话一次）");
+            }
+            replyClient.sendDingTalk(webhook, text);
+        } else {
+            replyClient.sendFeishu(ctx.appId(), ctx.apiBaseUrl(), ctx.secret("appSecret"), user, text);
+        }
+    }
+
     // ---------- 上下文与审计 ----------
 
     private record Ctx(ImChannelRow channel, JsonNode config, JsonNode secrets) {

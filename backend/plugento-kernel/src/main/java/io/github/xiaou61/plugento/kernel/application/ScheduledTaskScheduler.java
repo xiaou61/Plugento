@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.kernel.application;
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
+import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
@@ -12,6 +13,7 @@ import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -33,6 +35,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     private final ChatApi chatApi;
     private final TriggerDispatchApi triggerDispatch;
     private final PromptTemplateApi promptTemplateApi;
+    private final PushDeliveryService pushService;
     private final long pollIntervalMs;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "plugento-scheduled-tasks");
@@ -42,11 +45,13 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
 
     public ScheduledTaskScheduler(ScheduledTaskMapper taskMapper, ChatApi chatApi,
             TriggerDispatchApi triggerDispatch, PromptTemplateApi promptTemplateApi,
+            PushDeliveryService pushService,
             @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
         this.chatApi = chatApi;
         this.triggerDispatch = triggerDispatch;
         this.promptTemplateApi = promptTemplateApi;
+        this.pushService = pushService;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -152,6 +157,53 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             error = Utils.truncate(error, 1000);
         }
         taskMapper.setResult(task.id, finishedAt, error, now);
+        if (task.pushChannelType != null && !task.pushChannelType.isBlank()
+                && task.pushChannelKey != null && !task.pushChannelKey.isBlank()
+                && task.pushTarget != null && !task.pushTarget.isBlank()) {
+            String content = buildPushContent(task, run);
+            Thread.ofVirtual().name("plugento-push-" + task.id).start(() -> {
+                try {
+                    pushService.deliver(task.workspaceId, "scheduled-task", task.id, task.pushChannelType,
+                            task.pushChannelKey, task.pushTarget, content);
+                } catch (RuntimeException e) {
+                    log.warn("定时任务 {} 推送投递失败：{}", task.id, e.getMessage());
+                }
+            });
+        }
+    }
+
+    /** 定时汇报文本：任务名 + 终态 + 最终助手回复（或错误信息），截断到 2000 字符。 */
+    private String buildPushContent(ScheduledTaskRow task, RunView run) {
+        StringBuilder text = new StringBuilder();
+        text.append("【定时任务】").append(task.name).append('\n');
+        text.append("状态：").append(run.status()).append('\n');
+        String summary = null;
+        if ("COMPLETED".equals(run.status())) {
+            summary = lastAssistantMessage(task);
+        } else if (run.errorMessage() != null && !run.errorMessage().isBlank()) {
+            summary = run.errorMessage();
+        }
+        if (summary != null && !summary.isBlank()) {
+            text.append(Utils.truncate(summary, 1500));
+        }
+        return Utils.truncate(text.toString(), 2000);
+    }
+
+    private String lastAssistantMessage(ScheduledTaskRow task) {
+        try {
+            List<MessageView> messages = chatApi.getSession(task.workspaceId, task.createdBy, task.sessionId)
+                    .messages();
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                MessageView message = messages.get(i);
+                if ("ASSISTANT".equals(message.role()) && message.content() != null
+                        && !message.content().isBlank()) {
+                    return message.content();
+                }
+            }
+        } catch (RuntimeException e) {
+            log.debug("读取定时任务会话输出失败（task={}）：{}", task.id, e.getMessage());
+        }
+        return null;
     }
 
     private static boolean isTerminal(String status) {

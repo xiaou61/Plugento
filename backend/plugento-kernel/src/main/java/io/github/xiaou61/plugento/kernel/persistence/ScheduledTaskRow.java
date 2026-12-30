@@ -12,6 +12,9 @@ public class ScheduledTaskRow {
     public Long promptTemplateId;
     public Integer promptVersionNo;
     public String promptVariablesJson;
+    public String pushChannelType;
+    public String pushChannelKey;
+    public String pushTarget;
     public Boolean enabled;
     public Long createdBy;
     public Instant lastRunAt;

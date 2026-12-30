@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.ScheduledTaskApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -76,6 +77,7 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         row.promptVersionNo = templateId == null ? null : input.promptVersionNo();
         row.promptVariablesJson = templateId == null ? null
                 : PromptTemplateService.serializeVariableValues(promptVariables);
+        applyPush(row, input.pushChannelType(), input.pushChannelKey(), input.pushTarget());
         row.enabled = input.enabled() == null || input.enabled();
         row.createdBy = userId;
         row.createdAt = now;
@@ -142,6 +144,9 @@ public class ScheduledTaskService implements ScheduledTaskApi {
             sessionAccess.require(workspaceId, row.createdBy, input.sessionId(), SessionRole.PARTICIPANT);
             row.sessionId = input.sessionId();
         }
+        if (input.pushChannelType() != null || input.pushChannelKey() != null || input.pushTarget() != null) {
+            applyPush(row, input.pushChannelType(), input.pushChannelKey(), input.pushTarget());
+        }
         if (input.enabled() != null) {
             row.enabled = input.enabled();
         }
@@ -177,7 +182,38 @@ public class ScheduledTaskService implements ScheduledTaskApi {
                 row.updatedAt,
                 row.promptTemplateId,
                 row.promptVersionNo,
-                PromptTemplateService.parseVariableValues(row.promptVariablesJson));
+                PromptTemplateService.parseVariableValues(row.promptVariablesJson),
+                row.pushChannelType,
+                row.pushChannelKey,
+                row.pushTarget);
+    }
+
+    private static void applyPush(ScheduledTaskRow row, String type, String key, String target) {
+        String t = Utils.trimToNull(type);
+        String k = Utils.trimToNull(key);
+        String p = Utils.trimToNull(target);
+        if (t == null && k == null && p == null) {
+            row.pushChannelType = null;
+            row.pushChannelKey = null;
+            row.pushTarget = null;
+            return;
+        }
+        if (t == null || k == null || p == null) {
+            throw new IllegalArgumentException("推送配置需同时填写 pushChannelType、pushChannelKey 与 pushTarget");
+        }
+        String normalized = t.toLowerCase(java.util.Locale.ROOT);
+        if (!List.of("wecom", "dingtalk", "feishu").contains(normalized)) {
+            throw new IllegalArgumentException("pushChannelType 只支持 wecom、dingtalk 或 feishu");
+        }
+        if (k.length() > 64) {
+            throw new IllegalArgumentException("pushChannelKey 长度不能超过 64");
+        }
+        if (p.length() > 128) {
+            throw new IllegalArgumentException("pushTarget 长度不能超过 128");
+        }
+        row.pushChannelType = normalized;
+        row.pushChannelKey = k;
+        row.pushTarget = p;
     }
 
     static Instant nextRunAt(ScheduledTaskRow row) {
@@ -248,6 +284,9 @@ public class ScheduledTaskService implements ScheduledTaskApi {
         out.put("promptTemplateId", row.promptTemplateId);
         out.put("promptVersionNo", row.promptVersionNo);
         out.put("promptVariables", PromptTemplateService.parseVariableValues(row.promptVariablesJson));
+        out.put("pushChannelType", row.pushChannelType);
+        out.put("pushChannelKey", row.pushChannelKey);
+        out.put("pushTarget", row.pushTarget);
         out.put("enabled", row.enabled);
         return out;
     }
