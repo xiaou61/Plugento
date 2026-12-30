@@ -72,6 +72,7 @@
 | [ADR-0066](ADR-0066-ops-readiness.md) | 运维就绪：启动配置校验（PLUGENTO_SECRET_KEY fail-fast）、liveness/readiness 探针与优雅停机 | Accepted | 2026-12-29 |
 | [ADR-0067](ADR-0067-contract-freeze-and-deprecation-policy.md) | 0.0.1 对外契约冻结与弃用政策（兼容/破坏性变更判定、弃用窗口、版本与发布检查表） | Accepted | 2026-12-29 |
 | [ADR-0068](ADR-0068-personal-access-tokens.md) | 个人访问令牌（PAT）：`pat_` 前缀、哈希存储、read/write scope、有效期与吊销，开放平台 API 调用凭证 | Accepted | 2026-12-29 |
+| [ADR-0069](ADR-0069-acl-org-subject-and-query.md) | 通用 ACL 扩展：组织单元主体（ORG，上级继承/单元删除清理）与管理端统一查询/判定接口 | Accepted | 2026-12-30 |
 
 ## 模板
 

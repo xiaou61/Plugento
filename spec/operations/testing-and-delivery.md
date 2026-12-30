@@ -20,7 +20,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 38 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 39 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -42,6 +42,7 @@
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |
 | `KnowledgeWikiAclIntegrationTest` | 1 | 知识库 Wiki 与文档级 ACL（ADR-0065）：Wiki 编译（索引页 + 文档页、来源锚点与互链）、编辑/修订列表/回滚、重复编译跳过、`knowledge_document` ACL 过滤工具检索（未授权文档不进入结果、ADMIN 与其他文档不受影响、撤销后恢复） |
 | `OpsReadinessIntegrationTest` | 1 | 运维就绪探针（ADR-0066）：`/actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness` 免登录返回 UP；`StartupConfigValidatorTest` 覆盖缺失 `PLUGENTO_SECRET_KEY` 启动失败与 dev 放行 |
+| `AclGovernanceIntegrationTest` | 1 | 通用 ACL 组织单元主体与统一查询（ADR-0069）：ORG 父单元 ALLOW 对子单元成员生效、非组织成员不可见且建会话 403；ROLE 与 ORG 并存时 DENY 优先；统一判定 `/check`（含 ADMIN 恒放行）；成员移出/加入组织单元即时生效；`/entries` 条件过滤与分页（非 ADMIN 403）；非法/不存在组织单元 400；跨工作区条目隔离；删除组织单元清理 ORG 条目；`acl.grant`/`acl.revoke` 审计 |
 | `PersonalAccessTokenIntegrationTest` | 1 | 个人访问令牌（ADR-0068）：创建只回显一次与列表仅前缀、PAT Bearer 鉴权、只读/写入 scope 校验（403）、PAT 不能管理令牌、成员隔离与角色继承、吊销 401、过期 401、审计无明文 |
 | `PromptTemplateIntegrationTest` | 1 | 提示词模板库（ADR-0060）：变量渲染、片段引用 <code v-pre>{{> key}}</code>、草稿/线上版本发布与恢复、Agent/定时任务/Webhook 绑定校验与运行时渲染、引用中删除保护 |
 | `SettingsIntegrationTest` | 1 | 平台运行设置白名单/范围/交叉校验、运行时开关联动能力清单/接口 404/模块工具显隐（含 `features.code-sandbox` 与 `python_run`）、审计与恢复默认 |

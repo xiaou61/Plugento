@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.account.api.AccountApi;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Digests;
 import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
 import io.github.xiaou61.plugento.kernel.api.org.OrgApi;
@@ -18,7 +19,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,16 +44,18 @@ public class OrgService implements OrgApi {
     private final AccountApi accountApi;
     private final ExternalIdentityResolver identityResolver;
     private final PlatformSettingsApi settingsApi;
+    private final AclApi aclApi;
 
     public OrgService(OrgUnitMapper unitMapper, OrgScimTokenMapper tokenMapper,
             OrgPolicyTemplateMapper templateMapper, AccountApi accountApi,
-            ExternalIdentityResolver identityResolver, PlatformSettingsApi settingsApi) {
+            ExternalIdentityResolver identityResolver, PlatformSettingsApi settingsApi, AclApi aclApi) {
         this.unitMapper = unitMapper;
         this.tokenMapper = tokenMapper;
         this.templateMapper = templateMapper;
         this.accountApi = accountApi;
         this.identityResolver = identityResolver;
         this.settingsApi = settingsApi;
+        this.aclApi = aclApi;
     }
 
     // ---------- 组织单元 ----------
@@ -112,6 +117,7 @@ public class OrgService implements OrgApi {
         }
         unitMapper.deleteMembers(id);
         unitMapper.delete(id, workspaceId);
+        aclApi.removeSubject(workspaceId, "ORG", String.valueOf(id));
         AuditChanges.record(unitRowSnapshot(row), null);
     }
 
@@ -132,6 +138,30 @@ public class OrgService implements OrgApi {
     public List<Long> listUnitMemberIds(long workspaceId, long unitId) {
         requireUnit(workspaceId, unitId);
         return unitMapper.listMemberIds(unitId);
+    }
+
+    @Override
+    public List<Long> listEffectiveUnitIds(long workspaceId, long userId) {
+        if (userId <= 0) {
+            return List.of();
+        }
+        List<Long> direct = unitMapper.listUnitIdsByUser(workspaceId, userId);
+        if (direct.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Long> parentById = new HashMap<>();
+        for (OrgUnitRow unit : unitMapper.list(workspaceId)) {
+            parentById.put(unit.id, unit.parentId);
+        }
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        for (Long id : direct) {
+            Long cursor = id;
+            int guard = 0;
+            while (cursor != null && guard++ < 100 && out.add(cursor)) {
+                cursor = parentById.get(cursor);
+            }
+        }
+        return List.copyOf(out);
     }
 
     private void validateParent(long workspaceId, Long parentId, Long selfId) {

@@ -12,8 +12,8 @@
 #      再跑 python scripts/render-graph.py 重新生成离线视图 semantic-graph.html。
 #   5) 发版前全量核对：逐节点复核 verifiedAt 与自上次发版以来触及的断言，更新后重新校验并生成 HTML。
 #
-# 覆盖范围（rc.4 首版，2026-12-28）：高频改动域 + 横切共享点。
-# 暂未覆盖：intent、eval、org/SCIM、IM 渠道（wecom / dingtalk / feishu）、external-agent、
+# 覆盖范围（rc.4 首版，2026-12-28；rc.5 增 domain.acl-governance）：高频改动域 + 横切共享点。
+# 暂未覆盖：intent、eval、SCIM 入站同步与组织策略模板、IM 渠道（wecom / dingtalk / feishu）、external-agent、
 #           以及 gateway / mcp-gateway 两个独立 Go 服务。按需增补。
 #
 # 数据来源：2026-12-28 在主仓以 grep 实测确认的类、方法与文件路径；verifiedAt 为本次复核日期。
@@ -598,6 +598,46 @@ nodes:
       - "spec/adr/ADR-0064-knowledge-organization-p0.md"
       - "spec/adr/ADR-0065-knowledge-wiki-and-document-acl.md"
     verifiedAt: "2026-12-29"
+
+  - id: "domain.acl-governance"
+    label: "通用 ACL 权限治理（AclService / AclController / 组织单元主体）"
+    intentTerms: ["ACL", "权限", "acl_entries", "组织单元", "ORG 主体", "DENY", "权限判定"]
+    note: |
+      AclService 管理 acl_entries 与判定：无条目默认允许、有条目仅命中主体允许、DENY 优先、ADMIN 恒放行、按 workspace 隔离；
+      主体支持 USER / ROLE / ORG（组织单元 ID，成员继承直属单元及全部上级单元，ADR-0069）。
+      AclController 暴露 /api/v1/acl/** 管理接口（仅 ADMIN）：单资源查询/授予/撤销、统一分页查询 /entries 与权限判定 /check。
+      授予 ORG 主体要求组织单元属于当前工作区；OrgService.deleteUnit 同步清理该单元的 ORG 条目。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AclService.java"
+        symbol: "isAllowed"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AclService.java"
+        symbol: "search"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AclController.java"
+        symbol: "check"
+      - file: "backend/plugento-org/src/main/java/io/github/xiaou61/plugento/org/application/OrgService.java"
+        symbol: "listEffectiveUnitIds"
+    reaches:
+      - "Agent 目录过滤与会话创建校验（agent + USE）"
+      - "知识库可见性与检索过滤（knowledge_base + USE、knowledge_document + USE）"
+      - "管理端 ACL 管理接口 /api/v1/acl/**"
+    edges:
+      - to: "domain.agents-skills"
+        rank: "conditional"
+        why: "Agent/Chat 侧按 AclApi.isAllowed 过滤 Agent 目录与创建会话"
+      - to: "domain.knowledge"
+        rank: "conditional"
+        why: "知识库可见性与检索按 AclApi 过滤 KB 与文档级 USE 权限"
+    invariants:
+      - "资源无 ACL 条目默认放行；有条目时仅命中主体允许，DENY 优先，ADMIN 恒放行；按 workspace_id 隔离"
+      - "ORG 主体 subjectId 为组织单元 ID，匹配直属该单元或其后代的成员（用户直属单元及全部上级单元）；授予时校验单元存在于当前工作区"
+      - "删除组织单元时通过 AclApi.removeSubject 清理 subject_type=ORG 的条目"
+      - "/api/v1/acl/** 仅 ADMIN（AuthFilter 管理员路径）；acl.grant/acl.revoke 审计只记资源与主体标识"
+    specRefs:
+      - "spec/operations/security-and-config.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/adr/ADR-0069-acl-org-subject-and-query.md"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.frontend-shell"
     label: "前端壳与公共请求（@plugento/core）"

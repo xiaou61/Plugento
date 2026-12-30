@@ -51,6 +51,9 @@ public interface OrgApi {
 
     List<Long> listUnitMemberIds(long workspaceId, long unitId);
 
+    /** 用户直属组织单元及其全部上级单元 ID（用于 ACL 的 ORG 主体继承：上级单元授权对下级成员生效）。 */
+    List<Long> listEffectiveUnitIds(long workspaceId, long userId);
+
     List<ScimTokenView> listScimTokens(long workspaceId);
 
     ScimTokenCreated createScimToken(long workspaceId, long actorId, String name);
