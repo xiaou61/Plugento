@@ -2,9 +2,9 @@
 
 > 状态：Active · 版本：`0.0.1-rc.4`（rc.4） · 更新：2026-12-28
 
-## 1. 数据表总览（rc.4 共 68 张 + rc.5 新增 8 张（知识分块修订、Wiki 页面与修订、个人访问令牌、出站 Webhook 与投递记录、工作流定义版本历史、主动推送投递记录）；当前代码已建 76 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite）
+## 1. 数据表总览（rc.4 共 68 张 + rc.5 新增 13 张（知识分块修订、Wiki 页面与修订、个人访问令牌、出站 Webhook 与投递记录、工作流定义版本历史、主动推送投递记录、开放平台 OAuth 应用/访问令牌/API Key/嵌入应用/访客会话映射）；当前代码已建 81 张 MySQL + 6 张模型路由 Gateway SQLite + MCP 网关 SQLite）
 
-MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 29 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 4 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支；rc.5 `workflow_run_steps` 加 `approval_json` 审批运行态（ADR-0074）、`timeout_seconds`/`max_retries` 步骤级超时与重试（ADR-0075）、新增 `workflow_definition_versions` 版本历史（ADR-0077））、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
+MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UTC。`plugento-account` 9 张、`plugento-kernel` 30 张（§1.2 业务/扩展 29 张含 rc.3 新增 `session_members`/`notifications`/`session_share_links`/`acl_entries`/`html_widgets` + `audit_logs` 1 张）、`plugento-observability` 3 张（`trace_*`，ADR-0058）、`plugento-external-agent` 2 张（`agent_runtimes`、`external_agent_sessions`）、`plugento-channel-wecom` 4 张、`plugento-channel-im` 4 张（`im_channels`/`im_conversations`/`im_inbound_messages`/`im_confirmations`）、`plugento-knowledge` 8 张（含 `knowledge_sources`，rc.4 加 `secrets_enc`）、`plugento-code-sandbox` 无表、`plugento-workflow` 4 张（rc.4 新增 `workflow_definitions`/`workflow_runs`/`workflow_run_steps`，`workflow_run_steps` 加条件列，`workflow_runs` 加 `source_session_id` 关联主线自动建分支；rc.5 `workflow_run_steps` 加 `approval_json` 审批运行态（ADR-0074）、`timeout_seconds`/`max_retries` 步骤级超时与重试（ADR-0075）、新增 `workflow_definition_versions` 版本历史（ADR-0077））、`plugento-org` 4 张（`org_units`/`org_unit_members`/`org_scim_tokens`/`org_policy_templates`）、`plugento-eval` 4 张（`eval_datasets`/`eval_cases`/`eval_runs`/`eval_results`）、`plugento-web` 5 张（rc.5 开放平台：`oauth_clients`/`oauth_access_tokens`/`app_api_keys`/`embed_apps`/`embed_conversations`，ADR-0085）。rc.4 统一迁移 `V20261228090000__rc4_extended_modules.sql`。独立 Go 服务 `gateway/` 使用本地 SQLite（`gateway.db`，WAL），不与业务库共享连接；`mcp-gateway/` 另用自身 SQLite/Redis（见 §1.8 注）。
 
 ### 1.1 账号与工作区（`plugento-account`，10 张）
 
@@ -144,6 +144,16 @@ MySQL 8，InnoDB，utf8mb4_0900_ai_ci；时间列 `DATETIME(3)`，JDBC 统一 UT
 | `eval_runs` | id, workspace_id, dataset_id, agent_profile_id, triggered_by, status(PENDING/RUNNING/COMPLETED/FAILED), total_cases, passed_cases, avg_latency_ms, error_message, created_at, started_at, finished_at | 评测运行汇总 |
 | `eval_results` | id, run_id, case_id, case_name, input_text, expected_text, actual_text, passed, latency_ms, error_message, created_at | 逐用例结果（临时会话在用例完成后删除） |
 
+### 1.12 开放平台（`plugento-web`，5 张，ADR-0085）
+
+| 表 | 关键列 | 说明 |
+| --- | --- | --- |
+| `oauth_clients` | id, workspace_id, name, client_id(唯一), secret_prefix, secret_hash, scopes_json, enabled, created_by, last_used_at, created_at, updated_at；索引 `(workspace_id, id)` | OAuth2 客户端（client_credentials）：`client_id` 为 `plg_` 前缀，`clientSecret` 为 `ocs_` 前缀、库内只存 SHA-256 哈希与前 12 字符前缀，明文仅创建时返回一次；scope 为 `chat`/`sessions`/`workflows`/`knowledge`（默认 `chat`，不含 `admin`） |
+| `oauth_access_tokens` | id, client_id, workspace_id, token_prefix, token_hash(唯一，SHA-256), scopes_json, expires_at, revoked_at, last_used_at, created_at；索引 `(client_id)`、`(workspace_id, id)` | OAuth2 访问令牌 `oat_` 前缀，固定 3600 秒有效；只存哈希与前缀；删除客户端时清理，客户端停用即时拒绝 |
+| `app_api_keys` | id, workspace_id, name, key_prefix, key_hash(SHA-256 唯一), agent_profile_id(可空), scopes_json, enabled, expires_at, last_used_at, created_by, created_at, updated_at；索引 `(workspace_id, id)` | 应用级 API Key `pak_` 前缀，明文仅创建时返回一次；可选绑定单个 Agent（创建会话/发起 Run 校验）；默认 365 天有效 |
+| `embed_apps` | id, workspace_id, name, public_key(唯一), agent_profile_id, title, allowed_origins_json, enabled, created_by, created_at, updated_at；索引 `(workspace_id, id)` | 网页嵌入应用：`publicKey` 为 `emb_` 前缀（公开标识）；`allowed_origins_json` 为规范化来源白名单数组，空数组表示仅同源；绑定启用中的 Agent |
+| `embed_conversations` | id, embed_app_id, workspace_id, visitor_id, session_id, created_at, updated_at；唯一键 `(embed_app_id, visitor_id)`、索引 `(session_id)` | 匿名访客到复用会话的映射（访客隔离）；删除嵌入应用时清理并尽力删除访客会话 |
+
 ## 2. 实体关系
 
 ```
@@ -274,5 +284,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   44. `V20261231200000__workflow_step_retry_timeout.sql` — rc.5 工作流 2.0 步骤级超时与重试（ADR-0075）：`workflow_run_steps.timeout_seconds`/`max_retries`
   45. `V20261231220000__workflow_versions.sql` — rc.5 工作流 2.0 版本历史（ADR-0077）：`workflow_definition_versions`
   46. `V20261231240000__scheduled_task_push.sql` — rc.5 主动推送（ADR-0081）：`scheduled_tasks` 推送配置列与 `push_deliveries`
+  47. `V20270101020000__open_platform.sql` — rc.5 开放平台（ADR-0085）：`oauth_clients`、`oauth_access_tokens`、`app_api_keys`、`embed_apps`、`embed_conversations`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。

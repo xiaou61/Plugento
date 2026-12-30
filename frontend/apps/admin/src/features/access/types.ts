@@ -77,3 +77,72 @@ export type WeComChannelForm = {
   callbackToken?: string;
   encodingAesKey?: string;
 };
+
+export type OAuthClientView = {
+  id: number;
+  name: string;
+  clientId: string;
+  secretPrefix: string;
+  scopes: string[];
+  enabled: boolean;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type OAuthClientCreated = {
+  client: OAuthClientView;
+  clientSecret: string;
+};
+
+export type ApiKeyView = {
+  id: number;
+  name: string;
+  keyPrefix: string;
+  agentProfileId: number | null;
+  scopes: string[];
+  enabled: boolean;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApiKeyCreated = {
+  key: ApiKeyView;
+  apiKey: string;
+};
+
+export type EmbedAppView = {
+  id: number;
+  name: string;
+  publicKey: string;
+  agentProfileId: number;
+  title: string;
+  allowedOrigins: string[];
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type OAuthClientForm = {
+  name: string;
+  scopes: string[];
+  enabled?: boolean;
+};
+
+export type ApiKeyForm = {
+  name: string;
+  scopes: string[];
+  agentProfileId?: number;
+  expiresInDays?: number;
+  enabled?: boolean;
+};
+
+export type EmbedAppForm = {
+  name: string;
+  agentProfileId: number;
+  title?: string;
+  allowedOrigins?: string;
+  enabled?: boolean;
+};

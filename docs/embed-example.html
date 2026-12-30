@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plugento 网页嵌入示例</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        background: #f7f9fc;
+        color: #1f2937;
+      }
+      main {
+        max-width: 720px;
+        margin: 64px auto;
+        padding: 32px;
+        background: #fff;
+        border: 1px solid #e5eaf2;
+        border-radius: 16px;
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 24px;
+      }
+      code {
+        background: #f1f5fb;
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Plugento 网页嵌入示例</h1>
+      <p>
+        这是一个静态示例页。把下方脚本中的 <code>&lt;plugento-host&gt;</code> 换成你的 Plugento 实例地址、
+        <code>&lt;publicKey&gt;</code> 换成管理端「企业接入 → 网页嵌入应用」里的 Public Key（形如
+        <code>emb_xxxxxxxxxxxxxxxxxxxxxxxx</code>），打开页面即可看到右下角聊天按钮。
+      </p>
+      <p>
+        如果目标站点与 Plugento 不同源，请先在嵌入应用的「允许的来源域名」中加入当前站点来源（例如
+        <code>https://www.example.com</code>）；留空表示仅允许同源页面嵌入。
+      </p>
+      <pre><code>&lt;script src="https://&lt;plugento-host&gt;/api/v1/public/embed/&lt;publicKey&gt;/widget.js" async&gt;&lt;/script&gt;</code></pre>
+      <p>服务端也可用独立页面地址 <code>/api/v1/public/embed/&lt;publicKey&gt;/page</code> 直接以 iframe 嵌入。</p>
+    </main>
+
+    <!-- 替换为真实实例地址与 publicKey 后启用： -->
+    <!-- <script src="https://<plugento-host>/api/v1/public/embed/<publicKey>/widget.js" async></script> -->
+  </body>
+</html>
