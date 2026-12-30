@@ -27,7 +27,9 @@ public class WorkflowController {
 
     public record RunRequest(String input, Long sourceSessionId) {}
 
-    public record DecisionRequest(Boolean approve) {}
+    public record DecisionRequest(Boolean approve, String comment) {}
+
+    public record TransferRequest(Long toUserId, String comment) {}
 
     private final ObjectProvider<WorkflowApi> workflowApi;
     private final PlatformSettingsApi settingsApi;
@@ -128,7 +130,24 @@ public class WorkflowController {
             throw new IllegalArgumentException("approve 不能为空");
         }
         WorkflowApi.WorkflowRunView run = api(user.workspaceId()).decideStep(user.workspaceId(), user.userId(), id,
-                stepIndex, request.approve());
+                stepIndex, request.approve(), request.comment());
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return run;
+    }
+
+    @AuditAction(action = "workflow.run.transfer", description = "转交工作流审批", targetType = "workflow-run")
+    @PostMapping("/admin/workflow-runs/{id}/steps/{stepIndex}/transfer")
+    public WorkflowApi.WorkflowRunView transferStep(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @PathVariable int stepIndex,
+            @RequestBody(required = false) TransferRequest request,
+            HttpServletRequest http) {
+        if (request == null || request.toUserId() == null) {
+            throw new IllegalArgumentException("toUserId 不能为空");
+        }
+        WorkflowApi.WorkflowRunView run = api(user.workspaceId()).transferStep(user.workspaceId(), user.userId(),
+                id, stepIndex, request.toUserId(), request.comment());
         http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
         return run;
     }

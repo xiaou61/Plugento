@@ -8,18 +8,25 @@ import java.util.List;
 /**
  * 多 Agent 工作流编排（可选模块 plugento-workflow）：固定步骤串行（agent 步骤调用指定 Agent，approval 步骤等待人工审批），
  * 每个 agent 步骤复用普通会话与 Run（沿用确认卡、配额、审计与运行追踪）。
+ * approval 步骤支持或签（ANY，默认）/ 会签（ALL）、指定审批人、转交、审批意见与超时自动拒绝（ADR-0074）。
  */
 public interface WorkflowApi {
 
+    /**
+     * approval 步骤可选字段：approvalMode=ANY（默认）/ALL；approverUserIds 为空时任意 ADMIN 可审批；
+     * timeoutMinutes=1~1440，超时自动拒绝（null 不超时）。
+     */
     record StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
-            Integer trueStep, Integer falseStep) {
+            Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+            Integer timeoutMinutes) {
         public StepInput(String name, String type, Long agentProfileId, String prompt) {
-            this(name, type, agentProfileId, prompt, null, null, null);
+            this(name, type, agentProfileId, prompt, null, null, null, null, null, null);
         }
     }
 
     record StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
-            Integer trueStep, Integer falseStep) {}
+            Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+            Integer timeoutMinutes) {}
 
 
     record WorkflowView(long id, String name, String description, List<StepView> steps, boolean enabled,
@@ -30,9 +37,23 @@ public interface WorkflowApi {
     /** 某提示词模板 key 被工作流步骤以 {{> key}} 片段引用的情况（供提示词库引用列表用）。 */
     record WorkflowPromptRef(long workflowId, String workflowName, List<Integer> stepIndexes) {}
 
+    /** 审批记录：action = APPROVE / REJECT / TRANSFER / TIMEOUT_REJECT；toUserId 仅 TRANSFER 有值。 */
+    record ApprovalRecordView(long userId, String action, Long toUserId, String comment, Instant at) {}
+
+    /** 审批运行态（随运行步骤返回）：pendingApproverUserIds 为空且未指定审批人时任意 ADMIN 可审批。 */
+    record ApprovalStateView(String mode, List<Long> approverUserIds, Integer timeoutMinutes,
+            List<Long> pendingApproverUserIds, List<Long> approvedUserIds, List<ApprovalRecordView> records) {
+        public ApprovalStateView {
+            approverUserIds = approverUserIds == null ? List.of() : List.copyOf(approverUserIds);
+            pendingApproverUserIds = pendingApproverUserIds == null ? List.of() : List.copyOf(pendingApproverUserIds);
+            approvedUserIds = approvedUserIds == null ? List.of() : List.copyOf(approvedUserIds);
+            records = records == null ? List.of() : List.copyOf(records);
+        }
+    }
+
     record RunStepView(int index, String name, String type, Long agentProfileId, String prompt, String status,
             Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
-            Instant finishedAt, String condition, Integer trueStep, Integer falseStep) {}
+            Instant finishedAt, String condition, Integer trueStep, Integer falseStep, ApprovalStateView approval) {}
 
     record WorkflowRunView(long id, long workflowId, String workflowName, long triggeredBy, String input,
             String status, int currentStepIndex, String errorMessage, Instant createdAt, Instant updatedAt,
@@ -59,8 +80,21 @@ public interface WorkflowApi {
 
     WorkflowRunView getRun(long workspaceId, long runId);
 
-    /** 审批等待中的 approval 步骤；通过则继续执行后续步骤，拒绝则工作流运行失败。 */
-    WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve);
+    /** 审批等待中的 approval 步骤：通过后继续后续步骤（ALL 会签需全部指定审批人通过），拒绝则工作流运行失败。 */
+    default WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve) {
+        return decideStep(workspaceId, userId, runId, stepIndex, approve, null);
+    }
+
+    /** 同 decideStep，comment 为审批意见（可选，≤500 字符）。 */
+    WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve,
+            String comment);
+
+    /** 转交审批：当前审批人把待审批步骤转交给同工作区其他成员，目标用户成为新审批人并记录 TRANSFER。 */
+    WorkflowRunView transferStep(long workspaceId, long userId, long runId, int stepIndex, long toUserId,
+            String comment);
+
+    /** 我的待审批：等待当前用户审批的运行（指定审批人含自己，或未指定审批人且为 ADMIN），按运行 id 倒序分页。 */
+    PageResult<WorkflowRunView> listPendingApprovals(long workspaceId, long userId, PageQuery query);
 
     WorkflowRunView cancelRun(long workspaceId, long userId, long runId);
 

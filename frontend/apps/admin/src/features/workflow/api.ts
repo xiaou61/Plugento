@@ -20,8 +20,17 @@ export const workflowApi = {
   getRun(id: number): Promise<WorkflowRunView> {
     return api.get<WorkflowRunView>(`/api/v1/admin/workflow-runs/${id}`);
   },
-  decide(runId: number, stepIndex: number, approve: boolean): Promise<WorkflowRunView> {
-    return api.post<WorkflowRunView>(`/api/v1/admin/workflow-runs/${runId}/steps/${stepIndex}/decision`, { approve });
+  decide(runId: number, stepIndex: number, approve: boolean, comment?: string): Promise<WorkflowRunView> {
+    return api.post<WorkflowRunView>(`/api/v1/admin/workflow-runs/${runId}/steps/${stepIndex}/decision`, {
+      approve,
+      comment: comment ?? null,
+    });
+  },
+  transfer(runId: number, stepIndex: number, toUserId: number, comment?: string): Promise<WorkflowRunView> {
+    return api.post<WorkflowRunView>(`/api/v1/admin/workflow-runs/${runId}/steps/${stepIndex}/transfer`, {
+      toUserId,
+      comment: comment ?? null,
+    });
   },
   cancelRun(runId: number): Promise<WorkflowRunView> {
     return api.post<WorkflowRunView>(`/api/v1/admin/workflow-runs/${runId}/cancel`, {});

@@ -74,7 +74,7 @@ class ModularityTest {
             Map.entry("plugento-knowledge", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-code-sandbox", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-intent", Set.of("plugento-common", "plugento-kernel-api")),
-            Map.entry("plugento-workflow", Set.of("plugento-common", "plugento-kernel-api")),
+            Map.entry("plugento-workflow", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-org", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-eval", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-observability", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
