@@ -1,9 +1,11 @@
 package io.github.xiaou61.plugento.workflow.application;
 
+import io.github.xiaou61.plugento.account.api.AccountApi;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
+import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -61,6 +63,11 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private static final String TYPE_APPROVAL = "approval";
     private static final String TYPE_CONDITION = "condition";
     private static final int MAX_CONDITION_CHARS = 500;
+    private static final String APPROVAL_ANY = "ANY";
+    private static final String APPROVAL_ALL = "ALL";
+    private static final int MAX_APPROVERS = 20;
+    private static final int MAX_TIMEOUT_MINUTES = 1440;
+    private static final int MAX_COMMENT_CHARS = 500;
     private static final Pattern CONDITION_PATTERN = Pattern.compile(
             "^\\s*\\{\\{(input|previous)\\}\\}\\s+(contains|notContains|equals|startsWith|endsWith)\\s+(.+?)\\s*$");
 
@@ -70,18 +77,20 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final ChatApi chatApi;
     private final AgentProfileApi agentProfileApi;
     private final PromptTemplateApi promptTemplateApi;
+    private final AccountApi accountApi;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService staleReaper;
 
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
             WorkflowRunStepMapper stepMapper, ChatApi chatApi, AgentProfileApi agentProfileApi,
-            PromptTemplateApi promptTemplateApi) {
+            PromptTemplateApi promptTemplateApi, AccountApi accountApi) {
         this.definitionMapper = definitionMapper;
         this.runMapper = runMapper;
         this.stepMapper = stepMapper;
         this.chatApi = chatApi;
         this.agentProfileApi = agentProfileApi;
         this.promptTemplateApi = promptTemplateApi;
+        this.accountApi = accountApi;
         this.staleReaper = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "workflow-stale-reaper");
             thread.setDaemon(true);
@@ -196,6 +205,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             row.trueStep = step.trueStep();
             row.falseStep = step.falseStep();
             row.status = "PENDING";
+            if (TYPE_APPROVAL.equals(step.type())) {
+                row.approvalJson = initialApprovalJson(step);
+            }
             stepMapper.insert(row);
         }
         submitAfterCommit(workspaceId, run.id);
@@ -231,7 +243,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
 
     @Override
     @Transactional
-    public WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve) {
+    public WorkflowRunView decideStep(long workspaceId, long userId, long runId, int stepIndex, boolean approve,
+            String comment) {
+        String cleanedComment = normalizeComment(comment);
         WorkflowRunRow run = requireRun(workspaceId, runId);
         if (!"WAITING_APPROVAL".equals(run.status) || run.currentStepIndex == null || run.currentStepIndex != stepIndex) {
             throw new IllegalArgumentException("当前没有等待审批的步骤");
@@ -241,31 +255,195 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         if (!TYPE_APPROVAL.equals(step.stepType) || !"WAITING_APPROVAL".equals(step.status)) {
             throw new IllegalArgumentException("该步骤不是等待审批的审批节点");
         }
+        ApprovalState state = parseApproval(step);
+        AccountApi.MemberDetail actor = actor(workspaceId, userId);
+        ensureApprover(state, actor, userId);
+        if (state.safeApproved().contains(userId)) {
+            throw new IllegalArgumentException("你已审批过该步骤，等待其他审批人审批");
+        }
         Instant now = Instant.now();
+        String expectedJson = step.approvalJson;
+        boolean pass;
         if (approve) {
-            // 先对运行状态做条件迁移，保证并发/重复审批只有一个请求生效。
+            state.safeApproved().add(userId);
+            state.addRecord(userId, "APPROVE", null, cleanedComment, now.toString());
+            pass = !state.isAllMode() || state.safeApproved().containsAll(state.safePending());
+        } else {
+            state.addRecord(userId, "REJECT", null, cleanedComment, now.toString());
+            pass = false;
+        }
+        step.approvalJson = Utils.stringify(state);
+        if (pass) {
+            step.status = "COMPLETED";
+            step.finishedAt = now;
+            step.errorMessage = null;
+            if (stepMapper.updateApprovalIfUnchanged(step, "WAITING_APPROVAL", expectedJson) == 0) {
+                throw new IllegalArgumentException("审批状态已变化，请刷新后重试");
+            }
+            // 先对步骤做条件更新，再迁移运行状态；任一步失败都会随事务回滚，保证只有一个请求生效。
             if (runMapper.transition(runId, "WAITING_APPROVAL", "RUNNING", stepIndex + 1, null, now, null) == 0) {
                 throw new IllegalArgumentException("当前没有等待审批的步骤");
             }
-            step.status = "COMPLETED";
-            step.finishedAt = now;
-            stepMapper.updateIfStatus(step, "WAITING_APPROVAL");
             AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex),
-                    Map.of("status", "RUNNING", "stepIndex", stepIndex, "approved", true));
+                    stepAuditAfter("RUNNING", stepIndex, approve, cleanedComment, state));
             submitAfterCommit(workspaceId, runId);
+        } else if (approve) {
+            // 会签部分通过：保持 WAITING_APPROVAL，等待其余指定审批人。
+            if (stepMapper.updateApprovalIfUnchanged(step, "WAITING_APPROVAL", expectedJson) == 0) {
+                throw new IllegalArgumentException("审批状态已变化，请刷新后重试");
+            }
+            AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex),
+                    stepAuditAfter("WAITING_APPROVAL", stepIndex, true, cleanedComment, state));
         } else {
-            String runError = "审批被拒绝：" + step.stepName;
+            String runError = Utils.truncate("审批被拒绝：" + step.stepName
+                    + (cleanedComment == null ? "" : "：" + cleanedComment), 900);
+            step.status = "REJECTED";
+            step.errorMessage = Utils.truncate(
+                    cleanedComment == null ? "审批被拒绝" : "审批被拒绝：" + cleanedComment, 900);
+            step.finishedAt = now;
+            if (stepMapper.updateApprovalIfUnchanged(step, "WAITING_APPROVAL", expectedJson) == 0) {
+                throw new IllegalArgumentException("审批状态已变化，请刷新后重试");
+            }
             if (runMapper.transition(runId, "WAITING_APPROVAL", "FAILED", stepIndex, runError, now, now) == 0) {
                 throw new IllegalArgumentException("当前没有等待审批的步骤");
             }
-            step.status = "REJECTED";
-            step.errorMessage = "审批被拒绝";
-            step.finishedAt = now;
-            stepMapper.updateIfStatus(step, "WAITING_APPROVAL");
             AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex),
-                    Map.of("status", "FAILED", "stepIndex", stepIndex, "approved", false));
+                    stepAuditAfter("FAILED", stepIndex, false, cleanedComment, state));
         }
         return getRun(workspaceId, runId);
+    }
+
+    @Override
+    @Transactional
+    public WorkflowRunView transferStep(long workspaceId, long userId, long runId, int stepIndex, long toUserId,
+            String comment) {
+        String cleanedComment = normalizeComment(comment);
+        if (toUserId <= 0) {
+            throw new IllegalArgumentException("toUserId 不合法");
+        }
+        WorkflowRunRow run = requireRun(workspaceId, runId);
+        if (!"WAITING_APPROVAL".equals(run.status) || run.currentStepIndex == null || run.currentStepIndex != stepIndex) {
+            throw new IllegalArgumentException("当前没有等待审批的步骤");
+        }
+        WorkflowRunStepRow step = stepMapper.find(runId, stepIndex)
+                .orElseThrow(() -> new NotFoundException("工作流步骤不存在"));
+        if (!TYPE_APPROVAL.equals(step.stepType) || !"WAITING_APPROVAL".equals(step.status)) {
+            throw new IllegalArgumentException("该步骤不是等待审批的审批节点");
+        }
+        ApprovalState state = parseApproval(step);
+        AccountApi.MemberDetail actor = actor(workspaceId, userId);
+        ensureApprover(state, actor, userId);
+        if (state.safeApproved().contains(userId)) {
+            throw new IllegalArgumentException("已审批的成员不能转交");
+        }
+        if (toUserId == userId) {
+            throw new IllegalArgumentException("不能转交给本人");
+        }
+        if (state.safePending().contains(toUserId)) {
+            throw new IllegalArgumentException("目标用户已是该步骤审批人");
+        }
+        AccountApi.MemberDetail target;
+        try {
+            target = accountApi.getMemberDetail(workspaceId, toUserId);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("转交目标用户不存在：" + toUserId);
+        }
+        if (!"ACTIVE".equalsIgnoreCase(target.status())) {
+            throw new IllegalArgumentException("转交目标用户已停用：" + toUserId);
+        }
+        List<Long> before = List.copyOf(state.safePending());
+        if (before.isEmpty()) {
+            // 未指定审批人（任意 ADMIN）时，转交后收敛为指定目标审批人。
+            state.safePending().add(toUserId);
+        } else {
+            state.safePending().removeIf(id -> id.equals(userId));
+            state.safePending().add(toUserId);
+        }
+        state.addRecord(userId, "TRANSFER", toUserId, cleanedComment, Instant.now().toString());
+        String expectedJson = step.approvalJson;
+        step.approvalJson = Utils.stringify(state);
+        if (stepMapper.updateApprovalIfUnchanged(step, "WAITING_APPROVAL", expectedJson) == 0) {
+            throw new IllegalArgumentException("审批状态已变化，请刷新后重试");
+        }
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("status", "WAITING_APPROVAL");
+        after.put("stepIndex", stepIndex);
+        after.put("pendingApproverUserIds", state.safePending());
+        after.put("transferredFrom", userId);
+        after.put("transferredTo", toUserId);
+        AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex,
+                "pendingApproverUserIds", before), after);
+        return getRun(workspaceId, runId);
+    }
+
+    @Override
+    public PageResult<WorkflowRunView> listPendingApprovals(long workspaceId, long userId, PageQuery query) {
+        AccountApi.MemberDetail actor;
+        try {
+            actor = accountApi.getMemberDetail(workspaceId, userId);
+        } catch (RuntimeException e) {
+            return PageResult.of(List.of(), 0, query);
+        }
+        boolean admin = "ADMIN".equalsIgnoreCase(actor.role());
+        List<WorkflowRunView> pending = new ArrayList<>();
+        for (WorkflowRunRow run : runMapper.listByStatus(workspaceId, "WAITING_APPROVAL")) {
+            if (run.currentStepIndex == null) {
+                continue;
+            }
+            WorkflowRunStepRow step = stepMapper.find(run.id, run.currentStepIndex).orElse(null);
+            if (step == null || !TYPE_APPROVAL.equals(step.stepType)) {
+                continue;
+            }
+            ApprovalState state = parseApproval(step);
+            List<Long> waiting = state.safePending();
+            boolean mine = waiting.isEmpty() ? admin
+                    : waiting.contains(userId) && !state.safeApproved().contains(userId);
+            if (mine) {
+                pending.add(toRunView(run, stepMapper.listByRun(run.id)));
+            }
+        }
+        return PageResult.slice(pending, query);
+    }
+
+    /**
+     * 审批超时自动拒绝（ADR-0074）：对 WAITING_APPROVAL 且当前审批步骤配置 timeoutMinutes 的运行，
+     * 超过 startedAt + timeoutMinutes 仍未决时置 FAILED / 步骤 REJECTED 并记录 TIMEOUT_REJECT。返回本轮处理条数。
+     */
+    public int expireOverdueApprovals() {
+        int expired = 0;
+        Instant now = Instant.now();
+        for (WorkflowRunRow run : runMapper.listAllByStatus("WAITING_APPROVAL")) {
+            if (run.currentStepIndex == null) {
+                continue;
+            }
+            WorkflowRunStepRow step = stepMapper.find(run.id, run.currentStepIndex).orElse(null);
+            if (step == null || !TYPE_APPROVAL.equals(step.stepType) || !"WAITING_APPROVAL".equals(step.status)) {
+                continue;
+            }
+            ApprovalState state = parseApproval(step);
+            if (state.timeoutMinutes == null || step.startedAt == null) {
+                continue;
+            }
+            if (now.isBefore(step.startedAt.plusSeconds(state.timeoutMinutes * 60L))) {
+                continue;
+            }
+            String error = Utils.truncate("审批超时自动拒绝：" + step.stepName, 900);
+            if (runMapper.transition(run.id, "WAITING_APPROVAL", "FAILED", run.currentStepIndex, error, now, now) == 0) {
+                continue;
+            }
+            String expectedJson = step.approvalJson;
+            state.addRecord(0L, "TIMEOUT_REJECT", null, null, now.toString());
+            step.status = "REJECTED";
+            step.errorMessage = "审批超时自动拒绝";
+            step.finishedAt = now;
+            step.approvalJson = Utils.stringify(state);
+            if (stepMapper.updateApprovalIfUnchanged(step, "WAITING_APPROVAL", expectedJson) == 0) {
+                log.warn("审批超时更新步骤状态冲突（run={}, step={}）", run.id, run.currentStepIndex);
+                continue;
+            }
+            expired++;
+        }
+        return expired;
     }
 
     @Override
@@ -393,6 +571,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                     return;
                 }
                 step.status = "WAITING_APPROVAL";
+                step.startedAt = now;
                 stepMapper.updateIfStatus(step, "PENDING");
                 return;
             }
@@ -632,6 +811,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
      */
     private void reapStaleSafely() {
         try {
+            int expiredApprovals = expireOverdueApprovals();
+            if (expiredApprovals > 0) {
+                log.info("审批超时自动拒绝 {} 个工作流运行", expiredApprovals);
+            }
+        } catch (RuntimeException e) {
+            log.warn("审批超时回收失败：{}", e.getMessage());
+        }
+        try {
             Instant now = Instant.now();
             List<WorkflowRunRow> stale = runMapper.listStale(now.minusSeconds(STALE_PENDING_SECONDS),
                     now.minusSeconds(STALE_RUNNING_SECONDS));
@@ -714,6 +901,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             String conditionText = null;
             Integer trueStep = null;
             Integer falseStep = null;
+            String approvalMode = null;
+            List<Long> approverIds = List.of();
+            Integer timeoutMinutes = null;
             if (TYPE_AGENT.equals(type)) {
                 if (agentProfileId == null) {
                     throw new IllegalArgumentException(prefix + "需要选择 Agent");
@@ -736,6 +926,15 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             } else if (TYPE_APPROVAL.equals(type)) {
                 agentProfileId = null;
                 prompt = "";
+                approvalMode = normalizeApprovalMode(step.approvalMode(), prefix);
+                approverIds = normalizeApprovers(workspaceId, step.approverUserIds(), prefix);
+                timeoutMinutes = step.timeoutMinutes();
+                if (timeoutMinutes != null && (timeoutMinutes < 1 || timeoutMinutes > MAX_TIMEOUT_MINUTES)) {
+                    throw new IllegalArgumentException(prefix + "超时需在 1~" + MAX_TIMEOUT_MINUTES + " 分钟之间");
+                }
+                if (APPROVAL_ALL.equals(approvalMode) && approverIds.isEmpty()) {
+                    throw new IllegalArgumentException(prefix + "会签（ALL）需要至少指定一名审批人");
+                }
             } else {
                 agentProfileId = null;
                 prompt = "";
@@ -747,7 +946,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 trueStep = validateBranchTarget(step.trueStep(), i, steps.size(), prefix + "成立目标");
                 falseStep = validateBranchTarget(step.falseStep(), i, steps.size(), prefix + "不成立目标");
             }
-            cleaned.add(new StepInput(stepName, type, agentProfileId, prompt, conditionText, trueStep, falseStep));
+            boolean approval = TYPE_APPROVAL.equals(type);
+            cleaned.add(new StepInput(stepName, type, agentProfileId, prompt, conditionText, trueStep, falseStep,
+                    approval ? approvalMode : null, approval ? approverIds : null, approval ? timeoutMinutes : null));
         }
         return cleaned;
     }
@@ -762,7 +963,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         List<RunStepView> views = steps.stream().map(step -> new RunStepView(step.stepIndex, step.stepName,
                 step.stepType, step.agentProfileId, step.promptText, step.status, step.sessionId, step.childRunId,
                 step.outputText, step.errorMessage, step.startedAt, step.finishedAt,
-                step.conditionText, step.trueStep, step.falseStep)).toList();
+                step.conditionText, step.trueStep, step.falseStep,
+                TYPE_APPROVAL.equals(step.stepType) ? toApprovalView(parseApproval(step)) : null)).toList();
         return new WorkflowRunView(run.id, run.workflowId, run.workflowName, run.triggeredBy, run.inputText,
                 run.status, run.currentStepIndex == null ? 0 : run.currentStepIndex, run.errorMessage,
                 run.createdAt, run.updatedAt, run.finishedAt, views, run.sourceSessionId);
@@ -784,6 +986,15 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             if (step.falseStep() != null) {
                 item.put("falseStep", step.falseStep());
+            }
+            if (step.approvalMode() != null) {
+                item.put("approvalMode", step.approvalMode());
+            }
+            if (step.approverUserIds() != null && !step.approverUserIds().isEmpty()) {
+                item.put("approverUserIds", step.approverUserIds());
+            }
+            if (step.timeoutMinutes() != null) {
+                item.put("timeoutMinutes", step.timeoutMinutes());
             }
             out.add(item);
         }
@@ -835,13 +1046,137 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                         ? item.get("trueStep").asInt() : null;
                 Integer falseStep = item.has("falseStep") && item.get("falseStep").isNumber()
                         ? item.get("falseStep").asInt() : null;
+                String approvalMode = item.has("approvalMode") && item.get("approvalMode").isString()
+                        ? item.get("approvalMode").asText("") : null;
+                List<Long> approverIds = new ArrayList<>();
+                if (item.has("approverUserIds") && item.get("approverUserIds").isArray()) {
+                    for (JsonNode idNode : item.get("approverUserIds")) {
+                        if (idNode.isNumber()) {
+                            approverIds.add(idNode.asLong());
+                        }
+                    }
+                }
+                Integer timeoutMinutes = item.has("timeoutMinutes") && item.get("timeoutMinutes").isNumber()
+                        ? item.get("timeoutMinutes").asInt() : null;
                 out.add(new StepView(index++, item.path("name").asText(""), item.path("type").asText(""),
-                        agentId, item.path("prompt").asText(""), condition, trueStep, falseStep));
+                        agentId, item.path("prompt").asText(""), condition, trueStep, falseStep,
+                        approvalMode, List.copyOf(approverIds), timeoutMinutes));
             }
         } catch (Exception e) {
             throw new IllegalStateException("工作流步骤配置损坏", e);
         }
         return out;
+    }
+
+    private static ApprovalState parseApproval(WorkflowRunStepRow step) {
+        if (step == null || step.approvalJson == null || step.approvalJson.isBlank()) {
+            return new ApprovalState();
+        }
+        try {
+            ApprovalState state = Utils.jsonMapper().readValue(step.approvalJson, ApprovalState.class);
+            return state == null ? new ApprovalState() : state;
+        } catch (Exception e) {
+            return new ApprovalState();
+        }
+    }
+
+    private static ApprovalStateView toApprovalView(ApprovalState state) {
+        List<ApprovalRecordView> records = new ArrayList<>();
+        for (ApprovalState.ApprovalRecord record : state.safeRecords()) {
+            Instant at = null;
+            try {
+                at = record.at == null ? null : Instant.parse(record.at);
+            } catch (RuntimeException ignored) {
+                // 历史/脏数据时间不可解析时返回 null
+            }
+            records.add(new ApprovalRecordView(record.userId == null ? 0L : record.userId, record.action,
+                    record.toUserId, record.comment, at));
+        }
+        return new ApprovalStateView(state.mode == null ? APPROVAL_ANY : state.mode, state.safeApprovers(),
+                state.timeoutMinutes, state.safePending(), state.safeApproved(), records);
+    }
+
+    private static String initialApprovalJson(StepView step) {
+        ApprovalState state = new ApprovalState();
+        state.mode = step.approvalMode() == null ? APPROVAL_ANY : step.approvalMode();
+        state.approverUserIds = new ArrayList<>(step.approverUserIds() == null ? List.of() : step.approverUserIds());
+        state.timeoutMinutes = step.timeoutMinutes();
+        state.pendingApproverUserIds = new ArrayList<>(state.approverUserIds);
+        return Utils.stringify(state);
+    }
+
+    private static String normalizeComment(String comment) {
+        String text = comment == null ? "" : comment.trim();
+        if (text.length() > MAX_COMMENT_CHARS) {
+            throw new IllegalArgumentException("审批意见过长（最多 " + MAX_COMMENT_CHARS + " 字符）");
+        }
+        return text.isEmpty() ? null : text;
+    }
+
+    private static String normalizeApprovalMode(String mode, String prefix) {
+        String value = mode == null || mode.isBlank() ? APPROVAL_ANY : mode.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!APPROVAL_ANY.equals(value) && !APPROVAL_ALL.equals(value)) {
+            throw new IllegalArgumentException(prefix + "审批模式只支持 ANY（或签）或 ALL（会签）");
+        }
+        return value;
+    }
+
+    private List<Long> normalizeApprovers(long workspaceId, List<Long> ids, String prefix) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<Long> unique = new java.util.LinkedHashSet<>();
+        for (Long id : ids) {
+            if (id == null || id <= 0) {
+                throw new IllegalArgumentException(prefix + "的审批人 ID 不合法");
+            }
+            unique.add(id);
+        }
+        if (unique.size() > MAX_APPROVERS) {
+            throw new IllegalArgumentException(prefix + "的审批人数量过多（最多 " + MAX_APPROVERS + " 人）");
+        }
+        for (Long id : unique) {
+            try {
+                accountApi.getMemberDetail(workspaceId, id);
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(prefix + "的审批人不存在：" + id);
+            }
+        }
+        return List.copyOf(unique);
+    }
+
+    private AccountApi.MemberDetail actor(long workspaceId, long userId) {
+        try {
+            return accountApi.getMemberDetail(workspaceId, userId);
+        } catch (RuntimeException e) {
+            throw new AccessDeniedException("非本工作区成员，无法审批");
+        }
+    }
+
+    private static void ensureApprover(ApprovalState state, AccountApi.MemberDetail actor, long userId) {
+        List<Long> waiting = state.safePending();
+        if (waiting.isEmpty()) {
+            if (!"ADMIN".equalsIgnoreCase(actor.role())) {
+                throw new AccessDeniedException("该审批节点仅管理员可审批");
+            }
+            return;
+        }
+        if (!waiting.contains(userId)) {
+            throw new AccessDeniedException("你不是该审批节点的审批人");
+        }
+    }
+
+    private static Map<String, Object> stepAuditAfter(String status, int stepIndex, boolean approved, String comment,
+            ApprovalState state) {
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("status", status);
+        after.put("stepIndex", stepIndex);
+        after.put("approved", approved);
+        after.put("approvedCount", state.safeApproved().size());
+        if (comment != null) {
+            after.put("comment", comment);
+        }
+        return after;
     }
 
     private static Map<String, Object> snapshot(WorkflowView view) {

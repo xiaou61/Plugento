@@ -62,6 +62,15 @@ public interface WorkflowRunMapper {
     @Select("SELECT COUNT(*) FROM workflow_runs WHERE workspace_id = #{workspaceId} AND workflow_id = #{workflowId}")
     long countByWorkflow(@Param("workspaceId") long workspaceId, @Param("workflowId") long workflowId);
 
+    /** 工作区内指定状态的运行（如 WAITING_APPROVAL 供我的待审批过滤）。 */
+    @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE workspace_id = #{workspaceId} "
+            + "AND status = #{status} ORDER BY id DESC")
+    List<WorkflowRunRow> listByStatus(@Param("workspaceId") long workspaceId, @Param("status") String status);
+
+    /** 全库指定状态的运行（供审批超时自动拒绝的定时扫描）。 */
+    @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE status = #{status} ORDER BY id ASC")
+    List<WorkflowRunRow> listAllByStatus(@Param("status") String status);
+
     /** 长时间未更新的 PENDING / RUNNING 运行（服务重启或执行线程丢失后的回收候选）。 */
     @Select("SELECT " + COLUMNS + " FROM workflow_runs WHERE "
             + "(status = 'PENDING' AND updated_at < #{pendingBefore}) "

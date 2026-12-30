@@ -9,6 +9,9 @@ export type WorkflowStep = {
   condition?: string | null;
   trueStep?: number | null;
   falseStep?: number | null;
+  approvalMode?: 'ANY' | 'ALL' | null;
+  approverUserIds?: number[] | null;
+  timeoutMinutes?: number | null;
 };
 
 export type WorkflowView = {
@@ -33,6 +36,9 @@ export type WorkflowForm = {
     condition?: string | null;
     trueStep?: number | null;
     falseStep?: number | null;
+    approvalMode?: 'ANY' | 'ALL' | null;
+    approverUserIds?: number[] | null;
+    timeoutMinutes?: number | null;
   }>;
   enabled?: boolean;
 };
@@ -53,6 +59,24 @@ export type WorkflowRunStep = {
   errorMessage: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  approval?: WorkflowApprovalState | null;
+};
+
+export type WorkflowApprovalRecord = {
+  userId: number;
+  action: 'APPROVE' | 'REJECT' | 'TRANSFER' | 'TIMEOUT_REJECT' | string;
+  toUserId: number | null;
+  comment: string | null;
+  at: string | null;
+};
+
+export type WorkflowApprovalState = {
+  mode: 'ANY' | 'ALL' | string;
+  approverUserIds: number[];
+  timeoutMinutes: number | null;
+  pendingApproverUserIds: number[];
+  approvedUserIds: number[];
+  records: WorkflowApprovalRecord[];
 };
 
 export type WorkflowRunView = {
