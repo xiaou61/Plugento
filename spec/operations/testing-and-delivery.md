@@ -99,6 +99,7 @@
 - 对外 OTLP：`POST /v1/traces`（JSON/Protobuf）正确/错误 key、采样行为；gRPC 4317 端口监听与鉴权（公网可达性取决于防火墙放行）。
 - 外部运行底座（模块开启时）：管理端「运行底座」查看/编辑内置底座；「Agent 市场」新建 Agent 选择运行底座（Claude Code / Codex / Pi）；工作台选择该 Agent → 新建会话 → 流式文本与工具卡片；运行记录/审计可见。
 - 模型路由网关（嵌入形态）：登录 Plugento 管理端 → 能力清单含 `model-gateway` 时出现「路由网关」菜单（无二次登录/Admin Token 输入）→ 新增 Provider/Key → 新增模型路由 → 签发客户端 Key → 用虚拟 Key 调 8042 `/v1/chat/completions`（流式/非流式）与 `/v1/responses` → 管理端流转图实时动画与最近请求更新、SSE 经后端代理「实时更新」→ 请求日志详情展示路由轨迹与上下文分块；验证 8042 根路径/`/admin/api` 404、`/v1/*` 无 Key 401、错误模型 403/404、失败回退与 Key 冷却。
+- 发版前固定 E2E 流程（ADR-0078）：按 `frontend/e2e/README.md` 依次执行 API smoke（含可选 Run 全链路）→ Playwright 管理端登录 → 手工核心链路 → 清理测试数据并记录结果。
 - 自测时使用临时测试数据并在必要时清理；不得把真实管理员口令、key 写入仓库或截图文档。
 
 ## 2. 本地运行测试
@@ -234,8 +235,8 @@ cd backend && mvn -B -DskipTests package
 
 ## 7. 当前测试与交付缺口
 
-- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话 → Run 的 smoke，`run_start_duration`/`chat_flow_fail_rate` 阈值）+ `scripts/loadtest/slo-baseline.md`（v0 草稿，正式 SLO 仍待拍板，见 `.agent/topics/agent-run-tracing.md` §6）。
-- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→创建会话→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke，`playwright.config.ts` + README）；仍以构建检查 + 部署后浏览器自测为主。
+- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话列表 → 新建会话 → 发起 Run →（默认）轮询终态 → 删除会话；支持 `LOADTEST_USERS` 多用户池、`LOADTEST_AGENT_ID`、`LOADTEST_WAIT_RUN`/`LOADTEST_RUN_TIMEOUT_MS`；阈值 `checks>0.99`/`chat_flow_fail_rate<0.01`/`run_start_duration p95<2s`/`run_terminal_duration p95<30s`）+ `scripts/loadtest/slo-baseline.md`（**SLO v1 已拍板**，ADR-0078；真多人压测报告待隔离环境执行后按模板补入）。
+- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→会话列表→创建会话→可选 `E2E_RUN_FLOW=1` 发起 Run 并等待终态→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke）；**发版前固定执行流程**（隔离环境、API smoke、Playwright、手工核心链路、数据清理与结果记录）见 `frontend/e2e/README.md`（ADR-0078），Playwright 暂不接入 CI。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 - rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。
