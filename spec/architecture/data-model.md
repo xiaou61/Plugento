@@ -288,6 +288,6 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
   45. `V20261231220000__workflow_versions.sql` — rc.5 工作流 2.0 版本历史（ADR-0077）：`workflow_definition_versions`
   46. `V20261231240000__scheduled_task_push.sql` — rc.5 主动推送（ADR-0081）：`scheduled_tasks` 推送配置列与 `push_deliveries`
 47. `V20270101000000__workflow_parallel_subflow.sql` — rc.5 工作流 2.0 并行与子流程（ADR-0084）：`workflow_runs.parent_run_id` + 索引 `(workspace_id, parent_run_id)`；`workflow_run_steps.sub_steps_json`/`sub_workflow_id`/`input_template`
-  48. `V20270101020000__open_platform.sql` — rc.5 开放平台（ADR-0085）：`oauth_clients`、`oauth_access_tokens`、`app_api_keys`、`embed_apps`、`embed_conversations`
+48. `V20270101020000__open_platform.sql` — rc.5 开放平台（ADR-0085）：`oauth_clients`、`oauth_access_tokens`、`app_api_keys`、`embed_apps`、`embed_conversations`
 - 测试 profile 加载 `db/devdata`（workspace 1 + admin 种子账号）；生产不加载 devdata，由部署脚本初始化管理员。
 - Trace 库 MVP 默认与业务库同实例、独立 Hikari 连接池；若配置独立 `PLUGENTO_TRACE_DB_URL`，需在目标库执行同等 trace 表迁移。
