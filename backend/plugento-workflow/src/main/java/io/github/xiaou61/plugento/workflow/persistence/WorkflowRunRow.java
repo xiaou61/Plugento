@@ -9,6 +9,8 @@ public class WorkflowRunRow {
     public String workflowName;
     public Long triggeredBy;
     public Long sourceSessionId;
+    /** 子流程运行时指向父运行；普通运行/定时触发为空（ADR-0084）。 */
+    public Long parentRunId;
     public String inputText;
     public String status;
     public Integer currentStepIndex;

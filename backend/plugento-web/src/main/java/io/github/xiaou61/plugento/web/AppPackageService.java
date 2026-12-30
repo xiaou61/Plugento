@@ -94,13 +94,25 @@ public class AppPackageService {
             PageResult<WorkflowApi.WorkflowView> result = api.listWorkflows(workspaceId, new PageQuery(page, PAGE_SIZE));
             for (WorkflowApi.WorkflowView wf : result.items()) {
                 List<WorkflowApi.StepView> steps = wf.steps() == null ? List.of() : wf.steps();
-                boolean hasAgentStep = steps.stream().anyMatch(step -> "agent".equals(step.type()));
+                // 子流程步骤引用工作区内另一个工作流 ID，跨工作区导入无法保证引用存在，不随应用包导出。
+                if (steps.stream().anyMatch(step -> "subflow".equals(step.type()))) {
+                    continue;
+                }
+                boolean hasAgentStep = steps.stream().anyMatch(step -> "agent".equals(step.type())
+                        || ("parallel".equals(step.type()) && step.subSteps() != null && !step.subSteps().isEmpty()));
                 if (!hasAgentStep) {
                     continue;
                 }
-                boolean onlyThisAgent = steps.stream()
-                        .filter(step -> "agent".equals(step.type()))
-                        .allMatch(step -> step.agentProfileId() != null && step.agentProfileId() == agentProfileId);
+                boolean onlyThisAgent = steps.stream().allMatch(step -> {
+                    if ("agent".equals(step.type())) {
+                        return step.agentProfileId() != null && step.agentProfileId() == agentProfileId;
+                    }
+                    if ("parallel".equals(step.type()) && step.subSteps() != null) {
+                        return step.subSteps().stream().allMatch(sub -> sub.agentProfileId() != null
+                                && sub.agentProfileId() == agentProfileId);
+                    }
+                    return true;
+                });
                 if (!onlyThisAgent) {
                     continue;
                 }
@@ -108,10 +120,17 @@ public class AppPackageService {
                 for (WorkflowApi.StepView step : steps) {
                     boolean agentStep = "agent".equals(step.type());
                     boolean approvalStep = "approval".equals(step.type());
+                    boolean parallelStep = "parallel".equals(step.type());
+                    List<WorkflowApi.ParallelSubStep> subSteps = parallelStep && step.subSteps() != null
+                            ? step.subSteps().stream().map(sub -> new WorkflowApi.ParallelSubStep(sub.name(), null,
+                                    sub.prompt())).toList()
+                            : null;
                     defs.add(new WorkflowApi.StepInput(step.name(), step.type(), null, step.prompt(), step.condition(),
                             step.trueStep(), step.falseStep(), approvalStep ? step.approvalMode() : null,
                             approvalStep ? List.of() : null, approvalStep ? step.timeoutMinutes() : null,
-                            agentStep ? step.timeoutSeconds() : null, agentStep ? step.maxRetries() : null));
+                            agentStep || parallelStep ? step.timeoutSeconds() : null,
+                            agentStep ? step.maxRetries() : null, subSteps, parallelStep ? step.onError() : null,
+                            null, null));
                 }
                 out.add(new WorkflowDef(wf.name(), wf.description(), wf.enabled(), defs));
             }
@@ -189,6 +208,7 @@ public class AppPackageService {
                     agent.pluginKeys(), agent.knowledgeBaseKeys(), null, templateId, null,
                     agent.promptVariables() == null ? Map.of() : agent.promptVariables());
             createdAgent = agentProfileApi.create(workspaceId, input);
+            final long createdAgentId = createdAgent.id();
             if (!workflows.isEmpty()) {
                 WorkflowApi api = availableWorkflowApi(workspaceId);
                 for (WorkflowDef def : workflows) {
@@ -203,11 +223,18 @@ public class AppPackageService {
                             }
                             boolean agentStep = "agent".equals(s.type());
                             boolean approvalStep = "approval".equals(s.type());
+                            boolean parallelStep = "parallel".equals(s.type());
+                            List<WorkflowApi.ParallelSubStep> subSteps = parallelStep && s.subSteps() != null
+                                    ? s.subSteps().stream().map(sub -> new WorkflowApi.ParallelSubStep(sub.name(),
+                                            createdAgentId, sub.prompt())).toList()
+                                    : null;
                             steps.add(new WorkflowApi.StepInput(s.name(), s.type(),
-                                    agentStep ? createdAgent.id() : null, s.prompt(), s.condition(), s.trueStep(),
+                                    agentStep ? createdAgentId : null, s.prompt(), s.condition(), s.trueStep(),
                                     s.falseStep(), approvalStep ? s.approvalMode() : null,
                                     approvalStep ? List.of() : null, approvalStep ? s.timeoutMinutes() : null,
-                                    agentStep ? s.timeoutSeconds() : null, agentStep ? s.maxRetries() : null));
+                                    agentStep || parallelStep ? s.timeoutSeconds() : null,
+                                    agentStep ? s.maxRetries() : null, subSteps,
+                                    parallelStep ? s.onError() : null, s.subWorkflowId(), s.inputTemplate()));
                         }
                     }
                     WorkflowApi.WorkflowView wf = api.createWorkflow(workspaceId, userId,

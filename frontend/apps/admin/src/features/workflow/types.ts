@@ -1,4 +1,12 @@
-export type WorkflowStepType = 'agent' | 'approval' | 'condition';
+export type WorkflowStepType = 'agent' | 'approval' | 'condition' | 'parallel' | 'subflow';
+
+export type OnErrorMode = 'fail' | 'continue';
+
+export type ParallelSubStep = {
+  name: string;
+  agentProfileId: number | null;
+  prompt: string;
+};
 
 export type WorkflowStep = {
   index?: number;
@@ -14,7 +22,13 @@ export type WorkflowStep = {
   timeoutMinutes?: number | null;
   timeoutSeconds?: number | null;
   maxRetries?: number | null;
+  subSteps?: ParallelSubStep[] | null;
+  onError?: OnErrorMode | null;
+  subWorkflowId?: number | null;
+  inputTemplate?: string | null;
 };
+
+export type WorkflowFormStep = Omit<WorkflowStep, 'index'>;
 
 export type WorkflowView = {
   id: number;
@@ -30,21 +44,54 @@ export type WorkflowView = {
 export type WorkflowForm = {
   name: string;
   description?: string;
-  steps: Array<{
-    name: string;
-    type: WorkflowStepType;
-    agentProfileId?: number | null;
-    prompt?: string;
-    condition?: string | null;
-    trueStep?: number | null;
-    falseStep?: number | null;
-    approvalMode?: 'ANY' | 'ALL' | null;
-    approverUserIds?: number[] | null;
-    timeoutMinutes?: number | null;
-    timeoutSeconds?: number | null;
-    maxRetries?: number | null;
-  }>;
+  steps: WorkflowFormStep[];
   enabled?: boolean;
+};
+
+export type WorkflowTemplate = {
+  key: string;
+  name: string;
+  description: string;
+  steps: WorkflowFormStep[];
+};
+
+export type WorkflowVersion = {
+  versionNo: number;
+  name: string;
+  description: string;
+  steps: WorkflowStep[];
+  enabled: boolean;
+  createdBy: number;
+  createdAt: string;
+};
+
+export type DryRunStep = {
+  index: number;
+  name: string;
+  type: WorkflowStepType;
+  renderedPrompt: string | null;
+  condition: string | null;
+  note: string;
+};
+
+export type DryRunView = {
+  workflowId: number;
+  workflowName: string;
+  input: string;
+  steps: DryRunStep[];
+};
+
+export type RunSubStep = {
+  name: string;
+  agentProfileId: number | null;
+  prompt: string;
+  status: string;
+  sessionId: number | null;
+  childRunId: number | null;
+  output: string | null;
+  errorMessage: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
 };
 
 export type WorkflowRunStep = {
@@ -66,6 +113,9 @@ export type WorkflowRunStep = {
   approval?: WorkflowApprovalState | null;
   timeoutSeconds?: number | null;
   maxRetries?: number | null;
+  subSteps?: RunSubStep[] | null;
+  subWorkflowId?: number | null;
+  inputTemplate?: string | null;
 };
 
 export type WorkflowApprovalRecord = {
@@ -91,6 +141,7 @@ export type WorkflowRunView = {
   workflowName: string;
   triggeredBy: number;
   sourceSessionId?: number | null;
+  parentRunId?: number | null;
   input: string;
   status: string;
   currentStepIndex: number;

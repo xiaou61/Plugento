@@ -22,7 +22,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 46 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 47 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -45,6 +45,7 @@
 | `WorkflowStepRetryIntegrationTest` | 1 | 工作流 2.0 步骤级超时与重试（ADR-0075）：`timeoutSeconds` 1~7200 / `maxRetries` 0~5 校验 400 与视图回显；失败一次后重试成功（两次子会话 1 FAILED + 1 COMPLETED、输出取成功结果、模型调用 2 次）；重试耗尽以 `重试 1 次后仍失败：` 开头；默认不重试不带重试前缀；`timeoutSeconds=1` 慢模型触发子运行超时取消（子运行 CANCELLED、步骤/运行 FAILED） |
 | `AppPackageIntegrationTest` | 1 | 应用包导出/导入（ADR-0082）：导出格式/版本/模板生效内容/工作流（Agent 步骤去 ID、审批人去审批人列表）；同工作区导入复用已有模板并新建 Agent 与工作流（Agent 步骤重映射、超时/重试/审批模式保留、审批人清空、modelProfileId=null）；新模板 key 导入创建模板并发布绑定；format/version/缺 agent 校验 400；工作流模块关闭时导入含工作流包 400 |
 | `WorkflowVersionDryRunIntegrationTest` | 1 | 工作流 2.0 版本与试运行（ADR-0077）：创建即版本 1、更新追加版本 2、版本历史倒序分页；回滚到 v1 恢复旧名称/提示词/审批模式并追加版本 3、不存在版本 404；dry-run 渲染 Agent 提示词（含 input 与 agent_name）与审批说明、不创建会话/workflow_runs、空/超长输入 400、未知工作流 404；`audit_logs` 留痕 `workflow.rollback`/`workflow.dry-run` |
+| `WorkflowV2IntegrationTest` | 4 | 工作流 2.0 并行/子流程/模板（ADR-0084）：并行步骤并发子步骤并聚合 `[子步骤名] 输出` 供后续 `{{previous}}` 使用、视图暴露子步骤状态/输出/子会话/子运行号、dry-run 渲染子步骤提示词；并行 fail 策略步骤/运行 FAILED、continue 策略标注失败项且步骤 COMPLETED；子流程以触发者创建子运行（`parentRunId`/`parent_run_id`）并取子运行最终输出、自引用/成环/不存在目标 400、子步骤数量/失败策略校验 400；`GET /api/v1/workflow-templates` 返回 3 个内置模板（并行调研/审批后发布/子流程示例），版本列表与 dry-run 接口可用；`plugento-workflow` 单测补充并行/子流程步骤解析与聚合输出 |
 | `ScheduledTaskPushIntegrationTest` | 1 | 主动推送（ADR-0081）：定时任务配置飞书推送（部分字段/非法类型 400）；到期触发 Run 完成后向飞书 mock 发送「【定时任务】+ 任务名 + COMPLETED + 最终助手回复」并落 `push_deliveries` SUCCESS；`/api/v1/admin/push-deliveries` 状态过滤分页（非法状态 400）；投递首次失败重试成功（attempts=2）；不存在渠道重试耗尽 FAILED（attempts=3 保留错误）；非法渠道类型 400；PATCH 空串清空推送配置；手动重投接口成功新建 SUCCESS 投递与不存在记录 404 |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |

@@ -7,6 +7,7 @@ import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.workflow.WorkflowApi;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -47,6 +48,13 @@ public class WorkflowController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
         return api(user.workspaceId()).listWorkflows(user.workspaceId(), new PageQuery(page, size));
+    }
+
+    /** 内置工作流模板（登录成员可用；模块未启用时 404）：含并行调研、审批后发布、子流程示例。 */
+    @GetMapping("/workflow-templates")
+    public List<WorkflowApi.WorkflowTemplateView> listTemplates(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        return api(user.workspaceId()).listTemplates();
     }
 
     @GetMapping("/admin/workflows/{id}")
