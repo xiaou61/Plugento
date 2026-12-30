@@ -12,8 +12,9 @@
 #      再跑 python scripts/render-graph.py 重新生成离线视图 semantic-graph.html。
 #   5) 发版前全量核对：逐节点复核 verifiedAt 与自上次发版以来触及的断言，更新后重新校验并生成 HTML。
 #
-# 覆盖范围（rc.4 首版，2026-12-28；rc.5 增 domain.acl-governance、domain.outbound-webhook）：高频改动域 + 横切共享点。
-# 暂未覆盖：intent、eval、SCIM 入站同步与组织策略模板、IM 渠道（wecom / dingtalk / feishu）、external-agent、
+# 覆盖范围（rc.4 首版，2026-12-28；rc.5 增 domain.acl-governance、domain.outbound-webhook、domain.open-platform、
+#           domain.channel-approval-push、domain.db-dialect）：高频改动域 + 横切共享点。
+# 暂未覆盖：intent、eval、SCIM 入站同步与组织策略模板、external-agent、
 #           以及 gateway / mcp-gateway 两个独立 Go 服务。按需增补。
 #
 # 数据来源：2026-12-28 在主仓以 grep 实测确认的类、方法与文件路径；verifiedAt 为本次复核日期。
@@ -552,8 +553,11 @@ nodes:
     label: "多 Agent 工作流编排"
     intentTerms: ["工作流", "workflow", "编排", "步骤", "条件分支", "approval"]
     note: |
-      WorkflowService 管工作流定义与运行；步骤类型 agent / approval / condition，
+      WorkflowService 管工作流定义与运行；步骤类型 agent / approval / condition / parallel / subflow，
       上限 10 步；agent 步骤通过 ChatApi 起子 Run 并轮询结果；
+      并行步骤（ADR-0084）在同一 Run 内用虚拟线程并发执行 1~8 个子步骤（onError=fail/continue，运行态存 sub_steps_json）；
+      子流程步骤引用同工作区工作流并等待子 Run 终态（workflow_runs.parent_run_id 记录归属，防自引用/环、嵌套深度 ≤3）；
+      GET /api/v1/workflow-templates 返回内置模板，管理端 WorkflowCanvas 支持画布编排与运行轨迹回放（节点布局仅前端保存）；
       步骤提示词经 PromptTemplateApi.renderText 展开 {{> key}} 片段与内置变量后再替换 {{input}}/{{previous}}（ADR-0060）。
       approval 步骤支持指定审批人、或签（ANY）/会签（ALL）、审批意见、转交与超时自动拒绝（ADR-0074），运行态存 workflow_run_steps.approval_json；成员经 /api/v1/workflow-approvals/** 审批，未指定审批人时仅 ADMIN。
       Agent 步骤支持步骤级 timeoutSeconds（1~7200，默认 1800）与 maxRetries（0~5，默认 0）：子运行 FAILED 或超时按次重试，每次新建子会话（ADR-0075）。
@@ -562,14 +566,19 @@ nodes:
       - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
         symbol: "startRun"
       - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
+        symbol: "validate"
+      - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
         symbol: "decideStep"
+      - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowApprovalNotifier.java"
+        symbol: "notifyApprovalPending"
       - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
         symbol: "transferStep"
       - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
         symbol: "expireOverdueApprovals"
     reaches:
-      - "工作流定义 / 运行接口"
-      - "管理端工作流页"
+      - "工作流定义 / 运行接口与内置模板接口"
+      - "管理端工作流页（含画布编排与运行回放）"
+      - "IM 渠道审批指令（ApprovalCommand）与审批推送（WorkflowApprovalNotifier）"
     edges:
       - to: "domain.chat-run"
         rank: "must-inspect"
@@ -583,6 +592,9 @@ nodes:
       - to: "domain.prompt-templates"
         rank: "should-inspect"
         why: "执行 agent 步骤时经 PromptTemplateApi.renderText 展开 {{> key}} 片段；listPromptReferences 供提示词库引用列表"
+      - to: "domain.channel-approval-push"
+        rank: "must-inspect"
+        why: "审批推送/超时升级经 WorkflowApprovalNotifier，渠道内审批指令经 ApprovalCommand 调 decideStep/transferStep"
     invariants:
       - "单工作流步骤上限 MAX_STEPS = 10"
       - "子 Run 有超时与非活跃清理，不以无界轮询挂住"
@@ -590,12 +602,16 @@ nodes:
       - "审批超时由回收线程 expireOverdueApprovals 自动拒绝（TIMEOUT_REJECT）；会签需全部指定审批人通过"
       - "Agent 步骤级超时默认 1800 秒、最大 7200 秒；maxRetries 0~5；子运行 CANCELLED/查询异常/工作流取消不重试；STALE_RUNNING = 最大步骤超时 + 5 分钟"
       - "workflow_definition_versions 只追加不修改（version_no 单调）；回滚追加新版本；dry-run 不创建会话/Run、不调用模型"
+      - "并行步骤子步骤 1~8 个、onError=fail|continue；子流程自引用/环/嵌套深度 >3 拒绝；parent_run_id 记录子 Run 归属（ADR-0084）"
+      - "审批升级 escalateBeforeMinutes 需配合 timeoutMinutes 且提前分钟数 < 超时；通知失败不影响审批主流程（ADR-0086）"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0074-hitl-workflow-approval.md"
       - "spec/adr/ADR-0075-workflow-step-retry-timeout.md"
       - "spec/adr/ADR-0077-workflow-versions-and-dry-run.md"
+      - "spec/adr/ADR-0084-workflow-parallel-subflow-and-canvas.md"
+      - "spec/adr/ADR-0086-group-chat-email-cards-and-approval-push.md"
     verifiedAt: "2026-12-30"
 
   - id: "domain.knowledge"
@@ -756,3 +772,122 @@ nodes:
     specRefs:
       - "spec/frontend/ux.md"
     verifiedAt: "2026-12-29"
+
+  - id: "domain.open-platform"
+    label: "开放平台（OAuth2 应用 / 应用级 API Key / 网页嵌入 / 应用包签名）"
+    intentTerms: ["开放平台", "OAuth2", "client_credentials", "API Key", "embed", "网页嵌入", "应用包签名"]
+    note: |
+      OAuthClientService 管 oauth_clients / oauth_access_tokens（secret 与 token 只存哈希，明文只返回一次），POST /api/v1/oauth/token 兑换 oat_ access token；
+      AppApiKeyService 管 app_api_keys（pak_ 前缀，可选绑定 agentProfileId，支持 X-API-Key 与 Authorization: Bearer）；
+      EmbedPublicController 管 embed_apps / embed_conversations 的公开嵌入端点 config / widget.js / page / messages（Origin 白名单 + 同源校验 + 访客限流与隔离，AuthFilter 白名单与 CORS 单独放行）；
+      AuthFilter 按 scope 做路径授权；AppPackageSigningService 对应用包规范化 JSON 做 HMAC-SHA256 签名/校验（PLUGENTO_APP_PACKAGE_SIGNING_KEY 可选）。
+    codeSeeds:
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/OAuthClientService.java"
+        symbol: "issueToken"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AppApiKeyService.java"
+        symbol: "authenticate"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/EmbedPublicController.java"
+        symbol: "messages"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AppPackageSigningService.java"
+        symbol: "verify"
+    reaches:
+      - "管理端企业接入页开放平台区块（OpenPlatformSection.tsx）"
+      - "公开嵌入端点 /api/v1/public/embed/** 与 docs/embed-example.html"
+      - "应用包导出/导入 AppPackageService"
+    edges:
+      - to: "domain.auth-account"
+        rank: "must-inspect"
+        why: "AuthFilter 解析 oat_ Bearer / pak_ API Key 并映射工作区服务身份，scope 按路径授权"
+      - to: "domain.chat-run"
+        rank: "must-inspect"
+        why: "API Key 绑定 Agent 限制会话/Run；嵌入访客消息经 ChatApi 发起 Run"
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "OAuth 应用 / API Key / 嵌入应用写接口 @AuditAction，审计不含明文 secret/token/key"
+    invariants:
+      - "clientSecret / access token / API Key 明文只在创建或兑换响应返回一次，库内仅存哈希与前缀；审计与日志不出现明文"
+      - "OAuth scope 不可含 admin、未知路径拒绝、签发可收窄；停用/过期/吊销后 401"
+      - "嵌入公开端点按 allowedOrigins（空=仅同源）校验 Origin/Referer，不通过 403；访客限流与会话隔离"
+      - "应用包签名 HMAC-SHA256 覆盖规范化 JSON；包带签名而密钥未配置时 400，篡改拒绝；无新字段旧包兼容"
+    specRefs:
+      - "spec/adr/ADR-0085-open-platform-oauth-embed-and-signing.md"
+      - "spec/api/api.md"
+      - "spec/operations/security-and-config.md"
+    verifiedAt: "2026-12-30"
+
+  - id: "domain.channel-approval-push"
+    label: "多渠道群聊、邮件推送、消息卡片与审批推送/渠道回调"
+    intentTerms: ["群聊", "群聊机器人", "@机器人", "邮件推送", "SMTP", "消息卡片", "审批推送", "审批回调", "超时升级", "我的待审批"]
+    note: |
+      WeComChannelService / ImChannelService 支持群聊 @机器人 入站（企微 XML 群聊、钉钉群机器人、飞书 im.message.receive_v1）：解析 @ 与触发前缀，忽略机器人自身消息；
+      按 (channel_type, channel_key, conversation_id) 映射 im_group_sessions 确定性会话与 owner 身份，im_inbound_messages / channel_inbound_messages 去重，GroupRateLimiter 限流；群内确认/澄清仅接受原触发者或管理员。
+      PushDeliveryService 支持 wecom/dingtalk/feishu/email 投递与重试（EmailSender / SmtpEmailSender 走 PLUGENTO_SMTP_*），push_deliveries 可按 sourceType/sourceId 过滤。
+      ChannelCard 统一消息卡片模型 + FeishuCardRenderer / DingTalkCardRenderer；WorkflowApprovalNotifier 在进入 WAITING_APPROVAL、超时前提醒与超时拒绝时推送；ApprovalCommand 解析 IM 渠道内「同意/拒绝/转交 <runId>」指令调 WorkflowApi。
+    codeSeeds:
+      - file: "backend/plugento-channel-im/src/main/java/io/github/xiaou61/plugento/channel/im/ImChannelService.java"
+        symbol: "ImChannelService"
+      - file: "backend/plugento-channel-wecom/src/main/java/io/github/xiaou61/plugento/channel/wecom/WeComChannelService.java"
+        symbol: "WeComChannelService"
+      - file: "backend/plugento-kernel-api/src/main/java/io/github/xiaou61/plugento/kernel/api/channel/GroupRateLimiter.java"
+        symbol: "GroupRateLimiter"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/PushDeliveryService.java"
+        symbol: "deliver"
+      - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowApprovalNotifier.java"
+        symbol: "notifyApprovalPending"
+      - file: "backend/plugento-kernel-api/src/main/java/io/github/xiaou61/plugento/kernel/api/workflow/ApprovalCommand.java"
+        symbol: "ApprovalCommand"
+    reaches:
+      - "管理端定时任务页推送记录过滤/重试与 email 渠道选项；工作台成员端 /approvals 待审批页"
+      - "渠道回调 /api/v1/channels/wecom/**、/api/v1/channels/{type}/{channelKey}/callback"
+      - "push_deliveries 投递记录与重试接口"
+    edges:
+      - to: "domain.workflow"
+        rank: "must-inspect"
+        why: "审批推送与渠道内审批指令调用 WorkflowApi.decideStep/transferStep 及审批超时升级"
+      - to: "shared.audit"
+        rank: "should-inspect"
+        why: "渠道确认/审批操作与推送重试审计；渠道与 SMTP 密钥只写不回显"
+    invariants:
+      - "群聊仅响应 @ 机器人的消息；群会话映射确定性且 owner 固定；重复 messageId 回调幂等忽略；按群每分钟限流"
+      - "群内确认/澄清只接受原触发者或管理员，其他成员回复忽略"
+      - "推送按 plugento.push.max-attempts 重试并记录 push_deliveries.last_error；审批通知失败不影响审批主流程"
+      - "邮件通道未配置 PLUGENTO_SMTP_HOST 时 FAILED 并给出明确 lastError；SMTP 密码只存在于环境变量/加密配置"
+      - "渠道内审批指令按发送者身份鉴权，非待审批人提示无权限"
+    specRefs:
+      - "spec/adr/ADR-0086-group-chat-email-cards-and-approval-push.md"
+      - "spec/api/api.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/frontend/ux.md"
+    verifiedAt: "2026-12-30"
+
+  - id: "domain.db-dialect"
+    label: "多数据库方言（MySQL / PostgreSQL 迁移链与 MyBatis databaseId 分叉）"
+    intentTerms: ["多数据库", "PostgreSQL", "PLUGENTO_DB_DIALECT", "databaseId", "Flyway 方言", "信创", "迁移基线"]
+    note: |
+      PLUGENTO_DB_DIALECT=mysql|postgres（默认 mysql）决定 Flyway locations（db/migration/<dialect> 与 devdata/<dialect>）与 MyBatis databaseId；
+      DatabaseDialectConfiguration 提供 DatabaseIdProvider 按配置返回方言（不按 productName 猜测，便于信创库兼容模式）；MySQL 专有 SQL 在 Mapper 方法上提供 databaseId=mysql/postgres 双语句；
+      PostgreSQL 迁移链与 MySQL 活跃版本集合一致；CI 增加 backend-postgres job 运行 PostgresSmokeIntegrationTest；信创库（人大金仓/openGauss）按 PostgreSQL 兼容模式复用方言，未在真实信创库烟测。
+    codeSeeds:
+      - file: "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/config/DatabaseDialectConfiguration.java"
+        symbol: "databaseIdProvider"
+      - file: "backend/plugento-app/src/test/java/io/github/xiaou61/plugento/PostgresMigrationDialectTest.java"
+        symbol: "postgresMigrationsHaveNoMySqlOnlySyntax"
+      - file: "backend/plugento-app/src/test/java/io/github/xiaou61/plugento/PostgresSmokeIntegrationTest.java"
+        symbol: "dialectAndSchemaReady"
+    reaches:
+      - "db/migration/mysql 与 db/migration/postgres 迁移链、db/devdata/<dialect>"
+      - "scripts/test-db.sh、scripts/archive-rc.sh 与 .github/workflows/ci.yml backend-postgres job"
+    edges:
+      - to: "domain.chat-run"
+        rank: "conditional"
+        why: "PostgresSmokeIntegrationTest 以核心会话/Run 链路验证 PostgreSQL 方言"
+    invariants:
+      - "默认方言 mysql 行为不变；两方言活跃迁移版本集合一致，PG 迁移不含 MySQL 专有语法且表/列集合一致"
+      - "PG 索引/约束名唯一且 ≤63 字符；已应用迁移只增不改（含注释），避免 Flyway 校验和不一致"
+      - "databaseId 由 PLUGENTO_DB_DIALECT 显式指定，不依赖 JDBC productName"
+    specRefs:
+      - "spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md"
+      - "spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/operations/testing-and-delivery.md"
+    verifiedAt: "2026-12-30"
