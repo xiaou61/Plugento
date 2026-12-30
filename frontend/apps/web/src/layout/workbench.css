@@ -222,3 +222,11 @@ body.plugento-pane-resizing * {
     display: none;
   }
 }
+
+/* 成员端「我的待审批」页（ADR-0086） */
+.plugento-approvals-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--pl-space-24) var(--pl-space-32);
+}

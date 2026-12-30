@@ -172,6 +172,15 @@ class ScheduledTaskPushIntegrationTest {
                     .doesNotContain("ou_report");
             assertThat(send("GET", "/api/v1/admin/push-deliveries?status=WHATEVER", null, admin).statusCode())
                     .isEqualTo(400);
+            // 按来源过滤（ADR-0086）：sourceType + sourceId 精确命中该任务；不匹配的 sourceId 返回空
+            HttpResponse<String> bySource = send("GET", "/api/v1/admin/push-deliveries?sourceType=scheduled-task"
+                    + "&sourceId=" + taskId + "&page=1&size=10", null, admin);
+            assertThat(bySource.statusCode()).as(bySource.body()).isEqualTo(200);
+            assertThat(bySource.body()).contains("ou_report");
+            HttpResponse<String> otherSource = send("GET", "/api/v1/admin/push-deliveries?sourceType=scheduled-task"
+                    + "&sourceId=" + (taskId + 999999) + "&page=1&size=10", null, admin);
+            assertThat(otherSource.statusCode()).as(otherSource.body()).isEqualTo(200);
+            assertThat(JSON.readTree(otherSource.body()).path("total").asLong()).isZero();
 
             // 失败重试：飞书首次返回业务错误 → 重试一次成功（attempts=2）
             int before = sentMessages.size();
@@ -207,7 +216,15 @@ class ScheduledTaskPushIntegrationTest {
             assertThat(missing.status()).isEqualTo("FAILED");
             assertThat(missing.attempts()).isEqualTo(3);
             assertThat(missing.lastError()).contains("IM 渠道不存在或已停用");
-            assertThatThrownBy(() -> pushDeliveryService.deliver(1L, "manual", null, "email", channelKey, "ou_x", "x"))
+            assertThatThrownBy(() -> pushDeliveryService.deliver(1L, "manual", null, "slack", channelKey, "ou_x", "x"))
+                    .isInstanceOf(IllegalArgumentException.class);
+            // 邮件通道（ADR-0086）：测试环境未配置 SMTP 主机 → 投递记录 FAILED 且 lastError 明确
+            var emailFailed = pushDeliveryService.deliver(1L, "email-test", 42L, "email", "",
+                    "oncall@example.com", "邮件推送测试内容");
+            assertThat(emailFailed.status()).isEqualTo("FAILED");
+            assertThat(emailFailed.channelType()).isEqualTo("email");
+            assertThat(emailFailed.lastError()).contains("未配置 SMTP 主机");
+            assertThatThrownBy(() -> pushDeliveryService.deliver(1L, "manual", null, "email", "", "x", "y"))
                     .isInstanceOf(IllegalArgumentException.class);
 
             // 更新任务清空推送配置

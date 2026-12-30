@@ -163,7 +163,10 @@ export default defineConfig({
       },
       {
         text: '接口',
-        items: [{ text: 'REST / SSE / OTLP 接口', link: '/api/api' }],
+        items: [
+          { text: 'REST / SSE / OTLP 接口', link: '/api/api' },
+          { text: '契约冻结与弃用政策', link: '/api/deprecation-policy' },
+        ],
       },
       {
         text: '前端',
@@ -186,6 +189,9 @@ export default defineConfig({
           { text: '审计与运行追踪', link: '/operations/audit-and-tracing' },
           { text: '安全与配置', link: '/operations/security-and-config' },
           { text: '测试与交付', link: '/operations/testing-and-delivery' },
+          { text: '升级 / 备份 / 恢复 Runbook', link: '/operations/upgrade-backup-restore-runbook' },
+          { text: 'rc.5 外部环境验收', link: '/operations/external-acceptance-rc5' },
+          { text: '0.0.1 发布检查表', link: '/operations/release-checklist-0.0.1' },
         ],
       },
       {

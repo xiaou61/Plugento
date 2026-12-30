@@ -6,8 +6,8 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Button, ClockCircleOutlined, Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
 import type { AgentAvatarMotionState } from '@plugento/ui/avatar';
 import { apiRequest, type SessionRole } from '@plugento/core';
 import { isExternalAgent } from './shared/agent';
@@ -50,6 +50,9 @@ const PublicSharePage = lazy(() =>
   import('./features/sessions/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
 );
 const ShareModal = lazy(() => import('./features/sessions/ShareModal').then((m) => ({ default: m.ShareModal })));
+const ApprovalsPage = lazy(() =>
+  import('./features/approvals/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })),
+);
 
 export default function App() {
   return (
@@ -57,6 +60,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Workbench />} />
         <Route path="/chat/:sessionId" element={<Workbench />} />
+        <Route path="/approvals" element={<Workbench />} />
         <Route
           path="/share/:token"
           element={
@@ -74,7 +78,9 @@ export default function App() {
 function Workbench() {
   const { token: antdToken } = theme.useToken();
   const { sessionId: sessionParam } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
+  const isApprovalsRoute = location.pathname === '/approvals';
   const routeSessionId = sessionParam != null && /^\d+$/.test(sessionParam) ? Number(sessionParam) : null;
   const routeInvalid = sessionParam != null && routeSessionId == null;
   const auth = useWebAuth();
@@ -225,8 +231,8 @@ function Workbench() {
           workspace.loadAgents(activeToken),
         ]);
         workspace.setSelectedAgentId(agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null);
-        // 深链访问保持原地址，由路由副作用加载；否则落地最近会话
-        if (routeSessionId == null && page.items.length > 0) {
+        // 深链访问保持原地址，由路由副作用加载；否则落地最近会话（待审批页不跳转）
+        if (routeSessionId == null && page.items.length > 0 && location.pathname === '/') {
           navigate(`/chat/${page.items[0].id}`, { replace: true });
         }
       } catch {
@@ -490,144 +496,163 @@ function Workbench() {
             }
             onMergeBranch={() => void chat.mergeBranch()}
             headerExtra={
-              <Suspense fallback={null}>
-                <NotificationBell
-                  token={activeToken}
-                  onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
-                  onError={chat.setError}
-                />
-              </Suspense>
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ClockCircleOutlined />}
+                  onClick={() => navigate('/approvals')}
+                  aria-label="我的待审批"
+                >
+                  待审批
+                </Button>
+                <Suspense fallback={null}>
+                  <NotificationBell
+                    token={activeToken}
+                    onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
+                    onError={chat.setError}
+                  />
+                </Suspense>
+              </>
             }
           />
         </Layout.Header>
 
         <Layout.Content className="plugento-web-content">
-          <div
-            className={`plugento-chat-main${dragActive ? ' is-drop-target' : ''}`}
-            onDragEnter={handleFileDragEnter}
-            onDragOver={handleFileDragOver}
-            onDragLeave={handleFileDragLeave}
-            onDrop={handleFileDrop}
-          >
-            {dragActive && (
-              <div className="plugento-drop-overlay">
-                <PaperClipOutlined style={{ fontSize: 28 }} />
-                <Typography.Text strong>松开鼠标，上传附件</Typography.Text>
-              </div>
-            )}
-            {chat.sessionMissing ? (
-              <Flex align="center" justify="center" style={{ flex: 1, minHeight: 240 }}>
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="会话不存在或无权访问" />
-              </Flex>
-            ) : (
-              <>
-                <MessageList
-                  messages={chat.messages}
-                  events={chat.events}
-                  citationsByRun={chat.citationsByRun}
-                  onOpenCitation={chat.openCitation}
-                  toolCards={chat.toolCards}
-                  pendingConfirmation={chat.pendingConfirmation}
-                  onConfirm={(approve) => void chat.decideConfirmation(approve)}
-                  canConfirmRun={canActOnRun}
-                  streamingText={chat.streamingText}
-                  thoughtText={chat.thoughtText}
-                  planEntries={chat.planEntries}
-                  liveNotices={chat.liveNotices}
-                  liveRunId={chat.liveRunId}
-                  error={chat.error}
-                  knowledgeEnabled={knowledgeEnabled}
-                  summary={chat.summary}
-                  summaryRefreshing={chat.summaryRefreshing}
-                  onRefreshSummary={() => void chat.refreshSummary()}
-                  currentAgentIsExternal={currentAgentIsExternal}
-                  workMode={workMode}
-                  actionsDisabled={chat.busy || chat.sending || chat.contextBusy}
-                  onRewind={canEdit ? (eventId) => void chat.rewindToEvent(eventId) : undefined}
-                  onFork={canEdit ? (eventId) => void chat.forkSession(eventId) : undefined}
-                  feedbackByRun={chat.feedbackByRun}
-                  onFeedback={(runId, rating) => void chat.setFeedback(runId, rating)}
-                  onRegenerate={canEdit ? () => void chat.regenerateLast() : undefined}
-                  onEditChat={(eventId, content) => void chat.editChatMessage(eventId, content)}
-                  onRecallChat={(eventId) => void chat.recallChatMessage(eventId)}
-                  onClarifyAnswer={
-                    canParticipate
-                      ? (text) => void chat.submitMessage(text, currentAgentIsExternal, 'agent')
-                      : undefined
-                  }
-                  canManageChat={canEdit}
-                  currentUserId={auth.user.id}
-                  currentAgent={currentAgent}
-                  onPickPrompt={(text) => chat.setInput(text)}
-                />
-                {canParticipate && (
-                  <Composer
-                    skills={workspace.skills}
-                    selectedSkillKey={chat.selectedSkillKey}
-                    onToggleSkill={chat.toggleSkill}
-                    attachments={chat.attachments}
-                    uploading={chat.uploading}
-                    onRemoveAttachment={chat.removeAttachment}
-                    onUploadFile={(file) => void chat.uploadFile(file)}
-                    input={chat.input}
-                    onInputChange={chat.setInput}
-                    onSend={(value) => void chat.submitMessage(value, currentAgentIsExternal, sendTarget)}
-                    queuedMessages={chat.queuedMessages}
-                    onCancelQueued={(runId) => void chat.cancelQueuedRun(runId)}
-                    canCancelQueued={(runId) => canActOnRun(runId)}
-                    busy={chat.busy}
-                    sending={chat.sending}
-                    currentSessionId={chat.currentSessionId}
-                    currentAgentIsExternal={currentAgentIsExternal}
-                    sendTarget={sendTarget}
-                    onSendTargetChange={changeSendTarget}
-                    searchMembers={(query) => sessionsApi.directory(activeToken, query)}
-                    onMention={chat.addMention}
-                    workMode={workMode}
-                    onWorkModeChange={setWorkMode}
-                  />
-                )}
-              </>
-            )}
-          </div>
-
-          {hasRightPane && (
+          {isApprovalsRoute ? (
+            <Suspense fallback={null}>
+              <ApprovalsPage onBack={() => navigate('/')} />
+            </Suspense>
+          ) : (
             <>
               <div
-                className="plugento-pane-resizer plugento-pane-resizer-right"
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="拖动调整产出文件区宽度"
-                aria-valuenow={rightPaneWidth}
-                aria-valuemin={RIGHT_PANE_MIN}
-                aria-valuemax={RIGHT_PANE_MAX}
-                tabIndex={0}
-                title="拖动调整产出文件区宽度，双击恢复默认"
-                onPointerDown={(event) => startPaneResize('right', event)}
-                onDoubleClick={() => setRightPaneWidth(RIGHT_PANE_DEFAULT)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                  event.preventDefault();
-                  setRightPaneWidth((width) =>
-                    clampPaneWidth(
-                      width - (event.key === 'ArrowLeft' ? -16 : 16),
-                      RIGHT_PANE_MIN,
-                      maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width),
-                    ),
-                  );
-                }}
-              />
+                className={`plugento-chat-main${dragActive ? ' is-drop-target' : ''}`}
+                onDragEnter={handleFileDragEnter}
+                onDragOver={handleFileDragOver}
+                onDragLeave={handleFileDragLeave}
+                onDrop={handleFileDrop}
+              >
+                {dragActive && (
+                  <div className="plugento-drop-overlay">
+                    <PaperClipOutlined style={{ fontSize: 28 }} />
+                    <Typography.Text strong>松开鼠标，上传附件</Typography.Text>
+                  </div>
+                )}
+                {chat.sessionMissing ? (
+                  <Flex align="center" justify="center" style={{ flex: 1, minHeight: 240 }}>
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="会话不存在或无权访问" />
+                  </Flex>
+                ) : (
+                  <>
+                    <MessageList
+                      messages={chat.messages}
+                      events={chat.events}
+                      citationsByRun={chat.citationsByRun}
+                      onOpenCitation={chat.openCitation}
+                      toolCards={chat.toolCards}
+                      pendingConfirmation={chat.pendingConfirmation}
+                      onConfirm={(approve) => void chat.decideConfirmation(approve)}
+                      canConfirmRun={canActOnRun}
+                      streamingText={chat.streamingText}
+                      thoughtText={chat.thoughtText}
+                      planEntries={chat.planEntries}
+                      liveNotices={chat.liveNotices}
+                      liveRunId={chat.liveRunId}
+                      error={chat.error}
+                      knowledgeEnabled={knowledgeEnabled}
+                      summary={chat.summary}
+                      summaryRefreshing={chat.summaryRefreshing}
+                      onRefreshSummary={() => void chat.refreshSummary()}
+                      currentAgentIsExternal={currentAgentIsExternal}
+                      workMode={workMode}
+                      actionsDisabled={chat.busy || chat.sending || chat.contextBusy}
+                      onRewind={canEdit ? (eventId) => void chat.rewindToEvent(eventId) : undefined}
+                      onFork={canEdit ? (eventId) => void chat.forkSession(eventId) : undefined}
+                      feedbackByRun={chat.feedbackByRun}
+                      onFeedback={(runId, rating) => void chat.setFeedback(runId, rating)}
+                      onRegenerate={canEdit ? () => void chat.regenerateLast() : undefined}
+                      onEditChat={(eventId, content) => void chat.editChatMessage(eventId, content)}
+                      onRecallChat={(eventId) => void chat.recallChatMessage(eventId)}
+                      onClarifyAnswer={
+                        canParticipate
+                          ? (text) => void chat.submitMessage(text, currentAgentIsExternal, 'agent')
+                          : undefined
+                      }
+                      canManageChat={canEdit}
+                      currentUserId={auth.user.id}
+                      currentAgent={currentAgent}
+                      onPickPrompt={(text) => chat.setInput(text)}
+                    />
+                    {canParticipate && (
+                      <Composer
+                        skills={workspace.skills}
+                        selectedSkillKey={chat.selectedSkillKey}
+                        onToggleSkill={chat.toggleSkill}
+                        attachments={chat.attachments}
+                        uploading={chat.uploading}
+                        onRemoveAttachment={chat.removeAttachment}
+                        onUploadFile={(file) => void chat.uploadFile(file)}
+                        input={chat.input}
+                        onInputChange={chat.setInput}
+                        onSend={(value) => void chat.submitMessage(value, currentAgentIsExternal, sendTarget)}
+                        queuedMessages={chat.queuedMessages}
+                        onCancelQueued={(runId) => void chat.cancelQueuedRun(runId)}
+                        canCancelQueued={(runId) => canActOnRun(runId)}
+                        busy={chat.busy}
+                        sending={chat.sending}
+                        currentSessionId={chat.currentSessionId}
+                        currentAgentIsExternal={currentAgentIsExternal}
+                        sendTarget={sendTarget}
+                        onSendTargetChange={changeSendTarget}
+                        searchMembers={(query) => sessionsApi.directory(activeToken, query)}
+                        onMention={chat.addMention}
+                        workMode={workMode}
+                        onWorkModeChange={setWorkMode}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
 
-              <ArtifactsPanel
-                width={rightPaneWidth}
-                artifacts={chat.artifacts}
-                onDownload={(fileId, name) => void chat.downloadArtifact(fileId, name)}
-                widgets={chat.widgets}
-                onWidgetMessage={(text) => chat.setInput((prev) => (prev ? `${prev} ${text}` : text))}
-                citations={chat.citations}
-                citationRunId={chat.citationRunId}
-                onOpenCitation={chat.openCitation}
-              />
+              {hasRightPane && (
+                <>
+                  <div
+                    className="plugento-pane-resizer plugento-pane-resizer-right"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="拖动调整产出文件区宽度"
+                    aria-valuenow={rightPaneWidth}
+                    aria-valuemin={RIGHT_PANE_MIN}
+                    aria-valuemax={RIGHT_PANE_MAX}
+                    tabIndex={0}
+                    title="拖动调整产出文件区宽度，双击恢复默认"
+                    onPointerDown={(event) => startPaneResize('right', event)}
+                    onDoubleClick={() => setRightPaneWidth(RIGHT_PANE_DEFAULT)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                      event.preventDefault();
+                      setRightPaneWidth((width) =>
+                        clampPaneWidth(
+                          width - (event.key === 'ArrowLeft' ? -16 : 16),
+                          RIGHT_PANE_MIN,
+                          maxPaneWidthFor('right', window.innerWidth, leftPaneWidth, width),
+                        ),
+                      );
+                    }}
+                  />
+
+                  <ArtifactsPanel
+                    width={rightPaneWidth}
+                    artifacts={chat.artifacts}
+                    onDownload={(fileId, name) => void chat.downloadArtifact(fileId, name)}
+                    widgets={chat.widgets}
+                    onWidgetMessage={(text) => chat.setInput((prev) => (prev ? `${prev} ${text}` : text))}
+                    citations={chat.citations}
+                    citationRunId={chat.citationRunId}
+                    onOpenCitation={chat.openCitation}
+                  />
+                </>
+              )}
             </>
           )}
         </Layout.Content>

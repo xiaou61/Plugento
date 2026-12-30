@@ -17,7 +17,10 @@ public interface ImChannelApi {
             String apiBaseUrl,
             boolean hasSecret,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            String botName,
+            String groupTriggerPrefix,
+            Long groupOwnerUserId) {}
 
     record ChannelInput(
             String channelType,
@@ -30,7 +33,10 @@ public interface ImChannelApi {
             String appSecret,
             String verificationToken,
             String encryptKey,
-            String signingSecret) {}
+            String signingSecret,
+            String botName,
+            String groupTriggerPrefix,
+            Long groupOwnerUserId) {}
 
     List<ChannelView> list(long workspaceId);
 

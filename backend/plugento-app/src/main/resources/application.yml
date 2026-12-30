@@ -87,6 +87,17 @@ plugento:
     # 主动推送（ADR-0081）：失败重试最多尝试次数与重试间隔（毫秒）
     max-attempts: ${PLUGENTO_PUSH_MAX_ATTEMPTS:3}
     retry-delay-ms: ${PLUGENTO_PUSH_RETRY_DELAY_MS:2000}
+  smtp:
+    # 邮件推送通道（ADR-0086）：未配置 host 时 email 投递记录为 FAILED 并给出明确 lastError
+    host: ${PLUGENTO_SMTP_HOST:}
+    port: ${PLUGENTO_SMTP_PORT:587}
+    username: ${PLUGENTO_SMTP_USERNAME:}
+    password: ${PLUGENTO_SMTP_PASSWORD:}
+    from: ${PLUGENTO_SMTP_FROM:}
+    starttls: ${PLUGENTO_SMTP_STARTTLS:true}
+  channels:
+    # 群聊入站限流默认值（次/分钟，0 关闭；管理端「系统设置」channels.groupRateLimitPerMinute 可覆盖）
+    group-rate-limit-per-minute: ${PLUGENTO_CHANNELS_GROUP_RATE_LIMIT_PER_MINUTE:20}
   webhook:
     # 默认限流值，管理端「系统设置」可覆盖
     rate-limit-per-minute: ${PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE:60}

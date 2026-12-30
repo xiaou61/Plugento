@@ -28,9 +28,11 @@ public class PushDeliveryController {
     public PageResult<PushDeliveryApi.PushDeliveryView> list(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String sourceType,
+            @RequestParam(required = false) Long sourceId,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return api.list(user.workspaceId(), status, new PageQuery(page, size));
+        return api.list(user.workspaceId(), status, sourceType, sourceId, new PageQuery(page, size));
     }
 
     /** 手动重投：按原投递内容新建一条投递记录并同步返回结果（仍按配置重试）。 */

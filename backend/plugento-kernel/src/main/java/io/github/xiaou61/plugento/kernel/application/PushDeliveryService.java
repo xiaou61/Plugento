@@ -12,47 +12,57 @@ import io.github.xiaou61.plugento.kernel.persistence.PushDeliveryRow;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * 主动推送投递（ADR-0081）：把文本推送到企业微信/钉钉/飞书渠道并记录到 push_deliveries；
+ * 主动推送投递（ADR-0081/0084）：把文本推送到企业微信/钉钉/飞书/邮件并记录到 push_deliveries；
  * 失败按 plugento.push.max-attempts / retry-delay-ms 重试，成功或耗尽后落 SUCCESS/FAILED 与最后错误。
  */
 @Service
 public class PushDeliveryService implements PushDeliveryApi {
 
-    private static final List<String> CHANNEL_TYPES = List.of("wecom", "dingtalk", "feishu");
+    private static final List<String> CHANNEL_TYPES = List.of("wecom", "dingtalk", "feishu", "email");
     private static final List<String> STATUSES = List.of("PENDING", "SUCCESS", "FAILED");
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private final PushDeliveryMapper mapper;
     private final ObjectProvider<WeComChannelApi> weComApi;
     private final ObjectProvider<ImChannelApi> imChannelApi;
+    private final EmailSender emailSender;
     private final int maxAttempts;
     private final long retryDelayMs;
 
     public PushDeliveryService(PushDeliveryMapper mapper, ObjectProvider<WeComChannelApi> weComApi,
-            ObjectProvider<ImChannelApi> imChannelApi,
+            ObjectProvider<ImChannelApi> imChannelApi, EmailSender emailSender,
             @Value("${plugento.push.max-attempts:3}") int maxAttempts,
             @Value("${plugento.push.retry-delay-ms:2000}") long retryDelayMs) {
         this.mapper = mapper;
         this.weComApi = weComApi;
         this.imChannelApi = imChannelApi;
+        this.emailSender = emailSender;
         this.maxAttempts = Math.max(1, maxAttempts);
         this.retryDelayMs = Math.max(0, retryDelayMs);
     }
 
     @Override
-    public PageResult<PushDeliveryView> list(long workspaceId, String status, PageQuery query) {
+    public PageResult<PushDeliveryView> list(long workspaceId, String status, String sourceType, Long sourceId,
+            PageQuery query) {
         String filter = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         if (filter != null && !STATUSES.contains(filter)) {
             throw new IllegalArgumentException("status 只支持 PENDING、SUCCESS 或 FAILED");
         }
+        String source = Utils.trimToNull(sourceType);
+        if (source != null && source.length() > 32) {
+            throw new IllegalArgumentException("sourceType 长度不能超过 32");
+        }
         PageQuery pageQuery = query == null ? new PageQuery(1, 10) : query;
-        List<PushDeliveryView> items = mapper.list(workspaceId, filter, pageQuery.size(), pageQuery.offset())
+        List<PushDeliveryView> items = mapper
+                .list(workspaceId, filter, source, sourceId, pageQuery.size(), pageQuery.offset())
                 .stream().map(PushDeliveryService::toView).toList();
-        return PageResult.of(items, mapper.count(workspaceId, filter), pageQuery);
+        return PageResult.of(items, mapper.count(workspaceId, filter, source, sourceId), pageQuery);
     }
 
     @Override
@@ -64,9 +74,14 @@ public class PushDeliveryService implements PushDeliveryApi {
     }
 
     /** 投递一条文本到指定渠道（最多 maxAttempts 次、间隔 retryDelayMs）；始终落一条投递记录并返回最终视图。 */
+    @Override
     public PushDeliveryView deliver(long workspaceId, String sourceType, Long sourceId, String channelType,
             String channelKey, String target, String content) {
         String type = normalizeType(channelType);
+        String cleanTarget = target == null ? "" : target.trim();
+        if ("email".equals(type) && !EMAIL.matcher(cleanTarget).matches()) {
+            throw new IllegalArgumentException("邮箱地址不合法：" + cleanTarget);
+        }
         Instant now = Instant.now();
         PushDeliveryRow row = new PushDeliveryRow();
         row.workspaceId = workspaceId;
@@ -74,7 +89,7 @@ public class PushDeliveryService implements PushDeliveryApi {
         row.sourceId = sourceId;
         row.channelType = type;
         row.channelKey = channelKey == null ? "" : channelKey.trim();
-        row.target = target == null ? "" : target.trim();
+        row.target = cleanTarget;
         row.content = content == null ? "" : content;
         row.status = "PENDING";
         row.attempts = 0;
@@ -113,6 +128,10 @@ public class PushDeliveryService implements PushDeliveryApi {
     }
 
     private void send(String channelType, long workspaceId, String channelKey, String target, String content) {
+        if ("email".equals(channelType)) {
+            emailSender.send(target, "Plugento 主动推送", content);
+            return;
+        }
         if ("wecom".equals(channelType)) {
             WeComChannelApi api = weComApi.getIfAvailable();
             if (api == null) {
@@ -131,7 +150,7 @@ public class PushDeliveryService implements PushDeliveryApi {
     private static String normalizeType(String channelType) {
         String value = channelType == null ? "" : channelType.trim().toLowerCase(Locale.ROOT);
         if (!CHANNEL_TYPES.contains(value)) {
-            throw new IllegalArgumentException("pushChannelType 只支持 wecom、dingtalk 或 feishu");
+            throw new IllegalArgumentException("pushChannelType 只支持 wecom、dingtalk、feishu 或 email");
         }
         return value;
     }

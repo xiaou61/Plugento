@@ -54,12 +54,12 @@
 
 | 站点 | 地址 | 内容 |
 | --- | --- | --- |
-| **官网** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 第一落点：定位、核心能力、界面预览、月末供应商对账场景、架构速览、快速开始、文档入口、FAQ 与开源许可；自定义 Vite 单页站，白蓝风格：磁吸微内核（14 槽位模块吸合入场 + 连线电流）、自动播放的「界面剧场」（聚光镜头、四套剧本可换）、插槽实验台（货架换装实时预览）与能玩的 Bento 机关（源码 `docs/landing/`） |
+| **官网** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 第一落点：定位、核心能力、界面预览、月末供应商对账场景、架构速览、快速开始、文档入口、FAQ 与开源许可；自定义 Vite 单页站，白蓝风格：磁吸微内核（14 槽位模块吸合入场 + 连线电流 + 视差）、钉住视口的 3D 滚动「界面剧场」（相机镜头、四套剧本可换）、插槽实验台与 14 槽位横向走廊、能玩的 Bento 机关（源码 `docs/landing/`） |
 | **技术架构文档** | [xiaou61.github.io/Plugento/docs](https://xiaou61.github.io/Plugento/docs/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR 决策记录（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
 | **演示副本** | [xiaou61.github.io/Plugento/demo](https://xiaou61.github.io/Plugento/demo/) | 37 页可翻页演示「月末供应商对账」（原样发布 `demo/rc1-walkthrough/`） |
 
-三站共用 SEO / GEO 基线：官网在 `docs/landing/index.html` 静态内置 description、canonical、OG 卡片与 JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description、canonical、OG 卡片、JSON-LD、sitemap）（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](spec/adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](spec/adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](spec/adr/ADR-0083-official-site-interactive-upgrade.md)）。
+三站共用 SEO / GEO 基线：官网在 `docs/landing/index.html` 静态内置 description、canonical、OG 卡片与 JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description、canonical、OG 卡片、JSON-LD、sitemap）（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](spec/adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](spec/adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](spec/adr/ADR-0083-official-site-interactive-upgrade.md)、[ADR-0086](spec/adr/ADR-0086-official-site-cinema-scroll.md)）。
 
 本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建三个站点）。
 
@@ -399,7 +399,8 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[官网](https://xiaou61.github.io/Plugento/)、[技术架构文档](https://xiaou61.github.io/Plugento/docs/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/landing/`、`docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0067）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md)。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0067）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md) 与操作手册 [`spec/api/deprecation-policy.md`](spec/api/deprecation-policy.md)。
+- **运维、测试与发布入口**：[测试与交付](spec/operations/testing-and-delivery.md) · [升级 / 备份 / 恢复 Runbook](spec/operations/upgrade-backup-restore-runbook.md) · [0.0.1 发布检查表](spec/operations/release-checklist-0.0.1.md) · [rc.5 外部环境验收](spec/operations/external-acceptance-rc5.md) · [发版前 E2E 固定流程](frontend/e2e/README.md) · [压测与 SLO 基线](scripts/loadtest/README.md) · [安全与配置（开关矩阵 / 安全回归清单）](spec/operations/security-and-config.md)。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。

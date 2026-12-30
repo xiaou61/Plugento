@@ -19,32 +19,57 @@ public interface WorkflowApi {
 
     /**
      * approval 步骤可选字段：approvalMode=ANY（默认）/ALL；approverUserIds 为空时任意 ADMIN 可审批；
-     * timeoutMinutes=1~1440，超时自动拒绝（null 不超时）。
+     * timeoutMinutes=1~1440，超时自动拒绝（null 不超时）；ADR-0086 追加 notifyOnCreate（进入待审批时是否推送，缺省视为开启）、
+     * notifyChannel（auto/email/wecom/dingtalk/feishu）、escalateUserIds + escalateBeforeMinutes（超时前向升级对象提醒，
+     * 需配合 timeoutMinutes 且提前分钟数小于超时）。
      * parallel 步骤：subSteps 1~8 个子步骤，onError=fail（默认）/continue，timeoutSeconds 为每个子步骤超时；
      * subflow 步骤：subWorkflowId 同工作区工作流 ID，inputTemplate 输入模板，timeoutSeconds 等待子运行超时（默认 1800）。
      */
     record StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
             Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
-            String onError, Long subWorkflowId, String inputTemplate) {
+            String onError, Long subWorkflowId, String inputTemplate,
+            Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
+            Integer escalateBeforeMinutes) {
+        public StepInput(String name, String type, Long agentProfileId, String prompt) {
+            this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null);
+        }
+
         public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
                 Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
                 Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {
             this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
-                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null);
+                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null, null, null, null, null);
         }
 
-        public StepInput(String name, String type, Long agentProfileId, String prompt) {
-            this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null, null, null, null,
-                    null);
+        /** 兼容 16 参构造：并行/子流程字段（工作流 2.0，ADR-0084）。 */
+        public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+                String onError, Long subWorkflowId, String inputTemplate) {
+            this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
+                    timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId, inputTemplate,
+                    null, null, null, null);
         }
     }
 
     record StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
             Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
-            String onError, Long subWorkflowId, String inputTemplate) {}
-
+            String onError, Long subWorkflowId, String inputTemplate,
+            Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
+            Integer escalateBeforeMinutes) {
+        /** 兼容 16 参构造：不含审批通知/升级字段。 */
+        public StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+                String onError, Long subWorkflowId, String inputTemplate) {
+            this(index, name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode,
+                    approverUserIds, timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId,
+                    inputTemplate, null, null, null, null);
+        }
+    }
 
     record WorkflowView(long id, String name, String description, List<StepView> steps, boolean enabled,
             long createdBy, Instant createdAt, Instant updatedAt) {}
