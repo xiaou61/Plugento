@@ -83,7 +83,8 @@
 | [ADR-0076](ADR-0076-official-site-and-seo-geo.md) | 官网落地页（`docs/landing`）与 SEO / GEO 基线；站点路径调整为 `/` 官网、`/docs/` 架构、`/manual/` 手册、`/demo/` 演示（修订 ADR-0022 路径布局；落地页实现由 ADR-0079 修订） | Accepted | 2026-12-30 |
 | [ADR-0077](ADR-0077-workflow-versions-and-dry-run.md) | 工作流 2.0：定义版本历史/回滚（追加式快照）与试运行 dry-run（只读渲染提示词与配置说明） | Accepted | 2026-12-30 |
 | [ADR-0078](ADR-0078-slo-v1-and-prerelease-e2e.md) | 压测 SLO v1（可用性/延迟/端到端/容量基线）与发版前 E2E 固定流程（API smoke/Playwright/清理与记录） | Accepted | 2026-12-30 |
-| [ADR-0079](ADR-0079-official-site-custom-vite-three.md) | 官网改用自定义 Vite + Three.js 单页站（3D 光核 Hero、动效与可交互演示；替代 VitePress 落地页，SEO / GEO 基线与发布路径沿用 ADR-0076） | Accepted | 2026-12-30 |
+| [ADR-0079](ADR-0079-official-site-custom-vite-three.md) | 官网改用自定义 Vite + Three.js 单页站（3D 光核 Hero、动效与可交互演示；替代 VitePress 落地页，SEO / GEO 基线与发布路径沿用 ADR-0076；视觉与实现由 ADR-0080 修订） | Accepted | 2026-12-30 |
+| [ADR-0080](ADR-0080-official-site-white-blue-redesign.md) | 官网白蓝改版：磁吸微内核（DOM/SVG/CSS 3D，移除 Three.js）+ 滚动驱动的界面剧场 + 6 张会动的 Bento 小机关 | Accepted | 2026-12-30 |
 
 ## 模板
 

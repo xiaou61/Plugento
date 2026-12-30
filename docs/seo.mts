@@ -1,5 +1,5 @@
 // 技术架构站与业务手册站共用的 SEO/GEO 元数据：OG / canonical / 每页 description / JSON-LD / sitemap。
-// 官网（docs/landing）是自定义 Vite + Three.js 单页站：meta 与 JSON-LD 静态写在 index.html，sitemap 在 public/sitemap.xml。
+// 官网（docs/landing）是自定义 Vite 单页站（白蓝风动效）：meta 与 JSON-LD 静态写在 index.html，sitemap 在 public/sitemap.xml。
 // 改用自定义域名时需同步改 ORIGIN、两个 VitePress 站 base 与官网 index.html / public 中的绝对地址。
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

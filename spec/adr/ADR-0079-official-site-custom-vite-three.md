@@ -1,6 +1,6 @@
 # ADR-0079 · 官网改用自定义 Vite + Three.js 单页站
 
-- 状态：Accepted
+- 状态：Accepted（视觉与实现由 [ADR-0080](ADR-0080-official-site-white-blue-redesign.md) 修订：改回白蓝风格，磁吸微内核 + 界面剧场 + 动效 Bento，移除 Three.js / WebGL 场景）
 - 日期：2026-12-30
 - 相关：[ADR-0076](ADR-0076-official-site-and-seo-geo.md)（修订其落地页实现方式；SEO / GEO 基线与发布路径沿用）、[ADR-0022](ADR-0022-dual-vitepress-docs-sites.md)、[ADR-0003](ADR-0003-clean-white-blue-enterprise-ui.md)
 
