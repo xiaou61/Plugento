@@ -7,16 +7,19 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => Array.from(root.querySelectorAll<T>(sel))
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 
 /* ---------- 导航、滚动进度、移动端菜单 ---------- */
 const nav = $('#nav')
 const progress = $('#progress')
+const scrollHooks: (() => void)[] = []
 const syncScroll = () => {
   nav?.classList.toggle('scrolled', window.scrollY > 16)
   if (progress) {
     const max = document.documentElement.scrollHeight - window.innerHeight
     progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`
   }
+  for (const fn of scrollHooks) fn()
 }
 let scrollTick = 0
 window.addEventListener(
@@ -30,7 +33,6 @@ window.addEventListener(
   },
   { passive: true },
 )
-syncScroll()
 
 const navToggle = $('#nav-toggle')
 const mobileMenu = $('#mobile-menu')
@@ -62,7 +64,7 @@ if (reduceMotion || !('IntersectionObserver' in window)) {
   revealEls.forEach((el) => revealIO.observe(el))
 }
 
-/* ---------- Hero：磁吸微内核（含连线电流与内核状态轮播） ---------- */
+/* ---------- Hero：磁吸微内核（连线电流 + 状态轮播 + 视差 + 计数） ---------- */
 const stage = $<HTMLElement>('#kernel-stage')
 const tilt = $<HTMLElement>('#kernel-tilt')
 const linksSvg = $<SVGSVGElement>('#k-links')
@@ -92,7 +94,6 @@ if (stage && tilt && linksSvg) {
     line.style.strokeDashoffset = '0'
     lineBySlot.set(mod.dataset.slot ?? '', line)
 
-    // 沿同一条连线流动的「电流」脉冲
     const pulse = document.createElementNS(NS, 'line')
     for (const [k, v] of Object.entries(coords)) pulse.setAttribute(k, String(v))
     pulse.setAttribute('class', 'k-pulse')
@@ -197,7 +198,39 @@ if (coreState && !reduceMotion) {
   }, 2300)
 }
 
-/* ---------- 界面剧场：自动播放的产品电影（四套剧本可换） ---------- */
+/* Hero 视差 + 计数 */
+const heroCopy = $<HTMLElement>('.hero-copy')
+const heroBg = $<HTMLElement>('.hero-bg')
+const kernelPersp = $<HTMLElement>('.kernel-persp')
+if (!reduceMotion) {
+  scrollHooks.push(() => {
+    const y = window.scrollY
+    const vh = window.innerHeight
+    if (y > vh * 1.5) return
+    const p = y / vh
+    if (heroCopy) {
+      heroCopy.style.transform = `translate3d(0, ${(y * 0.14).toFixed(1)}px, 0)`
+      heroCopy.style.opacity = String(Math.max(0, 1 - p * 1.1))
+    }
+    if (kernelPersp) kernelPersp.style.transform = `translate3d(0, ${(y * 0.26).toFixed(1)}px, 0) scale(${(1 - p * 0.06).toFixed(4)})`
+    if (heroBg) heroBg.style.transform = `translate3d(0, ${(y * 0.35).toFixed(1)}px, 0)`
+  })
+  $$<HTMLElement>('[data-count]').forEach((el) => {
+    const targetN = Number(el.dataset.count)
+    const suffix = el.dataset.suffix ?? ''
+    if (!Number.isFinite(targetN)) return
+    const start = performance.now() + 480
+    const dur = 900
+    const tick = (now: number) => {
+      const t = clamp((now - start) / dur, 0, 1)
+      el.textContent = `${Math.round(targetN * (1 - Math.pow(1 - t, 3)))}${suffix}`
+      if (t < 1) window.requestAnimationFrame(tick)
+    }
+    window.requestAnimationFrame(tick)
+  })
+}
+
+/* ---------- 界面剧场：钉住视口的 3D 滚动电影（滚动驱动镜头 + 可选自动播放） ---------- */
 interface SceneToolRow {
   name?: string
   meta?: string
@@ -342,26 +375,20 @@ const toolHtml = (rows: SceneToolRow[]) =>
     .join('')
 
 const theater = $<HTMLElement>('#theater')
-const tStage = $<HTMLElement>('#theater-stage')
+const thTrack = $<HTMLElement>('#theater-track')
+const thSticky = $<HTMLElement>('.theater-sticky')
 const wb = $<HTMLElement>('#wb')
 const wbChat = $<HTMLElement>('.wb-chat')
 const wcApprove = $<HTMLElement>('#wc-approve')
 const wbSpot = $<HTMLElement>('#wb-spot')
 const wbTools = $('#wb-tools')
-const thSteps = $$<HTMLElement>('#th-steps li')
-const thBar = $<HTMLElement>('#th-progress-bar')
-const thPause = $<HTMLButtonElement>('#th-pause')
-const thReplay = $<HTMLButtonElement>('#th-replay')
 const thScBtns = $$<HTMLButtonElement>('.th-sc')
-const CHAPTER_MS = 4200
-
-let thStep = 0
-let thSub = 0
-let thPlaying = true
-let thVisible = false
-let thRaf = 0
-let thLastTs = 0
-let thSpotStep = -1
+const thWord = $<HTMLElement>('#th-k-word')
+const thNum = $<HTMLElement>('#th-k-num')
+const thSegBars = $$<HTMLElement>('#th-seg i')
+const thPlay = $<HTMLButtonElement>('#th-play')
+const WORDS = ['交文件', '看过程', '先确认', '拿产物']
+const AUTO_MS = 4600
 
 const applyScene = (scene: Scene) => {
   const set = (k: string, v: string) => $$(`[data-sc="${k}"]`).forEach((el) => (el.textContent = v))
@@ -386,9 +413,22 @@ const applyScene = (scene: Scene) => {
   if (wbTools) wbTools.innerHTML = toolHtml(scene.tools)
 }
 
+/* 布局坐标（不受 3D 变换影响），用于聚光与光标定位 */
+const relBox = (el: HTMLElement, root: HTMLElement) => {
+  let x = 0
+  let y = 0
+  let n: HTMLElement | null = el
+  while (n && n !== root) {
+    x += n.offsetLeft
+    y += n.offsetTop
+    n = n.offsetParent as HTMLElement | null
+  }
+  return { x, y, w: el.offsetWidth, h: el.offsetHeight }
+}
+
 const focusTargets = (step: number): HTMLElement[] => {
-  if (!tStage) return []
-  const q = (s: string) => $$<HTMLElement>(s, tStage).filter((e) => e.getClientRects().length > 0)
+  if (!wb) return []
+  const q = (s: string) => $$<HTMLElement>(s, wb).filter((e) => e.offsetParent !== null)
   if (step === 0) return q('.wb-files, .wb-msg')
   if (step === 1) return q('.wb-tools')
   if (step === 2) return q('.wb-confirm')
@@ -396,7 +436,6 @@ const focusTargets = (step: number): HTMLElement[] => {
   return art.length ? art : q('.wb-reply')
 }
 
-/* 聚光：围住当前章节的主角，其余部分轻虚化 */
 const positionSpot = (step: number) => {
   if (!wb || !wbSpot) return
   const els = focusTargets(step)
@@ -404,165 +443,225 @@ const positionSpot = (step: number) => {
     wbSpot.classList.remove('on')
     return
   }
-  const base = wb.getBoundingClientRect()
   let l = Infinity
   let t = Infinity
   let r = -Infinity
   let b = -Infinity
   for (const el of els) {
-    const rc = el.getBoundingClientRect()
-    l = Math.min(l, rc.left)
-    t = Math.min(t, rc.top)
-    r = Math.max(r, rc.right)
-    b = Math.max(b, rc.bottom)
+    const box = relBox(el, wb)
+    l = Math.min(l, box.x)
+    t = Math.min(t, box.y)
+    r = Math.max(r, box.x + box.w)
+    b = Math.max(b, box.y + box.h)
   }
   const pad = 7
-  wbSpot.style.left = `${Math.max(0, l - base.left - pad)}px`
-  wbSpot.style.top = `${Math.max(0, t - base.top - pad)}px`
-  wbSpot.style.width = `${Math.min(base.width, r - l + pad * 2)}px`
-  wbSpot.style.height = `${Math.min(base.height, b - t + pad * 2)}px`
+  wbSpot.style.left = `${Math.max(0, l - pad)}px`
+  wbSpot.style.top = `${Math.max(0, t - pad)}px`
+  wbSpot.style.width = `${Math.min(wb.clientWidth, r - l + pad * 2)}px`
+  wbSpot.style.height = `${Math.min(wb.clientHeight, b - t + pad * 2)}px`
   wbSpot.classList.add('on')
 }
 
-const applyTheater = (step: number, sub: number) => {
-  if (!tStage) return
-  tStage.dataset.step = String(step)
-  thSteps.forEach((li) => {
-    const on = Number(li.dataset.th) === step
-    li.classList.toggle('active', on)
-    const btn = li.querySelector('.th-step')
-    if (on) btn?.setAttribute('aria-current', 'step')
-    else btn?.removeAttribute('aria-current')
-  })
-  if (thBar) thBar.style.transform = `scaleX(${Math.min(1, Math.max(0, (step + sub) / 4)).toFixed(3)})`
-  $$<HTMLElement>('[data-th]', tStage).forEach((el) => {
-    el.classList.toggle('on', Number(el.dataset.th) <= step)
-  })
-  const clicked = step > 2 || (step === 2 && sub >= 0.5)
-  tStage.classList.toggle('clicked', clicked)
-  if (wbChat && wcApprove) {
-    if (step === 2 && thSpotStep !== 2) {
-      const c = wbChat.getBoundingClientRect()
-      const a = wcApprove.getBoundingClientRect()
-      tStage.style.setProperty('--cx', `${Math.round(a.left - c.left + a.width * 0.6)}px`)
-      tStage.style.setProperty('--cy', `${Math.round(a.top - c.top + a.height * 0.55)}px`)
-    } else if (step !== 2 && thSpotStep === 2) {
-      tStage.style.setProperty('--cx', '86%')
-      tStage.style.setProperty('--cy', '86%')
-    }
+type CamKey = { rx: number; ry: number; s: number; x: number; y: number }
+const CAM: CamKey[] = [
+  { rx: 30, ry: -26, s: 0.76, x: 0, y: 90 },
+  { rx: 11, ry: -8, s: 0.93, x: 0, y: 16 },
+  { rx: 3, ry: 0, s: 1.02, x: 0, y: 0 },
+  { rx: 0, ry: 0, s: 1.07, x: 0, y: 6 },
+  { rx: 5, ry: -16, s: 1.0, x: 30, y: 0 },
+]
+const smooth = (t: number) => t * t * (3 - 2 * t)
+
+let thProgress = 0
+let thTarget = 0
+let thMode: 'scroll' | 'auto' | 'paused' = 'scroll'
+let thVisible = false
+let thRaf = 0
+let thLastTs = 0
+let thLastStep = -1
+let thLastClicked: boolean | null = null
+let thSpotStep = -1
+
+const scrollProgress = () => {
+  if (!thTrack || !thSticky) return 0
+  const r = thTrack.getBoundingClientRect()
+  const denom = Math.max(1, thTrack.offsetHeight - thSticky.offsetHeight)
+  return clamp(-r.top / denom, 0, 1) * 4
+}
+
+const applyTheater = (p: number) => {
+  if (!theater) return
+  const step = Math.min(3, Math.floor(p))
+  const sub = p - step
+  if (theater.dataset.step !== String(step)) theater.dataset.step = String(step)
+
+  if (wb && !reduceMotion && !narrowTheater) {
+    const i = Math.min(3, Math.floor(p))
+    const t = smooth(clamp(p - i, 0, 1))
+    const a = CAM[i]
+    const b = CAM[i + 1]
+    const k = window.innerWidth <= 900 ? 0.5 : 1
+    const rx = (a.rx + (b.rx - a.rx) * t) * k
+    const ry = (a.ry + (b.ry - a.ry) * t) * k
+    const sc = a.s + (b.s - a.s) * t
+    const x = (a.x + (b.x - a.x) * t) * k
+    const y = (a.y + (b.y - a.y) * t) * k
+    wb.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${sc.toFixed(3)})`
   }
+
+  if (step !== thLastStep) {
+    thLastStep = step
+    if (thWord) {
+      thWord.textContent = WORDS[step]
+      thWord.classList.remove('swap')
+      void thWord.offsetWidth
+      thWord.classList.add('swap')
+    }
+    if (thNum) thNum.textContent = `0${step + 1}`
+  }
+  thSegBars.forEach((bar, i) => bar.style.setProperty('--f', clamp(p - i, 0, 1).toFixed(3)))
+  if (wb) $$<HTMLElement>('[data-th]', wb).forEach((el) => el.classList.toggle('on', Number(el.dataset.th) <= step))
+
+  const clicked = step > 2 || (step === 2 && sub >= 0.5)
+  if (clicked !== thLastClicked) {
+    thLastClicked = clicked
+    theater.classList.toggle('clicked', clicked)
+  }
+
   if (step !== thSpotStep) {
+    const prev = thSpotStep
     thSpotStep = step
+    if (step === 2 && wbChat && wcApprove) {
+      const a = relBox(wcApprove, wbChat)
+      theater.style.setProperty('--cx', `${Math.round(a.x + a.w * 0.6)}px`)
+      theater.style.setProperty('--cy', `${Math.round(a.y + a.h * 0.55)}px`)
+    } else if (prev === 2) {
+      theater.style.setProperty('--cx', '86%')
+      theater.style.setProperty('--cy', '86%')
+    }
     positionSpot(step)
   }
 }
 
-const thTick = (ts: number) => {
+const syncPlayLabel = () => {
+  if (!thPlay) return
+  if (thMode === 'auto') thPlay.textContent = '⏸ 暂停'
+  else if (thMode === 'paused') thPlay.textContent = thTarget >= 3.999 || thProgress >= 3.99 ? '↻ 重播' : '▶ 继续'
+  else thPlay.textContent = thProgress >= 3.99 ? '↻ 重播' : '▶ 自动播放'
+}
+
+const narrowTheater = window.matchMedia('(max-width: 820px)').matches
+
+const thFrame = (ts: number) => {
   thRaf = 0
-  if (!thVisible || !thPlaying) {
-    thLastTs = 0
-    return
-  }
+  if (!thVisible) return
   if (!thLastTs) thLastTs = ts
-  const dt = Math.min(120, ts - thLastTs)
+  const dt = Math.min(80, ts - thLastTs)
   thLastTs = ts
-  thSub += dt / CHAPTER_MS
-  while (thSub >= 1) {
-    thSub -= 1
-    thStep = (thStep + 1) % 4
-    thSpotStep = -1
+  if (thMode === 'auto') {
+    thTarget += dt / AUTO_MS
+    if (thTarget >= 4) {
+      if (narrowTheater) {
+        thTarget = 0
+        thProgress = 0
+        thLastStep = -1
+        thLastClicked = null
+        thSpotStep = -1
+      } else {
+        thTarget = 4
+        syncPlayLabel()
+      }
+    }
   }
-  applyTheater(thStep, thSub)
-  thRaf = window.requestAnimationFrame(thTick)
+  thProgress += (thTarget - thProgress) * (1 - Math.exp(-dt / 130))
+  if (thMode !== 'auto' && Math.abs(thTarget - thProgress) < 0.0004) thProgress = thTarget
+  applyTheater(thProgress)
+  if (thVisible) thRaf = window.requestAnimationFrame(thFrame)
 }
 
 const kickTheater = () => {
-  if (reduceMotion || thRaf || !thVisible || !thPlaying) return
+  if (reduceMotion || thRaf || !thVisible) return
   thLastTs = 0
-  thRaf = window.requestAnimationFrame(thTick)
+  thRaf = window.requestAnimationFrame(thFrame)
 }
-
-const setPlaying = (on: boolean) => {
-  thPlaying = on
-  if (thPause) {
-    thPause.textContent = on ? '暂停' : '继续'
-    thPause.setAttribute('aria-label', on ? '暂停播放' : '继续播放')
-  }
-  if (on) {
-    kickTheater()
-  } else if (thRaf) {
-    window.cancelAnimationFrame(thRaf)
-    thRaf = 0
-  }
-}
-
-let thScene = 'finance'
 
 const selectScene = (key: string) => {
   const scene = SCENES[key]
-  if (!scene || !tStage) return
-  thScene = key
+  if (!scene || !wb) return
   thScBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scenario === key)))
   applyScene(scene)
-  if (wb) {
-    wb.classList.remove('swap')
-    void wb.offsetWidth
-    wb.classList.add('swap')
-  }
-  thStep = 0
-  thSub = 0
-  thSpotStep = -1
+  wb.classList.remove('swap')
+  void wb.offsetWidth
+  wb.classList.add('swap')
   if (reduceMotion) {
-    applyTheater(3, 1)
-    window.requestAnimationFrame(() => positionSpot(3))
+    positionSpot(3)
     return
   }
-  setPlaying(true)
-  applyTheater(0, 0)
-  window.requestAnimationFrame(() => positionSpot(0))
+  thProgress = 0
+  thTarget = 0
+  thMode = 'auto'
+  thLastStep = -1
+  thLastClicked = null
+  thSpotStep = -1
+  syncPlayLabel()
+  applyTheater(0)
   kickTheater()
 }
 
-if (theater && tStage) {
+if (theater && thTrack && thSticky && wb) {
   wbChat?.addEventListener('animationend', (e) => {
-    if (e.target === wbChat) wb?.classList.remove('swap')
-  })
-
-  thSteps.forEach((li, i) => {
-    li.querySelector<HTMLButtonElement>('.th-step')?.addEventListener('click', () => {
-      thStep = i
-      thSub = 0
-      thSpotStep = -1
-      if (reduceMotion) {
-        applyTheater(i, 0)
-        return
-      }
-      setPlaying(true)
-      applyTheater(thStep, thSub)
-      kickTheater()
-    })
-  })
-  thPause?.addEventListener('click', () => setPlaying(!thPlaying))
-  thReplay?.addEventListener('click', () => {
-    thStep = 0
-    thSub = 0
-    thSpotStep = -1
-    if (reduceMotion) {
-      applyTheater(3, 1)
-      return
-    }
-    setPlaying(true)
-    applyTheater(0, 0)
-    kickTheater()
+    if (e.target === wbChat) wb.classList.remove('swap')
   })
   thScBtns.forEach((btn) => btn.addEventListener('click', () => selectScene(btn.dataset.scenario ?? '')))
-  window.addEventListener('resize', () => positionSpot(thStep))
 
   if (reduceMotion) {
-    applyTheater(3, 1)
-    $$('[data-th]', tStage).forEach((el) => el.classList.add('on'))
+    theater.dataset.step = '3'
+    theater.classList.add('clicked')
+    $$<HTMLElement>('[data-th]', wb).forEach((el) => el.classList.add('on'))
+    if (thWord) thWord.textContent = WORDS[3]
+    if (thNum) thNum.textContent = '04'
+    thSegBars.forEach((bar) => bar.style.setProperty('--f', '1'))
+    positionSpot(3)
   } else {
-    applyTheater(0, 0)
+    thPlay?.addEventListener('click', () => {
+      if (thMode === 'auto') {
+        thMode = 'paused'
+        thTarget = thProgress
+      } else if (!narrowTheater && (thTarget >= 3.999 || thProgress >= 3.99)) {
+        thProgress = 0
+        thTarget = 0
+        thMode = 'auto'
+      } else {
+        thMode = 'auto'
+      }
+      syncPlayLabel()
+      kickTheater()
+    })
+
+    if (narrowTheater) {
+      thMode = 'auto'
+      thProgress = 0
+      thTarget = 0
+      applyTheater(0)
+      syncPlayLabel()
+    } else {
+      thProgress = thTarget = scrollProgress()
+      applyTheater(thProgress)
+      syncPlayLabel()
+      scrollHooks.push(() => {
+        const next = scrollProgress()
+        if (thMode !== 'scroll') {
+          thMode = 'scroll'
+          syncPlayLabel()
+        }
+        thTarget = next
+      })
+      window.addEventListener('resize', () => {
+        applyTheater(thProgress)
+        positionSpot(thSpotStep >= 0 ? thSpotStep : 0)
+      })
+    }
+
     if ('IntersectionObserver' in window) {
       const thIO = new IntersectionObserver(
         (entries) => {
@@ -571,19 +670,19 @@ if (theater && tStage) {
             if (thVisible) kickTheater()
           }
         },
-        { threshold: 0.35 },
+        { threshold: 0.01 },
       )
-      thIO.observe(tStage)
+      thIO.observe(thTrack)
     } else {
       thVisible = true
       kickTheater()
     }
   }
-  // 保持当前场景状态（初始 HTML 即财务对账）
-  void thScene
 }
 
-/* ---------- 能玩的 Bento：卡片小机关 ---------- */
+/* ---------- 能玩的 Bento：进场自动演一遍 + 3D 倾斜 + 点 / 拖即可玩 ---------- */
+const bentoGrid = $<HTMLElement>('#bento-grid')
+const bCards = $$<HTMLElement>('.bcard')
 const bConfirm = $('.b-confirm')
 const bmApprove = $<HTMLButtonElement>('#bm-approve')
 bmApprove?.addEventListener('click', () => {
@@ -593,14 +692,14 @@ bmApprove?.addEventListener('click', () => {
 })
 
 const bCite = $('.b-cite')
+const citeChips = bCite ? $$<HTMLButtonElement>('.bm-chip', bCite) : []
 if (bCite) {
-  const chips = $$<HTMLButtonElement>('.bm-chip', bCite)
-  chips.forEach((chip) => {
+  citeChips.forEach((chip) => {
     chip.addEventListener('click', () => {
       const which = chip.classList.contains('c1') ? '1' : '2'
       const next = bCite.dataset.active === which ? '' : which
       bCite.dataset.active = next
-      chips.forEach((c) => c.setAttribute('aria-pressed', String(c === chip && next === which)))
+      citeChips.forEach((c) => c.setAttribute('aria-pressed', String(c === chip && next === which)))
     })
   })
 }
@@ -616,18 +715,18 @@ btReplay?.addEventListener('click', () => {
 
 const bQuota = $('.b-quota')
 const bqRange = $<HTMLInputElement>('#bq-range')
+const bqNoteBase = $('#bq-note')?.textContent ?? ''
 if (bQuota && bqRange) {
   const bqFill = $('#bq-fill')
   const bqVal = $('#bq-val')
   const bqNote = $('#bq-note')
-  const noteBase = bqNote?.textContent ?? ''
   bqRange.addEventListener('input', () => {
     const v = Number(bqRange.value)
     bqFill?.style.setProperty('--w', `${v}%`)
     if (bqVal) bqVal.textContent = `${v}%`
     const over = v >= 85
     bQuota.classList.toggle('over', over)
-    if (bqNote) bqNote.textContent = over ? '已超 85%：接近上限，超额后新的 Run 会被自动拒绝。' : noteBase
+    if (bqNote) bqNote.textContent = over ? '已超 85%：接近上限，超额后新的 Run 会被自动拒绝。' : bqNoteBase
   })
 }
 
@@ -703,6 +802,67 @@ if (bRoute && brSend) {
   })
 }
 
+/* Bento：3D 倾斜 + 进场错峰 + 首次露面自动演示一遍 */
+if (!reduceMotion && window.matchMedia('(hover: hover)').matches) {
+  bCards.forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect()
+      const px = (e.clientX - r.left) / r.width - 0.5
+      const py = (e.clientY - r.top) / r.height - 0.5
+      card.style.setProperty('--ry', `${(px * 7).toFixed(2)}deg`)
+      card.style.setProperty('--rx', `${(-py * 6).toFixed(2)}deg`)
+    })
+    card.addEventListener('pointerleave', () => {
+      card.style.removeProperty('--rx')
+      card.style.removeProperty('--ry')
+    })
+  })
+}
+
+const runBentoShowcase = () => {
+  if (reduceMotion) return
+  window.setTimeout(() => {
+    if (bConfirm && !bConfirm.classList.contains('done')) bmApprove?.click()
+  }, 700)
+  window.setTimeout(() => citeChips[0]?.click(), 950)
+  window.setTimeout(() => citeChips[1]?.click(), 1600)
+  window.setTimeout(() => btReplay?.click(), 800)
+  if (bqRange) {
+    let v = 68
+    const t = window.setInterval(() => {
+      v = Math.min(92, v + 2)
+      bqRange.value = String(v)
+      bqRange.dispatchEvent(new Event('input', { bubbles: true }))
+      if (v >= 92) window.clearInterval(t)
+    }, 45)
+  }
+  window.setTimeout(() => {
+    if (mcpVers[2] && mcpOn()) mcpVers[2].click()
+  }, 1100)
+  window.setTimeout(() => {
+    if (brSend && !brSend.disabled) brSend.click()
+  }, 650)
+}
+
+if (bentoGrid) {
+  if (reduceMotion || !('IntersectionObserver' in window)) {
+    bCards.forEach((c) => c.classList.add('in'))
+  } else {
+    const bentoIO = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          bCards.forEach((c, i) => window.setTimeout(() => c.classList.add('in'), i * 80))
+          runBentoShowcase()
+          bentoIO.unobserve(entry.target)
+        }
+      },
+      { threshold: 0.12 },
+    )
+    bentoIO.observe(bentoGrid)
+  }
+}
+
 /* ---------- 插槽实验台：从货架挑插件插进槽位，预览当场变样 ---------- */
 type LabSlot = 'MODEL_PROVIDER' | 'TOOL_PROVIDER' | 'CHANNEL'
 interface LabPlug {
@@ -755,7 +915,6 @@ if (lab) {
     setLab('channel-ic', channel.ic ?? '')
     setLab('channel', channel.channel ?? '')
     setLab('channel-note', channel.channelNote ?? '')
-    setLab('summary', `${model.short} · ${tool.short} · ${channel.short}`)
     if (preview) preview.dataset.channel = labSel.CHANNEL
     if (changed && preview) {
       const sock = lab.querySelector<HTMLElement>(`.lab-socket[data-slot="${changed}"]`)
@@ -787,51 +946,54 @@ if (lab) {
   renderLab()
 }
 
-/* ---------- 槽位浏览器 ---------- */
-const slotTabs = $$<HTMLButtonElement>('.slot-tab')
-const slotPanel = $('#slot-panel')
-const selectSlot = (en: string) => {
-  const info = SLOTS[en]
-  if (!info || !slotPanel) return
-  slotTabs.forEach((t) => {
-    const on = t.dataset.slot === en
-    t.setAttribute('aria-selected', String(on))
-    t.tabIndex = on ? 0 : -1
-  })
-  slotPanel.setAttribute('aria-labelledby', `tab-${en}`)
-  const enEl = slotPanel.querySelector('.sp-en')
-  const zhEl = slotPanel.querySelector('.sp-zh')
-  const descEl = slotPanel.querySelector('.sp-desc')
-  const metaEls = slotPanel.querySelectorAll('.sp-meta dd')
-  if (enEl) enEl.textContent = en
-  if (zhEl) zhEl.textContent = info.zh
-  if (descEl) descEl.textContent = info.desc
-  if (metaEls[0]) metaEls[0].textContent = info.defaultImpl
-  if (metaEls[1]) {
-    metaEls[1].textContent = ''
-    for (const alt of info.alt) {
-      const chip = document.createElement('span')
-      chip.textContent = alt
-      metaEls[1].appendChild(chip)
-    }
-  }
-  slotPanel.classList.remove('swap')
-  void slotPanel.offsetWidth
-  slotPanel.classList.add('swap')
+/* ---------- 14 槽位横向走廊：滚动驱动 + 3D 卡片翻转 ---------- */
+const strip = $<HTMLElement>('#slot-strip')
+const slotRow = $<HTMLElement>('#slot-row')
+const stripSticky = $<HTMLElement>('.slot-strip-sticky')
+const slotCards = slotRow ? $$<HTMLElement>('.slot-card', slotRow) : []
+let stripTravel = 0
+
+const layoutStrip = () => {
+  if (!strip || !slotRow || !stripSticky || reduceMotion) return
+  stripTravel = Math.max(0, slotRow.scrollWidth - window.innerWidth)
+  strip.style.height = `${stripSticky.offsetHeight + stripTravel}px`
 }
-slotTabs.forEach((tab, i) => {
-  tab.addEventListener('click', () => selectSlot(tab.dataset.slot!))
-  tab.addEventListener('keydown', (e) => {
-    let next: HTMLButtonElement | undefined
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = slotTabs[(i + 1) % slotTabs.length]
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = slotTabs[(i - 1 + slotTabs.length) % slotTabs.length]
-    if (next) {
-      e.preventDefault()
-      next.focus()
-      selectSlot(next.dataset.slot!)
+
+const updateStrip = () => {
+  if (!strip || !slotRow || !stripSticky || reduceMotion || !slotCards.length) return
+  const denom = Math.max(1, strip.offsetHeight - stripSticky.offsetHeight)
+  const p = clamp(-strip.getBoundingClientRect().top / denom, 0, 1)
+  const tx = p * stripTravel
+  slotRow.style.transform = `translate3d(${(-tx).toFixed(1)}px, 0, 0)`
+  const vw = window.innerWidth
+  let nearest = 0
+  let nearestD = Infinity
+  slotCards.forEach((card, i) => {
+    const cx = card.offsetLeft + card.offsetWidth / 2 - tx
+    const d = clamp((cx - vw / 2) / (vw / 2), -1, 1)
+    const ad = Math.abs(d)
+    if (ad < nearestD) {
+      nearestD = ad
+      nearest = i
     }
+    card.style.transform = `perspective(1100px) rotateY(${(-d * 16).toFixed(2)}deg) scale(${(1 - ad * 0.1).toFixed(3)})`
   })
-})
+  slotCards.forEach((c, i) => c.classList.toggle('on', i === nearest))
+}
+
+if (!reduceMotion && strip && slotRow) {
+  layoutStrip()
+  updateStrip()
+  scrollHooks.push(updateStrip)
+  window.addEventListener('resize', () => {
+    layoutStrip()
+    updateStrip()
+  })
+  window.addEventListener('load', () => {
+    layoutStrip()
+    updateStrip()
+  })
+}
 
 /* ---------- 终端逐行浮现与复制 ---------- */
 const terminal = $('.terminal')
@@ -878,3 +1040,6 @@ copyBtn?.addEventListener('click', async () => {
     copyBtn.classList.remove('ok')
   }, 1600)
 })
+
+/* 初次同步 */
+syncScroll()
