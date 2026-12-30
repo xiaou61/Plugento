@@ -32,11 +32,13 @@
 - 新表 `push_deliveries(id, workspace_id, source_type, source_id, channel_type, channel_key, target, content, status, attempts, last_error, created_at, updated_at)`；`status` ∈ `PENDING` / `SUCCESS` / `FAILED`。
 - `PushDeliveryService.deliver`：先落 `PENDING` 记录，循环最多 `plugento.push.max-attempts`（默认 3，`PLUGENTO_PUSH_MAX_ATTEMPTS`）次调用渠道 `pushText`，失败后等待 `plugento.push.retry-delay-ms`（默认 2000ms，`PLUGENTO_PUSH_RETRY_DELAY_MS`）再重试；成功置 `SUCCESS`（`attempts`、清空 `last_error`），耗尽置 `FAILED`（保留 `last_error` 截断 500 与 `attempts`）。渠道模块未装配记为失败原因（`企业微信渠道模块未启用` / `IM 渠道模块未启用`）。
 - `GET /api/v1/admin/push-deliveries?status=&page=&size=`（仅 ADMIN）：投递记录分页（`id DESC`，可按状态过滤，非法状态 400），返回 `PushDeliveryView{...content...}`。
+- `POST /api/v1/admin/push-deliveries/{id}/retry`（仅 ADMIN）：按原记录内容新建一条投递（沿用来源/渠道/目标，仍按 max-attempts 重试）并同步返回新投递记录；记录不存在 404；审计 `push-delivery.retry`。
+- 管理端定时任务页右上「推送记录」抽屉：展示投递记录分页（时间/来源/渠道与目标/状态/尝试次数/最近错误）并支持行内「重试」。
 - 配置：`application.yml` `plugento.push.max-attempts` / `retry-delay-ms`（`.env.example` 与 security-and-config 环境变量表同步）。
 
 ### 5. 本期不包含
 
-群聊机器人（@机器人触发 Run、群会话归属与去重/限流）、更多渠道（Slack / Teams / Telegram / 微信客服）、邮件（SMTP）通道、消息卡片交互升级与渠道内审批回调、失败投递手动重投接口、独立定时汇报模板（当前文本由任务名+状态+最终回复生成）、投递记录管理端页面（先用 API 查询）。
+群聊机器人（@机器人触发 Run、群会话归属与去重/限流）、更多渠道（Slack / Teams / Telegram / 微信客服）、邮件（SMTP）通道、消息卡片交互升级与渠道内审批回调、独立定时汇报模板（当前文本由任务名+状态+最终回复生成）、投递记录独立管理页（当前在定时任务页提供抽屉）与定时任务维度的投递过滤（当前按工作区列出）。
 
 ## 后果
 

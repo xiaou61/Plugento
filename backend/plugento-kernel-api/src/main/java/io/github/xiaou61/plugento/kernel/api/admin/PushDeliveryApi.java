@@ -12,4 +12,7 @@ public interface PushDeliveryApi {
             Instant createdAt, Instant updatedAt) {}
 
     PageResult<PushDeliveryView> list(long workspaceId, String status, PageQuery query);
+
+    /** 手动重投：按原记录内容新建一条投递并返回新投递记录（来源与目标沿用原记录）；记录不存在 404。 */
+    PushDeliveryView retry(long workspaceId, long id);
 }
