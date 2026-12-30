@@ -25,9 +25,14 @@ rc.3 通用 ACL（`acl_entries` + `AclApi`）只支持 `USER` / `ROLE` 两类主
 - `GET /api/v1/acl/{resourceType}/{resourceId}/check?userId=&permission=` → `{resourceType, resourceId, userId, permission, allowed}`：按 `AclApi.isAllowed`（含组织单元继承、DENY 优先、ADMIN 恒放行、成员角色解析）给出某用户对该资源的有效权限结论，`permission` 默认 `USE`。
 - 路径均在 `/api/v1/acl/**` 管理员前缀下（AuthFilter 校验 ADMIN，非管理员 403）；授予/撤销继续审计 `acl.grant` / `acl.revoke`（targetId=`resourceType/resourceId`），审计内容只含资源与主体标识，不含敏感字段。
 
-### 3. 本期不包含
+### 3. 管理端权限治理页（补充落地）
 
-HITL 审批升级（多级/会签/转交/超时、渠道审批推送）、审计导出与合规报表、ACL 前端管理页面、更多资源类型的接入（工作流/提示词/工具/渠道等管理端资源目前仍由 ADMIN 路径保护）留在 #118 后续推进。
+- 管理端「组织管理」分组新增「权限治理」页（路由 `/acl`），直接调用上述 `/api/v1/acl/**` 接口，不新增后端接口：ACL 条目分页 + 条件筛选（资源类型/资源 ID/主体类型/主体 ID）、「授予权限」弹窗（资源类型限定已接入判定的 `agent` / `knowledge_base` / `knowledge_document`，主体 USER/ROLE/ORG，权限默认 `USE`，效果 ALLOW/DENY）、行内撤销（Popconfirm）与「权限判定」弹窗（展示后端返回的允许/拒绝结论）。
+- 页面仅管理员可见（与接口一致）；前端不自行复算继承或 DENY 规则，判定结论一律来自 `/check`，避免两套口径。
+
+### 4. 本期不包含
+
+HITL 审批升级（多级/会签/转交/超时、渠道审批推送）、审计导出与合规报表、更多资源类型的接入（工作流/提示词/工具/渠道等管理端资源目前仍由 ADMIN 路径保护）留在 #118 后续推进。
 
 ## 后果
 

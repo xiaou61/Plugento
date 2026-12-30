@@ -1,4 +1,5 @@
 import { accessRoute } from '../features/access';
+import { aclRoute } from '../features/acl';
 import { agentsRoute } from '../features/agents';
 import { evalRoute } from '../features/eval';
 import { externalRoute } from '../features/external';
@@ -43,6 +44,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   logsRoute,
   membersRoute,
   orgRoute,
+  aclRoute,
   accessRoute,
   settingsRoute,
 ];

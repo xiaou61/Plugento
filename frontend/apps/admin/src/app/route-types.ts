@@ -22,6 +22,7 @@ export const ADMIN_TABS = [
   'logs',
   'members',
   'org',
+  'acl',
   'access',
   'settings',
 ] as const;
