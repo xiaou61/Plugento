@@ -40,4 +40,7 @@ public interface WeComChannelApi {
 
     /** POST 回调：验签、解密、去重并异步分发（消息事件/模板卡片按钮事件），返回应答串。 */
     String handleMessageCallback(String channelKey, String msgSignature, String timestamp, String nonce, String body);
+
+    /** 主动推送文本给指定企业微信成员（定时汇报/告警等，不依赖入站回调上下文）；渠道不存在/停用/未启用或发送失败抛出异常。 */
+    void pushText(long workspaceId, String channelKey, String externalUserId, String content);
 }

@@ -112,7 +112,8 @@ class ScheduledTaskSchedulerTest {
         PromptTemplateApi promptTemplateApi = mock(PromptTemplateApi.class);
         when(promptTemplateApi.renderText(anyLong(), anyString(), anyMap(), anyMap()))
                 .thenAnswer(invocation -> invocation.getArgument(1));
-        return new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), promptTemplateApi, 0L);
+        return new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), promptTemplateApi,
+                mock(PushDeliveryService.class), 0L);
     }
 
     private static ScheduledTaskRow dueTask(Instant now) {

@@ -1,5 +1,5 @@
 import { api } from '@plugento/core';
-import type { ScheduledTaskForm } from './types';
+import type { PushDeliveryView, ScheduledTaskForm } from './types';
 
 export const scheduledTasksApi = {
   create(input: ScheduledTaskForm): Promise<unknown> {
@@ -16,5 +16,11 @@ export const scheduledTasksApi = {
   },
   remove(id: number): Promise<void> {
     return api.delete<void>(`/api/v1/admin/scheduled-tasks/${id}`);
+  },
+};
+
+export const pushDeliveriesApi = {
+  retry(id: number): Promise<PushDeliveryView> {
+    return api.post<PushDeliveryView>(`/api/v1/admin/push-deliveries/${id}/retry`, {});
   },
 };

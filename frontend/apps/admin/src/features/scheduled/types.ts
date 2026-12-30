@@ -14,6 +14,25 @@ export type ScheduledTaskView = {
   promptTemplateId?: number | null;
   promptVersionNo?: number | null;
   promptVariables?: Record<string, string>;
+  pushChannelType?: string | null;
+  pushChannelKey?: string | null;
+  pushTarget?: string | null;
+};
+
+export type PushDeliveryView = {
+  id: number;
+  workspaceId: number;
+  sourceType: string;
+  sourceId: number | null;
+  channelType: string;
+  channelKey: string;
+  target: string;
+  content: string;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | string;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type ScheduledTaskForm = {
@@ -25,4 +44,7 @@ export type ScheduledTaskForm = {
   promptTemplateId?: number | null;
   promptVersionNo?: number | null;
   promptVariables?: Record<string, string>;
+  pushChannelType?: string | null;
+  pushChannelKey?: string | null;
+  pushTarget?: string | null;
 };
