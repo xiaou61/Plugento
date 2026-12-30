@@ -32,7 +32,7 @@ spec/
 │   └── testing-and-delivery.md       测试矩阵、CI、构建、部署与发布
 └── adr/
     ├── README.md                     ADR 索引与模板
-    └── ADR-0001 … ADR-0075           架构决策记录
+    └── ADR-0001 … ADR-0076           架构决策记录
 ```
 
 ## 2. 文档导航
