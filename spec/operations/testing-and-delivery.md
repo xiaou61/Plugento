@@ -182,7 +182,7 @@ cd backend && mvn -B -DskipTests package
 
 ### 4.1 升级 / 备份 / 恢复 / 回滚 Runbook（ADR-0066）
 
-> 以下命令中的连接参数、路径与凭据只来自服务器本机 `EnvironmentFile`（600）或运维本机环境，不写入仓库。
+> 以下命令中的连接参数、路径与凭据只来自服务器本机 `EnvironmentFile`（600）或运维本机环境，不写入仓库。详细步骤、命令模板与演练记录模板见 [upgrade-backup-restore-runbook.md](upgrade-backup-restore-runbook.md)。
 
 - **升级前备份（业务库 + Trace 库）**：使用 `mysqldump --single-transaction --routines --triggers` 分别导出业务库与 Trace 库到服务器备份目录，记录文件大小与校验和；备份文件保留时间按合规要求执行。应用产物（当前 jar、前端 dist、插件与 `data/` 目录）一并打包含时间戳的归档。
 - **恢复演练**：在独立测试库（库名以 `_test` 结尾）导入最近一次备份，启动同版本应用做健康检查与核心页面冒烟，记录恢复耗时与结果；不要在业务库上做恢复演练。
@@ -195,7 +195,7 @@ cd backend && mvn -B -DskipTests package
 ### 4.2 依赖与供应链扫描
 
 - `.github/dependabot.yml`：每周检查 `backend`（Maven）、`frontend` / `docs`（npm/pnpm）、`gateway` / `mcp-gateway`（Go modules）与 GitHub Actions 依赖更新；每个生态的 minor/patch 更新通过 `groups` 合并为一个 PR，major 升级仍单独提 PR 人工处理。
-- `.github/workflows/security-scan.yml`：PR 改动依赖清单时运行 `dependency-review-action`（高危阻断）；每周定时与手动触发 `pnpm audit --audit-level=high`（frontend/docs）与 `govulncheck ./...`（两个 Go 网关）。
+- `.github/workflows/security-scan.yml`：PR 改动依赖清单时运行 `dependency-review-action`（高危阻断）；每周定时与手动触发 `pnpm audit --prod --audit-level=high`（frontend/docs，只记录不阻断）与 `govulncheck ./...`（两个 Go 网关，存在 go.mod 时）。
 - 后端发版前手动执行 OWASP dependency-check：`cd backend && mvn -B -DskipTests org.owasp:dependency-check-maven:aggregate -DfailBuildOnCVSS=9`（NVD 数据下载较慢，可配置 `NVD_API_KEY` 环境变量加速）；结果与处理结论写入发布说明。
 - 处理原则：高危/严重漏洞在发版前修复或升级依赖；暂无法升级的需在发布说明记录影响范围与缓解措施。
 
@@ -215,6 +215,8 @@ cd backend && mvn -B -DskipTests package
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 
 ### 5.1 0.0.1 正式版发布检查表（ADR-0067）
+
+> 详细可执行检查表（版本号 bump 命令、迁移归档、语义图、发布说明结构）见 [release-checklist-0.0.1.md](release-checklist-0.0.1.md)；契约弃用操作手册见 [deprecation-policy.md](../api/deprecation-policy.md)。
 
 - [ ] 版本号收口：`backend/pom.xml`、`frontend/apps/*/package.json`、文档头（`spec/README.md`、`README.md`、`spec/product/overview.md` 等）统一为 `0.0.1`；`AGENTS.md` / `CONTRIBUTING.md` 版本口径同步。
 - [ ] 契约冻结复核：对照 [api.md](../api/api.md) §9 与 ADR-0067 检查本次版本是否有未走弃用流程的破坏性变更；实验性功能标注与默认关闭状态复核。
@@ -239,8 +241,9 @@ cd backend && mvn -B -DskipTests package
 
 ## 7. 当前测试与交付缺口
 
-- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话列表 → 新建会话 → 发起 Run →（默认）轮询终态 → 删除会话；支持 `LOADTEST_USERS` 多用户池、`LOADTEST_AGENT_ID`、`LOADTEST_WAIT_RUN`/`LOADTEST_RUN_TIMEOUT_MS`；阈值 `checks>0.99`/`chat_flow_fail_rate<0.01`/`run_start_duration p95<2s`/`run_terminal_duration p95<30s`）+ `scripts/loadtest/slo-baseline.md`（**SLO v1 已拍板**，ADR-0078；真多人压测报告待隔离环境执行后按模板补入）。
-- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→会话列表→创建会话→可选 `E2E_RUN_FLOW=1` 发起 Run 并等待终态→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke）；**发版前固定执行流程**（隔离环境、API smoke、Playwright、手工核心链路、数据清理与结果记录）见 `frontend/e2e/README.md`（ADR-0078），Playwright 暂不接入 CI。
+- 压测入口：`scripts/loadtest/k6-chat-flow.js`（k6：登录 → 会话列表 → 新建会话 → 发起 Run →（默认）轮询终态 → 删除会话；支持 `LOADTEST_USERS` 多用户池、`LOADTEST_AGENT_ID`、`LOADTEST_WAIT_RUN`/`LOADTEST_RUN_TIMEOUT_MS`；阈值 `checks>0.99`/`chat_flow_fail_rate<0.01`/`run_start_duration p95<2s`/`run_terminal_duration p95<30s`）+ `scripts/loadtest/slo-baseline.md`（**SLO v1 已拍板**，ADR-0078；真多人压测报告待隔离环境执行后按模板补入 `scripts/loadtest/reports/`，运行说明与报告模板见 `scripts/loadtest/README.md`、`scripts/loadtest/report-template.md`）。
+- 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→会话列表→创建会话→可选 `E2E_RUN_FLOW=1` 发起 Run 并等待终态→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke）；**发版前固定执行流程**（隔离环境、API smoke、Playwright、手工核心链路、数据清理与结果记录）见 `frontend/e2e/README.md`（ADR-0078），Playwright 暂不接入 CI；rc.5 补齐 `chat-flow.spec.ts`（登录 → 会话 → 流式回复 → 工具确认 → 产物 → 删除会话）、`admin-smoke.spec.ts`、`workflow-approval.spec.ts` 与 `helpers.ts`。
+- 外部环境验收：OIDC / 企业微信 / 钉钉飞书 / ACP 外部底座 / OpenSandbox 的本地模拟覆盖范围与真环境待验项、验收记录模板见 [external-acceptance-rc5.md](external-acceptance-rc5.md)。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 - rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。
