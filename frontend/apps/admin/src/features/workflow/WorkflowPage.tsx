@@ -43,6 +43,21 @@ function branchOptions(index: number, total: number) {
   return options;
 }
 
+function approvalActionLabel(action: string): string {
+  switch (action) {
+    case 'APPROVE':
+      return '通过';
+    case 'REJECT':
+      return '拒绝';
+    case 'TRANSFER':
+      return '转交';
+    case 'TIMEOUT_REJECT':
+      return '超时自动拒绝';
+    default:
+      return action;
+  }
+}
+
 function statusColor(status: string): string {
   switch (status) {
     case 'COMPLETED':
@@ -373,16 +388,50 @@ function RunDetailDrawer({
 }) {
   const { message } = AntApp.useApp();
   const [acting, setActing] = useState(false);
+  const [comment, setComment] = useState('');
+  const [transferStep, setTransferStep] = useState<WorkflowRunStep | null>(null);
+  const [transferTo, setTransferTo] = useState('');
+  const [transferComment, setTransferComment] = useState('');
+
+  useEffect(() => {
+    setComment('');
+    setTransferStep(null);
+    setTransferTo('');
+    setTransferComment('');
+  }, [run?.id]);
 
   async function decide(step: WorkflowRunStep, approve: boolean) {
     if (!run) return;
     setActing(true);
     try {
-      await workflowApi.decide(run.id, step.index, approve);
+      await workflowApi.decide(run.id, step.index, approve, comment.trim() || undefined);
       message.success(approve ? '已通过审批，继续执行' : '已拒绝审批');
+      setComment('');
       onChanged();
     } catch (e) {
       message.error(errorText(e, '操作失败'));
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function transfer() {
+    if (!run || !transferStep) return;
+    const to = Number(transferTo);
+    if (!Number.isInteger(to) || to <= 0) {
+      message.error('请输入有效的目标用户 ID');
+      return;
+    }
+    setActing(true);
+    try {
+      await workflowApi.transfer(run.id, transferStep.index, to, transferComment.trim() || undefined);
+      message.success('已转交审批');
+      setTransferStep(null);
+      setTransferTo('');
+      setTransferComment('');
+      onChanged();
+    } catch (e) {
+      message.error(errorText(e, '转交失败'));
     } finally {
       setActing(false);
     }
@@ -403,110 +452,174 @@ function RunDetailDrawer({
   }
 
   return (
-    <Drawer
-      open={open}
-      width={680}
-      title={run ? `工作流运行 #${run.id} · ${run.workflowName}` : '工作流运行'}
-      onClose={onClose}
-      extra={
-        run && ACTIVE_RUN_STATUSES.has(run.status) ? (
-          <Popconfirm title="确认取消这次工作流运行？" onConfirm={() => void cancel()}>
-            <Button danger size="small" loading={acting}>
-              取消运行
-            </Button>
-          </Popconfirm>
-        ) : null
-      }
-    >
-      {run && (
-        <Flex vertical gap="var(--pl-space-12)">
-          <Flex gap="var(--pl-space-8)" align="center" wrap>
-            <Tag color={statusColor(run.status)}>{run.status}</Tag>
-            <Typography.Text type="secondary">触发人 #{run.triggeredBy}</Typography.Text>
-            <Typography.Text type="secondary">创建 {formatTime(run.createdAt)}</Typography.Text>
-            {run.finishedAt && <Typography.Text type="secondary">结束 {formatTime(run.finishedAt)}</Typography.Text>}
-          </Flex>
-          <div>
-            <Typography.Text strong>运行输入</Typography.Text>
-            <div style={{ marginTop: 'var(--pl-space-4)' }}>
-              <JsonView value={run.input} maxHeight={240} />
-            </div>
-          </div>
-          {run.errorMessage && <Typography.Text type="danger">错误：{run.errorMessage}</Typography.Text>}
-          <div>
-            <Typography.Text strong>步骤</Typography.Text>
-          </div>
-          {run.steps.map((step) => {
-            const awaiting =
-              run.status === 'WAITING_APPROVAL' &&
-              run.currentStepIndex === step.index &&
-              step.type === 'approval' &&
-              step.status === 'WAITING_APPROVAL';
-            return (
-              <div
-                key={step.index}
-                style={{
-                  border: '1px solid var(--pl-border)',
-                  borderRadius: 'var(--pl-radius-sm)',
-                  padding: 'var(--pl-space-8)',
-                  background: 'var(--pl-surface-tint)',
-                }}
-              >
-                <Flex vertical gap="var(--pl-space-8)">
-                  <Flex align="center" gap="var(--pl-space-8)" wrap>
-                    <Tag>{step.index + 1}</Tag>
-                    <Typography.Text strong>{step.name}</Typography.Text>
-                    <Tag color={step.type === 'approval' ? 'purple' : step.type === 'condition' ? 'orange' : 'blue'}>
-                      {step.type === 'approval'
-                        ? '人工审批'
-                        : step.type === 'condition'
-                          ? '条件分支'
-                          : `Agent #${step.agentProfileId ?? '—'}`}
-                    </Tag>
-                    <Tag color={statusColor(step.status)}>{step.status}</Tag>
-                  </Flex>
-                  {step.type === 'condition' && step.condition && (
-                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-                      条件：{step.condition}
-                    </Typography.Text>
-                  )}
-                  {step.type === 'agent' && step.prompt && (
-                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-                      提示词：{step.prompt}
-                    </Typography.Text>
-                  )}
-                  {(step.sessionId || step.childRunId) && (
-                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-                      {step.sessionId ? `子会话 #${step.sessionId}` : ''}
-                      {step.childRunId ? ` · 子运行 #${step.childRunId}` : ''}
-                    </Typography.Text>
-                  )}
-                  {step.output && (
-                    <details open>
-                      <summary className="plugento-workflow-summary">步骤输出</summary>
-                      <div style={{ marginTop: 'var(--pl-space-4)' }}>
-                        <JsonView value={step.output} maxHeight={260} />
-                      </div>
-                    </details>
-                  )}
-                  {step.errorMessage && <Typography.Text type="danger">{step.errorMessage}</Typography.Text>}
-                  {awaiting && (
-                    <Space>
-                      <Button type="primary" loading={acting} onClick={() => void decide(step, true)}>
-                        通过并继续
-                      </Button>
-                      <Button danger loading={acting} onClick={() => void decide(step, false)}>
-                        拒绝
-                      </Button>
-                    </Space>
-                  )}
-                </Flex>
+    <>
+      <Drawer
+        open={open}
+        width={680}
+        title={run ? `工作流运行 #${run.id} · ${run.workflowName}` : '工作流运行'}
+        onClose={onClose}
+        extra={
+          run && ACTIVE_RUN_STATUSES.has(run.status) ? (
+            <Popconfirm title="确认取消这次工作流运行？" onConfirm={() => void cancel()}>
+              <Button danger size="small" loading={acting}>
+                取消运行
+              </Button>
+            </Popconfirm>
+          ) : null
+        }
+      >
+        {run && (
+          <Flex vertical gap="var(--pl-space-12)">
+            <Flex gap="var(--pl-space-8)" align="center" wrap>
+              <Tag color={statusColor(run.status)}>{run.status}</Tag>
+              <Typography.Text type="secondary">触发人 #{run.triggeredBy}</Typography.Text>
+              <Typography.Text type="secondary">创建 {formatTime(run.createdAt)}</Typography.Text>
+              {run.finishedAt && <Typography.Text type="secondary">结束 {formatTime(run.finishedAt)}</Typography.Text>}
+            </Flex>
+            <div>
+              <Typography.Text strong>运行输入</Typography.Text>
+              <div style={{ marginTop: 'var(--pl-space-4)' }}>
+                <JsonView value={run.input} maxHeight={240} />
               </div>
-            );
-          })}
+            </div>
+            {run.errorMessage && <Typography.Text type="danger">错误：{run.errorMessage}</Typography.Text>}
+            <div>
+              <Typography.Text strong>步骤</Typography.Text>
+            </div>
+            {run.steps.map((step) => {
+              const awaiting =
+                run.status === 'WAITING_APPROVAL' &&
+                run.currentStepIndex === step.index &&
+                step.type === 'approval' &&
+                step.status === 'WAITING_APPROVAL';
+              return (
+                <div
+                  key={step.index}
+                  style={{
+                    border: '1px solid var(--pl-border)',
+                    borderRadius: 'var(--pl-radius-sm)',
+                    padding: 'var(--pl-space-8)',
+                    background: 'var(--pl-surface-tint)',
+                  }}
+                >
+                  <Flex vertical gap="var(--pl-space-8)">
+                    <Flex align="center" gap="var(--pl-space-8)" wrap>
+                      <Tag>{step.index + 1}</Tag>
+                      <Typography.Text strong>{step.name}</Typography.Text>
+                      <Tag color={step.type === 'approval' ? 'purple' : step.type === 'condition' ? 'orange' : 'blue'}>
+                        {step.type === 'approval'
+                          ? '人工审批'
+                          : step.type === 'condition'
+                            ? '条件分支'
+                            : `Agent #${step.agentProfileId ?? '—'}`}
+                      </Tag>
+                      <Tag color={statusColor(step.status)}>{step.status}</Tag>
+                    </Flex>
+                    {step.type === 'condition' && step.condition && (
+                      <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                        条件：{step.condition}
+                      </Typography.Text>
+                    )}
+                    {step.type === 'agent' && step.prompt && (
+                      <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                        提示词：{step.prompt}
+                      </Typography.Text>
+                    )}
+                    {(step.sessionId || step.childRunId) && (
+                      <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                        {step.sessionId ? `子会话 #${step.sessionId}` : ''}
+                        {step.childRunId ? ` · 子运行 #${step.childRunId}` : ''}
+                      </Typography.Text>
+                    )}
+                    {step.output && (
+                      <details open>
+                        <summary className="plugento-workflow-summary">步骤输出</summary>
+                        <div style={{ marginTop: 'var(--pl-space-4)' }}>
+                          <JsonView value={step.output} maxHeight={260} />
+                        </div>
+                      </details>
+                    )}
+                    {step.errorMessage && <Typography.Text type="danger">{step.errorMessage}</Typography.Text>}
+                    {step.type === 'approval' && step.approval && (
+                      <Space direction="vertical" size={2}>
+                        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                          审批方式：{step.approval.mode === 'ALL' ? '会签（全部通过）' : '或签（任一通过）'}
+                          {step.approval.timeoutMinutes ? ` · 超时 ${step.approval.timeoutMinutes} 分钟自动拒绝` : ''}
+                          {' · '}待审批：
+                          {step.approval.pendingApproverUserIds.length > 0
+                            ? step.approval.pendingApproverUserIds.map((id) => `#${id}`).join('、')
+                            : '任意管理员'}
+                        </Typography.Text>
+                        {step.approval.records.map((record, index) => (
+                          <Typography.Text
+                            key={`${record.at ?? ''}-${index}`}
+                            type="secondary"
+                            style={{ fontSize: 'var(--pl-font-sm)' }}
+                          >
+                            #{record.userId} {approvalActionLabel(record.action)}
+                            {record.toUserId ? ` → #${record.toUserId}` : ''}
+                            {record.comment ? `：${record.comment}` : ''}
+                            {record.at ? ` · ${formatTime(record.at)}` : ''}
+                          </Typography.Text>
+                        ))}
+                      </Space>
+                    )}
+                    {awaiting && (
+                      <Flex vertical gap="var(--pl-space-8)">
+                        <Input.TextArea
+                          rows={2}
+                          maxLength={500}
+                          showCount
+                          placeholder="审批意见（可选，≤500 字）"
+                          value={comment}
+                          onChange={(event) => setComment(event.target.value)}
+                        />
+                        <Space>
+                          <Button type="primary" loading={acting} onClick={() => void decide(step, true)}>
+                            通过并继续
+                          </Button>
+                          <Button danger loading={acting} onClick={() => void decide(step, false)}>
+                            拒绝
+                          </Button>
+                          <Button loading={acting} onClick={() => setTransferStep(step)}>
+                            转交
+                          </Button>
+                        </Space>
+                      </Flex>
+                    )}
+                  </Flex>
+                </div>
+              );
+            })}
+          </Flex>
+        )}
+      </Drawer>
+      <Modal
+        open={transferStep !== null}
+        title={transferStep ? `转交审批 · ${transferStep.name}` : '转交审批'}
+        okText="确认转交"
+        cancelText="取消"
+        confirmLoading={acting}
+        onOk={() => void transfer()}
+        onCancel={() => setTransferStep(null)}
+      >
+        <Flex vertical gap="var(--pl-space-12)">
+          <Input
+            placeholder="目标用户 ID（同工作区成员，数字）"
+            value={transferTo}
+            onChange={(event) => setTransferTo(event.target.value.replace(/[^0-9]/g, ''))}
+          />
+          <Input.TextArea
+            rows={2}
+            maxLength={500}
+            showCount
+            placeholder="转交说明（可选，≤500 字）"
+            value={transferComment}
+            onChange={(event) => setTransferComment(event.target.value)}
+          />
         </Flex>
-      )}
-    </Drawer>
+      </Modal>
+    </>
   );
 }
 
