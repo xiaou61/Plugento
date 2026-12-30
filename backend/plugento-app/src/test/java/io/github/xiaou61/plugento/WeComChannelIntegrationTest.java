@@ -31,6 +31,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -77,7 +78,7 @@ class WeComChannelIntegrationTest {
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    private final List<JsonNode> sentMessages = Collections.synchronizedList(new ArrayList<>());
+    private final List<JsonNode> sentMessages = new CopyOnWriteArrayList<>();
     private final AtomicReference<Function<ModelRequest, ModelChunk>> customModel = new AtomicReference<>();
 
     @BeforeEach
