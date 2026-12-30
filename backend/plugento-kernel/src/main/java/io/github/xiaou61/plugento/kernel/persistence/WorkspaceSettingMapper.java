@@ -17,11 +17,17 @@ public interface WorkspaceSettingMapper {
             """)
     List<WorkspaceSettingRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 
-    @Insert("""
+    @Insert(value = """
             INSERT INTO workspace_settings (workspace_id, setting_key, value_json, updated_at)
             VALUES (#{workspaceId}, #{settingKey}, #{valueJson}, #{updatedAt})
             ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = VALUES(updated_at)
-            """)
+            """, databaseId = "mysql")
+    @Insert(value = """
+            INSERT INTO workspace_settings (workspace_id, setting_key, value_json, updated_at)
+            VALUES (#{workspaceId}, #{settingKey}, #{valueJson}, #{updatedAt})
+            ON CONFLICT (workspace_id, setting_key) DO UPDATE SET value_json = EXCLUDED.value_json,
+                updated_at = EXCLUDED.updated_at
+            """, databaseId = "postgres")
     int upsert(@Param("workspaceId") long workspaceId, @Param("settingKey") String settingKey,
             @Param("valueJson") String valueJson, @Param("updatedAt") Instant updatedAt);
 

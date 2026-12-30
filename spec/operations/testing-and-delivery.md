@@ -23,7 +23,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 48 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 49 个，真实 MySQL + 真实插件进程；PostgreSQL 方言由 CI `backend-postgres` job 定向运行）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -34,7 +34,9 @@
 | `AgentPluginScopeIntegrationTest` | 2 | Agent 级插件工具范围：`pluginKeys` 过滤模型可见工具，越权调用被拒绝 |
 | `CommunityPluginTrustTest` | 1 | `community` 插件所有工具强制确认 |
 | `ExcelReconcilePocTest` | 2 | Excel 对账 POC（读表、按主键比对、生成差异表 Artifact） |
-| `MigrationVersionFormatTest` | 1 | Flyway 迁移文件名 14 位时间戳格式 |
+| `MigrationVersionFormatTest` | 3 | Flyway 迁移按方言目录扫描、文件名 14 位时间戳格式、跨方言活跃版本集合一致（含 `db/migration/postgres/`）与归档目录命名 |
+| `PostgresMigrationDialectTest` | 4 | PostgreSQL 迁移守卫（纯文件，不连库，ADR-0087）：PG 迁移无 MySQL 专有语法、PG/MySQL 活跃迁移建表与列集合一致（83 表）、PG 索引/约束名唯一且 ≤63 字符、devdata 按方言分目录 |
+| `PostgresSmokeIntegrationTest`（仅 `PLUGENTO_TEST_DIALECT=postgres` 时运行；MySQL job 跳过） | 5 | PostgreSQL 方言冒烟（ADR-0087）：数据库产品名/MyBatis `databaseId=postgres`/`information_schema` 表数与 Flyway 无失败；管理员登录、Agent/会话、Run（SSE 流式完成）、Run 反馈 upsert、平台设置 JSON 列 upsert 与重置、异步 Trace 落库（`TraceStoreWriter` PG 分支）；知识库创建/中文文档上传分块/关键词检索（子串降级）/缺口 `@>` 查询；定时任务 CRUD；全部方言分叉 Mapper 直接回归（ACL、配额、扩展配置/全局配置、运行时隔离、外部会话、IM/企微/组织成员去重、`claimRun` 空值与时间戳匹配、会话纪要 upsert、知识检索日志 `listGaps`、`MessageMapper.insertBatch` 主键回填） |
 | `ModularityTest` | 2 | 模块依赖规则、无环、跨模块仅 api 包 |
 | `TraceIntegrationTest` | 4 | OTLP JSON、OTLP Protobuf、采样（保留/丢弃）、retention 清理 |
 | `TraceGrpcIntegrationTest` | 1 | gRPC OTLP 鉴权与入库 |
@@ -115,6 +117,7 @@
 - `scripts/test-db.sh` 行为：
   - 测试库地址指向本机（`127.0.0.1`/`localhost`）时，自动派生独占库 `plugento_run_<时间>_<pid>`（`createDatabaseIfNotExist=true`），成功后自动删除；失败或 `--keep` 时保留并提示 `--drop` 命令。
   - 远程测试库不派生独占库（账号通常只授权测试库，库名必须以 `_test` 或 `_e2e` 结尾，否则脚本拒绝运行）；远程库是共享资源，**同一时刻只跑一轮**测试。
+  - PostgreSQL 测试库（URL 以 `jdbc:postgresql:` 开头，库名须以 `_test`/`_e2e` 结尾）：不派生独占库、不支持 `--drop`；需同时设置 `PLUGENTO_DB_DIALECT=postgres` 与 `PLUGENTO_TEST_DIALECT=postgres`。
   - 脚本内部会 `cd backend`，请始终从仓库根目录调用。
 
 ```bash
@@ -147,7 +150,15 @@ cd gateway && go test ./... && GOOS=linux GOARCH=amd64 go build -trimpath -ldfla
 cd backend && mvn -B -DskipTests package
 ```
 
-- 测试 profile：`src/test/resources/application-test.yml` 使用 `PLUGENTO_TEST_DB_*`，Flyway 加载 `db/migration/mysql` + `db/devdata`（`V20261231000000__seed_dev.sql`），Trace 使用内存队列、采样率 1.0、gRPC 关闭（由专门测试启动/覆盖）。
+- 测试 profile：`src/test/resources/application-test.yml` 使用 `PLUGENTO_TEST_DB_*`，`plugento.db.dialect` 默认 `${PLUGENTO_DB_DIALECT:mysql}`；Flyway 加载 `db/migration/<dialect>` + `db/devdata/<dialect>`（`V20261231000000__seed_dev.sql`；MySQL 与 PostgreSQL 各一份），Trace 使用内存队列、采样率 1.0、gRPC 关闭（由专门测试启动/覆盖）。
+- PostgreSQL 本地验证（需本机/容器有 PostgreSQL 16；Git Bash 示例，占位值勿提交）：
+  ```bash
+  export PLUGENTO_DB_DIALECT=postgres PLUGENTO_TEST_DIALECT=postgres
+  export PLUGENTO_TEST_DB_URL='jdbc:postgresql://127.0.0.1:5432/plugento_test?stringtype=unspecified&options=-c%20TimeZone%3DUTC'
+  export PLUGENTO_TEST_DB_USER=<pg-user> PLUGENTO_TEST_DB_PASSWORD=<pg-password>
+  ./scripts/test-db.sh mvn -B -pl plugento-app -am test -Dtest='Postgres*IntegrationTest,MigrationVersionFormatTest,PostgresMigrationDialectTest' -Dsurefire.failIfNoSpecifiedTests=false
+  ```
+  无 Docker/PostgreSQL 的开发机无法本地执行 PG 冒烟，以 CI `backend-postgres` job 结果为准。
 - 测试依赖：Python 3.12 + `openpyxl==3.1.5`（Excel 插件）。
 
 ## 3. CI（GitHub Actions）
@@ -156,14 +167,15 @@ cd backend && mvn -B -DskipTests package
 
 | Job | 环境 | 步骤 |
 | --- | --- | --- |
-| `backend`（Backend tests） | ubuntu-latest，MySQL 8.0 service，Temurin Java 25，Python 3.12 | checkout → 安装 `openpyxl==3.1.5` → `bash scripts/test-db.sh mvn -B -pl plugento-app -am test` → `javac` 编译 Java 插件 SDK |
+| `backend`（Backend tests） | ubuntu-latest，MySQL 8.0 service，Temurin Java 25，Python 3.12 | checkout → 安装 `openpyxl==3.1.5` → `bash scripts/test-db.sh mvn -B -pl plugento-app -am test`（全量；`PostgresSmokeIntegrationTest` 因未设 `PLUGENTO_TEST_DIALECT` 自动跳过）→ `javac` 编译 Java 插件 SDK |
+| `backend-postgres`（Backend tests (PostgreSQL)） | ubuntu-latest，PostgreSQL 16 service（`POSTGRES_DB=plugento_test`，一次性容器凭据 `postgres/postgres`），Temurin Java 25 | 环境变量 `PLUGENTO_TEST_DB_URL=jdbc:postgresql://127.0.0.1:5432/plugento_test?stringtype=unspecified&options=-c%20TimeZone%3DUTC`、`PLUGENTO_DB_DIALECT=postgres`、`PLUGENTO_TEST_DIALECT=postgres`；checkout → `bash scripts/test-db.sh mvn -B -pl plugento-app -am test -Dtest=Postgres*IntegrationTest,MigrationVersionFormatTest,PostgresMigrationDialectTest -Dsurefire.failIfNoSpecifiedTests=false` |
 | `gateway`（Model routing gateway (Go)） | ubuntu-latest，Go 1.26（`go-version-file: gateway/go.mod`） | checkout → `cd gateway && go test ./...` |
 | `mcp-gateway`（MCP gateway (Go)） | ubuntu-latest，Redis 7 service，Go 1.26（`go-version-file: mcp-gateway/go.mod`） | checkout → `cd mcp-gateway && go test ./...`（`MCP_GATEWAY_TEST_REDIS_URL` 指向 service） |
 | `docs`（Docs sites build） | ubuntu-latest，pnpm 12，Node 24 | checkout → `cd docs && pnpm install --frozen-lockfile && pnpm build`（官网落地页 + 技术架构站 + 业务手册站） |
 | `frontend`（Frontend and SDK checks） | ubuntu-latest，pnpm 12，Node 24，Python 3.12 | checkout → `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm format:check` → `pnpm test` → `pnpm -r typecheck` → `pnpm -r build` → `pnpm bundle:check` → `node --test test/plugin.test.mjs` → Python SDK 语法检查与脚手架单测 |
 
 - CI 中 MySQL 的 `root/root` 仅为一次性容器凭据；测试 profile 中的 auth/secret key 为测试专用假值。
-- 合并前必须五个 job 全绿；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
+- 合并前必须六个 job 全绿（backend / backend-postgres / gateway / mcp-gateway / docs / frontend）；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
 - 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](../adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](../adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](../adr/ADR-0083-official-site-interactive-upgrade.md)、[ADR-0086](../adr/ADR-0086-official-site-cinema-scroll.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个站点并合并发布到 GitHub Pages——`/Plugento/` 官网单页站（`docs/landing`，Vite + 原生 HTML/CSS/TS，白蓝风磁吸微内核 + 钉住视口的 3D 滚动界面剧场（四套剧本）+ 插槽实验台与 14 槽位横向走廊 + 能玩的 Bento，产物 `dist/`）、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；官网在 `index.html` 静态内置 description / canonical / OG / JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description / canonical / OG / JSON-LD / sitemap）。`ci.yml` 的 `docs` job 只验证三站可构建。
 
 ## 4. 交付流程（Runbook）
@@ -177,7 +189,7 @@ cd backend && mvn -B -DskipTests package
 5. **生产配置**：服务器 `EnvironmentFile`（600）配置业务库、`PLUGENTO_SECRET_KEY`、`PLUGENTO_AUTH_COOKIE_SECURE`/会话 TTL（HTTPS 后设 `cookie-secure=true`）、模型 Key、Trace 相关变量；网关注入 `PLUGENTO_GATEWAY_SECRET_KEY`、`PLUGENTO_GATEWAY_ADMIN_TOKEN`、`PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY=true`；Plugento 后端注入 `PLUGENTO_GATEWAY_ENABLED=true`、`PLUGENTO_GATEWAY_URL=http://127.0.0.1:9000` 与相同值的 `PLUGENTO_GATEWAY_ADMIN_TOKEN`；Redis 使用独立 DB 编号避免与同机其他业务冲突；OTLP API Key 单独文件保管。
 6. **反向代理**：nginx 同源提供 `/`（web，rc.3 起需把 `/chat/*` 回退到 `apps/web/index.html`，如 `location / { try_files $uri $uri/ /index.html; }` 或单独 `location /chat/ { try_files $uri /index.html; }`）、`/admin/`（admin，`/admin/*` 回退 `admin/index.html`）、`/api/`（SSE 需关闭 `proxy_buffering`、延长 `proxy_read_timeout` 以支持 Run SSE 与会话级 SSE）、`/v1/traces`、`/actuator/health`；`/v1/traces` 需单独 location 反代到后端；生产启用 HTTPS 监听并设置 `PLUGENTO_AUTH_COOKIE_SECURE=true`（HTTP 端口 308 跳转 HTTPS，`/api/` 传 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端配置 `server.forward-headers-strategy=framework`）；证书可用 `acme.sh` 通过 DNS-01 向 Let's Encrypt 签发（免费动态域名即可，域名/Token/证书仅存服务器不入库），`--install-cert` 带 nginx reload 并配置定时 `--cron` 续期；网关单独一个 nginx 端口只反代 `/v1/` 与 `/healthz` 到网关回环地址（其余路径 404；关闭 `proxy_buffering`、`proxy_read_timeout` ≥ 600s 以支持 SSE/长流），管理页经 Plugento 管理端 `/api/` 代理访问。
 7. **部署后验证**：健康检查、工作台/管理端冒烟、关键 API、OTLP smoke（正确/错误 key、采样）、日志无异常；gRPC 端口需云安全组/防火墙放行才可从公网直连。
-8. **提交与推送**：大功能 / 大重构走 Issue → 分支 → PR；小 bug 与文案/样式小修可直接从最新 `master` 切分支提 PR（不强制一 bug 一 Issue，有 Issue 时 PR 正文写 `Closes #N`，见仓库根 `CONTRIBUTING.md`）；代码 + `spec/` 更新 + `.agent/` 必要记录一起提交，提交信息说明变更；推送分支并创建 PR，CI 五个 job 全绿后由维护者审阅合并，不直接推送 `master`。
+8. **提交与推送**：大功能 / 大重构走 Issue → 分支 → PR；小 bug 与文案/样式小修可直接从最新 `master` 切分支提 PR（不强制一 bug 一 Issue，有 Issue 时 PR 正文写 `Closes #N`，见仓库根 `CONTRIBUTING.md`）；代码 + `spec/` 更新 + `.agent/` 必要记录一起提交，提交信息说明变更；推送分支并创建 PR，CI 六个 job 全绿后由维护者审阅合并，不直接推送 `master`。
 9. **回滚**：保留上一版 jar 与前端产物；数据库迁移只增不回滚，回滚应用前确认旧版本兼容新表结构。
 
 ### 4.1 升级 / 备份 / 恢复 / 回滚 Runbook（ADR-0066）
@@ -204,14 +216,21 @@ cd backend && mvn -B -DskipTests package
 - **单后端实例承诺**：0.0.1 只支持单个 `backend` 进程对外服务；nginx 只反代到一个 upstream，禁止横向扩后端副本。可横向扩展的只有无状态前端静态资源与独立 Go 网关（`gateway/`、`mcp-gateway/` 自带 Redis 多实例方案，不在本条承诺内）。
 - **进程内状态（不可跨实例共享）**：`SessionEventHub`/`RunEventHub` SSE、会话锁本地表、工具披露集、`ConfirmationGate` 待确认项、`WebhookRateLimiter` 计数、渠道澄清待选项/确认过期扫描、`RealtimeMetricsAggregator` 实时指标、定时线程（定时任务、工作流过期回收、知识库同步/索引、出站 Webhook 轮询等，多实例会重复执行或重复投递）。
 - **`PLUGENTO_CLUSTER_REDIS_URL`**：仅把 `session.event`/事件更新广播与会话级分布式锁扩到 Redis，属部分能力增强；启动时 `StartupConfigValidator` 打印部署拓扑提示（单实例 INFO / 配置 Redis 时 WARN）。
-- **容量边界**：单实例容量受 MySQL 连接池、SSE 长连接数、虚拟线程并发 Run、Trace 有界队列（默认 10000）与附件磁盘约束；定量 SLO 与真多人并发压测报告在 #112 压测批次补入 `scripts/loadtest/slo-baseline.md`。
+- **容量边界**：单实例容量受业务库（MySQL 8 默认 / PostgreSQL 16）连接池、SSE 长连接数、虚拟线程并发 Run、Trace 有界队列（默认 10000）与附件磁盘约束；定量 SLO 与真多人并发压测报告在 #112 压测批次补入 `scripts/loadtest/slo-baseline.md`。
 - **升级方式**：单实例滚动停机升级，依赖优雅停机（默认 30s，ADR-0066）排空在途 HTTP/SSE，见 §4.1。
 
 ## 5. 版本与发布
 
 - 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4`，已发布最新 Release `0.0.1-rc.4`）；下一版本 `0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC（功能冻结 + 生产就绪），随后发布 `0.0.1` 正式版。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
-- 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。
+- 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。`scripts/archive-rc.sh` 目前仅实现 `mysql` 方言；PostgreSQL 基线归档需在具备 `pg_dump` 的环境手工执行（`pg_dump --schema-only` 规范化），且需把 PG 活跃迁移收敛到与 MySQL 归档后相同的版本集合（[ADR-0087](../adr/ADR-0087-postgres-dialect-and-database-support-matrix.md) §6）。
+- **rc.4 归档（rc.5 发版前步骤，本轮未执行，勿伪造 verify）**：当前活跃链为 `baseline_rc3` + rc.4 的 8 个增量（`V20261227120000`~`V20261229120000`）+ rc.5 的 8 个增量（`V20261231*`）。发版前由维护者在有权限的 MySQL 测试实例上执行：
+  1. 将 rc.4 的 8 个增量移入 `backend/plugento-app/src/main/resources/db/archive/rc.4/mysql/`（rc.5 增量留在活跃目录）；
+  2. `./scripts/archive-rc.sh generate rc.4 --version 20261227000000 --dialect mysql` 生成 `V20261227000000__baseline_rc4.sql`；
+  3. `./scripts/archive-rc.sh verify rc.4 --dialect mysql` 校验「重放 archive/rc.1..rc.4 == 只跑 baseline_rc4」；
+  4. 处理旧 `baseline_rc3`（不得留在活跃目录导致新装重复建表，也不得放进 `archive/rc.3/mysql/` 导致重放冲突；按 ADR-0063 的派生文件定位在发版提交中移除/迁出）；
+  5. 同一提交把 PG 活跃迁移收敛为同名版本集合（`V20261227000000__baseline_rc4.sql` 68 表 + rc.5 8 个增量），`MigrationVersionFormatTest` 必须通过；
+  6. 用 `scripts/test-db.sh` 跑全量 MySQL 测试确认 rc.4 → rc.5 升级路径，CI 全绿。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 
 ### 5.1 0.0.1 正式版发布检查表（ADR-0067）
@@ -220,9 +239,9 @@ cd backend && mvn -B -DskipTests package
 
 - [ ] 版本号收口：`backend/pom.xml`、`frontend/apps/*/package.json`、文档头（`spec/README.md`、`README.md`、`spec/product/overview.md` 等）统一为 `0.0.1`；`AGENTS.md` / `CONTRIBUTING.md` 版本口径同步。
 - [ ] 契约冻结复核：对照 [api.md](../api/api.md) §9 与 ADR-0067 检查本次版本是否有未走弃用流程的破坏性变更；实验性功能标注与默认关闭状态复核。
-- [ ] 迁移归档（ADR-0063）：执行 `scripts/archive-rc.sh generate` / `verify`，把 rc.4 及更早增量归档并生成 `baseline_rc4`，rc.5 增量留在活跃目录；`MigrationVersionFormatTest` 通过；升级逐 RC 验证（rc.4 → rc.5）。
+- [ ] 迁移归档（ADR-0063 / ADR-0087）：执行 `scripts/archive-rc.sh generate` / `verify`（MySQL），把 rc.4 的 8 个增量归档并生成 `baseline_rc4`，rc.5 增量留在活跃目录；PG 活跃链同步收敛；`MigrationVersionFormatTest` 通过；升级逐 RC 验证（rc.4 → rc.5）。
 - [ ] 语义图全量核对：`python scripts/validate-graph.py` 通过，自上次发版以来触及的节点已复核并更新 `verifiedAt`，`python scripts/render-graph.py` 重新生成 HTML。
-- [ ] 自动化验证：CI 五个 job（Backend tests、Model routing gateway、MCP gateway、Docs sites build、Frontend and SDK checks）全绿；安全回归清单（security-and-config §6.1）逐项确认；依赖扫描无未处理高危项。
+- [ ] 自动化验证：CI 六个 job（Backend tests、Backend tests (PostgreSQL)、Model routing gateway、MCP gateway、Docs sites build、Frontend and SDK checks）全绿；安全回归清单（security-and-config §6.1）逐项确认；依赖扫描无未处理高危项。
 - [ ] 发布说明与产物：更新发布说明（新功能、兼容性/弃用、升级步骤、已知问题）；`cd backend && mvn -B -DskipTests package` 产出 jar；交叉编译 Go 网关二进制；生成 `SHA256SUMS`。
 - [ ] GitHub Release 与文档站：打 tag、创建 Release 并上传 jar + Go 二进制 + `SHA256SUMS`；确认文档站部署（技术架构站 + 业务手册站）与线上健康检查/关键页面冒烟。
 - **发版前必须核对语义图**（[architecture/semantic-graph.yaml](../architecture/semantic-graph.yaml)）：`python scripts/validate-graph.py` 通过；逐节点复核 `verifiedAt` 与自上次发版以来触及的断言，过期节点更新后重新生成离线视图 `python scripts/render-graph.py`（产出 `spec/architecture/semantic-graph.html`）。
@@ -237,7 +256,7 @@ cd backend && mvn -B -DskipTests package
 - [ ] `spec/` 已同步（接口/表/环境变量/页面/决策/实现日志）
 - [ ] 发版前：语义图已全量核对（`python scripts/validate-graph.py` 通过，触达节点已复核并更新 `verifiedAt`，`python scripts/render-graph.py` 已重新生成 HTML）
 - [ ] 敏感信息扫描无命中；未提交忽略文件
-- [ ] CI 五个 job 全绿（backend / gateway / mcp-gateway / docs / frontend；文档改动触发 Docs 工作流时也需通过）
+- [ ] CI 六个 job 全绿（backend / backend-postgres / gateway / mcp-gateway / docs / frontend；文档改动触发 Docs 工作流时也需通过）
 
 ## 7. 当前测试与交付缺口
 
@@ -245,6 +264,8 @@ cd backend && mvn -B -DskipTests package
 - 前端 E2E 入口：`frontend/e2e/smoke.mjs`（零依赖 HTTP 冒烟：登录→会话列表→创建会话→可选 `E2E_RUN_FLOW=1` 发起 Run 并等待终态→删除会话）与 `frontend/e2e/admin-login.spec.ts`（Playwright 管理端登录 smoke）；**发版前固定执行流程**（隔离环境、API smoke、Playwright、手工核心链路、数据清理与结果记录）见 `frontend/e2e/README.md`（ADR-0078），Playwright 暂不接入 CI；rc.5 补齐 `chat-flow.spec.ts`（登录 → 会话 → 流式回复 → 工具确认 → 产物 → 删除会话）、`admin-smoke.spec.ts`、`workflow-approval.spec.ts` 与 `helpers.ts`。
 - 外部环境验收：OIDC / 企业微信 / 钉钉飞书 / ACP 外部底座 / OpenSandbox 的本地模拟覆盖范围与真环境待验项、验收记录模板见 [external-acceptance-rc5.md](external-acceptance-rc5.md)。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
+- PostgreSQL 16 由 CI `backend-postgres` job 验证；开发机无 Docker/PG，PG 冒烟未在本地运行。信创数据库（KingbaseES / openGauss 等）仅完成方言复用设计，**未在真实信创库烟测**，接入前需按 ADR-0087 §7 逐项验证驱动、Flyway 识别与 SQL 兼容性。
+- rc.4 基线归档（`baseline_rc4`）与 PG 活跃链收敛留待 rc.5 发版前按 ADR-0087 §6 步骤执行（需 MySQL 实例权限，本轮未执行）。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 - rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。
 - 线上接口性能基线（2026-12-28，服务端本机 8 并发逐接口 3–4s 采样 + 写接口单次调用）：已优化知识检索（Embedding 查询/分块 LRU 缓存 + 单飞合并 + 分块并行向量化）、扩展列表运行隔离模式批量查询、能力清单与知识增强单次读取设置快照、会话摘要轻量鉴权、Run 鉴权单查询（`RunMapper.findAccess`）、OIDC 发现文档缓存、`audit_logs(workspace_id, target_type, target_id)` 索引与 `listForRun` UNION 重写、配置/隔离模式未变化时不再重置插件连接；SSO 登录清理过期 state 改为尽力而为（并发下 DELETE/INSERT 偶发死锁导致 500）。固有开销不列为优化目标：BCrypt 登录/建成员（约 100ms）、外部 Embedding 服务单次调用（新查询约 100–150ms，命中缓存后 <10ms）、模型同步执行（`POST /sessions/{id}/runs` 耗时=Run 时长）、Go 网关代理（gateway / mcp-gateway）、审计日志关键字子串 LIKE 全表扫描（后续可改全文索引）。新需求接口同轮补测并优化：可观测大盘 `observability/overview` 改单次聚合与不查总数的最近运行（6→2 次查询）、分支复制消息/事件改批量插入（`MessageMapper/SessionEventMapper.insertBatch`）、工作流运行列表批量取步骤消除 N+1。明细见 `.agent/notes/online-api-perf-20261228.md`。

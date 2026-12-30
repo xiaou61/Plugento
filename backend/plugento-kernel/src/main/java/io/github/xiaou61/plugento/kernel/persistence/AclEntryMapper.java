@@ -17,13 +17,21 @@ public interface AclEntryMapper {
     String COLUMNS = "id, workspace_id, resource_type, resource_id, subject_type, subject_id, permission, effect, "
             + "created_by, created_at, updated_at";
 
-    @Insert("""
+    @Insert(value = """
             INSERT INTO acl_entries (workspace_id, resource_type, resource_id, subject_type, subject_id, permission,
                                      effect, created_by, created_at, updated_at)
             VALUES (#{workspaceId}, #{resourceType}, #{resourceId}, #{subjectType}, #{subjectId}, #{permission},
                     #{effect}, #{createdBy}, #{createdAt}, #{updatedAt})
             ON DUPLICATE KEY UPDATE effect = #{effect}, updated_at = #{updatedAt}
-            """)
+            """, databaseId = "mysql")
+    @Insert(value = """
+            INSERT INTO acl_entries (workspace_id, resource_type, resource_id, subject_type, subject_id, permission,
+                                     effect, created_by, created_at, updated_at)
+            VALUES (#{workspaceId}, #{resourceType}, #{resourceId}, #{subjectType}, #{subjectId}, #{permission},
+                    #{effect}, #{createdBy}, #{createdAt}, #{updatedAt})
+            ON CONFLICT (resource_type, resource_id, subject_type, subject_id, permission)
+            DO UPDATE SET effect = EXCLUDED.effect, updated_at = EXCLUDED.updated_at
+            """, databaseId = "postgres")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int upsert(AclEntryRow row);
 

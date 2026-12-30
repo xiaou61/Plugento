@@ -36,10 +36,10 @@ public interface ExtensionInstallVersionMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ExtensionInstallVersionRow row);
 
-    @Update("UPDATE extension_install_versions SET active = 0 WHERE installation_id = #{installationId}")
+    @Update("UPDATE extension_install_versions SET active = FALSE WHERE installation_id = #{installationId}")
     int clearActive(@Param("installationId") long installationId);
 
-    @Update("UPDATE extension_install_versions SET active = 1 WHERE id = #{id}")
+    @Update("UPDATE extension_install_versions SET active = TRUE WHERE id = #{id}")
     int activate(@Param("id") long id);
 
     @Delete("DELETE FROM extension_install_versions WHERE installation_id = #{installationId}")

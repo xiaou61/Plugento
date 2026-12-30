@@ -11,6 +11,8 @@
 #   - generate：把 archive/rc.1..rc.N/<dialect>/ 按版本顺序重放到临时库，dump 全量 schema 生成
 #     V<version>__baseline_rcN.sql；--version 必须落在上一 RC 最后增量与本 RC 首个增量之间。
 #   - verify：临时库 A 重放 rc.1..rc.N 归档增量，临时库 B 只跑基线，对比 schema 一致。
+#   - 目前仅实现 mysql 方言（ArchiveTool 依赖 SHOW CREATE TABLE / mysqldump 等价导出）；postgres 方言的
+#     基线生成/校验请在具备 pg_dump 的环境按 ADR-0087 与 spec/operations/testing-and-delivery.md 手工执行。
 #   - 连接默认复用 backend/config/test-db.local.env（PLUGENTO_TEST_DB_*），只在该服务器上建/删临时库；
 #     若该账号无 CREATE DATABASE 权限（远程共享测试账号即如此），可预先导出
 #     PLUGENTO_TEST_DB_URL / PLUGENTO_TEST_DB_USER / PLUGENTO_TEST_DB_PASSWORD 指向有权限的实例（覆盖 env 文件）。

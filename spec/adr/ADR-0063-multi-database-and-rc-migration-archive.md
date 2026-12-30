@@ -1,6 +1,6 @@
 # ADR-0063 · 多数据库方言支持与按 RC 归档迁移
 
-- 状态：Accepted（2026-12-29 定案；分阶段落地：rc.1~rc.3 回溯归档已落地 2026-12-29，PostgreSQL 与信创方言待落地，当前代码仍仅支持 MySQL 8）
+- 状态：Accepted（2026-12-29 定案；分阶段落地：rc.1~rc.3 回溯归档已落地 2026-12-29；PostgreSQL 方言、MyBatis SQL 分叉与 CI `backend-postgres` job 于 2026-12-30 落地，见 [ADR-0087](ADR-0087-postgres-dialect-and-database-support-matrix.md)；信创库真实烟测与 rc.4 基线归档仍待发版前/后续完成）
 - 日期：2026-12-29
 - 相关：[data-model](../architecture/data-model.md)、[security-and-config](../operations/security-and-config.md)、[testing-and-delivery](../operations/testing-and-delivery.md)
 

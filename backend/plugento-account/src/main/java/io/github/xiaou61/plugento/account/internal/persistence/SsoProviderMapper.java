@@ -37,7 +37,7 @@ public interface SsoProviderMapper {
     @Select("""
             SELECT id, workspace_id, provider_key, kind, name, enabled, config_json, secret_enc,
                    created_by, created_at, updated_at
-            FROM sso_providers WHERE enabled = 1 ORDER BY id ASC
+            FROM sso_providers WHERE enabled = TRUE ORDER BY id ASC
             """)
     List<SsoProviderRow> listEnabled();
 

@@ -42,7 +42,8 @@ public interface MembershipMapper {
             FROM memberships m JOIN users u ON u.id = m.user_id
             WHERE m.workspace_id = #{workspaceId} AND u.status = 'ACTIVE'
             <if test="keyword != null and keyword != ''">
-              AND (LOCATE(#{keyword}, u.display_name) > 0 OR LOCATE(#{keyword}, u.username) > 0)
+              AND (POSITION(LOWER(#{keyword}) IN LOWER(u.display_name)) > 0
+                   OR POSITION(LOWER(#{keyword}) IN LOWER(u.username)) > 0)
             </if>
             ORDER BY u.display_name ASC, m.user_id ASC LIMIT #{limit}
             </script>
@@ -56,7 +57,8 @@ public interface MembershipMapper {
             FROM users u
             WHERE u.status = 'ACTIVE'
             <if test="keyword != null and keyword != ''">
-              AND (LOCATE(#{keyword}, u.display_name) > 0 OR LOCATE(#{keyword}, u.username) > 0)
+              AND (POSITION(LOWER(#{keyword}) IN LOWER(u.display_name)) > 0
+                   OR POSITION(LOWER(#{keyword}) IN LOWER(u.username)) > 0)
             </if>
             ORDER BY u.display_name ASC, u.id ASC LIMIT #{limit}
             </script>

@@ -32,7 +32,7 @@ public interface LlmProfileMapper {
             SELECT id, workspace_id, name, provider_kind, base_url, model, context_window, api_key_enc,
                    extra_json, is_default, enabled, created_at, updated_at
             FROM llm_profiles
-            WHERE workspace_id = #{workspaceId} AND enabled = 1
+            WHERE workspace_id = #{workspaceId} AND enabled = TRUE
             ORDER BY is_default DESC, id ASC LIMIT 1
             """)
     Optional<LlmProfileRow> findDefaultByWorkspace(@Param("workspaceId") long workspaceId);
@@ -74,7 +74,7 @@ public interface LlmProfileMapper {
             @Param("apiKeyEnc") String apiKeyEnc, @Param("isDefault") boolean isDefault,
             @Param("enabled") boolean enabled, @Param("updatedAt") Instant updatedAt);
 
-    @Update("UPDATE llm_profiles SET is_default = 0 WHERE workspace_id = #{workspaceId}")
+    @Update("UPDATE llm_profiles SET is_default = FALSE WHERE workspace_id = #{workspaceId}")
     int clearDefault(@Param("workspaceId") long workspaceId);
 
     @Delete("DELETE FROM llm_profiles WHERE id = #{id} AND workspace_id = #{workspaceId}")

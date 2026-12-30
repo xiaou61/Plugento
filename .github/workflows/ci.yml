@@ -47,6 +47,44 @@ jobs:
           mkdir -p /tmp/plugin-sdk-classes
           javac -d /tmp/plugin-sdk-classes sdk/plugin-sdk-java/src/main/java/io/github/xiaou61/plugento/pluginsdk/*.java
 
+  backend-postgres:
+    name: Backend tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: plugento_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d plugento_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      PLUGENTO_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/plugento_test?stringtype=unspecified&options=-c%20TimeZone%3DUTC
+      PLUGENTO_TEST_DB_USER: postgres
+      PLUGENTO_TEST_DB_PASSWORD: postgres
+      # 方言开关（ADR-0063 / ADR-0087）：Flyway 目录 db/migration/postgres + MyBatis databaseId=postgres
+      PLUGENTO_DB_DIALECT: postgres
+      # 仅 PostgreSQL job 启用 PostgresSmokeIntegrationTest（MySQL job 跳过）
+      PLUGENTO_TEST_DIALECT: postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: PostgreSQL integration tests
+        run: >-
+          bash scripts/test-db.sh mvn -B -pl plugento-app -am test
+          -Dtest=Postgres*IntegrationTest,MigrationVersionFormatTest,PostgresMigrationDialectTest
+          -Dsurefire.failIfNoSpecifiedTests=false
+
   gateway:
     name: Model routing gateway (Go)
     runs-on: ubuntu-latest

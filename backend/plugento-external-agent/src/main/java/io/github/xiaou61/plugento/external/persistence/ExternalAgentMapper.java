@@ -27,7 +27,7 @@ public interface ExternalAgentMapper {
     List<ExternalAgentRow> listPageByWorkspace(@Param("workspaceId") long workspaceId,
             @Param("limit") int limit, @Param("offset") long offset);
 
-    @Select("SELECT " + COLUMNS + " FROM agent_runtimes WHERE workspace_id = #{workspaceId} AND enabled = 1 "
+    @Select("SELECT " + COLUMNS + " FROM agent_runtimes WHERE workspace_id = #{workspaceId} AND enabled = TRUE "
             + "ORDER BY id ASC")
     List<ExternalAgentRow> listEnabledByWorkspace(@Param("workspaceId") long workspaceId);
 

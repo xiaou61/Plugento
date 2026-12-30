@@ -32,7 +32,7 @@ public interface KnowledgeChunkMapper {
     @Select("""
             SELECT id, workspace_id, kb_id, document_id, ordinal, text, index_text, token_count, anchor, heading_path,
                    parent_text, content_hash, embedding_model, embedding_profile_id, created_at,
-                   CASE WHEN embedding IS NULL THEN 0 ELSE 1 END AS hasEmbedding
+                   CASE WHEN embedding IS NULL THEN FALSE ELSE TRUE END AS hasEmbedding
             FROM knowledge_chunks
             WHERE workspace_id = #{workspaceId} AND document_id = #{documentId}
             ORDER BY ordinal ASC, id ASC
@@ -53,7 +53,7 @@ public interface KnowledgeChunkMapper {
     List<KnowledgeChunkRow> listByOrdinals(@Param("workspaceId") long workspaceId,
             @Param("documentId") long documentId, @Param("ordinals") List<Integer> ordinals);
 
-    @Select("""
+    @Select(value = """
             <script>
             SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
                    c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
@@ -73,12 +73,33 @@ public interface KnowledgeChunkMapper {
             ORDER BY score DESC
             LIMIT #{limit}
             </script>
-            """)
+            """, databaseId = "mysql")
+    @Select(value = """
+            <script>
+            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
+                   c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
+                   c.embedding_profile_id, c.created_at,
+                   d.name AS documentName, d.source_url AS sourceUrl, d.tags_json AS tagsJson,
+                   CAST(1.0 AS DOUBLE PRECISION) AS score
+            FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
+            WHERE c.workspace_id = #{workspaceId}
+              AND d.status IN ('READY', 'READY_LEXICAL', 'PARSING', 'EMBEDDING')
+              AND c.kb_id IN <foreach collection="kbIds" item="kbId" open="(" separator="," close=")">#{kbId}</foreach>
+              <if test="tags != null and tags.size() > 0">
+                <foreach collection="tags" item="tag">
+                  AND CAST(COALESCE(d.tags_json, '[]') AS JSONB) @> jsonb_build_array(CAST(#{tag} AS TEXT))
+                </foreach>
+              </if>
+              AND POSITION(LOWER(#{query}) IN LOWER(COALESCE(c.index_text, c.text))) &gt; 0
+            ORDER BY score DESC, c.id ASC
+            LIMIT #{limit}
+            </script>
+            """, databaseId = "postgres")
     List<KnowledgeChunkRow> searchLexical(@Param("workspaceId") long workspaceId,
             @Param("kbIds") List<Long> kbIds, @Param("query") String query, @Param("limit") int limit,
             @Param("tags") List<String> tags);
 
-    @Select("""
+    @Select(value = """
             <script>
             SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
                    c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
@@ -97,7 +118,27 @@ public interface KnowledgeChunkMapper {
             ORDER BY c.id ASC
             LIMIT #{limit}
             </script>
-            """)
+            """, databaseId = "mysql")
+    @Select(value = """
+            <script>
+            SELECT c.id, c.workspace_id, c.kb_id, c.document_id, c.ordinal, c.text, c.index_text, c.token_count,
+                   c.anchor, c.heading_path, c.parent_text, c.content_hash, c.embedding_model,
+                   c.embedding_profile_id, c.created_at, d.name AS documentName, d.source_url AS sourceUrl,
+                   d.tags_json AS tagsJson
+            FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
+            WHERE c.workspace_id = #{workspaceId}
+              AND d.status IN ('READY', 'READY_LEXICAL', 'PARSING', 'EMBEDDING')
+              AND c.kb_id IN <foreach collection="kbIds" item="kbId" open="(" separator="," close=")">#{kbId}</foreach>
+              <if test="tags != null and tags.size() > 0">
+                <foreach collection="tags" item="tag">
+                  AND CAST(COALESCE(d.tags_json, '[]') AS JSONB) @> jsonb_build_array(CAST(#{tag} AS TEXT))
+                </foreach>
+              </if>
+              AND LOWER(COALESCE(c.index_text, c.text)) LIKE CONCAT('%', LOWER(#{query}), '%')
+            ORDER BY c.id ASC
+            LIMIT #{limit}
+            </script>
+            """, databaseId = "postgres")
     List<KnowledgeChunkRow> searchLike(@Param("workspaceId") long workspaceId,
             @Param("kbIds") List<Long> kbIds, @Param("query") String query, @Param("limit") int limit,
             @Param("tags") List<String> tags);

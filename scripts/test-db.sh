@@ -11,6 +11,8 @@
 #   PLUGENTO_TEST_DB_URL=jdbc:mysql://127.0.0.1:3306/plugento_test?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=utf8
 #   PLUGENTO_TEST_DB_USER=...
 #   PLUGENTO_TEST_DB_PASSWORD=...
+# PostgreSQL 测试库（ADR-0087）：URL 以 jdbc:postgresql:// 开头时直接使用该库（库名须以 _test/_e2e 结尾），
+# 不派生独占库、不支持 --drop；须同时设置 PLUGENTO_DB_DIALECT=postgres 与 PLUGENTO_TEST_DIALECT=postgres。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,6 +39,12 @@ load_env() {
 if [[ "${1:-}" == "--drop" ]]; then
   [[ "${2:-}" =~ ^[A-Za-z0-9_]+$ ]] || { echo "用法：$0 --drop <库名>（仅允许字母、数字、下划线）" >&2; exit 2; }
   load_env
+  case "$PLUGENTO_TEST_DB_URL" in
+    jdbc:postgresql:*)
+      echo "[test-db] PostgreSQL 测试库不支持 --drop，请手工清理：$2" >&2
+      exit 2
+      ;;
+  esac
   driver="$(ls "$HOME/.m2/repository/com/mysql/mysql-connector-j"/*/mysql-connector-j-*.jar 2>/dev/null | tail -1 || true)"
   [[ -n "$driver" ]] || { echo "找不到 mysql-connector-j jar（先在 backend 跑一次 mvn 下载依赖）" >&2; exit 2; }
   tmp="$(mktemp -d)"
@@ -67,6 +75,17 @@ load_env
 
 RUN_DB=""
 case "$PLUGENTO_TEST_DB_URL" in
+  jdbc:postgresql:*)
+    REMOTE_DB="$(echo "$PLUGENTO_TEST_DB_URL" | sed -E 's#.*//[^/]+/([^?]+).*#\1#')"
+    case "$REMOTE_DB" in
+      *_test|*_e2e|*_test_*) ;;
+      *)
+        echo "[test-db] 拒绝在疑似非测试库上跑 PostgreSQL：$REMOTE_DB（库名需以 _test 或 _e2e 结尾）。" >&2
+        exit 2
+        ;;
+    esac
+    echo "[test-db] PostgreSQL 测试库：$REMOTE_DB（不派生独占库，需 PLUGENTO_DB_DIALECT=postgres）。"
+    ;;
   *//127.0.0.1|*//127.0.0.1[:/?]*|*//localhost|*//localhost[:/?]*)
     RUN_DB="plugento_run_$(date +%m%d%H%M%S)_$$"
     URL_NO_QUERY="${PLUGENTO_TEST_DB_URL%%\?*}"

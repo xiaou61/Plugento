@@ -21,7 +21,7 @@ public interface ScheduledTaskMapper {
     @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE workspace_id = #{workspaceId} ORDER BY id DESC")
     List<ScheduledTaskRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 
-    @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE enabled = 1 ORDER BY id ASC")
+    @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE enabled = TRUE ORDER BY id ASC")
     List<ScheduledTaskRow> listEnabled();
 
     @Select("SELECT " + COLUMNS + " FROM scheduled_tasks WHERE id = #{id} AND workspace_id = #{workspaceId}")
@@ -54,10 +54,15 @@ public interface ScheduledTaskMapper {
     int update(ScheduledTaskRow row);
 
     /** 原子 claim：只有把 last_run_at 从 expected 改成 now 成功的一条（多副本只有一个）才可执行。 */
-    @Update("""
+    @Update(value = """
             UPDATE scheduled_tasks SET last_run_at = #{lastRunAt}, last_error = NULL, updated_at = #{updatedAt}
-            WHERE id = #{id} AND enabled = 1 AND last_run_at <=> #{expectedLastRunAt}
-            """)
+            WHERE id = #{id} AND enabled = TRUE AND last_run_at <=> #{expectedLastRunAt}
+            """, databaseId = "mysql")
+    @Update(value = """
+            UPDATE scheduled_tasks SET last_run_at = #{lastRunAt}, last_error = NULL, updated_at = #{updatedAt}
+            WHERE id = #{id} AND enabled = TRUE
+              AND last_run_at IS NOT DISTINCT FROM CAST(#{expectedLastRunAt} AS TIMESTAMP)
+            """, databaseId = "postgres")
     int claimRun(@Param("id") long id, @Param("expectedLastRunAt") Instant expectedLastRunAt,
             @Param("lastRunAt") Instant lastRunAt, @Param("updatedAt") Instant updatedAt);
 
@@ -74,7 +79,7 @@ public interface ScheduledTaskMapper {
             @Param("lastError") String lastError, @Param("updatedAt") Instant updatedAt);
 
     /** 会话已被删除时停用任务，避免调度器永久重试。 */
-    @Update("UPDATE scheduled_tasks SET enabled = 0, last_error = #{lastError}, updated_at = #{updatedAt} WHERE id = #{id}")
+    @Update("UPDATE scheduled_tasks SET enabled = FALSE, last_error = #{lastError}, updated_at = #{updatedAt} WHERE id = #{id}")
     int disable(@Param("id") long id, @Param("lastError") String lastError, @Param("updatedAt") Instant updatedAt);
 
     @Delete("DELETE FROM scheduled_tasks WHERE id = #{id} AND workspace_id = #{workspaceId}")

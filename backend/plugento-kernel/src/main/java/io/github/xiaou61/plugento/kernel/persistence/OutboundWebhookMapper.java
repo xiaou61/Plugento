@@ -23,7 +23,7 @@ public interface OutboundWebhookMapper {
     @Select("SELECT " + COLS + " FROM outbound_webhooks WHERE workspace_id = #{workspaceId} ORDER BY id DESC")
     List<OutboundWebhookRow> listByWorkspace(@Param("workspaceId") long workspaceId);
 
-    @Select("SELECT " + COLS + " FROM outbound_webhooks WHERE workspace_id = #{workspaceId} AND enabled = 1 "
+    @Select("SELECT " + COLS + " FROM outbound_webhooks WHERE workspace_id = #{workspaceId} AND enabled = TRUE "
             + "ORDER BY id ASC")
     List<OutboundWebhookRow> listEnabledByWorkspace(@Param("workspaceId") long workspaceId);
 

@@ -55,8 +55,11 @@ public interface OrgUnitMapper {
             + "WHERE u.workspace_id = #{workspaceId} AND m.user_id = #{userId} ORDER BY m.org_unit_id ASC")
     List<Long> listUnitIdsByUser(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
 
-    @Insert("INSERT IGNORE INTO org_unit_members (workspace_id, org_unit_id, user_id, created_at) "
-            + "VALUES (#{workspaceId}, #{unitId}, #{userId}, #{createdAt})")
+    @Insert(value = "INSERT IGNORE INTO org_unit_members (workspace_id, org_unit_id, user_id, created_at) "
+            + "VALUES (#{workspaceId}, #{unitId}, #{userId}, #{createdAt})", databaseId = "mysql")
+    @Insert(value = "INSERT INTO org_unit_members (workspace_id, org_unit_id, user_id, created_at) "
+            + "VALUES (#{workspaceId}, #{unitId}, #{userId}, #{createdAt}) ON CONFLICT DO NOTHING",
+            databaseId = "postgres")
     int insertMember(@Param("workspaceId") long workspaceId, @Param("unitId") long unitId,
             @Param("userId") long userId, @Param("createdAt") java.time.Instant createdAt);
 

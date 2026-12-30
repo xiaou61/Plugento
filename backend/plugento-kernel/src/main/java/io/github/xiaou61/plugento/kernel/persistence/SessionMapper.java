@@ -22,9 +22,11 @@ public interface SessionMapper {
     String VISIBLE = "(s.user_id = #{userId} OR EXISTS "
             + "(SELECT 1 FROM session_members sm WHERE sm.session_id = s.id AND sm.user_id = #{userId}))";
 
-    String SEARCH_MATCH = "(LOCATE(#{q}, s.title) > 0 "
-            + "OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND LOCATE(#{q}, m.content) > 0) "
-            + "OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id AND LOCATE(#{q}, e.payload_json) > 0))";
+    String SEARCH_MATCH = "(POSITION(LOWER(#{q}) IN LOWER(s.title)) > 0 "
+            + "OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id "
+            + "AND POSITION(LOWER(#{q}) IN LOWER(m.content)) > 0) "
+            + "OR EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = s.id "
+            + "AND POSITION(LOWER(#{q}) IN LOWER(e.payload_json)) > 0))";
 
     /** 会话视图附带列：所有者显示名、成员总数（含 Owner）、当前请求者角色。 */
     String VIEW_COLUMNS = "s.id, s.workspace_id, s.user_id, s.agent_profile_id, s.agent_kind, s.external_runtime_id, "

@@ -9,11 +9,14 @@ spring:
   application:
     name: plugento
   datasource:
+    # 默认 MySQL 8；PostgreSQL（ADR-0087）需同时设置 PLUGENTO_DB_DIALECT=postgres，且 URL 带
+    # stringtype=unspecified（JSON 列按字符串绑定）与 UTC 会话时区，例如
+    # jdbc:postgresql://<host>:5432/<db>?stringtype=unspecified&options=-c%20TimeZone%3DUTC
     url: ${PLUGENTO_DB_URL:jdbc:mysql://127.0.0.1:3306/plugento?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=utf8}
     username: ${PLUGENTO_DB_USER:plugento}
     password: ${PLUGENTO_DB_PASSWORD:}
   flyway:
-    locations: classpath:db/migration/mysql
+    locations: classpath:db/migration/${plugento.db.dialect}
     # ADR-0063：老库升级时被归档的旧增量（missing）与基线（ignored）放行；新装从基线 + 增量执行
     ignore-migration-patterns:
       - '*:missing'
@@ -26,6 +29,10 @@ spring:
     timeout-per-shutdown-phase: ${PLUGENTO_SHUTDOWN_TIMEOUT:30s}
 
 plugento:
+  db:
+    # 数据库方言（ADR-0063 / ADR-0087）：mysql（默认，MySQL 8 系）| postgres（PostgreSQL 16 与 PG 兼容信创库）
+    # 决定 Flyway 迁移目录 db/migration/<dialect>、devdata 种子目录与 MyBatis databaseId（Mapper SQL 分叉）
+    dialect: ${PLUGENTO_DB_DIALECT:mysql}
   auth:
     cookie-name: ${PLUGENTO_AUTH_COOKIE_NAME:plugento_session}
     cookie-secure: ${PLUGENTO_AUTH_COOKIE_SECURE:false}
