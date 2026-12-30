@@ -18,7 +18,7 @@
 
 ### 2. 定时任务推送配置
 
-- 迁移 `V20261231240000__scheduled_task_push.sql`：`scheduled_tasks` 增加 `push_channel_type(wecom/dingtalk/feishu)`、`push_channel_key`（≤64）、`push_target`（≤128）三列，均可空。
+- 迁移 `V20261231240000__scheduled_task_push.sql`：`scheduled_tasks` 增加 `push_channel_type(wecom/dingtalk/feishu)`、`push_channel_key`（≤64）、`push_target`（≤128）三列，均可空。SQL 文件（含首行注释）已应用并冻结，不再改动，避免 Flyway 校验和不一致。
 - `ScheduledTaskApi.ScheduledTaskView` / `ScheduledTaskInput` 增加对应字段；`create` 与 `update` 校验：三者要么同时提供、要么全空（空串视同清空）；类型不在 `wecom`/`dingtalk`/`feishu` 或缺少任一项 → 400。审计快照包含推送配置（不含密钥）。
 - 管理端定时任务新建/编辑弹窗增加「结果推送渠道（可选）」「推送渠道 Key」「推送目标」三个字段；清空三者即关闭推送。
 
