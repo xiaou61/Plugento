@@ -21,7 +21,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 40 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 41 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -39,6 +39,7 @@
 | `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `WebhookTriggerIntegrationTest` | 2 | Webhook 触发器 CRUD、token 一次性返回、公开入口、停用 404、审计；会话删除后 404 与审计真实状态码/lastError；`WebhookRateLimiterTest` 覆盖按触发器限流与关闭 |
 | `OutboundWebhookIntegrationTest` | 1 | 出站 Webhook（ADR-0070）：事件白名单/URL 校验 400；创建只回显一次 `whsec_` 密钥且库内存 SecretBox 密文；run.completed 经 EventBus 入队并签名投递（HMAC-SHA256 校验、事件头/投递 id/负载字段）；run.failed 携带 errorCode；测试事件 `ping` 首次 500 进入 PENDING 重试后成功、连续 5 次失败置 FAILED；停用后测试 400 且不再入队；删除清理投递记录；审计动作齐全且无密钥明文 |
+| `AuditExportIntegrationTest` | 1 | 审计导出（ADR-0071）：默认 XLSX（POI 解析校验 18 列表头、筛选行数、`=1+1` 为字符串单元格）、CSV（UTF-8 BOM、Content-Disposition、时间/操作者/资源/成功/关键字筛选、逗号与引号转义、公式注入前置单引号、id 倒序、工作区隔离）、JSON + limit、非法参数 400（format/时间/区间/limit）、导出已脱敏 `member.create` 无口令明文、非 ADMIN 403、导出留痕 `audit.export` |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |
@@ -185,6 +186,14 @@ cd backend && mvn -B -DskipTests package
 - `.github/workflows/security-scan.yml`：PR 改动依赖清单时运行 `dependency-review-action`（高危阻断）；每周定时与手动触发 `pnpm audit --audit-level=high`（frontend/docs）与 `govulncheck ./...`（两个 Go 网关）。
 - 后端发版前手动执行 OWASP dependency-check：`cd backend && mvn -B -DskipTests org.owasp:dependency-check-maven:aggregate -DfailBuildOnCVSS=9`（NVD 数据下载较慢，可配置 `NVD_API_KEY` 环境变量加速）；结果与处理结论写入发布说明。
 - 处理原则：高危/严重漏洞在发版前修复或升级依赖；暂无法升级的需在发布说明记录影响范围与缓解措施。
+
+### 4.3 部署拓扑（0.0.1，ADR-0072）
+
+- **单后端实例承诺**：0.0.1 只支持单个 `backend` 进程对外服务；nginx 只反代到一个 upstream，禁止横向扩后端副本。可横向扩展的只有无状态前端静态资源与独立 Go 网关（`gateway/`、`mcp-gateway/` 自带 Redis 多实例方案，不在本条承诺内）。
+- **进程内状态（不可跨实例共享）**：`SessionEventHub`/`RunEventHub` SSE、会话锁本地表、工具披露集、`ConfirmationGate` 待确认项、`WebhookRateLimiter` 计数、渠道澄清待选项/确认过期扫描、`RealtimeMetricsAggregator` 实时指标、定时线程（定时任务、工作流过期回收、知识库同步/索引、出站 Webhook 轮询等，多实例会重复执行或重复投递）。
+- **`PLUGENTO_CLUSTER_REDIS_URL`**：仅把 `session.event`/事件更新广播与会话级分布式锁扩到 Redis，属部分能力增强；启动时 `StartupConfigValidator` 打印部署拓扑提示（单实例 INFO / 配置 Redis 时 WARN）。
+- **容量边界**：单实例容量受 MySQL 连接池、SSE 长连接数、虚拟线程并发 Run、Trace 有界队列（默认 10000）与附件磁盘约束；定量 SLO 与真多人并发压测报告在 #112 压测批次补入 `scripts/loadtest/slo-baseline.md`。
+- **升级方式**：单实例滚动停机升级，依赖优雅停机（默认 30s，ADR-0066）排空在途 HTTP/SSE，见 §4.1。
 
 ## 5. 版本与发布
 

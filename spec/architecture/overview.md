@@ -254,13 +254,15 @@ pnpm workspace（`frontend/`）：
                                       ├── SQLite mcp-gateway.db（单实例）或 Redis（多实例共享配置/日志/事件/限流/熔断/令牌缓存）
                                       └── 上游 MCP Server（Streamable HTTP/SSE）或本机托管 stdio 子进程
 [OTLP gRPC Client] ──4317──► backend
-[backend]（rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态） ──► MySQL（业务库 + trace 表，业务连接池 + Trace 独立连接池）
+[backend]（0.0.1 单后端实例承诺（ADR-0072）：会话锁 / RunEventHub / SessionEventHub / 工具披露集 / 确认等待项 / 限流计数等为内存态） ──► MySQL（业务库 + trace 表，业务连接池 + Trace 独立连接池）
           ──► Redis/Valkey（Trace Streams 消费组）
           ──► 插件子进程（python/其他 MCP stdio）与数据目录 data/{files,artifacts,extensions}
           ──► LLM Provider（OpenAI 兼容，可经代理或 plugento-gateway）
 ```
 
 > 实际地址、端口映射、凭据、服务器信息不在仓库内记录，见部署环境本机配置与 [operations/security-and-config.md](../operations/security-and-config.md)/[operations/testing-and-delivery.md](../operations/testing-and-delivery.md)。
+
+- **0.0.1 部署拓扑（[ADR-0072](../adr/ADR-0072-deployment-topology-single-instance.md)）**：后端为**单实例承诺**——nginx 只反代到一个 `backend`，不横向扩后端副本；`SessionEventHub`/`RunEventHub` SSE、会话锁本地表、工具披露集、`ConfirmationGate` 待确认项、`WebhookRateLimiter` 计数、渠道澄清待选项/确认过期扫描、`RealtimeMetricsAggregator` 与定时线程（定时任务、工作流过期回收、知识库同步、出站 Webhook 轮询）均为进程内状态。配置 `PLUGENTO_CLUSTER_REDIS_URL` 仅把 `session.event`/事件更新广播与会话级锁扩到 Redis，不代表完整多实例支持；启动日志由 `StartupConfigValidator` 打印当前部署拓扑提示（单实例 INFO / 配置 Redis 时 WARN）。
 
 ## 7. 关键架构决策索引
 

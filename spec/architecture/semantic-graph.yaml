@@ -67,6 +67,7 @@ sharedPoints:
       /api/v1 写接口标注 @AuditAction，由 AuditLogInterceptor.afterCompletion 落审计；
       服务层用 AuditChanges.record 记 before/after；WebAuditSupport 对敏感字段脱敏；
       认证类事件在 AuthController 显式写审计。
+      审计导出（/api/v1/admin/audit-logs/export，ADR-0071）只搬运已脱敏记录，CSV 防公式注入，导出行为记 audit.export。
     codeSeeds:
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuditLogInterceptor.java"
         symbol: "afterCompletion"
@@ -74,16 +75,20 @@ sharedPoints:
         symbol: "record"
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/WebAuditSupport.java"
         symbol: "SENSITIVE_KEYS"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuditLogController.java"
+        symbol: "export"
     reaches:
       - "所有 /api/v1 写接口的审计日志"
       - "管理端审计日志页"
     invariants:
       - "ArchitectureGuardTest 强制 /api/v1 写接口必须标注 @AuditAction（认证接口手动写审计，白名单放行）"
       - "敏感字段同步加入 WebAuditSupport 脱敏，不把密码/令牌/密钥写进审计"
+      - "审计导出只输出已脱敏记录，CSV 公式注入防护，导出行为记 audit.export（ADR-0071）"
     specRefs:
       - "spec/operations/audit-and-tracing.md"
       - "spec/api/api.md"
-    verifiedAt: "2026-12-28"
+      - "spec/adr/ADR-0071-audit-log-export.md"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
   - id: "shared.pagination"
@@ -245,7 +250,7 @@ nodes:
         why: "Run / Span / Event 经 TraceRecorder 入队"
     invariants:
       - "Run 状态与业务数据落业务 MySQL 同步写，Trace 是独立库/表"
-      - "rc.3 会话协作要求单实例：会话锁 / RunEventHub / SessionEventHub / 工具披露集均为内存态"
+      - "0.0.1 单后端实例承诺（ADR-0072）：会话锁 / RunEventHub / SessionEventHub / 工具披露集 / 确认等待项 / 限流计数均为进程内状态；PLUGENTO_CLUSTER_REDIS_URL 仅扩会话广播与会话锁"
       - "系统提示词统一走 PromptTemplateApi 渲染（ADR-0060），渲染为空时回退内置默认提示词"
       - "外部运行底座（非 NATIVE）同样注入 ContextAugmenter 上下文块（知识/记忆）并写引用与 Trace"
       - "Run 终态（COMPLETED/FAILED/CANCELLED）经 EventBus 发布 RunTerminalEvent，订阅方异常不得影响 Run 收尾"
@@ -253,6 +258,7 @@ nodes:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
+      - "spec/adr/ADR-0072-deployment-topology-single-instance.md"
     verifiedAt: "2026-12-30"
 
   - id: "domain.tool-execution"

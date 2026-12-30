@@ -13,6 +13,7 @@ import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.client.transport.ServerParameters;
 import io.modelcontextprotocol.client.transport.StdioClientTransport;
+import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -116,7 +117,7 @@ public class StdioMcpHost implements McpHost {
     public McpSession connect(McpServerSpec spec) {
         String command = spec.command();
         List<String> args = spec.args();
-        McpJsonMapper mapper = McpJsonMapper.getDefault();
+        McpJsonMapper mapper = McpJsonDefaults.getMapper();
         McpClientTransport transport;
         if (command.startsWith("http://") || command.startsWith("https://")) {
             // 允许通过 McpHost 槽位直连远程 Streamable HTTP MCP 服务（如第三方 MCP 平台/网关）
@@ -244,16 +245,13 @@ public class StdioMcpHost implements McpHost {
     }
 
     private static String schemaJson(McpSchema.Tool tool) {
-        McpSchema.JsonSchema schema = tool.inputSchema();
+        Map<String, Object> schema = tool.inputSchema();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("type", schema != null && schema.type() != null ? schema.type() : "object");
-        out.put("properties", schema != null && schema.properties() != null ? schema.properties() : Map.of());
-        if (schema != null && schema.required() != null && !schema.required().isEmpty()) {
-            out.put("required", schema.required());
+        if (schema != null) {
+            out.putAll(schema);
         }
-        if (schema != null && schema.additionalProperties() != null) {
-            out.put("additionalProperties", schema.additionalProperties());
-        }
+        out.putIfAbsent("type", "object");
+        out.putIfAbsent("properties", Map.of());
         try {
             return Json.stringify(out);
         } catch (Exception e) {
