@@ -1,0 +1,258 @@
+/* 工作流画布：绝对定位节点 + SVG 连线 + 平移缩放（ADR-0084） */
+.plugento-workflow-templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--pl-space-12);
+  padding: var(--pl-space-12);
+}
+
+.plugento-workflow-template-card {
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface-tint);
+  padding: var(--pl-space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+}
+
+.plugento-workflow-template-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-8);
+}
+
+.plugento-workflow-canvas {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  background-color: var(--pl-surface-subtle);
+  background-image: radial-gradient(var(--pl-border) 1px, transparent 1px);
+  background-size: 18px 18px;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.plugento-workflow-canvas.is-panning {
+  cursor: grabbing;
+}
+
+.plugento-workflow-canvas-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.plugento-workflow-canvas-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.plugento-workflow-canvas-edge {
+  fill: none;
+  stroke: var(--pl-border-strong);
+  stroke-width: 1.6;
+}
+
+.plugento-workflow-canvas-edge.kind-true {
+  stroke: var(--pl-success);
+}
+
+.plugento-workflow-canvas-edge.kind-false {
+  stroke: var(--pl-warning);
+}
+
+.plugento-workflow-canvas-edge-label {
+  font-size: 11px;
+  fill: var(--pl-ink-muted);
+  paint-order: stroke;
+  stroke: var(--pl-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.plugento-workflow-canvas-node {
+  position: absolute;
+  box-sizing: border-box;
+  width: 208px;
+  height: 68px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--pl-primary-border-strong);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  cursor: grab;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.plugento-workflow-canvas-node:active {
+  cursor: grabbing;
+}
+
+.plugento-workflow-canvas-node.type-approval {
+  border-color: #c4b5fd;
+  background: #f7f5ff;
+}
+
+.plugento-workflow-canvas-node.type-condition {
+  border-color: var(--pl-warning-border);
+  background: var(--pl-warning-soft);
+}
+
+.plugento-workflow-canvas-node.type-parallel {
+  border-color: #5eead4;
+  background: #f0fdfa;
+}
+
+.plugento-workflow-canvas-node.type-subflow {
+  border-color: var(--pl-brand-bright);
+  border-style: dashed;
+  background: var(--pl-primary-soft);
+}
+
+.plugento-workflow-canvas-node.type-end {
+  border-color: var(--pl-border-strong);
+  border-style: dashed;
+  background: var(--pl-fill);
+  cursor: default;
+  justify-content: center;
+  align-items: center;
+}
+
+.plugento-workflow-canvas-node.is-selected {
+  box-shadow: 0 0 0 2px var(--pl-primary);
+}
+
+.plugento-workflow-canvas-node.status-COMPLETED {
+  box-shadow: 0 0 0 2px var(--pl-success);
+}
+
+.plugento-workflow-canvas-node.status-FAILED,
+.plugento-workflow-canvas-node.status-REJECTED {
+  box-shadow: 0 0 0 2px var(--pl-error);
+}
+
+.plugento-workflow-canvas-node.status-WAITING_APPROVAL {
+  box-shadow: 0 0 0 2px var(--pl-warning);
+}
+
+.plugento-workflow-canvas-node.status-RUNNING {
+  box-shadow: 0 0 0 2px var(--pl-primary);
+}
+
+.plugento-workflow-canvas-node.status-CANCELLED {
+  opacity: 0.72;
+}
+
+.plugento-workflow-canvas-node-title {
+  font-size: var(--pl-font-md);
+  font-weight: 600;
+  color: var(--pl-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plugento-workflow-canvas-node-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: var(--pl-font-xs);
+  color: var(--pl-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.plugento-workflow-canvas-toolbar {
+  position: absolute;
+  top: var(--pl-space-8);
+  right: var(--pl-space-8);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.plugento-workflow-canvas-hint {
+  position: absolute;
+  left: var(--pl-space-8);
+  bottom: var(--pl-space-8);
+  z-index: 2;
+  font-size: var(--pl-font-xs);
+  color: var(--pl-ink-faint);
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius-sm);
+  padding: 2px 6px;
+}
+
+.plugento-workflow-editor-canvas {
+  display: flex;
+  gap: var(--pl-space-12);
+  align-items: flex-start;
+}
+
+.plugento-workflow-editor-canvas-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+}
+
+.plugento-workflow-editor-canvas-side {
+  width: 300px;
+  flex: none;
+  max-height: 520px;
+  overflow-y: auto;
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  padding: var(--pl-space-12);
+  background: var(--pl-surface-tint);
+}
+
+.plugento-workflow-substeps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-8);
+  border: 1px dashed var(--pl-border-strong);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface);
+}
+
+.plugento-workflow-replay {
+  display: flex;
+  gap: var(--pl-space-12);
+  align-items: flex-start;
+}
+
+.plugento-workflow-replay-side {
+  width: 300px;
+  flex: none;
+  max-height: 520px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+}
+
+.plugento-workflow-replay-main {
+  flex: 1;
+  min-width: 0;
+}

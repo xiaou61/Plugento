@@ -10,7 +10,7 @@ export const workflowRoute: AdminFeatureRoute = {
   group: '智能体',
   icon: <DeploymentUnitOutlined />,
   title: '工作流编排',
-  subtitle: '多 Agent 固定步骤串行：Agent 步骤 + 人工审批节点，每步复用会话、Run、确认与审计',
+  subtitle: '多 Agent 工作流：串行 / 条件分支 / 并行子步骤 / 子流程 / 人工审批，支持画布编排与运行回放',
   capability: 'workflow',
   component: WorkflowPage,
 };
