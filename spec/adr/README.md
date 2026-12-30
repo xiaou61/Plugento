@@ -82,6 +82,7 @@
 <<<<<<< HEAD
 | [ADR-0076](ADR-0076-app-package-export-import.md) | 应用包导出/导入：Agent + 提示词模板 + 仅引用该 Agent 的工作流打包为可移植 JSON 并导入重建 | Accepted | 2026-12-30 |
 | [ADR-0077](ADR-0077-workflow-versions-and-dry-run.md) | 工作流 2.0：定义版本历史/回滚（追加式快照）与试运行 dry-run（只读渲染提示词与配置说明） | Accepted | 2026-12-30 |
+| [ADR-0078](ADR-0078-slo-v1-and-prerelease-e2e.md) | 压测 SLO v1（可用性/延迟/端到端/容量基线）与发版前 E2E 固定流程（API smoke/Playwright/清理与记录） | Accepted | 2026-12-30 |
 =======
 | [ADR-0076](ADR-0076-official-site-and-seo-geo.md) | 官网落地页（`docs/landing`）与 SEO / GEO 基线；站点路径调整为 `/` 官网、`/docs/` 架构、`/manual/` 手册、`/demo/` 演示（修订 ADR-0022 路径布局） | Accepted | 2026-12-30 |
 >>>>>>> origin/master
