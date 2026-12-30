@@ -19,17 +19,25 @@ public class StartupConfigValidator implements ApplicationRunner {
     private final String secretKey;
     private final boolean allowEmptySecretKey;
     private final String clusterRedisUrl;
+    private final String dbDialect;
 
     public StartupConfigValidator(@Value("${plugento.security.secret-key:}") String secretKey,
             @Value("${plugento.security.allow-empty-secret-key:false}") boolean allowEmptySecretKey,
-            @Value("${plugento.cluster.redis-url:}") String clusterRedisUrl) {
+            @Value("${plugento.cluster.redis-url:}") String clusterRedisUrl,
+            @Value("${plugento.db.dialect:mysql}") String dbDialect) {
         this.secretKey = secretKey == null ? "" : secretKey;
         this.allowEmptySecretKey = allowEmptySecretKey;
         this.clusterRedisUrl = clusterRedisUrl == null ? "" : clusterRedisUrl;
+        this.dbDialect = dbDialect == null || dbDialect.isBlank() ? "mysql" : dbDialect.trim().toLowerCase();
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if (!"mysql".equals(dbDialect) && !"postgres".equals(dbDialect)) {
+            throw new IllegalStateException(
+                    "启动配置校验失败：不支持的 PLUGENTO_DB_DIALECT=" + dbDialect + "（可选：mysql、postgres，见 ADR-0087）");
+        }
+        log.info("数据库方言：{}（Flyway 目录 db/migration/{}，MyBatis databaseId={}）", dbDialect, dbDialect, dbDialect);
         if (clusterRedisUrl.isBlank()) {
             log.info(topologyMessage(clusterRedisUrl));
         } else {

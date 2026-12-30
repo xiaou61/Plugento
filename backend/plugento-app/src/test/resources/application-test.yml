@@ -4,13 +4,16 @@ spring:
     username: ${PLUGENTO_TEST_DB_USER}
     password: ${PLUGENTO_TEST_DB_PASSWORD}
   flyway:
-    locations: classpath:db/migration/mysql,classpath:db/devdata
+    # 方言目录由 PLUGENTO_DB_DIALECT 决定（默认 mysql）；种子数据按方言分目录（ADR-0087）
+    locations: classpath:db/migration/${plugento.db.dialect},classpath:db/devdata/${plugento.db.dialect}
     ignore-migration-patterns:
       - '*:future'
       - '*:missing'
       - '*:ignored'
 
 plugento:
+  db:
+    dialect: ${PLUGENTO_DB_DIALECT:mysql}
   auth:
     cookie-name: plugento_session
     cookie-secure: false

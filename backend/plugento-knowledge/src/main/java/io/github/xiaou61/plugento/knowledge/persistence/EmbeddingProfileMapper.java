@@ -17,7 +17,7 @@ public interface EmbeddingProfileMapper {
             + "is_default, enabled, created_at, updated_at";
 
     @Select("SELECT " + COLS + " FROM embedding_profiles WHERE workspace_id = #{workspaceId} "
-            + "AND enabled = 1 ORDER BY is_default DESC, id ASC LIMIT 1")
+            + "AND enabled = TRUE ORDER BY is_default DESC, id ASC LIMIT 1")
     Optional<EmbeddingProfileRow> findDefault(@Param("workspaceId") long workspaceId);
 
     /** 不按 enabled 过滤：用于配置回显/保存判断应更新哪一行，避免禁用后重复插入。 */
@@ -48,10 +48,10 @@ public interface EmbeddingProfileMapper {
             """)
     int update(EmbeddingProfileRow row);
 
-    @Update("UPDATE embedding_profiles SET is_default = 0 WHERE workspace_id = #{workspaceId}")
+    @Update("UPDATE embedding_profiles SET is_default = FALSE WHERE workspace_id = #{workspaceId}")
     int clearDefault(@Param("workspaceId") long workspaceId);
 
-    @Update("UPDATE embedding_profiles SET is_default = 1, enabled = 1, updated_at = #{now} "
+    @Update("UPDATE embedding_profiles SET is_default = TRUE, enabled = TRUE, updated_at = #{now} "
             + "WHERE id = #{id} AND workspace_id = #{workspaceId}")
     int markDefault(@Param("id") long id, @Param("workspaceId") long workspaceId, @Param("now") java.time.Instant now);
 

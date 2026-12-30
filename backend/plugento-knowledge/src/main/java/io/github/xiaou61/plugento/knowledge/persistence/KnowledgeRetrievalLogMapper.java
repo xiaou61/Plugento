@@ -24,7 +24,7 @@ public interface KnowledgeRetrievalLogMapper {
     int insert(KnowledgeRetrievalLogRow row);
 
     /** 知识缺口：近 N 天无命中问题按问题聚合（评测 / 调试不算缺口）。 */
-    @Select("""
+    @Select(value = """
             SELECT query AS query, COUNT(*) AS hitCount, COALESCE(MAX(top_score), 0) AS maxTopScore,
                    MAX(created_at) AS lastSeenAt
             FROM knowledge_retrieval_logs
@@ -36,7 +36,20 @@ public interface KnowledgeRetrievalLogMapper {
             GROUP BY query
             ORDER BY hitCount DESC, lastSeenAt DESC
             LIMIT #{limit}
-            """)
+            """, databaseId = "mysql")
+    @Select(value = """
+            SELECT query AS query, COUNT(*) AS hitCount, COALESCE(MAX(top_score), 0) AS maxTopScore,
+                   MAX(created_at) AS lastSeenAt
+            FROM knowledge_retrieval_logs
+            WHERE workspace_id = #{workspaceId}
+              AND no_hit = 1
+              AND source NOT IN ('EVAL', 'TEST')
+              AND created_at >= #{since}
+              AND CAST(kb_ids_json AS JSONB) @> jsonb_build_array(CAST(#{kbId} AS BIGINT))
+            GROUP BY query
+            ORDER BY hitCount DESC, lastSeenAt DESC
+            LIMIT #{limit}
+            """, databaseId = "postgres")
     List<GapRow> listGaps(@Param("workspaceId") long workspaceId, @Param("kbId") long kbId,
             @Param("since") Instant since, @Param("limit") int limit);
 

@@ -29,13 +29,21 @@ public interface AgentTokenQuotaMapper {
     List<AgentTokenQuotaRow> listUserOverrides(@Param("workspaceId") long workspaceId,
             @Param("agentProfileId") long agentProfileId);
 
-    @Insert("""
+    @Insert(value = """
             INSERT INTO agent_token_quotas (workspace_id, agent_profile_id, scope, user_id, window_type,
                                             limit_m, created_at, updated_at)
             VALUES (#{workspaceId}, #{agentProfileId}, #{scope}, #{userId}, #{windowType},
                     #{limitM}, #{createdAt}, #{updatedAt})
             ON DUPLICATE KEY UPDATE limit_m = #{limitM}, updated_at = #{updatedAt}
-            """)
+            """, databaseId = "mysql")
+    @Insert(value = """
+            INSERT INTO agent_token_quotas (workspace_id, agent_profile_id, scope, user_id, window_type,
+                                            limit_m, created_at, updated_at)
+            VALUES (#{workspaceId}, #{agentProfileId}, #{scope}, #{userId}, #{windowType},
+                    #{limitM}, #{createdAt}, #{updatedAt})
+            ON CONFLICT (workspace_id, agent_profile_id, scope, user_id, window_type)
+            DO UPDATE SET limit_m = EXCLUDED.limit_m, updated_at = EXCLUDED.updated_at
+            """, databaseId = "postgres")
     int upsert(AgentTokenQuotaRow row);
 
     @Delete("DELETE FROM agent_token_quotas WHERE workspace_id = #{workspaceId} "

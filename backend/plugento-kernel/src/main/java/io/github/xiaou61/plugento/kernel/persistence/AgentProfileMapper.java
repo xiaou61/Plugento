@@ -26,7 +26,7 @@ public interface AgentProfileMapper {
     List<AgentProfileRow> listPageByWorkspace(@Param("workspaceId") long workspaceId,
             @Param("limit") int limit, @Param("offset") long offset);
 
-    @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE workspace_id = #{workspaceId} AND enabled = 1 "
+    @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE workspace_id = #{workspaceId} AND enabled = TRUE "
             + "ORDER BY is_default DESC, id ASC")
     List<AgentProfileRow> listEnabledByWorkspace(@Param("workspaceId") long workspaceId);
 
@@ -36,7 +36,7 @@ public interface AgentProfileMapper {
     @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE workspace_id = #{workspaceId} AND name = #{name} LIMIT 1")
     Optional<AgentProfileRow> findByName(@Param("workspaceId") long workspaceId, @Param("name") String name);
 
-    @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE workspace_id = #{workspaceId} AND enabled = 1 "
+    @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE workspace_id = #{workspaceId} AND enabled = TRUE "
             + "ORDER BY is_default DESC, id ASC LIMIT 1")
     Optional<AgentProfileRow> findDefaultByWorkspace(@Param("workspaceId") long workspaceId);
 
@@ -70,7 +70,7 @@ public interface AgentProfileMapper {
             """)
     int update(AgentProfileRow row);
 
-    @Update("UPDATE agent_profiles SET is_default = 0 WHERE workspace_id = #{workspaceId}")
+    @Update("UPDATE agent_profiles SET is_default = FALSE WHERE workspace_id = #{workspaceId}")
     int clearDefault(@Param("workspaceId") long workspaceId);
 
     @Delete("DELETE FROM agent_profiles WHERE id = #{id} AND workspace_id = #{workspaceId}")

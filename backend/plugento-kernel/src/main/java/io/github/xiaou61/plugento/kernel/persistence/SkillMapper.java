@@ -32,7 +32,7 @@ public interface SkillMapper {
 
     @Select("""
             SELECT id, workspace_id, extension_id, skill_key, name, description, prompt_md, enabled, created_at
-            FROM skills WHERE workspace_id = #{workspaceId} AND enabled = 1 ORDER BY id ASC
+            FROM skills WHERE workspace_id = #{workspaceId} AND enabled = TRUE ORDER BY id ASC
             """)
     List<SkillRow> listEnabledByWorkspace(@Param("workspaceId") long workspaceId);
 

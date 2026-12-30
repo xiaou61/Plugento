@@ -42,6 +42,11 @@ public class ArchiveTool {
                 default -> usage();
             }
         }
+        if (!"mysql".equals(dialect)) {
+            System.err.println("archive-rc.sh 目前仅支持 --dialect mysql 的 generate/verify；"
+                    + "PostgreSQL 基线归档见 ADR-0087 与 spec/operations/testing-and-delivery.md（发版前用 pg_dump 生成）。");
+            System.exit(2);
+        }
         Path dbRoot = root.resolve(DB_REL);
         switch (mode) {
             case "generate" -> generate(dbRoot, dialect, rc, version);

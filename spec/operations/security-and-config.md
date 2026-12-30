@@ -95,7 +95,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `PLUGENTO_PORT` | `8080` | HTTP 端口 |
-| `PLUGENTO_DB_URL` | 本机 MySQL `plugento` 库 JDBC URL | 业务库（UTC 时区参数） |
+| `PLUGENTO_DB_DIALECT` | `mysql` | 数据库方言（ADR-0063 / ADR-0087）：`mysql`（默认，MySQL 8 系）或 `postgres`（PostgreSQL 16 与 PG 兼容信创库）；决定 Flyway 目录 `db/migration/<dialect>`、`db/devdata/<dialect>` 种子与 MyBatis `databaseId`；非法值启动即失败（`StartupConfigValidator`） |
+| `PLUGENTO_DB_URL` | 本机 MySQL `plugento` 库 JDBC URL | 业务库（MySQL 需 UTC 时区参数 `connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`；PostgreSQL 需 `stringtype=unspecified&options=-c%20TimeZone%3DUTC`，如 `jdbc:postgresql://<host>:5432/<db>?stringtype=unspecified&options=-c%20TimeZone%3DUTC`） |
 | `PLUGENTO_DB_USER` | `plugento` | 业务库用户 |
 | `PLUGENTO_DB_PASSWORD` 🔒 | 空 | 业务库密码 |
 | `PLUGENTO_AUTH_COOKIE_NAME` | `plugento_session` | 会话 Cookie 名称 |
@@ -139,7 +140,18 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_LLM_MODEL` | 空 | 默认模型名 |
 | `PLUGENTO_LLM_API_KEY` 🔒 | 空 | 默认模型 API Key |
 
-其他 Spring 配置：`plugento.auth.cookie-name/cookie-secure/session-idle-ttl/session-max-ttl`、`plugento.web.allowed-origins`（默认本机 5173/5174）。旧版 `refresh_tokens` 表与 JWT 配置已废弃（`PLUGENTO_AUTH_SECRET` 不再使用）。测试/本地 profile 额外加载 `db/devdata` 种子数据（`application-dev.yml`、`application-test.yml`），生产不加载。
+其他 Spring 配置：`plugento.auth.cookie-name/cookie-secure/session-idle-ttl/session-max-ttl`、`plugento.web.allowed-origins`（默认本机 5173/5174）。旧版 `refresh_tokens` 表与 JWT 配置已废弃（`PLUGENTO_AUTH_SECRET` 不再使用）。测试/本地 profile 额外加载 `db/devdata/<dialect>` 种子数据（`application-dev.yml`、`application-test.yml`；MySQL 为 `INSERT IGNORE`，PostgreSQL 为 `ON CONFLICT DO NOTHING` + `setval`），生产不加载。
+
+### 5.1.1 数据库支持矩阵（ADR-0087）
+
+| 数据库 | `PLUGENTO_DB_DIALECT` | 驱动 / Flyway | 状态 | 关键说明 |
+| --- | --- | --- | --- | --- |
+| MySQL 8.x（含 OceanBase MySQL 模式、TiDB） | `mysql`（默认） | `mysql-connector-j` + `flyway-mysql` | 已支持，CI `backend` job 全量集成测试 | 既有默认行为不变（ngram 全文检索、`ON DUPLICATE KEY`、`INSERT IGNORE` 等） |
+| PostgreSQL 16 | `postgres` | `org.postgresql:postgresql` + `flyway-database-postgresql` | 已实现，CI `backend-postgres` job 定向验证（开发机无 PG，未本地执行） | 需 URL 带 `stringtype=unspecified` 与 UTC 会话时区；知识库词法检索降级为大小写不敏感子串匹配（无 ngram 分词/全文索引）；`LIKE` 关键字搜索区分大小写 |
+| 人大金仓 KingbaseES / openGauss / GaussDB / 瀚高（PG 兼容模式） | `postgres` | 换成目标库官方 JDBC 驱动 | **未在真实信创库烟测** | 复用 `postgres` 方言与 `db/migration/postgres`；接入前须实测驱动/Flyway 识别、`IDENTITY`/`JSON`/`ON CONFLICT`/`jsonb_build_array`/`POSITION`、连接参数（`stringtype`/`options`）兼容性，详见 ADR-0087 §7 |
+| 达梦 DM8 / 神通等 Oracle 系 | — | — | 不支持 | 类型与 upsert 差异大，按 ADR-0063 另立第三方言评估 |
+
+> 除 MySQL 外的信创库均未完成真实环境烟测；上表“复用 `postgres` 方言”是适配口径，不代表已验证通过。
 
 平台运行设置（管理端「系统设置」/ `workspace_settings`，优先于上述默认值）包括：功能开关 `features.knowledge`、`features.wecom-channel`、`features.code-sandbox`、`features.workflow`（默认 false，ADR-0045）、`features.im-channel`（默认 false，ADR-0046）、`features.org`（默认 false，ADR-0047）、`features.eval`（默认 false，ADR-0049）；知识库与记忆 `knowledge.topK`、`knowledge.maxContextHits`、`knowledge.chunkMaxChars`、`knowledge.chunkOverlap`、`knowledge.maxDocMB`、`memory.summaryThreshold`、`memory.keepRecent`、`memory.maxInjected`、`memory.autoSummarize`；触发与渠道 `webhook.rateLimitPerMin`、`wecom.confirmTimeoutSeconds`、`channels.confirmTimeoutSeconds`；rc.3 渐进披露 `tools.progressive`、`skills.progressive`、`tools.catalogMaxTokens`；知识库 Phase 3 `knowledge.queryRewrite`（默认 false）、`knowledge.rerank`（默认 false）；知识库 v2（ADR-0061）`knowledge.retrievalMode`（0/1/2，默认 0）、`knowledge.judgeProvider`（0/1/2，默认 0）、`knowledge.judgeProfileId`（默认 0=默认模型）、`knowledge.maxHops`（1~2，默认 1）、`knowledge.minJudgeScore`（0~10，默认 4）、`knowledge.maxPerDocument`（1~5，默认 2）；意图与澄清 v2（v2-A/B/C 已落地，默认关闭，ADR-0044）`features.intent`（默认 false）、`intent.clarify`（默认 false）、`intent.maxClarifyQuestions`（默认 1）、`intent.shadow`（默认 false）、`intent.fastPath`（默认 false）、`intent.embeddingRoute`（默认 false）；`intent.minConfidence` 已废弃并移出白名单。完整范围与默认值见 [api/api.md](../api/api.md)。
 
@@ -254,7 +266,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 
 | 环境变量 | 说明 |
 | --- | --- |
-| `PLUGENTO_TEST_DB_URL` / `_USER` / `_PASSWORD` 🔒 | 测试库连接，仅 `scripts/test-db.sh` 从 `backend/config/test-db.local.env` 读取或由 CI 注入 |
+| `PLUGENTO_TEST_DB_URL` / `_USER` / `_PASSWORD` 🔒 | 测试库连接，仅 `scripts/test-db.sh` 从 `backend/config/test-db.local.env` 读取或由 CI 注入；PostgreSQL 测试库 URL 以 `jdbc:postgresql:` 开头且库名以 `_test`/`_e2e` 结尾 |
+| `PLUGENTO_DB_DIALECT` / `PLUGENTO_TEST_DIALECT` | CI 的 `backend-postgres` job 分别设为 `postgres`；`PLUGENTO_TEST_DIALECT=postgres` 仅启用 `PostgresSmokeIntegrationTest`（MySQL job 跳过） |
 | `E2E_BASE_URL` | 前端 E2E 目标地址（默认 `http://localhost:8080`，`frontend/e2e` 使用） |
 | `E2E_USERNAME` / `E2E_PASSWORD` 🔒 | 前端 E2E 登录凭据，必须由环境提供（不写默认值） |
 
@@ -264,7 +277,10 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 
 ```dotenv
 # 仅本地/服务器使用，禁止提交
+PLUGENTO_DB_DIALECT=mysql
 PLUGENTO_DB_URL=jdbc:mysql://<host>:3306/<db>?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=utf8
+# PostgreSQL 示例（同时设 PLUGENTO_DB_DIALECT=postgres）
+# PLUGENTO_DB_URL=jdbc:postgresql://<host>:5432/<db>?stringtype=unspecified&options=-c%20TimeZone%3DUTC
 PLUGENTO_DB_USER=<user>
 PLUGENTO_DB_PASSWORD=<password>
 PLUGENTO_AUTH_COOKIE_SECURE=false

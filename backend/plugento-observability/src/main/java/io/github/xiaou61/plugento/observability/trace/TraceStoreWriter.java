@@ -10,11 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-/** Trace 批量落库：span / event INSERT IGNORE 幂等，run 摘要 UPSERT。 */
+/** Trace 批量落库：span / event 幂等插入，run 摘要 UPSERT；SQL 按 plugento.db.dialect 分叉 MySQL / PostgreSQL。 */
 @Component
 public class TraceStoreWriter {
 
@@ -25,10 +26,13 @@ public class TraceStoreWriter {
 
     private final TraceJdbc traceJdbc;
     private final TraceProperties properties;
+    private final boolean postgres;
 
-    public TraceStoreWriter(TraceJdbc traceJdbc, TraceProperties properties) {
+    public TraceStoreWriter(TraceJdbc traceJdbc, TraceProperties properties,
+            @Value("${plugento.db.dialect:mysql}") String dialect) {
         this.traceJdbc = traceJdbc;
         this.properties = properties;
+        this.postgres = "postgres".equalsIgnoreCase(dialect == null ? "" : dialect.trim());
     }
 
     public void writeBatch(List<String> envelopes) {
@@ -65,13 +69,20 @@ public class TraceStoreWriter {
     }
 
     private void insertSpans(List<JsonNode> rows) {
-        String sql = """
+        String sql = (postgres ? """
+                INSERT INTO trace_spans (workspace_id, run_id, session_id, trace_id, span_id, parent_span_id,
+                    seq, type, name, status, model, tool_name, prompt_tokens, completion_tokens,
+                    started_at, finished_at, duration_ms, error_message, request_summary, response_summary,
+                    attributes_json, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT DO NOTHING
+                """ : """
                 INSERT IGNORE INTO trace_spans (workspace_id, run_id, session_id, trace_id, span_id, parent_span_id,
                     seq, type, name, status, model, tool_name, prompt_tokens, completion_tokens,
                     started_at, finished_at, duration_ms, error_message, request_summary, response_summary,
                     attributes_json, created_at)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                """;
+                """);
         Timestamp now = Timestamp.from(Instant.now());
         traceJdbc.jdbc().batchUpdate(sql, new BatchPreparedStatementSetter() {
             @Override
@@ -109,11 +120,16 @@ public class TraceStoreWriter {
     }
 
     private void insertEvents(List<JsonNode> rows) {
-        String sql = """
+        String sql = (postgres ? """
+                INSERT INTO trace_events (event_id, workspace_id, run_id, trace_id, span_id, seq,
+                    type, name, status, payload_json, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT DO NOTHING
+                """ : """
                 INSERT IGNORE INTO trace_events (event_id, workspace_id, run_id, trace_id, span_id, seq,
                     type, name, status, payload_json, created_at)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """;
+                """);
         Timestamp now = Timestamp.from(Instant.now());
         traceJdbc.jdbc().batchUpdate(sql, new BatchPreparedStatementSetter() {
             @Override
@@ -141,7 +157,23 @@ public class TraceStoreWriter {
     }
 
     private void upsertRuns(List<JsonNode> rows) {
-        String sql = """
+        String sql = (postgres ? """
+                INSERT INTO trace_runs (workspace_id, run_id, session_id, trace_id, status, model,
+                    prompt_tokens, completion_tokens, duration_ms, error_code, error_message,
+                    started_at, finished_at, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (run_id) DO UPDATE SET
+                    status = EXCLUDED.status,
+                    model = COALESCE(EXCLUDED.model, trace_runs.model),
+                    prompt_tokens = COALESCE(EXCLUDED.prompt_tokens, trace_runs.prompt_tokens),
+                    completion_tokens = COALESCE(EXCLUDED.completion_tokens, trace_runs.completion_tokens),
+                    duration_ms = COALESCE(EXCLUDED.duration_ms, trace_runs.duration_ms),
+                    error_code = EXCLUDED.error_code,
+                    error_message = EXCLUDED.error_message,
+                    started_at = COALESCE(trace_runs.started_at, EXCLUDED.started_at),
+                    finished_at = COALESCE(EXCLUDED.finished_at, trace_runs.finished_at),
+                    updated_at = EXCLUDED.updated_at
+                """ : """
                 INSERT INTO trace_runs (workspace_id, run_id, session_id, trace_id, status, model,
                     prompt_tokens, completion_tokens, duration_ms, error_code, error_message,
                     started_at, finished_at, created_at, updated_at)
@@ -157,7 +189,7 @@ public class TraceStoreWriter {
                     started_at = COALESCE(started_at, VALUES(started_at)),
                     finished_at = COALESCE(VALUES(finished_at), finished_at),
                     updated_at = VALUES(updated_at)
-                """;
+                """);
         Timestamp now = Timestamp.from(Instant.now());
         traceJdbc.jdbc().batchUpdate(sql, new BatchPreparedStatementSetter() {
             @Override
