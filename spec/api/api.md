@@ -450,7 +450,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 - **OpenAPI**：稳定对外子集见 `spec/api/openapi.yaml`（OpenAPI 3.0.3：`/api/v1/auth/*`、`/api/v1/agents`、`/api/v1/sessions/**`、`/api/v1/runs/**` 含 SSE `/events`、`/api/v1/knowledge/bases`、`/api/v1/pats/**`；认证为 PAT Bearer `pat_...` 或 `plugento_session` Cookie；错误体 `{"error":"..."}`）。
 - **CLI**：`scripts/cli/plugento-cli.mjs`（零依赖 Node 18+，PAT 鉴权）：环境变量 `PLUGENTO_URL`（实例地址）、`PLUGENTO_TOKEN`（PAT；`pats` 管理命令使用 `PLUGENTO_COOKIE` 浏览器会话）。命令：`agents` 列出可用 Agent、`chat <agentId> <message...>` 新建会话 → 发起 Run → 消费 SSE（`message.delta`/`tool.*`/`notice`/`error`/`run.finished`）并输出最终回复（`--json` 输出逐帧事件）、`run-status <runId>`、`cancel <runId>`、`pats list|create|revoke`。自测：`node --test scripts/cli/plugento-cli.test.mjs`（本地 mock HTTP，不访问真实环境）。
 
-## 11. 应用包导出/导入（rc.5，#116，ADR-0076）
+## 11. 应用包导出/导入（rc.5，#116，ADR-0082）
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |

@@ -1,4 +1,4 @@
-# ADR-0076 · 应用包导出/导入（Portable App Package）
+# ADR-0082 · 应用包导出/导入（Portable App Package）
 
 - 状态：Accepted（2026-12-30 落地，目标版本 `0.0.1-rc.5`）
 - 日期：2026-12-30

@@ -22,7 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** 应用包导出/导入（ADR-0076）：Agent + 提示词模板 + 引用它的工作流 往返、模板复用/新建与校验。 */
+/** 应用包导出/导入（ADR-0082）：Agent + 提示词模板 + 引用它的工作流 往返、模板复用/新建与校验。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class AppPackageIntegrationTest {

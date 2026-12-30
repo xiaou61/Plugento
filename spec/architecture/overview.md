@@ -28,7 +28,7 @@
 | `plugento-builtin-mcp` | `StdioMcpHost`（官方 MCP Java SDK）、`McpToolProvider`、工具懒启动/缓存/重连、stderr 日志环形缓冲 | `common`、`kernel-api` | 无 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProvider`（流式 + tool_calls 归一化） | `common`、`kernel-api` | 无 |
 | `plugento-builtin-files` | `LocalFileStorage` | `common`、`kernel-api` | 无 |
-| `plugento-web` | REST/SSE 控制器（含可观测管理端薄壳 `ObservabilityController`、应用包导出/导入 `AppPackageService`，ADR-0076）、`AuthFilter`、`AuditLogInterceptor`、CORS、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
+| `plugento-web` | REST/SSE 控制器（含可观测管理端薄壳 `ObservabilityController`、应用包导出/导入 `AppPackageService`，ADR-0082）、`AuthFilter`、`AuditLogInterceptor`、CORS、`WebChannelAdapter` | `common`、`kernel-api`、`kernel`、`account` | 无 |
 | `plugento-extension-sdk-java` | Java 扩展 SDK：`ExtensionManifestBuilder`、`ConfigField`、`SlotRegistration`、`PlugentoExtension`、testkit | `common`、`kernel-api` | 无 |
 | `plugento-external-agent` | 可选外部 Agent 运行底座模块（部署级开关 `plugento.external-agents.enabled`，默认关闭）：运行底座 CRUD/自动补齐内置底座、ACP v1 客户端、可插拔沙箱后端（`SandboxBackend`/`SandboxSession`/`SandboxProcess`，内置 Docker 云端沙箱与测试用 LOCAL 沙箱）、`AgentExecutionPort`（supports/isAvailable/start）与 `ExternalAgentAdminApi` 实现、`PlatformModule` 注册 | `common`、`kernel-api` | 2 张：`agent_runtimes`、`external_agent_sessions` |
 | `plugento-channel-wecom` | 企业微信双向消息渠道模块（Bean 常驻，运行时开关 `features.wecom-channel` 默认关闭）：回调验签/AES 解密/去重、消息触发 Run、互动卡片与文本确认、超时扫描、`WeComChannelApi` 与 `PlatformModule` 注册 | `common`、`kernel-api` | 4 张：`wecom_channels`/`channel_conversations`/`channel_inbound_messages`/`channel_confirmations` |
