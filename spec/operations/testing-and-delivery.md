@@ -81,6 +81,7 @@
 - `cd frontend && pnpm bundle:check`：按 `dist/index.html` 的入口脚本与 modulepreload 统计首屏 JS gzip，并校验全部 `.js` 的单 chunk 与合计（含懒加载）体积（管理端：首屏 ≤950 KB、单 chunk ≤540 KB（Vite 8 Rolldown 合并共享 vendor 进入口 chunk，说明见 `scripts/check-bundle-budget.mjs`）、含懒加载合计 ≤1100 KB；工作台：首屏 ≤490 KB、单 chunk ≤490 KB、含懒加载合计 ≤1600 KB（首屏与入口 chunk 490 KB 见 ADR-0059）），CI 在 `pnpm -r build` 后执行。
 - 前端架构规范见 [frontend/ux.md](../frontend/ux.md) §3 与 [ADR-0027](../adr/ADR-0027-frontend-modular-architecture.md)：管理端 `/admin/<tab>` 路由、feature 垂直切片、`@plugento/ui` 受控导出与样式分层、`@plugento/app-kit` 公共 Provider、能力清单驱动菜单。
 - `cd gateway && go test ./...`：Go 模型路由网关单测/集成测试（`internal/contextinfo` token 估算与上下文分块、`internal/gateway` 假上游回退/流式 usage/Responses/客户端 Key 鉴权/管理员鉴权测试）。
+- `node --test scripts/cli/plugento-cli.test.mjs`：开放平台 CLI 自测（#116：PAT Bearer 鉴权、建会话 → 发起 Run → SSE 消费与最终回复、失败退出码、HTTP 错误与 `--help`；本地 mock HTTP）。
 - `node --test scripts/intent-eval/eval.test.mjs`：意图与澄清离线评测脚本自检（ADR-0044：tool 主路径 / signal 影子信号的指标、参数校验与阈值扫描，不调用模型）；`node scripts/intent-eval/eval.mjs --dry-run` 校验 120 条场景集。
 - `node --test docker/agent-runtime/plugento-acp-ws-bridge.test.mjs`：OpenSandbox ACP WebSocket 桥自检（本地起桥 + 假底座，验证 stdout/stderr 帧与文本帧写入 stdin，不依赖 OpenSandbox 服务）。
 - `cd mcp-gateway && go test ./...`：Go MCP 网关单测/集成测试（含 rc.3 OpenAPI 源：`TestOpenAPISourceFlow` 登记/刷新/白名单/调用与 `TestOpenAPISSRFBlockedByDefault` 默认拦截回环与私网地址）。
@@ -152,11 +153,12 @@ cd backend && mvn -B -DskipTests package
 | `backend`（Backend tests） | ubuntu-latest，MySQL 8.0 service，Temurin Java 25，Python 3.12 | checkout → 安装 `openpyxl==3.1.5` → `bash scripts/test-db.sh mvn -B -pl plugento-app -am test` → `javac` 编译 Java 插件 SDK |
 | `gateway`（Model routing gateway (Go)） | ubuntu-latest，Go 1.26（`go-version-file: gateway/go.mod`） | checkout → `cd gateway && go test ./...` |
 | `mcp-gateway`（MCP gateway (Go)） | ubuntu-latest，Redis 7 service，Go 1.26（`go-version-file: mcp-gateway/go.mod`） | checkout → `cd mcp-gateway && go test ./...`（`MCP_GATEWAY_TEST_REDIS_URL` 指向 service） |
-| `docs`（Docs sites build） | ubuntu-latest，pnpm 12，Node 24 | checkout → `cd docs && pnpm install --frozen-lockfile && pnpm build`（技术架构站 + 业务手册站） |
+| `docs`（Docs sites build） | ubuntu-latest，pnpm 12，Node 24 | checkout → `cd docs && pnpm install --frozen-lockfile && pnpm build`（官网落地页 + 技术架构站 + 业务手册站） |
 | `frontend`（Frontend and SDK checks） | ubuntu-latest，pnpm 12，Node 24，Python 3.12 | checkout → `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm format:check` → `pnpm test` → `pnpm -r typecheck` → `pnpm -r build` → `pnpm bundle:check` → `node --test test/plugin.test.mjs` → Python SDK 语法检查与脚手架单测 |
 
 - CI 中 MySQL 的 `root/root` 仅为一次性容器凭据；测试 profile 中的 auth/secret key 为测试专用假值。
 - 合并前必须五个 job 全绿；历史 JWT 问题见 [ADR-0007](../adr/ADR-0007-jwt-jti.md)（已由 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md) 取代）。
+- 官网与文档站（[ADR-0076](../adr/ADR-0076-official-site-and-seo-geo.md)）：`.github/workflows/docs.yml` 在 `master` 推送 `docs/**`、`spec/**`、`demo/rc1-walkthrough/**` 时构建三个 VitePress 站点并合并发布到 GitHub Pages——`/Plugento/` 官网落地页、`/Plugento/docs/` 技术架构站（直出 `spec/`）、`/Plugento/manual/` 业务使用手册、`/Plugento/demo/` 演示副本；三站共用 `docs/seo.mts` 的每页 description / canonical / OG / JSON-LD / sitemap，站点根发布 `robots.txt` 与 `llms.txt`。`ci.yml` 的 `docs` job 只验证三站可构建。
 
 ## 4. 交付流程（Runbook）
 

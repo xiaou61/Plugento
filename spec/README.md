@@ -55,7 +55,7 @@ spec/
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
 | `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0076 |
 
-其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
+其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/landing/](../docs/landing/)（官网落地页）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 
 ## 3. 仓库关系与事实源优先级
 
@@ -63,7 +63,7 @@ spec/
 | --- | --- |
 | `spec/` | 设计、契约、决策真源；新需求同步更新 |
 | `.agent/notes`、`.agent/topics` | 早期构思、调研与专题笔记；重要结论沉淀进 `spec/` |
-| `docs/` | 两个 VitePress 文档站（`architecture/` 直出 `spec/`、`manual/` 业务使用手册）与面向插件开发者的操作指南 |
+| `docs/` | 三个 VitePress 站点（`landing/` 官网落地页、`architecture/` 直出 `spec/`、`manual/` 业务使用手册）、共用 SEO 配置 `seo.mts` 与面向插件开发者的操作指南 |
 | `README.md` | 项目入口、快速开始、能力列表 |
 | 代码 / 迁移 / 测试 | 行为事实源 |
 
