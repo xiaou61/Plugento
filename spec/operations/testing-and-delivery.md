@@ -181,7 +181,7 @@ cd backend && mvn -B -DskipTests package
 
 ### 4.2 依赖与供应链扫描
 
-- `.github/dependabot.yml`：每周检查 `backend`（Maven）、`frontend` / `docs`（npm/pnpm）、`gateway` / `mcp-gateway`（Go modules）与 GitHub Actions 依赖更新。
+- `.github/dependabot.yml`：每周检查 `backend`（Maven）、`frontend` / `docs`（npm/pnpm）、`gateway` / `mcp-gateway`（Go modules）与 GitHub Actions 依赖更新；每个生态的 minor/patch 更新通过 `groups` 合并为一个 PR，major 升级仍单独提 PR 人工处理。
 - `.github/workflows/security-scan.yml`：PR 改动依赖清单时运行 `dependency-review-action`（高危阻断）；每周定时与手动触发 `pnpm audit --audit-level=high`（frontend/docs）与 `govulncheck ./...`（两个 Go 网关）。
 - 后端发版前手动执行 OWASP dependency-check：`cd backend && mvn -B -DskipTests org.owasp:dependency-check-maven:aggregate -DfailBuildOnCVSS=9`（NVD 数据下载较慢，可配置 `NVD_API_KEY` 环境变量加速）；结果与处理结论写入发布说明。
 - 处理原则：高危/严重漏洞在发版前修复或升级依赖；暂无法升级的需在发布说明记录影响范围与缓解措施。
