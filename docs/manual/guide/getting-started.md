@@ -45,7 +45,7 @@ Plugento 有两个入口，使用同一套账号与权限：
 | 智能体 | Agent 市场、技能市场、提示词库、工作流编排（开启工作流能力后）；开启知识库能力后还有「知识库」 |
 | 能力接入 | 模型配置、槽位绑定、插件管理；可选能力开启后显示路由网关、MCP 网关、运行底座 |
 | 运行治理 | 监控大盘（默认开启）、运行记录、定时任务、Webhook 触发器、评测中心（开启评测中心后）、用量统计、操作日志 |
-| 组织管理 | 成员管理、企业接入、组织治理（开启组织治理后）、系统设置 |
+| 组织管理 | 成员管理、企业接入（SSO / 渠道 / 开放平台）、组织治理（开启组织治理后）、权限治理、系统设置 |
 
 > [!TIP]
 > 某个菜单看不到，通常不是权限问题，而是该可选能力没有在部署中开启（例如路由网关、MCP 网关、运行底座、知识库）。联系部署/运维同学确认。
@@ -58,3 +58,11 @@ Plugento 有两个入口，使用同一套账号与权限：
 2. 管理员：[成员管理](/guide/admin/members) → [模型配置](/guide/admin/models) → [插件管理](/guide/admin/extensions) → [Agent 市场与技能市场](/guide/admin/agents-and-skills)
 3. 照着 [场景示例：月末供应商对账](/guide/scenario-reconciliation) 走一遍完整流程
 4. 需要治理与排查时看 [运行记录、用量与操作日志](/guide/admin/observability)；需要跨工作区协作或限制 Agent 使用范围时看 [访问控制与跨工作区协作](/guide/admin/access-control)
+5. 需要多步骤自动化（并行、子流程、人工审批、画布回放）时看 [工作流编排](/guide/admin/workflow)；需要把 Agent 嵌入外部系统或网页、或让外部程序调用时看 [企业接入](/guide/admin/access)
+
+## 5. 部署与升级提示（rc.5）
+
+- **逐版本升级**：Plugento 遵循 ADR-0063 逐 RC 升级（rc.4 → rc.5，不跨版本跳级）；升级前请先备份业务库与 Trace 库，按 `spec/operations/upgrade-backup-restore-runbook.md` 中的步骤执行升级、验证与回滚。启动时 Flyway 会自动执行本版本新增迁移。
+- **数据库方言**：默认 MySQL 8。rc.5 起支持 PostgreSQL 16（设置 `PLUGENTO_DB_DIALECT=postgres` 并使用 `jdbc:postgresql://` 连接串，迁移目录自动切换到 `db/migration/postgres`）；信创库（人大金仓 / openGauss）按 PostgreSQL 兼容模式复用该方言，尚未在真实信创库烟测，部署前请按 `spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md` 评估。
+- **部署拓扑**：0.0.1 仅支持单后端实例（配置 `PLUGENTO_CLUSTER_REDIS_URL` 只扩展会话广播与会话锁，不代表完整多实例）；启动日志会打印当前拓扑提示。
+- **新增环境变量**：`PLUGENTO_DB_DIALECT`、`PLUGENTO_PUSH_MAX_ATTEMPTS` / `PLUGENTO_PUSH_RETRY_DELAY_MS`、`PLUGENTO_SMTP_*`、`PLUGENTO_CHANNELS_GROUP_RATE_LIMIT_PER_MINUTE`、`PLUGENTO_APP_PACKAGE_SIGNING_KEY` 等，完整清单见 `.env.example` 与 `spec/operations/security-and-config.md`。

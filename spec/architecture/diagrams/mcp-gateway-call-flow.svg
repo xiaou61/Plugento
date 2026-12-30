@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="820" viewBox="0 0 680 820" role="img">
-  <title>MCP 网关工具调用流程（0.0.1-rc.4）</title>
+  <title>MCP 网关工具调用流程（0.0.1-rc.5）</title>
   <desc>一次工具调用从模型选择工具开始，经 ToolGateway 范围与确认校验、GatewayMcpClient、MCP 网关鉴权与凭据注入、上游 MCP Server 执行，再回到 Plugento 做产物登记与追踪并回填模型。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">

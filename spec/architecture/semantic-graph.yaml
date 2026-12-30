@@ -42,6 +42,7 @@ sharedPoints:
     label: "敏感字段加密（SecretBox）"
     note: |
       所有敏感字段统一走 SecretBox（PLUGENTO_SECRET_KEY 派生 AES-256-GCM），不要自写加解密或明文落库。
+      StartupConfigValidator 启动校验同时校验 PLUGENTO_DB_DIALECT（仅 mysql|postgres，非法启动失败，ADR-0087）并打印部署拓扑提示（ADR-0072）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/security/SecretBox.java"
         symbol: "encrypt"
@@ -56,10 +57,11 @@ sharedPoints:
       - "接口只回显 hasApiKey / configuredSecrets，不返回明文"
       - "审计与日志不出现明文"
       - "生产未配置 PLUGENTO_SECRET_KEY 时启动失败（ADR-0066）"
+      - "PLUGENTO_DB_DIALECT 仅允许 mysql|postgres，非法启动失败（ADR-0087）；OAuth clientSecret / API Key / PAT 只存 SHA-256 哈希与前缀（非 SecretBox 密文），同样不回显明文"
     specRefs:
       - "spec/operations/security-and-config.md"
       - "spec/adr/ADR-0066-ops-readiness.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
   - id: "shared.audit"
@@ -142,7 +144,7 @@ sharedPoints:
     specRefs:
       - "spec/api/api.md"
       - "spec/frontend/ux.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
   - id: "shared.session-access"
@@ -163,7 +165,7 @@ sharedPoints:
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
   - id: "shared.tool-registry"
@@ -185,7 +187,7 @@ sharedPoints:
       - "community 信任等级的所有工具都需要确认"
     specRefs:
       - "spec/extensions/extensions-and-slots.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
   - id: "shared.slot-registry"
@@ -206,7 +208,7 @@ sharedPoints:
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/extensions/extensions-and-slots.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
   - id: "shared.ui-theme"
@@ -230,7 +232,7 @@ sharedPoints:
       - "动效头像 AnimatedAgentAvatar（@plugento/ui/avatar，Bloub WebGL 2，全页共享单个离屏 WebGL 2 上下文，视口外自动暂停）用于全部 Agent 展示位（顶栏/空态/侧栏/管理端市场卡片与列表/外部底座/向导）；无 WebGL 2、渲染错误或减少动态偏好时回退静态 AgentIcon，上下文丢失自动恢复（ADR-0056）"
     specRefs:
       - "spec/frontend/ux.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
 # ---------------------------------------------------------------------------
@@ -322,7 +324,7 @@ nodes:
     specRefs:
       - "spec/extensions/extensions-and-slots.md"
       - "spec/operations/audit-and-tracing.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.extensions"
     label: "插件安装、回滚与草稿生成"
@@ -361,7 +363,7 @@ nodes:
     specRefs:
       - "spec/extensions/extensions-and-slots.md"
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-28"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.auth-account"
     label: "认证与会话登录（AuthFilter / LocalAccount / SSO）"
@@ -372,6 +374,8 @@ nodes:
       服务端回调路径（Webhook、企业微信、钉钉/飞书、SCIM、MCP 网关产物回调、知识库 MCP 端点 POST /api/v1/mcp）免浏览器同源校验；
       知识库 MCP 端点列公开路径，由访问令牌自行鉴权（非 Cookie 会话，ADR-0061）；
       个人访问令牌（pat_ 前缀，ADR-0068）由 AuthFilter 识别 Authorization Bearer，校验 scope 与用户角色。
+      OAuth2 应用 access token（oat_ 前缀，ADR-0085）与 API Key（pak_ 前缀，X-API-Key 或 Bearer，可选绑定 agentProfileId）由 AuthFilter 识别并按 scope 做路径授权；
+      /api/v1/oauth/token 与 /api/v1/public/embed/** 在免认证白名单（嵌入公开端点由 EmbedPublicController 按 allowedOrigins 自行校验 Origin）。
     codeSeeds:
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AuthFilter.java"
         symbol: "doFilterInternal"
@@ -385,10 +389,18 @@ nodes:
         symbol: "recordAuth"
       - file: "backend/plugento-account/src/main/java/io/github/xiaou61/plugento/account/internal/PersonalAccessTokenService.java"
         symbol: "authenticate"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/OAuthClientService.java"
+        symbol: "authenticateAccessToken"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AppApiKeyService.java"
+        symbol: "authenticate"
     reaches:
       - "工作台登录页与 SSO 回调"
-      - "所有 /api 请求的会话 Cookie 鉴权"
+      - "所有 /api 请求的会话 Cookie / PAT / OAuth / API Key 鉴权"
+      - "网页嵌入公开端点 /api/v1/public/embed/** 与 /api/v1/oauth/token 免认证白名单"
     edges:
+      - to: "domain.open-platform"
+        rank: "must-inspect"
+        why: "AuthFilter 识别 oat_ access token 与 pak_ API Key 并按 scope 路径授权"
       - to: "shared.audit"
         rank: "must-inspect"
         why: "认证类事件在 AuthController 显式写审计，接口白名单放行 @AuditAction 检查"
@@ -397,11 +409,14 @@ nodes:
       - "登录失败与认证事件写审计，不依赖 @AuditAction"
       - "公开/服务端回调路径白名单显式列出，不放开 /api/v1/admin/**；/api/v1/mcp 由知识库访问令牌鉴权"
       - "PAT 只存 SHA-256 哈希与前缀；read 仅安全方法、write 含读写；PAT 不能调用 /api/v1/pats 管理接口"
+      - "OAuth access token（oat_）与 API Key（pak_）只存 SHA-256 哈希与前缀；scope 不可含 admin、未知路径拒绝、签发可收窄；停用/过期/吊销后 401"
+      - "免认证白名单仅新增 /api/v1/oauth/token 与 /api/v1/public/embed/**，不放开 /api/v1/admin/**；嵌入公开端点由 EmbedPublicController 校验 Origin/Referer"
     specRefs:
       - "spec/operations/security-and-config.md"
       - "spec/api/api.md"
       - "spec/adr/ADR-0068-personal-access-tokens.md"
-    verifiedAt: "2026-12-29"
+      - "spec/adr/ADR-0085-open-platform-oauth-embed-and-signing.md"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.agents-skills"
     label: "AgentProfile 与技能组合"
@@ -436,7 +451,7 @@ nodes:
       - "引用提示词模板时 systemPrompt 可为空；promptTemplateId=0 表示清除引用改回自定义提示词；绑定校验模板/版本存在与必填变量（ADR-0060）"
     specRefs:
       - "spec/agents/agents-and-skills.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.prompt-templates"
     label: "提示词模板库（版本 / 变量 / 片段引用）"
@@ -483,7 +498,7 @@ nodes:
       - "spec/api/api.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0060-prompt-template-library.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.model-gateway"
     label: "模型调用（ModelGateway / ModelProvider）"
@@ -513,7 +528,7 @@ nodes:
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.trace-pipeline"
     label: "运行追踪与实时监控（TraceRecorder / TraceWorker / RealtimeMetricsAggregator）"
@@ -523,6 +538,7 @@ nodes:
       TraceRecorderImpl 先把 Span/Run 计入 RealtimeMetricsAggregator（采样前），再异步入队到 TraceTransport；
       TraceWorker 批量写入 TraceJdbc（trace_runs / trace_spans / trace_events）；
       ObservabilityService 提供 trace/steps/overview（实时监控大盘窗口聚合）。
+      TraceStoreWriter 批量落 Trace 库；SQL 按 plugento.db.dialect 分叉 MySQL / PostgreSQL（ON CONFLICT，ADR-0087）。
     codeSeeds:
       - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceRecorderImpl.java"
         symbol: "recordSpan"
@@ -534,20 +550,28 @@ nodes:
         symbol: "snapshot"
       - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/application/ObservabilityService.java"
         symbol: "overview"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceStoreWriter.java"
+        symbol: "writeBatch"
     reaches:
       - "管理端运行记录 / Trace 详情"
       - "管理端监控大盘"
       - "OTLP 导出"
+    edges:
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "TraceStoreWriter 按 plugento.db.dialect 分叉 MySQL / PostgreSQL 落库 SQL（ADR-0087）"
     invariants:
       - "热路径只入队不阻塞；业务状态与 Trace 库分离"
       - "Trace 表保留 7 / 30 / 90 天；采样与 OTLP 变更需更新 spec 与 ADR"
       - "可观测实现与 OTLP 在 plugento-observability 可选模块；内核仅依赖 TraceRecorder 端口（ADR-0058）"
       - "实时指标在采样前按分钟桶累计；features.observability 关闭时停止采集且管理端接口 404"
+      - "TraceStoreWriter 按 plugento.db.dialect 分叉写入（MySQL ON DUPLICATE KEY / PostgreSQL ON CONFLICT DO UPDATE），不依赖 productName 猜测（ADR-0087）"
     specRefs:
       - "spec/operations/audit-and-tracing.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0058-observability-module-and-realtime-dashboard.md"
-    verifiedAt: "2026-12-28"
+      - "spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.workflow"
     label: "多 Agent 工作流编排"
@@ -635,6 +659,8 @@ nodes:
         symbol: "retrieve"
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/DocumentSourceConnector.java"
         symbol: "fetchBatch"
+      - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/persistence/KnowledgeChunkMapper.java"
+        symbol: "searchLexical"
     reaches:
       - "工作台知识库与引用"
       - "管理端知识库页"
@@ -647,6 +673,9 @@ nodes:
       - to: "domain.chat-run"
         rank: "conditional"
         why: "会话启用知识库时由上下文链路检索命中片段（NATIVE 与外部底座都注入）"
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "MySQL 走 ngram MATCH...AGAINST，PostgreSQL 方言由 databaseId=postgres 语句降级为大小写不敏感子串匹配（ADR-0087）"
     invariants:
       - "运行时开关 features.knowledge 默认关闭"
       - "按 workspaceId + kbKey 隔离；删除文档同时清理分块与索引；KB 级 ACL 复用 AclApi（knowledge_base/USE，无条目默认放行）"
@@ -656,6 +685,7 @@ nodes:
       - "知识库跟随 Agent 绑定（null=全部已启用 / []=不使用 / 列表=指定），工作台不设独立问知识库入口（ADR-0062）"
       - "knowledge_chunks.index_text = 文档名 > 章节路径 + 正文；标签过滤按 AND 语义在召回阶段生效；分块编辑先快照修订再重嵌该块"
       - "rc.5 活跃迁移版本必须大于 devdata 种子版本 20261231000000（共享 dev/test 库 Flyway 不 out-of-order）"
+      - "PostgreSQL 方言检索降级为 POSITION(LOWER(...) IN LOWER(...)) 大小写不敏感子串匹配（不创建 pg_trgm 扩展），向量检索不变（ADR-0087）"
       - "Wiki 页面由 READY 文档确定性编译（index + doc-{id}），编辑/回滚/重编译覆盖前先快照修订；文档级 ACL 复用 AclApi knowledge_document/USE，在召回阶段过滤且无条目默认放行"
     specRefs:
       - "spec/architecture/data-model.md"
@@ -664,7 +694,8 @@ nodes:
       - "spec/adr/ADR-0062-knowledge-bound-to-agent.md"
       - "spec/adr/ADR-0064-knowledge-organization-p0.md"
       - "spec/adr/ADR-0065-knowledge-wiki-and-document-acl.md"
-    verifiedAt: "2026-12-29"
+      - "spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.acl-governance"
     label: "通用 ACL 权限治理（AclService / AclController / 组织单元主体）"
@@ -771,7 +802,7 @@ nodes:
       - "SSE 解析集中在 @plugento/core（streamSse / streamSsePost），不在业务页面各写一份"
     specRefs:
       - "spec/frontend/ux.md"
-    verifiedAt: "2026-12-29"
+    verifiedAt: "2026-12-30"
 
   - id: "domain.open-platform"
     label: "开放平台（OAuth2 应用 / 应用级 API Key / 网页嵌入 / 应用包签名）"

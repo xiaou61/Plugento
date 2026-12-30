@@ -75,7 +75,16 @@
   <img src="demo/rc1-walkthrough/images/18-run-done.png" alt="工作台月末对账：工具步骤、两次人工确认与产物下载" width="820">
 </p>
 
-## 核心能力（0.0.1-rc.4）
+## 核心能力（0.0.1-rc.5）
+
+### rc.5 新增（0.0.1 正式版前最后一个 RC）
+
+- **工作流 2.0 与可视化编排**（[ADR-0074](spec/adr/ADR-0074-hitl-workflow-approval.md) / [ADR-0075](spec/adr/ADR-0075-workflow-step-retry-timeout.md) / [ADR-0077](spec/adr/ADR-0077-workflow-versions-and-dry-run.md) / [ADR-0084](spec/adr/ADR-0084-workflow-parallel-subflow-and-canvas.md)）：并行步骤 `parallel`（1~8 子步骤并发、`fail`/`continue` 失败策略）、子流程步骤 `subflow`（`parent_run_id` 归属、防环、嵌套 ≤3）、内置工作流模板、Agent 步骤级超时/重试、审批节点增强（会签/或签、转交、审批意见、超时自动拒绝）、版本历史/回滚与 dry-run 试运行、管理端拖拽画布编排与运行轨迹回放。
+- **开放平台与应用发布**（[ADR-0068](spec/adr/ADR-0068-personal-access-tokens.md) / [ADR-0070](spec/adr/ADR-0070-outbound-webhooks.md) / [ADR-0082](spec/adr/ADR-0082-app-package-export-import.md) / [ADR-0085](spec/adr/ADR-0085-open-platform-oauth-embed-and-signing.md)）：个人访问令牌 PAT、出站 Webhook 事件订阅（HMAC 签名与退避重试）、OpenAPI 3.0.3 描述与零依赖 CLI、应用包导出/导入（含技能与知识库引用）及 HMAC-SHA256 签名、OAuth2 `client_credentials` 应用与 scope 授权、应用级 API Key、网页嵌入（`widget.js` / `page` / `messages`，Origin 白名单、访客限流与会话隔离）。
+- **多渠道群聊、主动推送与审批闭环**（[ADR-0069](spec/adr/ADR-0069-acl-org-subject-and-query.md) / [ADR-0071](spec/adr/ADR-0071-audit-log-export.md) / [ADR-0081](spec/adr/ADR-0081-proactive-push-scheduled-tasks.md) / [ADR-0086](spec/adr/ADR-0086-group-chat-email-cards-and-approval-push.md)）：企业微信/钉钉/飞书群聊 @机器人 → Run → 回复（群会话归属、消息去重、限流、群内确认策略）、邮件 SMTP 推送通道、统一消息卡片（飞书/钉钉渲染）、定时任务结果主动推送与投递记录重试/按来源过滤、审批待办推送与渠道内「同意/拒绝/转交」指令、超时升级提醒/通知、成员端「我的待审批」页；ACL 增加组织单元主体与统一查询/判定、管理端「权限治理」页、审计日志合规导出（XLSX/CSV/JSON）。
+- **知识组织层 P0 与 Wiki**（[ADR-0064](spec/adr/ADR-0064-knowledge-organization-p0.md) / [ADR-0065](spec/adr/ADR-0065-knowledge-wiki-and-document-acl.md)）：分块修订与回滚、标签过滤、知识库 Wiki 编译/修订、文档级 ACL、MCP 工具范围与限流。
+- **多数据库（PostgreSQL）**（[ADR-0063](spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md) / [ADR-0087](spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md)）：`PLUGENTO_DB_DIALECT=mysql|postgres` 方言开关、PostgreSQL 等价迁移链与 MyBatis `databaseId` 分叉、CI `backend-postgres` job 真库冒烟与信创支持矩阵。
+- **运维、QA 与契约收口**（[ADR-0066](spec/adr/ADR-0066-ops-readiness.md) / [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md) / [ADR-0072](spec/adr/ADR-0072-deployment-topology-single-instance.md) / [ADR-0073](spec/adr/ADR-0073-unified-utils.md) / [ADR-0078](spec/adr/ADR-0078-slo-v1-and-prerelease-e2e.md)）：统一工具类 `Utils`、单后端实例部署承诺与拓扑提示、启动配置校验/健康探针/优雅停机、SLO v1 与发版前 E2E 固定流程、升级/备份/恢复 runbook、外部环境验收清单、契约弃用手册、0.0.1 发布检查表与依赖安全扫描工作流。
 
 ### 意图与澄清 v2（rc.4，默认关闭）
 
@@ -260,7 +269,7 @@
 git clone https://github.com/xiaou61/Plugento.git
 cd Plugento
 
-# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar）
+# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.5.jar）
 cd backend && mvn -B -DskipTests package && cd ..
 
 # 前端（产物：frontend/apps/{web,admin,gateway}/dist）
@@ -287,7 +296,7 @@ export PLUGENTO_LLM_BASE_URL='https://<llm-host>/v1'
 export PLUGENTO_LLM_MODEL='<model-name>'
 export PLUGENTO_LLM_API_KEY='<llm-api-key>'
 
-java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.4.jar --spring.profiles.active=dev
+java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.5.jar --spring.profiles.active=dev
 ```
 
 - `dev` profile 会加载 `db/devdata` 的本地开发种子账号：`admin` / `plugento-dev`（**仅本地开发**）。
@@ -415,12 +424,13 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.4`**；最新已发布 Release：**`0.0.1-rc.4`**（[`v0.0.1-rc.4`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.4)）。后续按 `0.0.1-rc.N` 迭代。
+- 当前版本：**`0.0.1-rc.5`**（发版准备完成、待打 tag）；最新已发布 Release：**`0.0.1-rc.4`**（[`v0.0.1-rc.4`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.4)）。下一版本为 **`0.0.1`** 正式版。
 - rc.1 已包含：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
 - rc.2 新增：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 事件触发器（限流/请求体上限/统一触发派发）、知识库与引用溯源（含 Embedding 维度适配）、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save` 内置工具、平台运行设置（功能开关与运行参数管理台可配）、Agent 知识库绑定与多窗口 Token 配额（共享/用户默认/单用户覆盖）、Webhook 单触发器限流覆盖、插件子进程环境变量白名单与运行隔离（按工作区/全局）、槽位绑定按工作区生效、重新生成/运行反馈与反馈统计、双 VitePress 文档站。
-- 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，0.0.1 正式版为单后端实例部署承诺（[ADR-0072](spec/adr/ADR-0072-deployment-topology-single-instance.md)），`PLUGENTO_CLUSTER_REDIS_URL` 仅启用 Redis Pub/Sub 会话广播与分布式会话锁、不代表完整多实例支持；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。
+- 已知限制：企业微信网页授权/JS-SDK 可信域名需完成域名所有权与备案配置；外部运行底座未上报 token 时暂不参与配额计量；真实非 Mock OIDC IdP、外部 Docker 底座与定时任务真实触发尚未逐项联调；rc.3 会话实时、会话锁与事件中心在单后端实例下为内存态，0.0.1 正式版为单后端实例部署承诺（[ADR-0072](spec/adr/ADR-0072-deployment-topology-single-instance.md)），`PLUGENTO_CLUSTER_REDIS_URL` 仅启用 Redis Pub/Sub 会话广播与分布式会话锁、不代表完整多实例支持；`tools.progressive`/`skills.progressive` 默认关闭；真实多人并发压测尚未执行。rc.5 已知限制：信创库（人大金仓/openGauss）尚未真机烟测（ADR-0087）；Slack / Teams / Telegram / 微信客服渠道未接入（ADR-0086）；真多人压测报告、Playwright 真环境执行与真实 OIDC/企微/钉钉飞书/ACP/OpenSandbox 外部验收待目标环境执行。
 - rc.3 新增：**团队协作会话**（会话角色量表、委托身份与发起人配额、深链分享 `/chat/:sessionId`、Chat mode 人类聊天与 `@Agent`、会话级实时与在场、站内通知、消息编辑/撤回、免登录公开分享、跨工作区协作、通用 ACL）+ **工具与文档渐进披露** + **代码执行沙箱**（`python_run`，`features.code-sandbox`）+ **交互式沙箱 HTML 产物** + **知识库 Phase 3**（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ **前端扩展点 2.0** + **MCP 网关 OpenAPI 源** + **多实例 Redis Pub/Sub 会话广播** + 管理端系统设置分组导航，见 [ADR-0034](spec/adr/ADR-0034-team-collaboration-sessions.md)～[ADR-0042](spec/adr/ADR-0042-mcp-gateway-openapi-source.md)。
 - rc.4 新增：**意图与澄清 v2**（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，默认关闭，取代 [ADR-0043](spec/adr/ADR-0043-intent-signal-and-clarification.md)）：内联 `ask_user_question` 工具 + 澄清指引、Web 澄清问题卡片、企业微信文本 + 编号问答、`intent.fastPath`/`intent.embeddingRoute` 快路提示、`intent.shadow` 影子信号与 `scripts/intent-eval/` 双模式评测。**会话所有者转移与成员自离** + **会话分支协作**（分支继承、采纳到主线、分支配额，ADR-0054/0055）。**多 Agent 工作流编排与条件分支**（ADR-0045/0051）+ **提示词模板库**（ADR-0060）+ **Agent 评测中心**（ADR-0049）+ **插件草稿生成**（ADR-0050）。**知识库 v2**（检索流水线、证据判断/多跳、连接器与定时同步、评测闭环、KB ACL、访问令牌与 MCP 端点，ADR-0061）与**知识库跟随 Agent 绑定**（ADR-0062）。**钉钉/飞书渠道**（ADR-0046）、**组织治理与 SCIM**（ADR-0047）、**OpenSandbox 可选沙箱后端**（ADR-0036 A2/B2）、**运行监控与可观测模块 + 监控大盘**（ADR-0058）、**工作台/管理端体验**（动效头像、主题定制、命令面板、Fluent 2 / Carbon，ADR-0053/0056/0057/0059）。
+- rc.5 新增：**工作流 2.0**（并行步骤 / 子流程 / 模板 / 步骤超时重试 / 版本回滚与 dry-run / 管理端画布与运行回放，ADR-0075/0077/0084）、**开放平台**（PAT、出站 Webhook、OpenAPI 与 CLI、应用包导出导入与签名、OAuth2 应用、应用级 API Key、网页嵌入，ADR-0068/0070/0082/0085）、**群聊机器人 / 邮件推送 / 消息卡片 / 审批推送与渠道内回调 / 超时升级 / 成员待审批页**（ADR-0081/0086）、**ACL 组织单元主体 / 权限治理页 / 审计导出**（ADR-0069/0071）、**知识组织层 P0 与 Wiki**（ADR-0064/0065）、**PostgreSQL 多数据库方言**（ADR-0087）、统一 `Utils` 与运维 / QA / 发版工件（ADR-0066/0067/0072/0073/0078）。
 - 后续候选：管理端 Trace 采样设置与多层 span 树、前端 Playwright E2E、真实外部 ACP Agent/企业微信/IdP 生产联调、跨工作区/远程插件市场与计费；该方向中未纳入当前候选的同意/意愿门增强（R4-3）、主动意愿信号与触发（R4-4）、行业意愿参考插件（R4-5）、硬澄清门与意愿标签分类另行评估。
 
 ## 贡献与许可
