@@ -13,6 +13,7 @@
 | `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |
 | `plugento-kernel` | `TraceWorkerReclaimTest`（1）、`TraceWorkerPoisonBatchTest`（1） | TraceWorker 周期 XAUTOCLAIM 接管 pending 并重放写库；毒丸批次达到最大重试次数后 ack 丢弃并继续消费 |
 | `plugento-kernel` | `ContextBudgetTest`（3）、`WebhookRateLimiterTest`（2） | 上下文 80% 预算裁剪历史/截断最新消息/TokenEstimates；Webhook 固定窗口限流 |
+| `plugento-kernel` | `OutboundUrlGuardTest`（3） | 出站 Webhook SSRF 校验：默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA、仅 http(s) 与禁止内嵌用户信息/超长、allowPrivate 放行 |
 | `plugento-builtin-harness` | `AcpHarnessEngineTest`、`DefaultHarnessEngineTrimTest`（2） | ACP 外部 Harness 适配；每步模型调用前消息裁剪与工具调用对保留 |
 | `plugento-builtin-llm` | `OpenAiCompatibleModelProviderTest` | OpenAI 兼容流式与 tool_calls 归一化 |
 | `plugento-builtin-mcp` | `McpToolProviderTest` | MCP 工具发现、调用、错误处理 |
@@ -20,7 +21,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 39 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 40 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -37,6 +38,7 @@
 | `TraceGrpcIntegrationTest` | 1 | gRPC OTLP 鉴权与入库 |
 | `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `WebhookTriggerIntegrationTest` | 2 | Webhook 触发器 CRUD、token 一次性返回、公开入口、停用 404、审计；会话删除后 404 与审计真实状态码/lastError；`WebhookRateLimiterTest` 覆盖按触发器限流与关闭 |
+| `OutboundWebhookIntegrationTest` | 1 | 出站 Webhook（ADR-0070）：事件白名单/URL 校验 400；创建只回显一次 `whsec_` 密钥且库内存 SecretBox 密文；run.completed 经 EventBus 入队并签名投递（HMAC-SHA256 校验、事件头/投递 id/负载字段）；run.failed 携带 errorCode；测试事件 `ping` 首次 500 进入 PENDING 重试后成功、连续 5 次失败置 FAILED；停用后测试 400 且不再入队；删除清理投递记录；审计动作齐全且无密钥明文 |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |

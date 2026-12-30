@@ -39,6 +39,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 浏览器会话 | 服务端不透明随机会话（32 字节随机 Base64URL），数据库 `auth_sessions` 仅存 SHA-256 哈希；通过 `Set-Cookie: plugento_session=...; HttpOnly; SameSite=Lax; Path=/` 下发（HTTPS 时 `PLUGENTO_AUTH_COOKIE_SECURE=true` 加 `Secure`）；前端不保存、不发送任何 Token（见 [ADR-0017](../adr/ADR-0017-opaque-session-cookie-auth.md)） |
 | 会话生命周期 | 滑动空闲超时 `PLUGENTO_AUTH_SESSION_IDLE_TTL`（默认 `12h`）+ 绝对上限 `PLUGENTO_AUTH_SESSION_MAX_TTL`（默认 `7d`）；每次请求校验未吊销/未过期并实时加载成员角色；活跃时每 60s 节流更新 `last_seen_at`；登出/删除成员即时吊销（`revoked_at`） |
 | 个人访问令牌（PAT） | `Authorization: Bearer pat_...`（ADR-0068）：库内只存 SHA-256 哈希与前缀，明文仅创建时返回一次；scope 支持 `read`（安全方法）/`write`（含读写），缺 scope 403；继承令牌所属用户角色，管理端路径仍要求 ADMIN；PAT 不能调用 `/api/v1/pats` 管理接口；默认 90 天有效、可随时吊销、成员移除时清理；审计只记前缀 |
+| 出站 Webhook | `outbound_webhooks` + `outbound_webhook_deliveries`（ADR-0070）：签名密钥 `whsec_` 只创建时返回一次、库内存 SecretBox 密文与前缀；投递 POST 带 `X-Plugento-Timestamp` 与 `X-Plugento-Signature: sha256=hex(HMAC-SHA256(secret, timestamp + "." + body))`；URL 经 `OutboundUrlGuard` 校验（仅 http/https、禁止内嵌口令、默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA，`PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE=true` 放行）且每次投递前复核；不跟随重定向、不存响应体、错误文本截断 500 |
 | CSRF 防护 | Cookie `SameSite=Lax` + 非 GET/HEAD 的 `/api/v1/**` 校验 `Sec-Fetch-Site`（仅允许 `same-origin`/`none`）与 `Origin`/`Referer` 同源（或命中 `plugento.web.allowed-origins` 开发源），跨站返回 403；HTTPS 反代需设置 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端 `server.forward-headers-strategy=framework` 才能正确识别同源并避免 Spring CORS 误判 |
 | 角色 | `ADMIN` / `MEMBER`；`AuthFilter` 对管理员路径（`/api/v1/extensions/**`、`/slots/**`、`/llm-profiles/**`、`/agent-profiles/**`、`/members/**`、`/admin/**`）校验 `ADMIN`，否则 403；rc.3 的成员目录接口 `GET /api/v1/member-directory` 不在此列（登录即可），只回本工作区 `ACTIVE` 成员的 `{id, displayName}`（最多 20 条） |
 | 通用 ACL | `acl_entries`（ADR-0037 / ADR-0069）：主体 `USER` / `ROLE` / `ORG`（组织单元 ID，成员继承直属单元及全部上级单元）；资源无条目默认放行，有条目仅命中主体允许，`DENY` 优先，`ADMIN` 恒放行；按 `workspace_id` 隔离；管理接口 `/api/v1/acl/**` 仅 ADMIN（含统一查询 `/entries` 与权限判定 `/{resourceType}/{resourceId}/check`）；授予 ORG 校验组织单元属于当前工作区，删除组织单元同步清理其 ORG 条目 |
@@ -111,6 +112,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_EXTENSIONS_DIR` | `plugins` | 本地插件目录 |
 | `PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS` | `15000` | 定时触发器调度轮询间隔（毫秒，≤0 关闭调度） |
 | `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流的默认值（次/分钟，0 关闭；单实例内存计数）；管理端「系统设置」`webhook.rateLimitPerMin` 可覆盖 |
+| `PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE` | `false` | 出站 Webhook SSRF 防护：默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA 地址；设为 `true` 允许内网与本机（仅测试/可信环境，ADR-0070） |
+| `PLUGENTO_OUTBOUND_WEBHOOK_POLL_INTERVAL_MS` | `5000` | 出站 Webhook 到期投递轮询间隔（毫秒，≤0 回落 5000） |
 | `PLUGENTO_WECOM_CHANNEL_ENABLED` | `false` | 企业微信双向渠道运行时开关 `features.wecom-channel` 的默认值（模块 Bean 常驻）；管理端「系统设置」可覆盖 |
 | `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认等待秒数默认值（超时按拒绝处理）；管理端「系统设置」`wecom.confirmTimeoutSeconds` 可覆盖 |
 | `PLUGENTO_WECOM_CHANNEL_EXPIRY_SCAN_SECONDS` | `15` | 过期确认扫描间隔（秒，部署级） |
@@ -322,7 +325,7 @@ PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 | 权限边界 | 管理端路径 ADMIN 校验、会话非成员 404/角色不足 403、通用 ACL（主体 USER/ROLE/ORG 组织单元继承、DENY 优先/ADMIN 放行/无条目默认放行/工作区隔离）、统一查询与判定接口、知识库 KB/文档级 ACL | `AdminApiIntegrationTest`、`SessionCollaborationIntegrationTest`、`KnowledgeV2IntegrationTest`、`KnowledgeWikiAclIntegrationTest`、`AclGovernanceIntegrationTest` |
 | 密钥与加密 | `SecretBox` AES-256-GCM、缺失 `PLUGENTO_SECRET_KEY` 启动失败、接口只回显 `hasApiKey`/`configuredSecrets`、审计/日志无明文 | `StartupConfigValidatorTest`、`AdminApiIntegrationTest`、`SettingsIntegrationTest`；密钥轮换需先迁移重加密（见 §3） |
 | 上传与路径 | 图标 ≤1MB magic 校验、扩展 zip ≤20MB 防路径逃逸、附件走 `FileStorage` 按 id 鉴权、Artifacts 限定 `PLUGENTO_ARTIFACT_DIR` | `AdminApiIntegrationTest`、`CommunityPluginTrustTest`、`PluginDraftIntegrationTest`、`McpArtifactStagingServiceTest` |
-| SSRF | Webhook/文档源连接器/OpenAPI 源拒绝内网地址（可配置放行）、MCP 网关仅访问登记的上游 | 各模块 SSRF 校验实现与 `McpGatewayAdminProxyIntegrationTest` / `GatewayAdminProxyIntegrationTest`；新增出站入口必须复用同一校验 |
+| SSRF | Webhook/文档源连接器/OpenAPI 源拒绝内网地址（可配置放行）、出站 Webhook 默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA 且不跟随重定向、MCP 网关仅访问登记的上游 | 各模块 SSRF 校验实现与 `McpGatewayAdminProxyIntegrationTest` / `GatewayAdminProxyIntegrationTest`、`OutboundUrlGuardTest` / `OutboundWebhookIntegrationTest`；新增出站入口必须复用同一校验 |
 | 沙箱与前端 | 代码执行容器无网络/无宿主挂载/降权、交互式 HTML 产物严格 CSP + sandbox iframe、Markdown 默认安全渲染 | `CommunityPluginTrustTest`、前端单测与 `pnpm build`；CSP 响应头复核 |
 | 渠道回调 | 企业微信/钉钉/飞书验签解密、消息去重、凭据加密只写不回显、确认发起人校验与超时拒绝 | `WeComChannelIntegrationTest`、`ImChannelIntegrationTest` |
 | 审计脱敏 | 敏感键递归替换 `******`、请求体/响应截断、审计写入失败不影响业务 | `AdminApiIntegrationTest`、`SettingsIntegrationTest` |

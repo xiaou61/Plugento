@@ -54,7 +54,9 @@ import io.github.xiaou61.plugento.kernel.api.storage.FileStorage;
 import io.github.xiaou61.plugento.kernel.api.telemetry.TelemetryExporter;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolGateway;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
+import io.github.xiaou61.plugento.kernel.event.EventBus;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
+import io.github.xiaou61.plugento.kernel.event.RunTerminalEvent;
 import io.github.xiaou61.plugento.kernel.cluster.ClusterLock;
 import io.github.xiaou61.plugento.kernel.event.SessionEventHub;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
@@ -183,6 +185,7 @@ public class ChatService implements ChatApi {
     private final SessionShareLinkMapper shareLinkMapper;
     private final ClusterLock clusterLock;
     private final PromptTemplateApi promptTemplateApi;
+    private final EventBus eventBus;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -220,7 +223,8 @@ public class ChatService implements ChatApi {
             AclApi aclApi,
             SessionShareLinkMapper shareLinkMapper,
             ClusterLock clusterLock,
-            PromptTemplateApi promptTemplateApi) {
+            PromptTemplateApi promptTemplateApi,
+            EventBus eventBus) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -232,6 +236,7 @@ public class ChatService implements ChatApi {
         this.shareLinkMapper = shareLinkMapper;
         this.clusterLock = clusterLock;
         this.promptTemplateApi = promptTemplateApi;
+        this.eventBus = eventBus;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -363,6 +368,7 @@ public class ChatService implements ChatApi {
                 }
             }
             runMapper.updateFinished(run.id, "CANCELLED", "CANCELLED", "会话已删除", null, null, now);
+            publishRunTerminal(workspaceId, sessionId, run.id, "CANCELLED", "CANCELLED");
         }
         deleteRuntimeSession(workspaceId, session);
         sessionEventHub.closeSession(sessionId);
@@ -1546,6 +1552,7 @@ public class ChatService implements ChatApi {
         runEventHub.publish(run.id, "error", Map.of("message", truncated));
         runEventHub.publish(run.id, "run.finished", Map.of("runId", run.id, "status", "FAILED"));
         recordTelemetry(session.workspaceId, "run.failed", Map.of("runId", run.id, "errorCode", "QUOTA_EXCEEDED"));
+        publishRunTerminal(session.workspaceId, sessionId, run.id, "FAILED", "QUOTA_EXCEEDED");
         dispatchNextQueued(sessionId);
     }
 
@@ -1904,6 +1911,7 @@ public class ChatService implements ChatApi {
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "COMPLETED"));
         recordTelemetry(active.workspaceId, "run.completed", Map.of("runId", runId, "promptTokens", active.promptTokens.get(),
                 "completionTokens", active.completionTokens.get()));
+        publishRunTerminal(active.workspaceId, sessionId, runId, "COMPLETED", null);
     }
 
     private void finishFailed(long runId, ActiveRun active, String errorCode, String errorMessage) {
@@ -1939,6 +1947,7 @@ public class ChatService implements ChatApi {
         runEventHub.publish(runId, "error", Map.of("message", truncated));
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "FAILED"));
         recordTelemetry(active.workspaceId, "run.failed", Map.of("runId", runId, "errorCode", String.valueOf(errorCode)));
+        publishRunTerminal(active.workspaceId, sessionId, runId, "FAILED", errorCode);
     }
 
     private void finishCancelled(long runId, ActiveRun active) {
@@ -1973,6 +1982,7 @@ public class ChatService implements ChatApi {
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "CANCELLED"));
         recordTelemetry(active.workspaceId, "run.cancelled", Map.of("runId", runId));
+        publishRunTerminal(active.workspaceId, sessionId, runId, "CANCELLED", null);
     }
 
     private void finishCancelledFromDb(long runId) {
@@ -1998,6 +2008,15 @@ public class ChatService implements ChatApi {
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "CANCELLED"));
         if (run != null) {
             dispatchNextQueued(run.sessionId);
+        }
+    }
+
+    /** 发布 Run 终态事件（出站 Webhook 订阅）；任何异常只记日志，不影响 Run 收尾。 */
+    private void publishRunTerminal(long workspaceId, long sessionId, long runId, String status, String errorCode) {
+        try {
+            eventBus.publish(new RunTerminalEvent(workspaceId, sessionId, runId, status, errorCode));
+        } catch (RuntimeException e) {
+            log.warn("Run 终态事件发布失败（run={}）：{}", runId, e.getMessage());
         }
     }
 
