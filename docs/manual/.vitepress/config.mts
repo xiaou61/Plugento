@@ -70,6 +70,7 @@ export default defineConfig({
           { text: 'Agent 市场与技能市场', link: '/guide/admin/agents-and-skills' },
           { text: '槽位绑定', link: '/guide/admin/slots' },
           { text: '定时任务与 Webhook 触发器', link: '/guide/admin/scheduled-tasks' },
+          { text: '工作流编排（可选能力）', link: '/guide/admin/workflow' },
           { text: '知识库（可选能力）', link: '/guide/admin/knowledge' },
           { text: '运行记录、用量与操作日志', link: '/guide/admin/observability' },
           { text: '模型路由网关（可选）', link: '/guide/admin/model-gateway' },

@@ -14,7 +14,7 @@
 
 ## 关键事实
 
-- 版本：0.0.1-rc.4（按 0.0.1-rc.N 迭代）；开源协议 MIT。
+- 版本：0.0.1-rc.5（按 0.0.1-rc.N 迭代）；开源协议 MIT。
 - 架构：微内核 + 14 个可替换槽位（HARNESS / MCP_HOST / TOOL_PROVIDER / MODEL_PROVIDER / FILE_STORAGE / CONTEXT / CHANNEL / TRIGGER / EXECUTOR / POLICY / IDENTITY / EXTENSION_SOURCE / TELEMETRY / UI）。
 - 技术栈：后端 Java 25 + Spring Boot（16 个 Maven 模块），前端 React 19 + @plugento/ui（Ant Design 6 / Ant Design X 2），可选 Go 服务（模型路由网关 / MCP 网关），MySQL 8 + 可选 Redis。
 - 工具安全：所有工具调用统一经 ToolGateway（策略判定 → 人工确认 → 执行 → 产物登记 → 事件推送）；写操作与 community 信任等级插件的工具必须用户确认后才执行。

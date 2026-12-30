@@ -2,7 +2,7 @@
 
 > 状态：**待执行**（本文件只固化发版步骤与勾选口径，**本次改动未执行版本 bump、迁移归档、打 tag 或创建 Release**）
 >
-> 版本口径：当前 `0.0.1-rc.4`（已发布）；下一版本 `0.0.1-rc.5`（正式版前最后一个 RC）；随后发布 **`0.0.1` 正式版**。
+> 版本口径：当前 `0.0.1-rc.5`（发版准备完成、待发布）；下一版本 **`0.0.1` 正式版**。
 >
 > 关联：[ADR-0067 契约冻结与弃用政策](../adr/ADR-0067-contract-freeze-and-deprecation-policy.md)、[ADR-0063 多数据库与 RC 迁移归档](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)、[deprecation-policy.md](../api/deprecation-policy.md)、[testing-and-delivery.md](testing-and-delivery.md) §5/§6、[upgrade-backup-restore-runbook.md](upgrade-backup-restore-runbook.md)、[external-acceptance-rc5.md](external-acceptance-rc5.md)、[security-and-config.md](security-and-config.md) §5.8/§6.1
 >

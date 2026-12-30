@@ -1,6 +1,6 @@
 # 02 · 领域与数据模型
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4） · 更新：2026-12-30（多方言：MySQL 8 默认 + PostgreSQL 16，ADR-0087）
+> 状态：Active · 版本：`0.0.1-rc.5`（rc.5） · 更新：2026-12-30（多方言：MySQL 8 默认 + PostgreSQL 16，ADR-0087）
 
 ## 1. 数据表总览（rc.4 共 68 张 + rc.5 新增 14 张（知识分块修订、Wiki 页面与修订、个人访问令牌、出站 Webhook 与投递记录、工作流定义版本历史、主动推送投递记录、开放平台 OAuth 应用/访问令牌/API Key/嵌入应用/访客会话映射、群聊会话归属）；当前代码活跃迁移建 82 张业务表：MySQL 8 与 PostgreSQL 16 各一份等价 schema（ADR-0087）+ 6 张模型路由 Gateway SQLite + MCP 网关 SQLite）
 
