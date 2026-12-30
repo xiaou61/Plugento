@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地） · 更新：2026-12-29
+> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
 
 ## 1. 测试分层
 
@@ -221,7 +221,7 @@ cd backend && mvn -B -DskipTests package
 
 ## 5. 版本与发布
 
-- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.4`，已发布最新 Release `0.0.1-rc.4`）；下一版本 `0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC（功能冻结 + 生产就绪），随后发布 `0.0.1` 正式版。
+- 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.5`，发版准备完成、待打 tag；最新已发布 Release `0.0.1-rc.4`）；下一版本为 `0.0.1` 正式版（功能冻结 + 生产就绪）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。`scripts/archive-rc.sh` 目前仅实现 `mysql` 方言；PostgreSQL 基线归档需在具备 `pg_dump` 的环境手工执行（`pg_dump --schema-only` 规范化），且需把 PG 活跃迁移收敛到与 MySQL 归档后相同的版本集合（[ADR-0087](../adr/ADR-0087-postgres-dialect-and-database-support-matrix.md) §6）。
 - **rc.4 归档（rc.5 发版前步骤，本轮未执行，勿伪造 verify）**：当前活跃链为 `baseline_rc3` + rc.4 的 8 个增量（`V20261227120000`~`V20261229120000`）+ rc.5 的 8 个增量（`V20261231*`）。发版前由维护者在有权限的 MySQL 测试实例上执行：

@@ -46,7 +46,7 @@
 <rect width="1600" height="1320" fill="#FFFFFF"/>
 
 <text class="main-title" x="44" y="48">Plugento 业务架构图</text>
-<text class="main-sub" x="44" y="76">0.0.1-rc.4 · 传统系统 × 企业算力 → 岗位智能体：插件变接入包，MCP / 模型走独立网关，一切可插拔</text>
+<text class="main-sub" x="44" y="76">0.0.1-rc.5 · 传统系统 × 企业算力 → 岗位智能体：插件变接入包，MCP / 模型走独立网关，一切可插拔</text>
 
 <rect x="760" y="36" width="14" height="14" rx="3" fill="#F4F5F7" stroke="#A6ACB5" stroke-width="1"/>
 <text class="legend-t" x="782" y="48">传统系统</text>

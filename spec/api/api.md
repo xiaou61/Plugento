@@ -1,6 +1,6 @@
 # 03 · API 规格
 
-> 状态：Active · 版本：`0.0.1-rc.4`（rc.4 范围已全部落地） · 更新：2026-12-29
+> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
 > 基础前缀：`/api/v1`（OTLP 例外：`POST /v1/traces` 与 gRPC 4317）
 
 ## 1. 通用约定
@@ -492,7 +492,7 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 10. 对外 OpenAPI 与 CLI（rc.5，#116 / ADR-0067）
 
-- **OpenAPI**：稳定对外子集见 `spec/api/openapi.yaml`（OpenAPI 3.0.3：`/api/v1/auth/*`、`/api/v1/agents`、`/api/v1/sessions/**`、`/api/v1/runs/**` 含 SSE `/events`、`/api/v1/knowledge/bases`、`/api/v1/pats/**`；认证为 PAT Bearer `pat_...` 或 `plugento_session` Cookie；错误体 `{"error":"..."}`）。
+- **OpenAPI**：稳定对外子集见 `spec/api/openapi.yaml`（OpenAPI 3.0.3：`/api/v1/auth/*`、`/api/v1/agents`、`/api/v1/sessions/**`、`/api/v1/runs/**` 含 SSE `/events`、`/api/v1/knowledge/bases`、`/api/v1/pats/**`、`/api/v1/oauth/token`、`/api/v1/workflow-templates`、`/api/v1/workflow-approvals/**`、`/api/v1/public/embed/**`（免登录，嵌入端点按 allowedOrigins 校验 Origin）；认证为 PAT Bearer `pat_...`、OAuth2 应用 Bearer `oat_...`、应用级 API Key `X-API-Key: pak_...` 或 `plugento_session` Cookie；错误体 `{"error":"..."}`）。
 - **CLI**：`scripts/cli/plugento-cli.mjs`（零依赖 Node 18+，PAT 鉴权）：环境变量 `PLUGENTO_URL`（实例地址）、`PLUGENTO_TOKEN`（PAT；`pats` 管理命令使用 `PLUGENTO_COOKIE` 浏览器会话）。命令：`agents` 列出可用 Agent、`chat <agentId> <message...>` 新建会话 → 发起 Run → 消费 SSE（`message.delta`/`tool.*`/`notice`/`error`/`run.finished`）并输出最终回复（`--json` 输出逐帧事件）、`run-status <runId>`、`cancel <runId>`、`pats list|create|revoke`。自测：`node --test scripts/cli/plugento-cli.test.mjs`（本地 mock HTTP，不访问真实环境）。
 
 ## 11. 应用包导出/导入（rc.5，#116，ADR-0082）

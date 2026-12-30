@@ -5,7 +5,9 @@ info:
   description: |
     Plugento 面向外部系统与脚本的稳定 REST 子集（0.0.1 契约冻结口径，ADR-0067）。
     - 认证：推荐使用个人访问令牌（PAT，`Authorization: Bearer pat_...`，scope 需包含 `read` / `write`）；
-      也可使用浏览器登录后的 `plugento_session` Cookie。PAT 不能调用 `/api/v1/pats` 管理接口。
+      也可使用 OAuth2 应用 access token（`Authorization: Bearer oat_...`，scope 按路径授权，见 `/api/v1/oauth/token`）、
+      应用级 API Key（`X-API-Key: pak_...`，可在管理端绑定单个 Agent 限制会话/Run 范围）或浏览器登录后的 `plugento_session` Cookie。
+      PAT 不能调用 `/api/v1/pats` 管理接口；`/api/v1/oauth/token` 与 `/api/v1/public/embed/**` 为免认证端点（嵌入端点按应用 allowedOrigins 校验 Origin）。
     - 路径前缀：`/api/v1`；列表接口统一返回 `{items,total,page,size}`（`PageResult`）。
     - 错误：非 2xx 返回 `{"error":"中文错误信息"}`（400/401/403/404/429）。
     - SSE 事件：`GET /api/v1/runs/{runId}/events` 推送 `event: <type>`，`data` 为 JSON；
@@ -19,6 +21,7 @@ servers:
     description: 当前 Plugento 实例（脚本中以 PLUGENTO_URL 指定）
 security:
   - bearerAuth: []
+  - apiKeyHeader: []
   - cookieAuth: []
 tags:
   - name: Auth
@@ -27,6 +30,10 @@ tags:
   - name: Runs
   - name: Knowledge
   - name: PersonalAccessTokens
+  - name: OpenPlatform
+  - name: Workflow
+  - name: Approvals
+  - name: Embed
 paths:
   /api/v1/auth/login:
     post:
@@ -251,13 +258,214 @@ paths:
       responses:
         '204': {description: 已吊销}
         '404': {description: 令牌不存在}
+  /api/v1/oauth/token:
+    post:
+      tags: [OpenPlatform]
+      summary: OAuth2 应用换取 access token（grant_type=client_credentials）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type, client_id, client_secret]
+              properties:
+                grant_type: {type: string, enum: [client_credentials]}
+                client_id: {type: string}
+                client_secret: {type: string, format: password}
+                scope: {type: string, description: 可选，空格分隔，只能收窄应用授权范围}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id, client_secret]
+              properties:
+                grant_type: {type: string, enum: [client_credentials]}
+                client_id: {type: string}
+                client_secret: {type: string, format: password}
+                scope: {type: string}
+      responses:
+        '200':
+          description: access token（明文仅此处返回）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+        '400': {description: 请求或 scope 不合法}
+        '401': {description: client_id / client_secret 错误或应用停用}
+  /api/v1/workflow-templates:
+    get:
+      tags: [Workflow]
+      summary: 内置工作流模板（需 features.workflow 开启，未开启 404）
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/WorkflowTemplate'}
+        '404': {description: 工作流模块未启用}
+  /api/v1/workflow-approvals/pending:
+    get:
+      tags: [Approvals]
+      summary: 待我审批的工作流运行（按指定审批人 / 或签 / 会签过滤；需 features.workflow 开启）
+      parameters:
+        - {name: page, in: query, schema: {type: integer, default: 1}}
+        - {name: size, in: query, schema: {type: integer, default: 10, maximum: 100}}
+      responses:
+        '200':
+          description: 待审批运行分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: {$ref: '#/components/schemas/WorkflowRunView'}
+        '404': {description: 工作流模块未启用}
+  /api/v1/workflow-approvals/{runId}/steps/{stepIndex}/decision:
+    post:
+      tags: [Approvals]
+      summary: 审批工作流步骤（通过 / 拒绝，可填审批意见 ≤500 字）
+      parameters:
+        - {name: runId, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: stepIndex, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: {type: boolean}
+                comment: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: 审批后的运行视图
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRunView'}
+        '400': {description: 参数不合法或意见过长}
+        '403': {description: 非待审批人或无权审批}
+        '404': {description: 运行或步骤不存在 / 工作流模块未启用}
+  /api/v1/workflow-approvals/{runId}/steps/{stepIndex}/transfer:
+    post:
+      tags: [Approvals]
+      summary: 转交工作流审批给其他成员
+      parameters:
+        - {name: runId, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: stepIndex, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toUserId]
+              properties:
+                toUserId: {type: integer, format: int64}
+                comment: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: 转交后的运行视图
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRunView'}
+        '400': {description: 目标用户不存在或参数不合法}
+        '403': {description: 非待审批人或无权转交}
+        '404': {description: 运行或步骤不存在 / 工作流模块未启用}
+  /api/v1/public/embed/{publicKey}/config:
+    get:
+      tags: [Embed]
+      summary: 网页嵌入公开配置（免登录；按 embed_apps.allowedOrigins 校验 Origin）
+      security: []
+      parameters:
+        - {name: publicKey, in: path, required: true, schema: {type: string}}
+        - {name: Origin, in: header, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: 嵌入应用配置
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EmbedConfig'}
+        '403': {description: 来源不被允许}
+        '404': {description: 嵌入应用不存在或已停用}
+  /api/v1/public/embed/{publicKey}/widget.js:
+    get:
+      tags: [Embed]
+      summary: 网页嵌入脚本（免登录；返回可直接 script src 引入的 JS，右下角挂件）
+      security: []
+      parameters:
+        - {name: publicKey, in: path, required: true, schema: {type: string}}
+        - {name: Origin, in: header, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: application/javascript
+          content:
+            application/javascript:
+              schema: {type: string}
+        '403': {description: 来源不被允许}
+        '404': {description: 嵌入应用不存在或已停用}
+  /api/v1/public/embed/{publicKey}/page:
+    get:
+      tags: [Embed]
+      summary: 网页嵌入内嵌页面（免登录；iframe 内容页）
+      security: []
+      parameters:
+        - {name: publicKey, in: path, required: true, schema: {type: string}}
+        - {name: Origin, in: header, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: text/html
+          content:
+            text/html:
+              schema: {type: string}
+        '403': {description: 来源不被允许}
+        '404': {description: 嵌入应用不存在或已停用}
+  /api/v1/public/embed/{publicKey}/messages:
+    post:
+      tags: [Embed]
+      summary: 网页嵌入访客消息（免登录；同步返回回复，同 visitorId 复用会话）
+      security: []
+      parameters:
+        - {name: publicKey, in: path, required: true, schema: {type: string}}
+        - {name: Origin, in: header, required: false, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                visitorId: {type: string, description: 可选，8~64 位字母/数字/下划线/连字符；缺省自动生成 v_ 前缀}
+                message: {type: string, description: 1~4000 字符}
+      responses:
+        '200':
+          description: 同步回复
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EmbedReply'}
+        '400': {description: 参数不合法}
+        '403': {description: 来源不被允许}
+        '404': {description: 嵌入应用不存在或已停用}
+        '429': {description: 访客限流}
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: PAT
-      description: '`Authorization: Bearer pat_...`（个人访问令牌，见 ADR-0068）'
+      bearerFormat: 'PAT / OAuth access token'
+      description: '`Authorization: Bearer pat_...`（个人访问令牌，ADR-0068）或 `Authorization: Bearer oat_...`（OAuth2 应用 access token，ADR-0085）'
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: '`X-API-Key: pak_...`（应用级 API Key，可绑定单个 Agent，ADR-0085）'
     cookieAuth:
       type: apiKey
       in: cookie
@@ -350,3 +558,48 @@ components:
           items: {type: string}
         expiresAt: {type: string, format: date-time, nullable: true}
         createdAt: {type: string, format: date-time}
+    TokenResponse:
+      type: object
+      properties:
+        access_token: {type: string, description: 'oat_ 前缀 access token，仅兑换时返回一次'}
+        token_type: {type: string, example: Bearer}
+        expires_in: {type: integer, format: int64, description: 有效期秒数}
+        scope: {type: string}
+    WorkflowTemplate:
+      type: object
+      properties:
+        key: {type: string}
+        name: {type: string}
+        description: {type: string}
+        steps:
+          type: array
+          items: {type: object, additionalProperties: true}
+    WorkflowRunView:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        workflowId: {type: integer, format: int64}
+        workflowName: {type: string}
+        triggeredBy: {type: integer, format: int64}
+        input: {type: string}
+        status: {type: string, enum: [PENDING, RUNNING, WAITING_APPROVAL, COMPLETED, FAILED, CANCELLED]}
+        currentStepIndex: {type: integer}
+        errorMessage: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time, nullable: true}
+        parentRunId: {type: integer, format: int64, nullable: true}
+        steps:
+          type: array
+          items: {type: object, additionalProperties: true}
+    EmbedConfig:
+      type: object
+      properties:
+        publicKey: {type: string}
+        title: {type: string}
+    EmbedReply:
+      type: object
+      properties:
+        reply: {type: string}
+        status: {type: string}
+        visitorId: {type: string}

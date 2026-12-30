@@ -1,6 +1,6 @@
 # 企业接入（SSO 与企业微信）
 
-「组织管理 → 企业接入」用于把企业已有的身份系统和企业微信应用接到 Plugento。页面包含两个区块：**身份提供方**和**企业微信渠道**（渠道需要部署时开启企业微信双向渠道能力后可用）。
+「组织管理 → 企业接入」用于把企业已有的身份系统和企业微信 / 钉钉 / 飞书应用接到 Plugento，并在 rc.5 起集中管理**开放平台**（OAuth2 应用、应用级 API Key、网页嵌入应用）。页面包含**身份提供方**、**企业微信渠道**（需开启企业微信双向渠道能力）、**钉钉 / 飞书渠道**（需开启钉钉/飞书渠道开关）、**组织治理与 SCIM**（需开启组织治理开关）以及**开放平台**区块。
 
 ## 1. 身份提供方（登录联合）
 
@@ -66,3 +66,28 @@
 - **组织单元**：手工维护层级与成员（也可由 SCIM Groups 同步生成）。
 - **SCIM 令牌**：创建时一次性显示 `scim_...` 明文，之后只显示前缀；外部 IdP 使用 `Authorization: Bearer <令牌>` 调用 `/api/v1/scim/v2/Users` 与 `/Groups` 同步用户与组织组（过滤支持 `userName`/`displayName eq "value"`）。同步用户自动开通为工作区成员，停用（DELETE）为软停用。
 - **策略模板**：把一组「系统设置」白名单键值保存为 JSON 模板，一键「应用到工作区」，应用中走同一设置校验并写审计。
+
+## 5. 开放平台：OAuth2 应用、应用级 API Key 与网页嵌入（rc.5）
+
+rc.5 在企业接入页新增「开放平台」区块，用于让外部系统安全地调用 Plugento（OpenAPI 描述见 `spec/api/openapi.yaml`，CLI 见 `scripts/cli/plugento-cli.mjs`）：
+
+- **OAuth2 应用（client_credentials）**：新建时填写名称与 scope，创建成功后**只显示一次** `clientSecret`，之后只显示前缀，请立即保存。外部系统用 `POST /api/v1/oauth/token` 以 `grant_type=client_credentials`、`client_id`、`client_secret` 换取 `access_token`（`oat_` 前缀），随后以 `Authorization: Bearer oat_...` 调用 `/api/v1/**`；scope 决定可调用的路径范围（如 `chat`、`workflows`、`sessions`、`knowledge`），不能授予管理员权限，签发时还可以收窄。停用、过期或删除后令牌立即失效。
+- **应用级 API Key**：新建时填写名称、scope，可选地**绑定一个 Agent**（绑定后该 Key 只能使用这个 Agent 的会话与运行，指定其他 Agent 会被拒绝）；创建成功后同样只显示一次 `pak_` 明文。调用时使用请求头 `X-API-Key: pak_...` 或 `Authorization: Bearer pak_...`。用于无独立会话管理需求的脚本或服务端集成。
+- **网页嵌入应用**：填写名称、绑定 Agent、页面标题与「允许的来源域名」（每行或逗号分隔，例如 `https://example.com`；留空表示仅允许同源嵌入）。创建后得到 `publicKey`（`emb_` 前缀），在目标网页中引入 `widget.js` 即可在右下角显示悬浮聊天入口：
+
+  ```html
+  <script src="https://<你的 Plugento 地址>/api/v1/public/embed/<publicKey>/widget.js" async></script>
+  ```
+
+  也支持在 `iframe` 中嵌入 `/api/v1/public/embed/<publicKey>/page`。访客无需登录：同一访客（`visitorId`）的消息复用同一会话，不同访客相互隔离；每个嵌入应用有访客限流；来自未允许来源的请求返回 403，嵌入应用停用或删除后公开端点返回 404。仓库附可运行的本地示例页 [`docs/embed-example.html`](https://github.com/xiaou61/Plugento/blob/master/docs/embed-example.html)。
+
+> [!WARNING]
+> 凭证明文（`clientSecret` / `pak_` / `oat_` access token）只在创建或换取时返回一次，库中只保存哈希与前缀；请妥善保存，泄露后请删除并重建对应应用或 Key。`widget.js` 的嵌入地址包含 `publicKey`，请只发布到允许的域名并配置「允许的来源域名」。
+
+## 6. 群聊 @机器人、审批通知与邮件推送（rc.5）
+
+- **群聊 @机器人**：在企业微信 / 钉钉 / 飞书群聊中 @机器人 并带上问题，机器人会在**该群对应的固定会话**里发起一次 Run 并把回复发回群里。每个群第一次触发时会自动创建（或复用）对应会话并在「我的会话」中归属给渠道配置的成员；同一个群的消息共享上下文；重复的渠道回调会被自动去重，按群有每分钟消息上限（「系统设置 → 触发与渠道 → 群聊限流」可调，默认 20 次/分）。机器人只响应 @ 它的消息，不响应自己发出的消息；群里需要工具确认或澄清时，**只有原触发者或管理员**在该群的回复/确认才有效，其他人发的确认会被忽略。
+- **群聊触发前缀**：企业微信渠道可在渠道配置里设置机器人名称与群聊触发前缀（`config_json` 中的 `botName` / `groupTriggerPrefix`），未 @ 但以触发前缀开头的消息也会触发。
+- **审批通知**：工作流人工审批步骤进入等待审批时，系统会按审批人绑定的渠道身份（企业微信 / 钉钉 / 飞书用户）或邮箱推送「待审批」通知；审批人可直接在渠道里回复 `同意 <runId> [意见]`、`拒绝 <runId> [意见]` 或 `转交 <runId> <用户ID>` 完成审批，结果会回复到该会话。未指定审批人的步骤只有管理员可处理。通知开关与通知渠道在审批步骤上配置（默认开启）。
+- **邮件推送**：定时任务等主动推送可以选择 `email` 渠道（填写收件人邮箱）。邮件通过部署时配置的 SMTP 发送（`PLUGENTO_SMTP_HOST` / `PLUGENTO_SMTP_PORT` / `PLUGENTO_SMTP_USERNAME` / `PLUGENTO_SMTP_PASSWORD` / `PLUGENTO_SMTP_FROM` / `PLUGENTO_SMTP_STARTTLS`）；未配置 SMTP 主机时，邮件投递记录会显示失败并给出原因，不影响其他渠道。
+- 渠道内的消息、确认与审批操作会写入操作日志；密钥与 SMTP 密码加密或仅存部署环境变量，只写不回显。
