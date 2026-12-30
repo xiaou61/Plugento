@@ -34,6 +34,16 @@ public interface WorkflowApi {
 
     record WorkflowInput(String name, String description, List<StepInput> steps, Boolean enabled) {}
 
+    /** 工作流定义版本快照（创建/更新/回滚各追加一个版本号）。 */
+    record WorkflowVersionView(int versionNo, String name, String description, List<StepView> steps, boolean enabled,
+            long createdBy, Instant createdAt) {}
+
+    /** 试运行单步结果：Agent 步骤给出渲染后的提示词，其他步骤给出配置说明。 */
+    record DryRunStepView(int index, String name, String type, String renderedPrompt, String condition,
+            String note) {}
+
+    record DryRunView(long workflowId, String workflowName, String input, List<DryRunStepView> steps) {}
+
     /** 某提示词模板 key 被工作流步骤以 {{> key}} 片段引用的情况（供提示词库引用列表用）。 */
     record WorkflowPromptRef(long workflowId, String workflowName, List<Integer> stepIndexes) {}
 
@@ -66,7 +76,21 @@ public interface WorkflowApi {
 
     WorkflowView createWorkflow(long workspaceId, long userId, WorkflowInput input);
 
-    WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input);
+    default WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input) {
+        return updateWorkflow(workspaceId, id, input, 0L);
+    }
+
+    /** 修改工作流并追加一个版本快照（actorId 记入版本历史）。 */
+    WorkflowView updateWorkflow(long workspaceId, long id, WorkflowInput input, long actorId);
+
+    /** 工作流定义版本历史（按版本号倒序分页）。 */
+    PageResult<WorkflowVersionView> listVersions(long workspaceId, long workflowId, PageQuery query);
+
+    /** 回滚到指定历史版本：把该版本内容恢复为当前定义并追加一个新版本快照。 */
+    WorkflowView rollbackWorkflow(long workspaceId, long id, int versionNo);
+
+    /** 试运行：按输入渲染步骤提示词与审批/条件配置说明，不创建会话/运行、不调用模型、不落库。 */
+    DryRunView dryRun(long workspaceId, long id, String input);
 
     void deleteWorkflow(long workspaceId, long id);
 
