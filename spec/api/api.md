@@ -438,12 +438,14 @@ Plugento 内部产物回调（P1，需 `plugento.mcp-gateway.enabled=true`）：
 
 ## 9. 契约冻结与弃用政策（0.0.1，ADR-0067）
 
+> 可执行操作手册与弃用台账见 [deprecation-policy.md](deprecation-policy.md)（标注格式、兼容窗口、PR 自查与移除检查清单）；以下为摘要。
+
 - **冻结面**：`/api/v1/**` 路径/方法/请求响应字段与错误体、统一分页形状、SSE 事件名与 payload、MCP `/api/v1/mcp` 方法/工具/令牌前缀、插件 manifest/槽位/插件 SDK 公共 API、数据表/迁移规则、环境变量名与平台设置白名单、审计动作名。
 - **兼容变更**：新增可选请求字段（缺省旧行为）、新增响应字段/端点/可选 SSE 事件、新增默认关闭的设置 key、新增列/表/索引——可直接在版本内发布，同提交更新本规格与测试。
 - **破坏性变更**：重命名/删除字段、端点、事件、表列或修改字段语义/默认行为/权限边界，必须先新增 ADR，并在本规格标注 `Deprecated since 0.0.x，替代方案 X，计划移除版本 Y`，保留至少一个 minor 版本的弃用窗口（安全或数据正确性紧急修复可缩短并在 ADR 说明）。
 - **实验性功能**：默认关闭的功能（`features.intent`、`features.code-sandbox` 等）可在 minor 版本调整行为，但需在规格与发布说明标注，且不得影响未开启该功能的环境。
 - **版本规则**：补丁版本仅兼容修复；minor 可含兼容新功能；破坏性变更至少提升 minor 并附 ADR/弃用记录/迁移说明；`1.0.0` 表示契约稳定承诺。
-- **发布检查表**：见 [testing-and-delivery.md](../operations/testing-and-delivery.md)「0.0.1 正式版发布检查表」。
+- **发布检查表**：见 [testing-and-delivery.md](../operations/testing-and-delivery.md)「0.0.1 正式版发布检查表」与 [release-checklist-0.0.1.md](../operations/release-checklist-0.0.1.md)。
 
 ## 10. 对外 OpenAPI 与 CLI（rc.5，#116 / ADR-0067）
 

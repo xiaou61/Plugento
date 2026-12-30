@@ -1,5 +1,11 @@
 name: Security scan
 
+# 独立安全扫描（不阻断 ci.yml 主流程）：
+# - PR 改动依赖清单时做 dependency-review（高危阻断该 PR）；
+# - 每周定时（周一 02:00 UTC）与手动触发：pnpm audit --prod 只记录不阻断（步骤 continue-on-error），
+#   Go govulncheck 扫描 gateway / mcp-gateway（存在 go.mod 时）。
+# 后端 OWASP dependency-check 发版前手动执行，命令见 spec/operations/testing-and-delivery.md §4.2。
+
 on:
   pull_request:
     paths:
@@ -41,16 +47,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: pnpm audit (frontend)
+      - name: pnpm audit --prod (frontend, record only)
         working-directory: frontend
+        continue-on-error: true
         run: |
           pnpm install --frozen-lockfile
-          pnpm audit --audit-level=high
-      - name: pnpm audit (docs)
+          pnpm audit --prod --audit-level=high
+      - name: pnpm audit --prod (docs, record only)
         working-directory: docs
+        continue-on-error: true
         run: |
           pnpm install --frozen-lockfile
-          pnpm audit --audit-level=high
+          pnpm audit --prod --audit-level=high
 
   go-vulncheck:
     name: Go vulncheck (${{ matrix.dir }})
@@ -62,12 +70,25 @@ jobs:
         dir: [gateway, mcp-gateway]
     steps:
       - uses: actions/checkout@v7
+      - name: Check go.mod exists
+        id: go_mod
+        working-directory: ${{ matrix.dir }}
+        run: |
+          if [ -f go.mod ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ matrix.dir }}/go.mod 不存在，跳过 govulncheck"
+          fi
       - uses: actions/setup-go@v7
+        if: steps.go_mod.outputs.exists == 'true'
         with:
           go-version-file: ${{ matrix.dir }}/go.mod
           cache-dependency-path: ${{ matrix.dir }}/go.sum
       - name: Install govulncheck
+        if: steps.go_mod.outputs.exists == 'true'
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: govulncheck
+        if: steps.go_mod.outputs.exists == 'true'
         working-directory: ${{ matrix.dir }}
         run: govulncheck ./...

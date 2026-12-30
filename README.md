@@ -399,7 +399,8 @@ scripts/                   测试辅助脚本 test-db.sh、压测脚本 loadtest
 ## 文档与设计规范
 
 - **在线文档站**：[官网](https://xiaou61.github.io/Plugento/)、[技术架构文档](https://xiaou61.github.io/Plugento/docs/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。源码在 `docs/landing/`、`docs/architecture/` 与 `docs/manual/`，本地构建：`cd docs && pnpm install && pnpm build`。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0067）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md)。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0067）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md) 与操作手册 [`spec/api/deprecation-policy.md`](spec/api/deprecation-policy.md)。
+- **运维、测试与发布入口**：[测试与交付](spec/operations/testing-and-delivery.md) · [升级 / 备份 / 恢复 Runbook](spec/operations/upgrade-backup-restore-runbook.md) · [0.0.1 发布检查表](spec/operations/release-checklist-0.0.1.md) · [rc.5 外部环境验收](spec/operations/external-acceptance-rc5.md) · [发版前 E2E 固定流程](frontend/e2e/README.md) · [压测与 SLO 基线](scripts/loadtest/README.md) · [安全与配置（开关矩阵 / 安全回归清单）](spec/operations/security-and-config.md)。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
 - 过程调研笔记保留在 [`.agent/notes/`](.agent/notes/) 与 [`.agent/topics/`](.agent/topics/)，最终结论沉淀到 `spec/`。
