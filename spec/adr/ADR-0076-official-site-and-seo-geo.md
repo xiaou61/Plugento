@@ -1,6 +1,6 @@
 # ADR-0076 · 官网落地页与 SEO / GEO 基线
 
-- 状态：Accepted
+- 状态：Accepted（落地页实现方式由 [ADR-0079](ADR-0079-official-site-custom-vite-three.md) 修订：改用自定义 Vite + Three.js 单页站；SEO / GEO 基线与发布路径沿用）
 - 日期：2026-12-30
 - 相关：[ADR-0022](ADR-0022-dual-vitepress-docs-sites.md)（修订其站点路径布局）、[ADR-0003](ADR-0003-clean-white-blue-enterprise-ui.md)、[spec 元仓库](../README.md)
 

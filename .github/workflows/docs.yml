@@ -44,7 +44,7 @@ jobs:
       - name: Combine sites
         run: |
           mkdir -p site/docs site/manual site/demo
-          cp -r docs/landing/.vitepress/dist/. site/
+          cp -r docs/landing/dist/. site/
           cp -r docs/architecture/.vitepress/dist/. site/docs/
           cp -r docs/manual/.vitepress/dist/. site/manual/
           # 架构站 srcDir 指向 spec/，没有自己的 public 目录；共享图标与 OG 图由工作流拷入

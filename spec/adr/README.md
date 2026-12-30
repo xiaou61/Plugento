@@ -79,13 +79,11 @@
 | [ADR-0073](ADR-0073-unified-utils.md) | 统一工具类 `Utils`：合并 common 原 6 个工具类，收口 truncate/日期格式化/CSV 转义/HMAC 等重复实现 | Accepted | 2026-12-30 |
 | [ADR-0074](ADR-0074-hitl-workflow-approval.md) | HITL 审批节点增强：指定审批人、或签/会签、审批意见、转交、超时自动拒绝与成员待审批接口 | Accepted | 2026-12-30 |
 | [ADR-0075](ADR-0075-workflow-step-retry-timeout.md) | 工作流 2.0 第一步：Agent 步骤级超时 `timeoutSeconds` 与失败重试 `maxRetries`（子运行失败/超时按次重试） | Accepted | 2026-12-30 |
-<<<<<<< HEAD
 | [ADR-0076](ADR-0076-app-package-export-import.md) | 应用包导出/导入：Agent + 提示词模板 + 仅引用该 Agent 的工作流打包为可移植 JSON 并导入重建 | Accepted | 2026-12-30 |
+| [ADR-0076](ADR-0076-official-site-and-seo-geo.md) | 官网落地页（`docs/landing`）与 SEO / GEO 基线；站点路径调整为 `/` 官网、`/docs/` 架构、`/manual/` 手册、`/demo/` 演示（修订 ADR-0022 路径布局；落地页实现由 ADR-0079 修订） | Accepted | 2026-12-30 |
 | [ADR-0077](ADR-0077-workflow-versions-and-dry-run.md) | 工作流 2.0：定义版本历史/回滚（追加式快照）与试运行 dry-run（只读渲染提示词与配置说明） | Accepted | 2026-12-30 |
 | [ADR-0078](ADR-0078-slo-v1-and-prerelease-e2e.md) | 压测 SLO v1（可用性/延迟/端到端/容量基线）与发版前 E2E 固定流程（API smoke/Playwright/清理与记录） | Accepted | 2026-12-30 |
-=======
-| [ADR-0076](ADR-0076-official-site-and-seo-geo.md) | 官网落地页（`docs/landing`）与 SEO / GEO 基线；站点路径调整为 `/` 官网、`/docs/` 架构、`/manual/` 手册、`/demo/` 演示（修订 ADR-0022 路径布局） | Accepted | 2026-12-30 |
->>>>>>> origin/master
+| [ADR-0079](ADR-0079-official-site-custom-vite-three.md) | 官网改用自定义 Vite + Three.js 单页站（3D 光核 Hero、动效与可交互演示；替代 VitePress 落地页，SEO / GEO 基线与发布路径沿用 ADR-0076） | Accepted | 2026-12-30 |
 
 ## 模板
 
