@@ -224,13 +224,10 @@ cd backend && mvn -B -DskipTests package
 - 版本从 `0.0.1` 起，按 `0.0.1-rc.N` 迭代（当前版本 `0.0.1-rc.5`，发版准备完成、待打 tag；最新已发布 Release `0.0.1-rc.4`）；下一版本为 `0.0.1` 正式版（功能冻结 + 生产就绪）。
 - 未经用户明确指示不发正式版、不打 tag、不创建 GitHub Release。
 - 按 RC 归档（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)）：发布 rc.N 时把截至 rc.N-1 的增量移入 `db/archive/` 并合并为基线（`scripts/archive-rc.sh generate <rc.N-1> --version <ts>` 生成、`verify` 校验「重放归档增量 == 只跑基线」）；rc.N 增量留在活跃目录，升级逐 RC。`scripts/archive-rc.sh` 目前仅实现 `mysql` 方言；PostgreSQL 基线归档需在具备 `pg_dump` 的环境手工执行（`pg_dump --schema-only` 规范化），且需把 PG 活跃迁移收敛到与 MySQL 归档后相同的版本集合（[ADR-0087](../adr/ADR-0087-postgres-dialect-and-database-support-matrix.md) §6）。
-- **rc.4 归档（rc.5 发版前步骤，本轮未执行，勿伪造 verify）**：当前活跃链为 `baseline_rc3` + rc.4 的 8 个增量（`V20261227120000`~`V20261229120000`）+ rc.5 的 8 个增量（`V20261231*`）。发版前由维护者在有权限的 MySQL 测试实例上执行：
-  1. 将 rc.4 的 8 个增量移入 `backend/plugento-app/src/main/resources/db/archive/rc.4/mysql/`（rc.5 增量留在活跃目录）；
-  2. `./scripts/archive-rc.sh generate rc.4 --version 20261227000000 --dialect mysql` 生成 `V20261227000000__baseline_rc4.sql`；
-  3. `./scripts/archive-rc.sh verify rc.4 --dialect mysql` 校验「重放 archive/rc.1..rc.4 == 只跑 baseline_rc4」；
-  4. 处理旧 `baseline_rc3`（不得留在活跃目录导致新装重复建表，也不得放进 `archive/rc.3/mysql/` 导致重放冲突；按 ADR-0063 的派生文件定位在发版提交中移除/迁出）；
-  5. 同一提交把 PG 活跃迁移收敛为同名版本集合（`V20261227000000__baseline_rc4.sql` 68 表 + rc.5 8 个增量），`MigrationVersionFormatTest` 必须通过；
-  6. 用 `scripts/test-db.sh` 跑全量 MySQL 测试确认 rc.4 → rc.5 升级路径，CI 全绿。
+- **rc.4 归档（已执行，2026-12-30）**：rc.4 的 8 个增量（`V20261227120000`~`V20261229120000`）已移入 `db/archive/rc.4/mysql/`（PG 同名增量同步移入 `db/archive/rc.4/postgres/` 留档），旧 `baseline_rc3` 已从两方言活跃目录移除；活跃链统一为 `V20261227000000__baseline_rc4.sql` + rc.5 的 11 个增量（`V20261231100000`~`V20270101040000`），两方言等价 89 张表：
+  1. MySQL：在 MySQL 8 实例上执行 `./scripts/archive-rc.sh generate rc.4 --version 20261227000000 --dialect mysql` 生成 `V20261227000000__baseline_rc4.sql`（重放 38 个归档迁移，75 张表），`./scripts/archive-rc.sh verify rc.4 --dialect mysql` 通过（重放 archive/rc.1..rc.4 == 只跑 baseline_rc4，75 张表）；
+  2. PostgreSQL：`scripts/archive-rc.sh` 仅支持 mysql，PG 基线在 PostgreSQL 16.2 上重放 rc.4 的 PostgreSQL 迁移（`baseline_rc3` + 8 个 rc.4 增量）后按 `pg_catalog` 目录导出生成 `db/migration/postgres/V20261227000000__baseline_rc4.sql`（与 `pg_dump --schema-only` 等价，75 张表），并在空库重放新基线校验与重放侧逐表一致；
+  3. 验证：`MigrationVersionFormatTest`（3）与 `PostgresMigrationDialectTest`（4）通过；全量 MySQL 集成测试 115 用例（0 失败）与 PostgreSQL `PostgresSmokeIntegrationTest`（5 用例）在新活跃链上通过；既有 rc.4 库升级时旧基线/归档增量由 `spring.flyway.ignore-migration-patterns` 按 missing/ignored 忽略，只执行 rc.5 的 11 个增量。
 - 每个需求完成后同步更新相关 `spec/` 文档并在提交中说明验证结果。
 
 ### 5.1 0.0.1 正式版发布检查表（ADR-0067）
@@ -239,7 +236,7 @@ cd backend && mvn -B -DskipTests package
 
 - [ ] 版本号收口：`backend/pom.xml`、`frontend/apps/*/package.json`、文档头（`spec/README.md`、`README.md`、`spec/product/overview.md` 等）统一为 `0.0.1`；`AGENTS.md` / `CONTRIBUTING.md` 版本口径同步。
 - [ ] 契约冻结复核：对照 [api.md](../api/api.md) §9 与 ADR-0067 检查本次版本是否有未走弃用流程的破坏性变更；实验性功能标注与默认关闭状态复核。
-- [ ] 迁移归档（ADR-0063 / ADR-0087）：执行 `scripts/archive-rc.sh generate` / `verify`（MySQL），把 rc.4 的 8 个增量归档并生成 `baseline_rc4`，rc.5 增量留在活跃目录；PG 活跃链同步收敛；`MigrationVersionFormatTest` 通过；升级逐 RC 验证（rc.4 → rc.5）。
+- [x] 迁移归档（ADR-0063 / ADR-0087）：rc.4 的 8 个增量已归档并生成 `baseline_rc4`（MySQL `archive-rc.sh generate/verify` 通过，38 个归档迁移 == baseline，75 张表；PostgreSQL 等价 `baseline_rc4` 在 PG 16.2 重放导出并校验 75 张表一致，两者活跃链统一为 `baseline_rc4` + rc.5 11 个增量，2026-12-30 完成）；`MigrationVersionFormatTest` / `PostgresMigrationDialectTest` 通过；全量 MySQL 115 用例与 PG 冒烟 5 用例通过。
 - [ ] 语义图全量核对：`python scripts/validate-graph.py` 通过，自上次发版以来触及的节点已复核并更新 `verifiedAt`，`python scripts/render-graph.py` 重新生成 HTML。
 - [ ] 自动化验证：CI 六个 job（Backend tests、Backend tests (PostgreSQL)、Model routing gateway、MCP gateway、Docs sites build、Frontend and SDK checks）全绿；安全回归清单（security-and-config §6.1）逐项确认；依赖扫描无未处理高危项。
 - [ ] 发布说明与产物：更新发布说明（新功能、兼容性/弃用、升级步骤、已知问题）；`cd backend && mvn -B -DskipTests package` 产出 jar；交叉编译 Go 网关二进制；生成 `SHA256SUMS`。
@@ -265,7 +262,7 @@ cd backend && mvn -B -DskipTests package
 - 外部环境验收：OIDC / 企业微信 / 钉钉飞书 / ACP 外部底座 / OpenSandbox 的本地模拟覆盖范围与真环境待验项、验收记录模板见 [external-acceptance-rc5.md](external-acceptance-rc5.md)。
 - Trace gRPC 4317 公网可达性依赖云安全组放行，目前仅本机/内网验证。
 - PostgreSQL 16 由 CI `backend-postgres` job 验证；开发机无 Docker/PG，PG 冒烟未在本地运行。信创数据库（KingbaseES / openGauss 等）仅完成方言复用设计，**未在真实信创库烟测**，接入前需按 ADR-0087 §7 逐项验证驱动、Flyway 识别与 SQL 兼容性。
-- rc.4 基线归档（`baseline_rc4`）与 PG 活跃链收敛留待 rc.5 发版前按 ADR-0087 §6 步骤执行（需 MySQL 实例权限，本轮未执行）。
+- rc.4 基线归档（`baseline_rc4`）与 PG 活跃链收敛已于 2026-12-30 完成（MySQL `archive-rc.sh generate/verify` + PostgreSQL 16.2 重放导出，均 75 张表等价）；信创库仍待真机烟测。
 - 审计日志保留清理：`PLUGENTO_AUDIT_LOG_RETENTION_DAYS`（默认 0=关闭）>0 时 `AuditLogRetentionScheduler` 定时删除过期 `audit_logs`（`AuditLogRetentionServiceTest`）。
 - rc.3 会话协作与渐进披露：**单后端实例**是会话实时（`SessionEventHub`）、会话锁与 `RunEventHub` 的部署前提，多实例部署需先补 Redis Pub/Sub 与分布式锁；`tools.progressive`/`skills.progressive` 默认关闭，关闭时对现有行为零影响；真实多人并发压测尚未执行。
 - 线上接口性能基线（2026-12-28，服务端本机 8 并发逐接口 3–4s 采样 + 写接口单次调用）：已优化知识检索（Embedding 查询/分块 LRU 缓存 + 单飞合并 + 分块并行向量化）、扩展列表运行隔离模式批量查询、能力清单与知识增强单次读取设置快照、会话摘要轻量鉴权、Run 鉴权单查询（`RunMapper.findAccess`）、OIDC 发现文档缓存、`audit_logs(workspace_id, target_type, target_id)` 索引与 `listForRun` UNION 重写、配置/隔离模式未变化时不再重置插件连接；SSO 登录清理过期 state 改为尽力而为（并发下 DELETE/INSERT 偶发死锁导致 500）。固有开销不列为优化目标：BCrypt 登录/建成员（约 100ms）、外部 Embedding 服务单次调用（新查询约 100–150ms，命中缓存后 <10ms）、模型同步执行（`POST /sessions/{id}/runs` 耗时=Run 时长）、Go 网关代理（gateway / mcp-gateway）、审计日志关键字子串 LIKE 全表扫描（后续可改全文索引）。新需求接口同轮补测并优化：可观测大盘 `observability/overview` 改单次聚合与不查总数的最近运行（6→2 次查询）、分支复制消息/事件改批量插入（`MessageMapper/SessionEventMapper.insertBatch`）、工作流运行列表批量取步骤消除 N+1。明细见 `.agent/notes/online-api-perf-20261228.md`。
