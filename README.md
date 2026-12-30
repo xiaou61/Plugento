@@ -54,12 +54,12 @@
 
 | 站点 | 地址 | 内容 |
 | --- | --- | --- |
-| **官网** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 第一落点：定位、核心能力、界面预览、月末供应商对账场景、架构速览、快速开始、文档入口、FAQ 与开源许可；自定义 Vite 单页站，白蓝风格：磁吸微内核（14 槽位模块吸合入场）、滚动驱动的「界面剧场」（月末对账确认盖章）与 6 张会动的 Bento 小机关（源码 `docs/landing/`） |
+| **官网** | [xiaou61.github.io/Plugento](https://xiaou61.github.io/Plugento/) | 第一落点：定位、核心能力、界面预览、月末供应商对账场景、架构速览、快速开始、文档入口、FAQ 与开源许可；自定义 Vite 单页站，白蓝风格：磁吸微内核（14 槽位模块吸合入场 + 连线电流 + 视差）、钉住视口的 3D 滚动「界面剧场」（相机镜头、四套剧本可换）、插槽实验台与 14 槽位横向走廊、能玩的 Bento 机关（源码 `docs/landing/`） |
 | **技术架构文档** | [xiaou61.github.io/Plugento/docs](https://xiaou61.github.io/Plugento/docs/) | 直接渲染 [`spec/`](spec/README.md) 真源：产品、架构、数据模型、API、前端、扩展、运维与 ADR 决策记录（源码 `docs/architecture/`，`srcDir` 指向 `spec/`） |
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
 | **演示副本** | [xiaou61.github.io/Plugento/demo](https://xiaou61.github.io/Plugento/demo/) | 37 页可翻页演示「月末供应商对账」（原样发布 `demo/rc1-walkthrough/`） |
 
-三站共用 SEO / GEO 基线：官网在 `docs/landing/index.html` 静态内置 description、canonical、OG 卡片与 JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description、canonical、OG 卡片、JSON-LD、sitemap）（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](spec/adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](spec/adr/ADR-0080-official-site-white-blue-redesign.md)）。
+三站共用 SEO / GEO 基线：官网在 `docs/landing/index.html` 静态内置 description、canonical、OG 卡片与 JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description、canonical、OG 卡片、JSON-LD、sitemap）（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](spec/adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](spec/adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](spec/adr/ADR-0083-official-site-interactive-upgrade.md)、[ADR-0086](spec/adr/ADR-0086-official-site-cinema-scroll.md)）。
 
 本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建三个站点）。
 

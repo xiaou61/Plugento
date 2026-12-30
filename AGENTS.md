@@ -23,7 +23,7 @@
    | REST/SSE/OTLP 接口、DTO、分页、鉴权、错误码、审计动作 | [spec/api/api.md](spec/api/api.md) |
    | 前端页面/导航/组件库/主题 token/交互 | [spec/frontend/ux.md](spec/frontend/ux.md) |
    | 业务使用手册页面 | [docs/manual/](docs/manual/)（技术架构站直出 `spec/`，无需单独更新） |
-   | 官网落地页 / 版本与 FAQ | [docs/landing/](docs/landing/)（Vite 单页站，白蓝风磁吸微内核 + 界面剧场 + 动效 Bento，文案口径来自 `spec/product/overview.md`；发版时同步 `index.html` 的 FAQ / JSON-LD 与 `public/llms.txt` 的版本与能力） |
+   | 官网落地页 / 版本与 FAQ | [docs/landing/](docs/landing/)（Vite 单页站，白蓝风磁吸微内核 + 3D 滚动界面剧场 + 插槽实验台 / 槽位横向走廊 + 能玩的 Bento，文案口径来自 `spec/product/overview.md`；发版时同步 `index.html` 的 FAQ / JSON-LD 与 `public/llms.txt` 的版本与能力） |
    | Agent/技能/模板/市场/会话绑定 | [spec/agents/agents-and-skills.md](spec/agents/agents-and-skills.md) |
    | 插件 manifest/生命周期/配置/槽位/SDK | [spec/extensions/extensions-and-slots.md](spec/extensions/extensions-and-slots.md) |
    | 审计/脱敏/运行追踪/采样/OTLP/Trace UI | [spec/operations/audit-and-tracing.md](spec/operations/audit-and-tracing.md) |
@@ -100,4 +100,4 @@ cd docs && pnpm install && pnpm build
 - ADR 索引：[spec/adr/README.md](spec/adr/README.md)
 - 语义图（改动影响索引）：[spec/architecture/semantic-graph.yaml](spec/architecture/semantic-graph.yaml)
 - 插件开发指南：[docs/plugin-development.md](docs/plugin-development.md)
-- 文档站：[docs/landing/](docs/landing/)（官网落地页，Vite 单页站：白蓝风磁吸微内核 + 界面剧场 + 动效 Bento）、[docs/architecture/](docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](docs/manual/)（业务使用手册）；线上地址 https://xiaou61.github.io/Plugento/（官网）、https://xiaou61.github.io/Plugento/docs/（架构）、https://xiaou61.github.io/Plugento/manual/（手册）、https://xiaou61.github.io/Plugento/demo/（演示副本）
+- 文档站：[docs/landing/](docs/landing/)（官网落地页，Vite 单页站：白蓝风磁吸微内核 + 3D 滚动界面剧场 + 插槽实验台 / 槽位横向走廊 + 能玩的 Bento）、[docs/architecture/](docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](docs/manual/)（业务使用手册）；线上地址 https://xiaou61.github.io/Plugento/（官网）、https://xiaou61.github.io/Plugento/docs/（架构）、https://xiaou61.github.io/Plugento/manual/（手册）、https://xiaou61.github.io/Plugento/demo/（演示副本）
