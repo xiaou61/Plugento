@@ -230,7 +230,7 @@ runs 1 ── 1 trace_runs；runs 1 ── N run_feedback；run_id 关联 audit_
 
 ## 4. 迁移规则
 
-- 现状（rc.5 发版准备完成；ADR-0063 / ADR-0087）：支持 MySQL 8（默认 `mysql`）与 PostgreSQL 16（`postgres`）双方言，由 `PLUGENTO_DB_DIALECT`（`plugento.db.dialect`）选择；活跃迁移按方言分目录：`backend/plugento-app/src/main/resources/db/migration/mysql/` 与 `.../postgres/`，均为 `V20261227000000__baseline_rc4.sql` 基线 + rc.5 的 11 个增量（`V20261231100000`~`V20270101040000`），**两方言活跃版本集合完全一致（12 个版本，基线与增量合计等价 89 张表）**；文件名使用 14 位时间戳 `VyyyyMMddHHmmss__desc.sql`（`MigrationVersionFormatTest` 按方言扫描活跃目录与 `archive/rc.N/<方言>` 并校验跨方言版本集合一致；`PostgresMigrationDialectTest` 校验 PG 无 MySQL 专有语法、两侧表/列集合一致、索引/约束名唯一且 ≤63 字符）。
+- 现状（rc.5 已发布；ADR-0063 / ADR-0087）：支持 MySQL 8（默认 `mysql`）与 PostgreSQL 16（`postgres`）双方言，由 `PLUGENTO_DB_DIALECT`（`plugento.db.dialect`）选择；活跃迁移按方言分目录：`backend/plugento-app/src/main/resources/db/migration/mysql/` 与 `.../postgres/`，均为 `V20261227000000__baseline_rc4.sql` 基线 + rc.5 的 11 个增量（`V20261231100000`~`V20270101040000`），**两方言活跃版本集合完全一致（12 个版本，基线与增量合计等价 89 张表）**；文件名使用 14 位时间戳 `VyyyyMMddHHmmss__desc.sql`（`MigrationVersionFormatTest` 按方言扫描活跃目录与 `archive/rc.N/<方言>` 并校验跨方言版本集合一致；`PostgresMigrationDialectTest` 校验 PG 无 MySQL 专有语法、两侧表/列集合一致、索引/约束名唯一且 ≤63 字符）。
 - 已应用迁移禁止修改，只能新增增量迁移；`ALTER TABLE` 需兼容已有生产数据。
 - **按 RC 归档**（[ADR-0063](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)；rc.1~rc.3 回溯归档已落地 2026-12-29，后续 RC 沿用）：
   - 目录：`db/archive/rc.N/<dialect>/` 存放该 RC 新增的原始增量迁移（只读留档，不在 Flyway locations 内）；`db/migration/<dialect>/` 为 Flyway 活跃位置，只保留「最近已归档 RC 的全量基线 `V<ts>__baseline_rcN.sql` + 当前未发布 RC 的增量」。
