@@ -207,6 +207,7 @@ vi.mock('@plugento/ui', async () => {
     Button: make('Button'),
     Card: make('Card'),
     CheckOutlined: make('CheckOutlined'),
+    ClockCircleOutlined: make('ClockCircleOutlined'),
     CopyOutlined: make('CopyOutlined'),
     DeploymentUnitOutlined: make('DeploymentUnitOutlined'),
     DislikeOutlined: make('DislikeOutlined'),

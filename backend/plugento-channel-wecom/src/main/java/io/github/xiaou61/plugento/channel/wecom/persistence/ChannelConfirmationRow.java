@@ -9,6 +9,7 @@ public class ChannelConfirmationRow {
     public Long workspaceId;
     public Long userId;
     public String externalUserId;
+    public String conversationId;
     public Long sessionId;
     public Long runId;
     public Long stepId;

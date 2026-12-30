@@ -24,9 +24,10 @@ const budgets = [
     app: 'web',
     label: '工作台',
     // ADR-0059：空态开场提示 + 顶栏「⋯」溢出菜单增加约 2 KB gzip 首屏代码，首屏与入口单 chunk 预算 480 KB → 490 KB
+    // ADR-0086：成员端「我的待审批」页按路由懒加载（ApprovalsPage ~59 KB gzip），首屏不变，合计上限 1600 KB → 1650 KB
     maxInitialGzipBytes: 490_000,
     maxChunkGzipBytes: 490_000,
-    maxTotalGzipBytes: 1_600_000,
+    maxTotalGzipBytes: 1_650_000,
   },
 ];
 

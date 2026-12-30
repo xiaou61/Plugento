@@ -36,6 +36,7 @@ export default function ScheduledPage() {
   const [promptOptions, setPromptOptions] = useState<PromptTemplateSummary[]>([]);
   const [pushOpen, setPushOpen] = useState(false);
   const [pushReload, setPushReload] = useState(0);
+  const [pushFilter, setPushFilter] = useState<{ sourceType: string; sourceId: number; label: string } | null>(null);
   const [retrying, setRetrying] = useState<number | null>(null);
   const reload = () => setReloadKey((key) => key + 1);
 
@@ -243,9 +244,19 @@ export default function ScheduledPage() {
     {
       title: '操作',
       valueType: 'option',
-      width: 150,
+      width: 210,
       render: (_, record) => (
         <Space size={4}>
+          <Button
+            size="small"
+            type="link"
+            onClick={() => {
+              setPushFilter({ sourceType: 'scheduled-task', sourceId: record.id, label: record.name });
+              setPushOpen(true);
+            }}
+          >
+            推送记录
+          </Button>
           <ModalForm<ScheduledTaskForm>
             title={`编辑定时任务：${record.name}`}
             width={560}
@@ -299,10 +310,19 @@ export default function ScheduledPage() {
                 { value: 'wecom', label: '企业微信' },
                 { value: 'dingtalk', label: '钉钉' },
                 { value: 'feishu', label: '飞书' },
+                { value: 'email', label: '邮件（SMTP）' },
               ]}
             />
-            <ProFormText name="pushChannelKey" label="推送渠道 Key" placeholder="渠道管理中的 channelKey" />
-            <ProFormText name="pushTarget" label="推送目标" placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id" />
+            <ProFormText
+              name="pushChannelKey"
+              label="推送渠道 Key"
+              placeholder="渠道管理中的 channelKey（邮件推送可留空）"
+            />
+            <ProFormText
+              name="pushTarget"
+              label="推送目标"
+              placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id / 邮箱地址"
+            />
             {promptFields}
             <ProFormSwitch name="enabled" label="启用" />
           </ModalForm>
@@ -323,7 +343,14 @@ export default function ScheduledPage() {
         hint="按 cron（UTC，6 段：秒 分 时 日 月 周）周期向会话发起 Run，可按任务配置结果推送到企业微信/钉钉/飞书"
         extra={
           <Space>
-            <Button onClick={() => setPushOpen(true)}>推送记录</Button>
+            <Button
+              onClick={() => {
+                setPushFilter(null);
+                setPushOpen(true);
+              }}
+            >
+              推送记录
+            </Button>
             <ModalForm<ScheduledTaskForm>
               title="新建定时任务"
               width={560}
@@ -366,10 +393,19 @@ export default function ScheduledPage() {
                   { value: 'wecom', label: '企业微信' },
                   { value: 'dingtalk', label: '钉钉' },
                   { value: 'feishu', label: '飞书' },
+                  { value: 'email', label: '邮件（SMTP）' },
                 ]}
               />
-              <ProFormText name="pushChannelKey" label="推送渠道 Key" placeholder="渠道管理中的 channelKey" />
-              <ProFormText name="pushTarget" label="推送目标" placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id" />
+              <ProFormText
+                name="pushChannelKey"
+                label="推送渠道 Key"
+                placeholder="渠道管理中的 channelKey（邮件推送可留空）"
+              />
+              <ProFormText
+                name="pushTarget"
+                label="推送目标"
+                placeholder="企微成员 userid / 钉钉用户 / 飞书 open_id / 邮箱地址"
+              />
               {promptFields}
               <ProFormSwitch name="enabled" label="启用" initialValue />
             </ModalForm>
@@ -408,15 +444,27 @@ export default function ScheduledPage() {
           scroll={{ x: 1050 }}
         />
       </ListPanel>
-      <Drawer open={pushOpen} title="主动推送投递记录" width={880} onClose={() => setPushOpen(false)}>
+      <Drawer
+        open={pushOpen}
+        title={pushFilter ? `推送记录：${pushFilter.label}` : '主动推送投递记录'}
+        width={880}
+        onClose={() => setPushOpen(false)}
+      >
         <PagedTable<PushDeliveryView>
           rowKey="id"
           columns={pushColumns}
           search={false}
           options={false}
-          params={{ refreshToken, reload: pushReload }}
+          params={{
+            refreshToken,
+            reload: pushReload,
+            sourceType: pushFilter?.sourceType,
+            sourceId: pushFilter?.sourceId,
+          }}
           request={(params) =>
-            fetchPaged<PushDeliveryView>('/api/v1/admin/push-deliveries', params, [], (msg) => message.error(msg))
+            fetchPaged<PushDeliveryView>('/api/v1/admin/push-deliveries', params, ['sourceType', 'sourceId'], (msg) =>
+              message.error(msg),
+            )
           }
           scroll={{ x: 860 }}
         />

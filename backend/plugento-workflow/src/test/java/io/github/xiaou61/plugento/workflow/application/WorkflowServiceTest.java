@@ -54,6 +54,22 @@ class WorkflowServiceTest {
     }
 
     @Test
+    @DisplayName("步骤 JSON 解析：审批通知与超时升级配置（ADR-0086）")
+    void parsesApprovalNotificationAndEscalationFields() {
+        var steps = WorkflowService.parseSteps("""
+                [{"name":"审批","type":"approval","approvalMode":"ANY","approverUserIds":[2],
+                  "timeoutMinutes":30,"notifyOnCreate":false,"notifyChannel":"email",
+                  "escalateUserIds":[3,4],"escalateBeforeMinutes":10}]
+                """);
+        assertThat(steps).hasSize(1);
+        var step = steps.get(0);
+        assertThat(step.notifyOnCreate()).isFalse();
+        assertThat(step.notifyChannel()).isEqualTo("email");
+        assertThat(step.escalateUserIds()).containsExactly(3L, 4L);
+        assertThat(step.escalateBeforeMinutes()).isEqualTo(10);
+    }
+
+    @Test
     @DisplayName("步骤 JSON 解析：条件步骤保留 condition/trueStep/falseStep")
     void parsesConditionStepFields() {
         var steps = WorkflowService.parseSteps("""

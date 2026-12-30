@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.account.internal.persistence;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -19,6 +20,12 @@ public interface ExternalIdentityMapper {
             """)
     Optional<ExternalIdentityRow> find(@Param("providerKind") String providerKind,
             @Param("issuer") String issuer, @Param("subject") String subject);
+
+    @Select("""
+            SELECT id, provider_kind, issuer, subject, user_id, email, display_name, created_at, last_login_at
+            FROM external_identities WHERE user_id = #{userId} ORDER BY id ASC
+            """)
+    List<ExternalIdentityRow> listByUserId(@Param("userId") long userId);
 
     @Insert("""
             INSERT INTO external_identities (provider_kind, issuer, subject, user_id, email, display_name,

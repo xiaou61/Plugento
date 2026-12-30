@@ -14,6 +14,14 @@ public class ApprovalState {
     public List<Long> pendingApproverUserIds = new ArrayList<>();
     public List<Long> approvedUserIds = new ArrayList<>();
     public List<ApprovalRecord> records = new ArrayList<>();
+    /** ADR-0086：进入待审批时是否推送通知（旧数据缺失视为开启，但仅在存在可用渠道与联系方式时实际发送）。 */
+    public Boolean notifyOnCreate;
+    /** ADR-0086：通知渠道 auto（默认）/email/wecom/dingtalk/feishu。 */
+    public String notifyChannel;
+    /** ADR-0086：超时前提醒对象与提前分钟数；escalationReminded 避免重复提醒。 */
+    public List<Long> escalateUserIds = new ArrayList<>();
+    public Integer escalateBeforeMinutes;
+    public Boolean escalationReminded;
 
     public boolean isAllMode() {
         return "ALL".equals(mode) && !safePending().isEmpty();
@@ -46,6 +54,13 @@ public class ApprovalState {
             approverUserIds = new ArrayList<>();
         }
         return approverUserIds;
+    }
+
+    public List<Long> safeEscalate() {
+        if (escalateUserIds == null) {
+            escalateUserIds = new ArrayList<>();
+        }
+        return escalateUserIds;
     }
 
     public List<ApprovalRecord> safeRecords() {

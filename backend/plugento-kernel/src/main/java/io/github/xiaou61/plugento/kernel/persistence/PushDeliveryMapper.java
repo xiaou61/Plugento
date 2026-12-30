@@ -30,10 +30,13 @@ public interface PushDeliveryMapper {
                    attempts, last_error, created_at, updated_at
             FROM push_deliveries WHERE workspace_id = #{workspaceId}
             <if test="status != null and status != ''">AND status = #{status}</if>
+            <if test="sourceType != null and sourceType != ''">AND source_type = #{sourceType}</if>
+            <if test="sourceId != null">AND source_id = #{sourceId}</if>
             ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
             </script>
             """)
     List<PushDeliveryRow> list(@Param("workspaceId") long workspaceId, @Param("status") String status,
+            @Param("sourceType") String sourceType, @Param("sourceId") Long sourceId,
             @Param("limit") int limit, @Param("offset") long offset);
 
     @Select("SELECT " + COLS + " FROM push_deliveries WHERE id = #{id} AND workspace_id = #{workspaceId}")
@@ -43,9 +46,12 @@ public interface PushDeliveryMapper {
             <script>
             SELECT COUNT(*) FROM push_deliveries WHERE workspace_id = #{workspaceId}
             <if test="status != null and status != ''">AND status = #{status}</if>
+            <if test="sourceType != null and sourceType != ''">AND source_type = #{sourceType}</if>
+            <if test="sourceId != null">AND source_id = #{sourceId}</if>
             </script>
             """)
-    long count(@Param("workspaceId") long workspaceId, @Param("status") String status);
+    long count(@Param("workspaceId") long workspaceId, @Param("status") String status,
+            @Param("sourceType") String sourceType, @Param("sourceId") Long sourceId);
 
     @Update("""
             UPDATE push_deliveries SET status = #{status}, attempts = #{attempts}, last_error = #{lastError},

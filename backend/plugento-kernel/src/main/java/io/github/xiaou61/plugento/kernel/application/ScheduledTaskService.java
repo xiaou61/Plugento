@@ -198,12 +198,20 @@ public class ScheduledTaskService implements ScheduledTaskApi {
             row.pushTarget = null;
             return;
         }
-        if (t == null || k == null || p == null) {
-            throw new IllegalArgumentException("推送配置需同时填写 pushChannelType、pushChannelKey 与 pushTarget");
+        if (t == null || p == null) {
+            throw new IllegalArgumentException("推送配置需填写 pushChannelType 与 pushTarget");
         }
         String normalized = t.toLowerCase(java.util.Locale.ROOT);
-        if (!List.of("wecom", "dingtalk", "feishu").contains(normalized)) {
-            throw new IllegalArgumentException("pushChannelType 只支持 wecom、dingtalk 或 feishu");
+        if (!List.of("wecom", "dingtalk", "feishu", "email").contains(normalized)) {
+            throw new IllegalArgumentException("pushChannelType 只支持 wecom、dingtalk、feishu 或 email");
+        }
+        if ("email".equals(normalized)) {
+            k = k == null ? "" : k;
+            if (!p.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+                throw new IllegalArgumentException("email 推送目标需为合法邮箱地址");
+            }
+        } else if (k == null) {
+            throw new IllegalArgumentException("推送配置需同时填写 pushChannelType、pushChannelKey 与 pushTarget");
         }
         if (k.length() > 64) {
             throw new IllegalArgumentException("pushChannelKey 长度不能超过 64");

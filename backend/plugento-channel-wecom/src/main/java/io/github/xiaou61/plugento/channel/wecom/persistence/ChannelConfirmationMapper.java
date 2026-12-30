@@ -13,16 +13,16 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface ChannelConfirmationMapper {
 
-    String COLS = "id, task_id, channel_id, workspace_id, user_id, external_user_id, session_id, run_id, "
-            + "step_id, tool_name, arguments_preview, status, expires_at, decided_at, created_at";
+    String COLS = "id, task_id, channel_id, workspace_id, user_id, external_user_id, conversation_id, session_id, "
+            + "run_id, step_id, tool_name, arguments_preview, status, expires_at, decided_at, created_at";
 
     @Insert("""
             INSERT INTO channel_confirmations (task_id, channel_id, workspace_id, user_id, external_user_id,
-                                               session_id, run_id, step_id, tool_name, arguments_preview,
-                                               status, expires_at, created_at)
+                                               conversation_id, session_id, run_id, step_id, tool_name,
+                                               arguments_preview, status, expires_at, created_at)
             VALUES (#{taskId}, #{channelId}, #{workspaceId}, #{userId}, #{externalUserId},
-                    #{sessionId}, #{runId}, #{stepId}, #{toolName}, #{argumentsPreview},
-                    #{status}, #{expiresAt}, #{createdAt})
+                    #{conversationId}, #{sessionId}, #{runId}, #{stepId}, #{toolName},
+                    #{argumentsPreview}, #{status}, #{expiresAt}, #{createdAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ChannelConfirmationRow row);
@@ -35,6 +35,12 @@ public interface ChannelConfirmationMapper {
             + "ORDER BY id DESC LIMIT 1")
     Optional<ChannelConfirmationRow> findLatestPending(@Param("channelId") long channelId,
             @Param("externalUserId") String externalUserId);
+
+    @Select("SELECT " + COLS + " FROM channel_confirmations "
+            + "WHERE channel_id = #{channelId} AND conversation_id = #{conversationId} AND status = 'PENDING' "
+            + "ORDER BY id DESC LIMIT 1")
+    Optional<ChannelConfirmationRow> findLatestPendingByConversation(@Param("channelId") long channelId,
+            @Param("conversationId") String conversationId);
 
     @Update("""
             UPDATE channel_confirmations SET status = #{status}, decided_at = #{decidedAt}

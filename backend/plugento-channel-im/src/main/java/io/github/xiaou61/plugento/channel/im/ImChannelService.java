@@ -6,11 +6,16 @@ import io.github.xiaou61.plugento.channel.im.persistence.ImConfirmationMapper;
 import io.github.xiaou61.plugento.channel.im.persistence.ImConfirmationRow;
 import io.github.xiaou61.plugento.channel.im.persistence.ImConversationMapper;
 import io.github.xiaou61.plugento.channel.im.persistence.ImConversationRow;
+import io.github.xiaou61.plugento.channel.im.persistence.ImGroupSessionMapper;
+import io.github.xiaou61.plugento.channel.im.persistence.ImGroupSessionRow;
 import io.github.xiaou61.plugento.channel.im.persistence.ImInboundMapper;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
+import io.github.xiaou61.plugento.kernel.api.channel.ChannelCard;
+import io.github.xiaou61.plugento.kernel.api.channel.GroupRateLimiter;
 import io.github.xiaou61.plugento.kernel.api.channel.ImChannelApi;
+import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
@@ -20,10 +25,11 @@ import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
 import io.github.xiaou61.plugento.kernel.api.security.SecretCipher;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
+import io.github.xiaou61.plugento.kernel.api.workflow.ApprovalCommand;
+import io.github.xiaou61.plugento.kernel.api.workflow.WorkflowApi;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -40,11 +46,13 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
-/** 钉钉 / 飞书机器人双向渠道：回调验签/解密、去重、消息触发 Run、文本确认与澄清编号问答。 */
+/** 钉钉 / 飞书机器人双向渠道：回调验签/解密、去重、消息触发 Run、群聊 @ 触发、文本确认、审批指令与澄清编号问答。 */
 @Service
 public class ImChannelService implements ImChannelApi {
 
@@ -59,29 +67,35 @@ public class ImChannelService implements ImChannelApi {
     private final ImConversationMapper conversationMapper;
     private final ImInboundMapper inboundMapper;
     private final ImConfirmationMapper confirmationMapper;
+    private final ImGroupSessionMapper groupSessionMapper;
     private final ExternalIdentityResolver identityResolver;
     private final ChatApi chatApi;
     private final AuditLogApi auditLogApi;
     private final SecretCipher secretCipher;
     private final PlatformSettingsApi settingsApi;
     private final TriggerDispatchApi triggerDispatch;
+    private final ObjectProvider<WorkflowApi> workflowApi;
     private final ImReplyClient replyClient = new ImReplyClient();
-    private final Map<String, List<String>> pendingClarifyOptions = new ConcurrentHashMap<>();
+    private final GroupRateLimiter rateLimiter = new GroupRateLimiter();
+    private final Map<String, PendingClarify> pendingClarifyOptions = new ConcurrentHashMap<>();
 
     public ImChannelService(ImChannelMapper channelMapper, ImConversationMapper conversationMapper,
             ImInboundMapper inboundMapper, ImConfirmationMapper confirmationMapper,
-            ExternalIdentityResolver identityResolver, ChatApi chatApi, AuditLogApi auditLogApi,
-            SecretCipher secretCipher, PlatformSettingsApi settingsApi, TriggerDispatchApi triggerDispatch) {
+            ImGroupSessionMapper groupSessionMapper, ExternalIdentityResolver identityResolver, ChatApi chatApi,
+            AuditLogApi auditLogApi, SecretCipher secretCipher, PlatformSettingsApi settingsApi,
+            TriggerDispatchApi triggerDispatch, ObjectProvider<WorkflowApi> workflowApi) {
         this.channelMapper = channelMapper;
         this.conversationMapper = conversationMapper;
         this.inboundMapper = inboundMapper;
         this.confirmationMapper = confirmationMapper;
+        this.groupSessionMapper = groupSessionMapper;
         this.identityResolver = identityResolver;
         this.chatApi = chatApi;
         this.auditLogApi = auditLogApi;
         this.secretCipher = secretCipher;
         this.settingsApi = settingsApi;
         this.triggerDispatch = triggerDispatch;
+        this.workflowApi = workflowApi;
     }
 
     // ---------- 管理端配置 ----------
@@ -185,6 +199,19 @@ public class ImChannelService implements ImChannelApi {
             }
             config.put("apiBaseUrl", base);
         }
+        if (input.botName() != null) {
+            config.put("botName", input.botName().trim());
+        }
+        if (input.groupTriggerPrefix() != null) {
+            config.put("groupTriggerPrefix", input.groupTriggerPrefix().trim());
+        }
+        if (input.groupOwnerUserId() != null) {
+            if (input.groupOwnerUserId() <= 0) {
+                config.remove("groupOwnerUserId");
+            } else {
+                config.put("groupOwnerUserId", String.valueOf(input.groupOwnerUserId()));
+            }
+        }
         if ("dingtalk".equals(type)) {
             if (input.signingSecret() != null && !input.signingSecret().isBlank()) {
                 secrets.put("signingSecret", input.signingSecret().trim());
@@ -213,11 +240,25 @@ public class ImChannelService implements ImChannelApi {
 
     private ChannelView toView(ImChannelRow row) {
         JsonNode config = readObject(row.configJson);
+        Long owner = parseLongOrNull(config.path("groupOwnerUserId").asText(""));
         return new ChannelView(row.id, row.channelType, row.channelKey, row.name,
                 row.defaultAgentProfileId, row.enabled == null || row.enabled,
                 config.path("appId").asText(""), config.path("apiBaseUrl").asText(""),
                 row.secretEnc != null && !row.secretEnc.isBlank(),
-                row.createdAt, row.updatedAt);
+                row.createdAt, row.updatedAt,
+                config.path("botName").asText(""), config.path("groupTriggerPrefix").asText(""), owner);
+    }
+
+    private static Long parseLongOrNull(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            long value = Long.parseLong(text.trim());
+            return value > 0 ? value : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // ---------- 公开回调 ----------
@@ -241,12 +282,35 @@ public class ImChannelService implements ImChannelApi {
         if (externalUser.isBlank() || content.isBlank()) {
             return "{}";
         }
-        if (!msgId.isBlank() && inboundMapper.insertIgnore(ctx.channel().id, msgId, Instant.now()) == 0) {
+        String conversationType = root.path("conversationType").asText("");
+        boolean group = "2".equals(conversationType) || "group".equalsIgnoreCase(conversationType);
+        String conversationId = root.path("conversationId").asText("").trim();
+        String text = content;
+        if (group) {
+            if (conversationId.isEmpty()) {
+                return "{}";
+            }
+            if (!isDingTalkGroupAddressed(root, content, ctx.botName(), ctx.groupTriggerPrefix())) {
+                return "{}";
+            }
+            text = stripGroupTrigger(content, ctx.botName(), ctx.groupTriggerPrefix());
+            if (text.isBlank()) {
+                return "{}";
+            }
+        }
+        String dedupId = dedupId(msgId, group, ctx.channel(), conversationId, externalUser, text);
+        if (!dedupId.isBlank() && inboundMapper.insertIgnore(ctx.channel().id, dedupId, Instant.now()) == 0) {
             return "{}";
         }
+        final String finalText = text;
+        final String groupConversationId = group ? conversationId : null;
         Thread.ofVirtual().name("im-dingtalk-" + ctx.channel().id).start(() -> {
             try {
-                handleTextMessage(ctx, externalUser, displayName, content, webhook);
+                if (groupConversationId != null) {
+                    handleGroupTextMessage(ctx, groupConversationId, externalUser, displayName, finalText, webhook);
+                } else {
+                    handleTextMessage(ctx, externalUser, displayName, finalText, webhook);
+                }
             } catch (RuntimeException e) {
                 log.warn("处理钉钉消息失败（channel={}）：{}", ctx.channel().channelKey, e.getMessage());
             }
@@ -279,37 +343,175 @@ public class ImChannelService implements ImChannelApi {
             return Utils.stringify(Map.of("challenge", root.path("challenge").asText("")));
         }
         String eventType = root.path("header").path("event_type").asText("");
+        if ("card.action.trigger".equals(eventType)) {
+            return handleFeishuCardAction(ctx, root);
+        }
         if (!"im.message.receive_v1".equals(eventType)) {
             return "{}";
         }
         JsonNode event = root.path("event");
         JsonNode message = event.path("message");
+        String senderType = event.path("sender").path("sender_type").asText("");
+        if ("app".equalsIgnoreCase(senderType)) {
+            return "{}";
+        }
         String externalUser = event.path("sender").path("sender_id").path("open_id").asText("");
         if (externalUser.isBlank()) {
             externalUser = event.path("sender").path("sender_id").path("user_id").asText("");
         }
-        String content = "";
+        String rawText = "";
         if ("text".equalsIgnoreCase(message.path("msg_type").asText(""))) {
-            content = parseJson(message.path("content").asText("{}")).path("text").asText("");
-            content = content.replaceAll("@_user_\\d+", "").trim();
+            rawText = parseJson(message.path("content").asText("{}")).path("text").asText("");
         }
+        String content = rawText.replaceAll("@_user_\\d+", "").trim();
         String msgId = message.path("message_id").asText("");
+        boolean group = "group".equalsIgnoreCase(message.path("chat_type").asText(""));
+        String chatId = message.path("chat_id").asText("").trim();
         if (externalUser.isBlank() || content.isBlank()) {
             return "{}";
         }
-        if (!msgId.isBlank() && inboundMapper.insertIgnore(ctx.channel().id, msgId, Instant.now()) == 0) {
+        if (group) {
+            if (chatId.isBlank()) {
+                return "{}";
+            }
+            if (!isFeishuGroupAddressed(message.path("mentions"), rawText, content, ctx.botName(),
+                    ctx.groupTriggerPrefix())) {
+                return "{}";
+            }
+            content = stripGroupTrigger(content, ctx.botName(), ctx.groupTriggerPrefix());
+            if (content.isBlank()) {
+                return "{}";
+            }
+        }
+        String dedupId = dedupId(msgId, group, ctx.channel(), chatId, externalUser, content);
+        if (!dedupId.isBlank() && inboundMapper.insertIgnore(ctx.channel().id, dedupId, Instant.now()) == 0) {
             return "{}";
         }
         final String text = content;
         final String feishuUser = externalUser;
+        final String groupConversationId = group ? chatId : null;
         Thread.ofVirtual().name("im-feishu-" + ctx.channel().id).start(() -> {
             try {
-                handleTextMessage(ctx, feishuUser, feishuUser, text, null);
+                if (groupConversationId != null) {
+                    handleGroupTextMessage(ctx, groupConversationId, feishuUser, feishuUser, text, null);
+                } else {
+                    handleTextMessage(ctx, feishuUser, feishuUser, text, null);
+                }
             } catch (RuntimeException e) {
                 log.warn("处理飞书消息失败（channel={}）：{}", ctx.channel().channelKey, e.getMessage());
             }
         });
         return "{}";
+    }
+
+    private String handleFeishuCardAction(Ctx ctx, JsonNode root) {
+        JsonNode event = root.path("event");
+        String eventId = root.path("header").path("event_id").asText("");
+        String operator = firstText(event.path("operator").path("open_id"), event.path("operator").path("user_id"));
+        if (operator.isBlank()) {
+            return "{}";
+        }
+        if (!eventId.isBlank() && inboundMapper.insertIgnore(ctx.channel().id, "card:" + eventId, Instant.now()) == 0) {
+            return "{}";
+        }
+        FeishuCardRenderer.CardAction cardAction = FeishuCardRenderer.parseAction(event.path("action").path("value"));
+        if (cardAction == null) {
+            return "{}";
+        }
+        String openChatId = event.path("context").path("open_chat_id").asText("").trim();
+        boolean group = !openChatId.isBlank();
+        ReplyContext reply = new ReplyContext(operator, null, group ? openChatId : null);
+        if (group) {
+            int limit = settingsApi.getInt(ctx.channel().workspaceId, "channels.groupRateLimitPerMinute");
+            if (!rateLimiter.tryAcquire(ctx.channel().id + ":" + openChatId, limit)) {
+                return "{}";
+            }
+        }
+        String payload = cardAction.payload();
+        String taskId = payload.startsWith("task:") ? payload.substring("task:".length()) : payload;
+        if (taskId.isBlank()) {
+            return "{}";
+        }
+        ImConfirmationRow row = confirmationMapper.findByTaskId(taskId).orElse(null);
+        if (row == null || !ctx.channel().id.equals(row.channelId)) {
+            return Utils.stringify(Map.of("toast", Map.of("type", "warning", "content", "确认单不存在或已过期")));
+        }
+        boolean approve = FeishuCardRenderer.isApprove(cardAction.action());
+        boolean groupContext = group || (row.conversationId != null && !row.conversationId.isBlank());
+        Thread.ofVirtual().name("im-feishu-card-" + row.id).start(() -> {
+            try {
+                String role = null;
+                if (!row.externalUserId.equals(operator)) {
+                    try {
+                        role = resolveSender(ctx, operator, operator).role();
+                    } catch (RuntimeException ignored) {
+                        // 无法解析操作者身份时按非管理员处理
+                    }
+                }
+                decideConfirmation(ctx, row, approve, operator, reply, groupContext, role, null);
+            } catch (RuntimeException e) {
+                log.warn("处理飞书卡片回调失败（channel={}）：{}", ctx.channel().channelKey, e.getMessage());
+            }
+        });
+        return Utils.stringify(Map.of("toast", Map.of("type", "info", "content", "已提交确认操作")));
+    }
+
+    private static String dedupId(String msgId, boolean group, ImChannelRow channel, String conversationId,
+            String externalUser, String content) {
+        if (msgId != null && !msgId.isBlank()) {
+            return msgId;
+        }
+        if (!group) {
+            return "";
+        }
+        return Utils.sha256Hex(channel.channelKey + ":" + conversationId + ":" + externalUser + ":" + content);
+    }
+
+    static boolean isDingTalkGroupAddressed(JsonNode root, String content, String botName, String prefix) {
+        if (root.path("isInAtList").asBoolean(false)) {
+            return true;
+        }
+        String text = content == null ? "" : content.trim();
+        if (prefix != null && !prefix.isBlank() && text.startsWith(prefix)) {
+            return true;
+        }
+        return botName != null && !botName.isBlank() && text.contains("@" + botName);
+    }
+
+    static boolean isFeishuGroupAddressed(JsonNode mentions, String rawText, String strippedContent, String botName,
+            String prefix) {
+        if (mentions != null && mentions.isArray() && !mentions.isEmpty()) {
+            if (botName == null || botName.isBlank()) {
+                return true;
+            }
+            for (JsonNode mention : mentions) {
+                String name = mention.path("name").asText("");
+                if (botName.equalsIgnoreCase(name)) {
+                    return true;
+                }
+            }
+        }
+        String raw = rawText == null ? "" : rawText;
+        if (botName != null && !botName.isBlank() && raw.contains("@" + botName)) {
+            return true;
+        }
+        String stripped = strippedContent == null ? "" : strippedContent.trim();
+        return prefix != null && !prefix.isBlank() && stripped.startsWith(prefix);
+    }
+
+    static String stripGroupTrigger(String content, String botName, String prefix) {
+        String text = content == null ? "" : content.trim();
+        if (prefix != null && !prefix.isBlank() && text.startsWith(prefix)) {
+            text = text.substring(prefix.length()).trim();
+        }
+        if (botName != null && !botName.isBlank()) {
+            String mention = "@" + botName;
+            if (text.startsWith(mention)) {
+                text = text.substring(mention.length()).trim();
+            }
+        }
+        text = text.replaceFirst("^(@\\S+\\s*)+", "").trim();
+        return text;
     }
 
     static boolean verifyDingTalkSign(String timestamp, String signingSecret, String sign) {
@@ -338,7 +540,7 @@ public class ImChannelService implements ImChannelApi {
         }
     }
 
-    // ---------- 入站消息与确认 ----------
+    // ---------- 单聊消息与确认 ----------
 
     private void handleTextMessage(Ctx ctx, String externalUser, String displayName, String content,
             String replyTarget) {
@@ -351,6 +553,7 @@ public class ImChannelService implements ImChannelApi {
         ImConversationRow conversation = conversationMapper.find(channel.id, externalUser).orElse(null);
         String effectiveReply = replyTarget == null || replyTarget.isBlank()
                 ? (conversation == null ? null : conversation.replyTarget) : replyTarget;
+        ReplyContext reply = ReplyContext.single(externalUser, effectiveReply);
         if (isResetCommand(text)) {
             pendingClarifyOptions.remove(pendingKey);
             if (conversation != null) {
@@ -359,7 +562,7 @@ public class ImChannelService implements ImChannelApi {
                 conversation.updatedAt = Instant.now();
                 conversationMapper.update(conversation);
             }
-            sendText(ctx, externalUser, effectiveReply, "已开启新会话，请直接告诉我要做什么。");
+            sendText(ctx, reply, "已开启新会话，请直接告诉我要做什么。");
             return;
         }
         if ("取消".equals(text)) {
@@ -367,13 +570,18 @@ public class ImChannelService implements ImChannelApi {
             if (conversation != null && conversation.lastRunId != null && conversation.userId != null) {
                 try {
                     chatApi.cancelRun(channel.workspaceId, conversation.userId, conversation.lastRunId);
-                    sendText(ctx, externalUser, effectiveReply, "已取消当前运行。");
+                    sendText(ctx, reply, "已取消当前运行。");
                 } catch (RuntimeException e) {
-                    sendText(ctx, externalUser, effectiveReply, "当前没有可取消的运行。");
+                    sendText(ctx, reply, "当前没有可取消的运行。");
                 }
             } else {
-                sendText(ctx, externalUser, effectiveReply, "当前没有进行中的运行。");
+                sendText(ctx, reply, "当前没有进行中的运行。");
             }
+            return;
+        }
+        ApprovalCommand approvalCommand = ApprovalCommand.parse(text);
+        if (approvalCommand != null) {
+            handleApprovalCommand(ctx, reply, externalUser, displayName, approvalCommand);
             return;
         }
         Boolean decision = textDecision(text);
@@ -381,21 +589,18 @@ public class ImChannelService implements ImChannelApi {
             pendingClarifyOptions.remove(pendingKey);
             ImConfirmationRow pending = confirmationMapper.findLatestPending(channel.id, externalUser).orElse(null);
             if (pending == null) {
-                sendText(ctx, externalUser, effectiveReply, "当前没有待确认的操作。如需开启新会话请发送「新会话」。");
+                sendText(ctx, reply, "当前没有待确认的操作。如需开启新会话请发送「新会话」。");
             } else {
-                decideConfirmation(ctx, pending, decision, externalUser, effectiveReply);
+                decideConfirmation(ctx, pending, decision, externalUser, reply, false, null, null);
             }
             return;
         }
-        List<String> clarifyOptions = pendingClarifyOptions.remove(pendingKey);
-        if (clarifyOptions != null) {
-            text = mapClarifyReply(text, clarifyOptions);
+        PendingClarify pendingClarify = pendingClarifyOptions.get(pendingKey);
+        if (pendingClarify != null) {
+            pendingClarifyOptions.remove(pendingKey);
+            text = mapClarifyReply(text, pendingClarify.options());
         }
-        String issuer = "feishu".equals(channel.channelType) && !ctx.appId().isBlank()
-                ? ctx.appId() : channel.channelKey;
-        ExternalIdentityResolver.ResolvedUser user = identityResolver.resolve(channel.workspaceId,
-                channel.channelType, issuer, externalUser, null,
-                displayName == null || displayName.isBlank() ? externalUser : displayName, externalUser, true);
+        ExternalIdentityResolver.ResolvedUser user = resolveSender(ctx, externalUser, displayName);
         Instant now = Instant.now();
         if (conversation == null) {
             conversation = new ImConversationRow();
@@ -414,7 +619,6 @@ public class ImChannelService implements ImChannelApi {
                 conversation.replyTarget = effectiveReply;
             }
         }
-        final String reply = effectiveReply;
         RunView run;
         try {
             run = startRunWithSession(channel, conversation, user, text);
@@ -422,7 +626,7 @@ public class ImChannelService implements ImChannelApi {
             log.warn("IM 消息触发 Run 失败（channel={}）：{}", channel.channelKey, e.getMessage());
             recordAudit(channel, user, null, "channel." + channel.channelType + ".inbound",
                     "IM 渠道消息触发 Run", 500, false, e.getMessage());
-            sendText(ctx, externalUser, reply, "处理消息时出错：" + safeMessage(e));
+            sendText(ctx, reply, "处理消息时出错：" + safeMessage(e));
             return;
         }
         conversation.lastRunId = run.id();
@@ -432,7 +636,226 @@ public class ImChannelService implements ImChannelApi {
                 "IM 渠道消息触发 Run", 200, true, null);
         long sessionId = conversation.sessionId;
         Thread.ofVirtual().name("im-run-" + run.id())
-                .start(() -> watchRun(ctx, externalUser, reply, user, sessionId, run.id()));
+                .start(() -> watchRun(ctx, reply, user.userId(), sessionId, run.id()));
+    }
+
+    // ---------- 群聊消息 ----------
+
+    private void handleGroupTextMessage(Ctx ctx, String conversationId, String externalUser, String displayName,
+            String content, String replyTarget) {
+        String text = content == null ? "" : content.trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        ImChannelRow channel = ctx.channel();
+        ReplyContext reply = new ReplyContext(externalUser, replyTarget, conversationId);
+        int limit = settingsApi.getInt(channel.workspaceId, "channels.groupRateLimitPerMinute");
+        if (!rateLimiter.tryAcquire(channel.id + ":" + conversationId, limit)) {
+            sendText(ctx, reply, "群消息发送过于频繁，请稍后再试。");
+            return;
+        }
+        ExternalIdentityResolver.ResolvedUser actor = resolveSender(ctx, externalUser, displayName);
+        String pendingKey = channel.id + ":g:" + conversationId;
+        ImGroupSessionRow group = groupSessionMapper
+                .find(channel.channelType, channel.channelKey, conversationId).orElse(null);
+        if (isResetCommand(text)) {
+            pendingClarifyOptions.remove(pendingKey);
+            if (group != null) {
+                group.sessionId = null;
+                group.updatedAt = Instant.now();
+                groupSessionMapper.update(group);
+            }
+            sendText(ctx, reply, "已开启新会话，请直接告诉我要做什么。");
+            return;
+        }
+        if ("取消".equals(text)) {
+            pendingClarifyOptions.remove(pendingKey);
+            if (group != null && group.lastRunId != null && canControlGroup(group, externalUser, actor)) {
+                try {
+                    chatApi.cancelRun(channel.workspaceId, group.ownerUserId, group.lastRunId);
+                    sendText(ctx, reply, "已取消当前运行。");
+                } catch (RuntimeException e) {
+                    sendText(ctx, reply, "当前没有可取消的运行。");
+                }
+            } else {
+                sendText(ctx, reply, "当前没有进行中的运行。");
+            }
+            return;
+        }
+        ApprovalCommand approvalCommand = ApprovalCommand.parse(text);
+        if (approvalCommand != null) {
+            handleApprovalCommand(ctx, reply, externalUser, displayName, approvalCommand);
+            return;
+        }
+        Boolean decision = textDecision(text);
+        if (decision != null) {
+            pendingClarifyOptions.remove(pendingKey);
+            ImConfirmationRow pending = confirmationMapper
+                    .findLatestPendingByConversation(channel.id, conversationId).orElse(null);
+            if (pending == null) {
+                sendText(ctx, reply, "当前没有待确认的操作。如需开启新会话请发送「新会话」。");
+            } else {
+                decideConfirmation(ctx, pending, decision, externalUser, reply, true, actor.role(), actor.userId());
+            }
+            return;
+        }
+        PendingClarify pendingClarify = pendingClarifyOptions.get(pendingKey);
+        if (pendingClarify != null) {
+            if (!pendingClarify.ownerExternalUser().equals(externalUser) && !isAdmin(actor)) {
+                sendText(ctx, reply, "仅原提问者可回答该澄清问题。");
+                return;
+            }
+            pendingClarifyOptions.remove(pendingKey);
+            text = mapClarifyReply(text, pendingClarify.options());
+        }
+        Instant now = Instant.now();
+        long ownerId;
+        if (group == null) {
+            ownerId = ctx.groupOwnerUserId() != null ? ctx.groupOwnerUserId() : actor.userId();
+            ImGroupSessionRow created = new ImGroupSessionRow();
+            created.workspaceId = channel.workspaceId;
+            created.channelType = channel.channelType;
+            created.channelKey = channel.channelKey;
+            created.conversationId = conversationId;
+            created.ownerUserId = ownerId;
+            created.createdAt = now;
+            created.updatedAt = now;
+            try {
+                created.sessionId = chatApi.createSession(channel.workspaceId, ownerId,
+                        groupSessionTitle(channel), channel.defaultAgentProfileId).id();
+                groupSessionMapper.insert(created);
+                group = created;
+            } catch (DuplicateKeyException duplicate) {
+                group = groupSessionMapper.find(channel.channelType, channel.channelKey, conversationId)
+                        .orElseThrow(() -> new IllegalStateException("群聊会话映射创建冲突"));
+                ownerId = group.ownerUserId;
+                if (group.sessionId == null) {
+                    group.sessionId = chatApi.createSession(channel.workspaceId, ownerId,
+                            groupSessionTitle(channel), channel.defaultAgentProfileId).id();
+                    group.updatedAt = Instant.now();
+                    groupSessionMapper.update(group);
+                }
+            }
+        } else {
+            ownerId = group.ownerUserId;
+            if (group.sessionId == null) {
+                group.sessionId = chatApi.createSession(channel.workspaceId, ownerId,
+                        groupSessionTitle(channel), channel.defaultAgentProfileId).id();
+                group.updatedAt = Instant.now();
+                groupSessionMapper.update(group);
+            }
+        }
+        long sessionId = group.sessionId;
+        RunView run;
+        try {
+            run = startGroupRun(channel, group, ownerId, sessionId, text);
+        } catch (RuntimeException e) {
+            log.warn("群聊消息触发 Run 失败（channel={}）：{}", channel.channelKey, e.getMessage());
+            recordAudit(channel, actor, null, "channel." + channel.channelType + ".group.inbound",
+                    "IM 渠道群聊消息触发 Run", 500, false, e.getMessage());
+            sendText(ctx, reply, "处理消息时出错：" + safeMessage(e));
+            return;
+        }
+        group.lastRunId = run.id();
+        group.lastTriggerExternalUserId = externalUser;
+        group.updatedAt = Instant.now();
+        groupSessionMapper.update(group);
+        recordAudit(channel, actor, run.id(), "channel." + channel.channelType + ".group.inbound",
+                "IM 渠道群聊消息触发 Run", 200, true, null);
+        long finalSessionId = group.sessionId;
+        long finalOwnerId = ownerId;
+        Thread.ofVirtual().name("im-group-run-" + run.id())
+                .start(() -> watchRun(ctx, reply, finalOwnerId, finalSessionId, run.id()));
+    }
+
+    private RunView startGroupRun(ImChannelRow channel, ImGroupSessionRow group, long ownerId, long sessionId,
+            String text) {
+        try {
+            return triggerDispatch.startRun(channel.workspaceId, ownerId, sessionId, text, channel.channelType);
+        } catch (NotFoundException e) {
+            long recreated = chatApi.createSession(channel.workspaceId, ownerId, groupSessionTitle(channel),
+                    channel.defaultAgentProfileId).id();
+            group.sessionId = recreated;
+            group.updatedAt = Instant.now();
+            groupSessionMapper.update(group);
+            return triggerDispatch.startRun(channel.workspaceId, ownerId, recreated, text, channel.channelType);
+        }
+    }
+
+    private static String groupSessionTitle(ImChannelRow channel) {
+        return Utils.truncate("群聊会话·" + channel.name, 200);
+    }
+
+    private static boolean canControlGroup(ImGroupSessionRow group, String externalUser,
+            ExternalIdentityResolver.ResolvedUser actor) {
+        return externalUser.equals(group.lastTriggerExternalUserId) || isAdmin(actor);
+    }
+
+    private static boolean isAdmin(ExternalIdentityResolver.ResolvedUser actor) {
+        return actor != null && "ADMIN".equalsIgnoreCase(actor.role());
+    }
+
+    private ExternalIdentityResolver.ResolvedUser resolveSender(Ctx ctx, String externalUser, String displayName) {
+        ImChannelRow channel = ctx.channel();
+        String issuer = "feishu".equals(channel.channelType) && !ctx.appId().isBlank()
+                ? ctx.appId() : channel.channelKey;
+        return identityResolver.resolve(channel.workspaceId, channel.channelType, issuer, externalUser, null,
+                displayName == null || displayName.isBlank() ? externalUser : displayName, externalUser, true);
+    }
+
+    // ---------- 审批指令 ----------
+
+    private void handleApprovalCommand(Ctx ctx, ReplyContext reply, String externalUser, String displayName,
+            ApprovalCommand command) {
+        ImChannelRow channel = ctx.channel();
+        if (!settingsApi.isFeatureEnabled(channel.workspaceId, "workflow")) {
+            sendText(ctx, reply, "工作流模块未启用，无法处理审批指令。");
+            return;
+        }
+        WorkflowApi workflow = workflowApi.getIfAvailable();
+        if (workflow == null) {
+            sendText(ctx, reply, "工作流模块未启用，无法处理审批指令。");
+            return;
+        }
+        ExternalIdentityResolver.ResolvedUser actor;
+        try {
+            actor = resolveSender(ctx, externalUser, displayName);
+        } catch (RuntimeException e) {
+            sendText(ctx, reply, "无法识别你的成员身份，审批指令未执行。");
+            return;
+        }
+        long runId = command.runId();
+        try {
+            WorkflowApi.WorkflowRunView run = workflow.getRun(channel.workspaceId, runId);
+            if (!"WAITING_APPROVAL".equals(run.status()) || run.currentStepIndex() < 0) {
+                sendText(ctx, reply, "运行 #" + runId + " 当前没有等待审批的步骤。");
+                return;
+            }
+            int stepIndex = run.currentStepIndex();
+            String stepName = run.steps().stream().filter(step -> step.index() == stepIndex)
+                    .map(WorkflowApi.RunStepView::name).findFirst().orElse("步骤 " + (stepIndex + 1));
+            if (command.action() == ApprovalCommand.Action.TRANSFER) {
+                workflow.transferStep(channel.workspaceId, actor.userId(), runId, stepIndex, command.toUserId(),
+                        command.comment());
+                sendText(ctx, reply, "已将运行 #" + runId + " 的审批转交给用户 " + command.toUserId() + "。");
+            } else if (command.action() == ApprovalCommand.Action.APPROVE) {
+                WorkflowApi.WorkflowRunView updated = workflow.decideStep(channel.workspaceId, actor.userId(),
+                        runId, stepIndex, true, command.comment());
+                String suffix = "COMPLETED".equals(updated.status()) ? "，审批已通过。"
+                        : "WAITING_APPROVAL".equals(updated.status()) ? "，等待其他审批人。" : "。";
+                sendText(ctx, reply, "已同意运行 #" + runId + " 的步骤「" + stepName + "」" + suffix);
+            } else {
+                workflow.decideStep(channel.workspaceId, actor.userId(), runId, stepIndex, false,
+                        command.comment());
+                sendText(ctx, reply, "已拒绝运行 #" + runId + " 的步骤「" + stepName + "」。");
+            }
+        } catch (AccessDeniedException e) {
+            sendText(ctx, reply, "无权审批运行 #" + runId + "：" + safeMessage(e));
+        } catch (NotFoundException e) {
+            sendText(ctx, reply, "工作流运行不存在：" + runId);
+        } catch (RuntimeException e) {
+            sendText(ctx, reply, "审批指令执行失败：" + safeMessage(e));
+        }
     }
 
     private RunView startRunWithSession(ImChannelRow channel, ImConversationRow conversation,
@@ -463,14 +886,13 @@ public class ImChannelService implements ImChannelApi {
         return sessionId;
     }
 
-    private void watchRun(Ctx ctx, String externalUser, String replyTarget,
-            ExternalIdentityResolver.ResolvedUser user, long sessionId, long runId) {
+    private void watchRun(Ctx ctx, ReplyContext reply, long runUserId, long sessionId, long runId) {
         AtomicBoolean finalSent = new AtomicBoolean(false);
         AtomicReference<RunSubscription> subscription = new AtomicReference<>();
         AtomicReference<PendingClarifyCall> clarifyCall = new AtomicReference<>();
         try {
-            RunSubscription sub = chatApi.subscribeRun(ctx.channel().workspaceId, user.userId(), runId, 0,
-                    event -> onRunEvent(ctx, externalUser, replyTarget, user, sessionId, runId, event,
+            RunSubscription sub = chatApi.subscribeRun(ctx.channel().workspaceId, runUserId, runId, 0,
+                    event -> onRunEvent(ctx, reply, runUserId, sessionId, runId, event,
                             finalSent, subscription, clarifyCall));
             subscription.set(sub);
         } catch (RuntimeException e) {
@@ -478,15 +900,15 @@ public class ImChannelService implements ImChannelApi {
         }
         // 运行可能在订阅建立前就已结束（极快完成），此时事件回放可能为空，兜底查询终态并回发最终消息。
         try {
-            RunView current = chatApi.getRun(ctx.channel().workspaceId, user.userId(), runId);
+            RunView current = chatApi.getRun(ctx.channel().workspaceId, runUserId, runId);
             if ("COMPLETED".equals(current.status()) && finalSent.compareAndSet(false, true)) {
-                String text = lastAssistantMessage(ctx.channel().workspaceId, user.userId(), sessionId, runId);
+                String text = lastAssistantMessage(ctx.channel().workspaceId, runUserId, sessionId, runId);
                 if (text != null && !text.isBlank()) {
                     Thread.ofVirtual().name("im-reply-" + runId)
-                            .start(() -> sendText(ctx, externalUser, replyTarget, text));
+                            .start(() -> sendText(ctx, reply, text));
                 }
             } else if ("FAILED".equals(current.status()) && finalSent.compareAndSet(false, true)) {
-                Thread.ofVirtual().name("im-reply-" + runId).start(() -> sendText(ctx, externalUser, replyTarget,
+                Thread.ofVirtual().name("im-reply-" + runId).start(() -> sendText(ctx, reply,
                         "运行失败，请稍后重试或在管理端查看运行记录。"));
             }
         } catch (RuntimeException e) {
@@ -515,9 +937,8 @@ public class ImChannelService implements ImChannelApi {
         return "";
     }
 
-    private void onRunEvent(Ctx ctx, String externalUser, String replyTarget,
-            ExternalIdentityResolver.ResolvedUser user, long sessionId, long runId, RunStreamEvent event,
-            AtomicBoolean finalSent, AtomicReference<RunSubscription> subscription,
+    private void onRunEvent(Ctx ctx, ReplyContext reply, long runUserId, long sessionId, long runId,
+            RunStreamEvent event, AtomicBoolean finalSent, AtomicReference<RunSubscription> subscription,
             AtomicReference<PendingClarifyCall> clarifyCall) {
         Map<String, Object> data = event.data() == null ? Map.of() : event.data();
         switch (event.type()) {
@@ -535,9 +956,10 @@ public class ImChannelService implements ImChannelApi {
                     String text = formatClarifyQuestions(call.argumentsJson(), labels);
                     if (!text.isEmpty()) {
                         if (!labels.isEmpty()) {
-                            pendingClarifyOptions.put(ctx.channel().id + ":" + externalUser, List.copyOf(labels));
+                            pendingClarifyOptions.put(clarifyKey(ctx, reply),
+                                    new PendingClarify(List.copyOf(labels), reply.externalUser()));
                         }
-                        sendText(ctx, externalUser, replyTarget, text);
+                        sendText(ctx, reply, text);
                     }
                 }
             }
@@ -549,8 +971,9 @@ public class ImChannelService implements ImChannelApi {
                 row.taskId = "cf_" + UUID.randomUUID().toString().replace("-", "");
                 row.channelId = ctx.channel().id;
                 row.workspaceId = ctx.channel().workspaceId;
-                row.userId = user.userId();
-                row.externalUserId = externalUser;
+                row.userId = runUserId;
+                row.externalUserId = reply.externalUser();
+                row.conversationId = reply.group() ? reply.groupConversationId() : null;
                 row.sessionId = sessionId;
                 row.runId = runId;
                 row.stepId = stepId;
@@ -561,8 +984,8 @@ public class ImChannelService implements ImChannelApi {
                 row.expiresAt = Instant.now().plusSeconds(timeoutSeconds);
                 row.createdAt = Instant.now();
                 confirmationMapper.insert(row);
-                Thread.ofVirtual().name("im-confirm-" + row.id).start(() -> sendText(ctx, externalUser, replyTarget,
-                        "需要确认执行工具「" + row.toolName + "」，请回复「同意」或「拒绝」（确认单号 " + row.taskId + "）。"));
+                ChannelCard card = ChannelCard.confirmation(row.taskId, row.toolName, row.argumentsPreview);
+                Thread.ofVirtual().name("im-confirm-" + row.id).start(() -> sendCard(ctx, reply, card));
             }
             case "message.done" -> {
                 Object text = data.get("text");
@@ -570,7 +993,7 @@ public class ImChannelService implements ImChannelApi {
                     String body = String.valueOf(text);
                     if (finalSent.compareAndSet(false, true)) {
                         Thread.ofVirtual().name("im-reply-" + runId)
-                                .start(() -> sendText(ctx, externalUser, replyTarget, body));
+                                .start(() -> sendText(ctx, reply, body));
                     }
                 }
             }
@@ -584,7 +1007,7 @@ public class ImChannelService implements ImChannelApi {
                         default -> "运行已结束（" + status + "）。";
                     };
                     Thread.ofVirtual().name("im-reply-" + runId)
-                            .start(() -> sendText(ctx, externalUser, replyTarget, message));
+                            .start(() -> sendText(ctx, reply, message));
                 }
                 RunSubscription sub = subscription.get();
                 if (sub != null) {
@@ -601,7 +1024,24 @@ public class ImChannelService implements ImChannelApi {
         }
     }
 
+    private static String clarifyKey(Ctx ctx, ReplyContext reply) {
+        return reply.group() ? ctx.channel().id + ":g:" + reply.groupConversationId()
+                : ctx.channel().id + ":" + reply.externalUser();
+    }
+
     private record PendingClarifyCall(long stepId, String argumentsJson) {}
+
+    private record PendingClarify(List<String> options, String ownerExternalUser) {}
+
+    private record ReplyContext(String externalUser, String replyTarget, String groupConversationId) {
+        static ReplyContext single(String externalUser, String replyTarget) {
+            return new ReplyContext(externalUser, replyTarget, null);
+        }
+
+        boolean group() {
+            return groupConversationId != null && !groupConversationId.isBlank();
+        }
+    }
 
     static String formatClarifyQuestions(String argumentsJson, List<String> optionLabelsOut) {
         try {
@@ -686,17 +1126,19 @@ public class ImChannelService implements ImChannelApi {
     }
 
     private void decideConfirmation(Ctx ctx, ImConfirmationRow row, boolean approve, String externalUser,
-            String replyTarget) {
+            ReplyContext reply, boolean group, String actorRole, Long actorUserId) {
         if (!row.externalUserId.equals(externalUser)) {
-            sendText(ctx, externalUser, replyTarget, "无权操作该确认：只有发起该任务的成员可以确认。");
-            return;
+            if (!(group && "ADMIN".equalsIgnoreCase(actorRole))) {
+                sendText(ctx, reply, "无权操作该确认：只有发起该任务的成员可以确认。");
+                return;
+            }
         }
         Instant now = Instant.now();
         boolean expired = row.expiresAt != null && row.expiresAt.isBefore(now);
         boolean finalApprove = approve && !expired;
         String status = expired ? "EXPIRED" : (approve ? "APPROVED" : "REJECTED");
         if (confirmationMapper.decide(row.id, status, now) == 0) {
-            sendText(ctx, externalUser, replyTarget, "该确认已处理或已过期，无需重复操作。");
+            sendText(ctx, reply, "该确认已处理或已过期，无需重复操作。");
             return;
         }
         try {
@@ -704,15 +1146,16 @@ public class ImChannelService implements ImChannelApi {
         } catch (RuntimeException e) {
             log.warn("IM 确认回写失败（run={} step={}）：{}", row.runId, row.stepId, e.getMessage());
         }
-        AuditLogApi.AuditLogEntry entry = new AuditLogApi.AuditLogEntry(row.workspaceId, row.userId,
+        long auditUserId = actorUserId != null ? actorUserId : row.userId;
+        AuditLogApi.AuditLogEntry entry = new AuditLogApi.AuditLogEntry(row.workspaceId, auditUserId,
                 "channel:" + externalUser, externalUser, "MEMBER", "channel." + ctx.channel().channelType + ".confirm",
                 "IM 渠道确认工具执行", "POST", callbackPath(ctx.channel()), "im-channel",
                 String.valueOf(ctx.channel().id), 200, true, null, null, null, null, null);
         auditLogApi.record(entry);
-        String reply = expired ? "该确认已超时，已按拒绝处理。"
+        String text = expired ? "该确认已超时，已按拒绝处理。"
                 : finalApprove ? "已同意执行「" + row.toolName + "」，执行完成后会把结果发给你。"
                         : "已拒绝「" + row.toolName + "」，不会执行该操作。";
-        sendText(ctx, externalUser, replyTarget, reply);
+        sendText(ctx, reply, text);
     }
 
     /** 过期确认由后台扫描器自动按拒绝处理并通知用户。 */
@@ -730,8 +1173,10 @@ public class ImChannelService implements ImChannelApi {
                 ImChannelRow channel = channelMapper.find(row.channelId, row.workspaceId).orElse(null);
                 if (channel != null && channel.enabled != null && channel.enabled) {
                     Ctx ctx = ctxFor(channel);
-                    sendText(ctx, row.externalUserId, null,
-                            "「" + row.toolName + "」确认已超时，已按拒绝处理。");
+                    ReplyContext reply = row.conversationId != null && !row.conversationId.isBlank()
+                            ? new ReplyContext(row.externalUserId, null, row.conversationId)
+                            : ReplyContext.single(row.externalUserId, null);
+                    sendText(ctx, reply, "「" + row.toolName + "」确认已超时，已按拒绝处理。");
                 }
             } catch (RuntimeException e) {
                 log.debug("发送 IM 确认超时通知失败（run={}）：{}", row.runId, e.getMessage());
@@ -739,26 +1184,51 @@ public class ImChannelService implements ImChannelApi {
         }
     }
 
-    private void sendText(Ctx ctx, String externalUser, String replyTarget, String text) {
+    private void sendText(Ctx ctx, ReplyContext reply, String text) {
         try {
             if ("dingtalk".equals(ctx.channel().channelType)) {
-                String webhook = replyTarget;
+                String webhook = reply.replyTarget();
                 if (webhook == null || webhook.isBlank()) {
-                    ImConversationRow conv = conversationMapper.find(ctx.channel().id, externalUser).orElse(null);
+                    ImConversationRow conv = conversationMapper.find(ctx.channel().id, reply.externalUser()).orElse(null);
                     webhook = conv == null ? null : conv.replyTarget;
                 }
                 if (webhook == null || webhook.isBlank()) {
                     log.warn("钉钉渠道缺少会话 Webhook，忽略回复（channel={} user={}）",
-                            ctx.channel().channelKey, externalUser);
+                            ctx.channel().channelKey, reply.externalUser());
                     return;
                 }
                 replyClient.sendDingTalk(webhook, text);
+            } else if (reply.group()) {
+                replyClient.sendFeishuMessage(ctx.appId(), ctx.apiBaseUrl(), ctx.secret("appSecret"), "chat_id",
+                        reply.groupConversationId(), "text",
+                        Utils.stringify(Map.of("text", Utils.oneLine(text, 3000))));
             } else {
-                replyClient.sendFeishu(ctx.appId(), ctx.apiBaseUrl(), ctx.secret("appSecret"), externalUser, text);
+                replyClient.sendFeishu(ctx.appId(), ctx.apiBaseUrl(), ctx.secret("appSecret"), reply.externalUser(),
+                        text);
             }
         } catch (RuntimeException e) {
             log.warn("发送 IM 消息失败（channel={} user={}）：{}",
-                    ctx.channel().channelKey, externalUser, e.getMessage());
+                    ctx.channel().channelKey, reply.externalUser(), e.getMessage());
+        }
+    }
+
+    private void sendCard(Ctx ctx, ReplyContext reply, ChannelCard card) {
+        if (!"feishu".equals(ctx.channel().channelType)) {
+            sendText(ctx, reply, card.toPlainText());
+            return;
+        }
+        try {
+            Map<String, Object> interactive = FeishuCardRenderer.renderInteractive(card);
+            if (reply.group()) {
+                replyClient.sendFeishuCard(ctx.appId(), ctx.apiBaseUrl(), ctx.secret("appSecret"), "chat_id",
+                        reply.groupConversationId(), interactive);
+            } else {
+                replyClient.sendFeishuCard(ctx.appId(), ctx.apiBaseUrl(), ctx.secret("appSecret"), "open_id",
+                        reply.externalUser(), interactive);
+            }
+        } catch (RuntimeException e) {
+            log.warn("发送飞书交互卡片失败，降级为文本（channel={}）：{}", ctx.channel().channelKey, e.getMessage());
+            sendText(ctx, reply, card.toPlainText());
         }
     }
 
@@ -802,6 +1272,18 @@ public class ImChannelService implements ImChannelApi {
 
         String apiBaseUrl() {
             return config.path("apiBaseUrl").asText("");
+        }
+
+        String botName() {
+            return config.path("botName").asText("");
+        }
+
+        String groupTriggerPrefix() {
+            return config.path("groupTriggerPrefix").asText("");
+        }
+
+        Long groupOwnerUserId() {
+            return parseLongOrNull(config.path("groupOwnerUserId").asText(""));
         }
 
         String secret(String key) {
@@ -883,7 +1365,6 @@ public class ImChannelService implements ImChannelApi {
         }
         return value;
     }
-
 
     private static String firstText(JsonNode... nodes) {
         for (JsonNode node : nodes) {

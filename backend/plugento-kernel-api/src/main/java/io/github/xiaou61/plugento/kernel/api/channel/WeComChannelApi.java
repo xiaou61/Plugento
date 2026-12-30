@@ -16,7 +16,10 @@ public interface WeComChannelApi {
             boolean hasCallbackToken,
             boolean hasEncodingAesKey,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            String botName,
+            String groupTriggerPrefix,
+            Long groupOwnerUserId) {}
 
     record ChannelInput(
             String channelKey,
@@ -25,7 +28,10 @@ public interface WeComChannelApi {
             Long defaultAgentProfileId,
             Boolean enabled,
             String callbackToken,
-            String encodingAesKey) {}
+            String encodingAesKey,
+            String botName,
+            String groupTriggerPrefix,
+            Long groupOwnerUserId) {}
 
     List<ChannelView> list(long workspaceId);
 

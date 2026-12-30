@@ -45,19 +45,33 @@ final class ImReplyClient {
     }
 
     void sendFeishu(String appId, String apiBaseUrl, String appSecret, String openId, String text) {
+        sendFeishuMessage(appId, apiBaseUrl, appSecret, "open_id", openId, "text",
+                Utils.stringify(Map.of("text", Utils.oneLine(text, 3000))));
+    }
+
+    /** 发送到飞书群会话（receive_id_type=chat_id）或单聊（open_id）。 */
+    void sendFeishuMessage(String appId, String apiBaseUrl, String appSecret, String receiveIdType,
+            String receiveId, String msgType, String contentJson) {
         String base = apiBaseUrl == null || apiBaseUrl.isBlank()
                 ? DEFAULT_FEISHU_BASE : apiBaseUrl.trim().replaceAll("/+$", "");
         String token = tenantToken(base, appId, appSecret);
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("receive_id", openId);
-        body.put("msg_type", "text");
-        body.put("content", Utils.stringify(Map.of("text", Utils.oneLine(text, 3000))));
-        JsonNode response = postJson(URI.create(base + "/open-apis/im/v1/messages?receive_id_type=open_id"),
-                token, body);
+        body.put("receive_id", receiveId);
+        body.put("msg_type", msgType);
+        body.put("content", contentJson);
+        JsonNode response = postJson(URI.create(base + "/open-apis/im/v1/messages?receive_id_type="
+                + (receiveIdType == null || receiveIdType.isBlank() ? "open_id" : receiveIdType)), token, body);
         int code = response.path("code").asInt(0);
         if (code != 0) {
             throw new IllegalStateException("飞书消息发送失败：code=" + code + " " + response.path("msg").asText(""));
         }
+    }
+
+    /** 发送飞书交互卡片（interactive card），卡片 JSON 由 FeishuCardRenderer 渲染。 */
+    void sendFeishuCard(String appId, String apiBaseUrl, String appSecret, String receiveIdType,
+            String receiveId, Object card) {
+        sendFeishuMessage(appId, apiBaseUrl, appSecret, receiveIdType, receiveId, "interactive",
+                Utils.stringify(card));
     }
 
     private String tenantToken(String base, String appId, String appSecret) {

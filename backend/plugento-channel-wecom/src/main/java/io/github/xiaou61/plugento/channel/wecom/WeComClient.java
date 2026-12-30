@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.channel.wecom;
 
 import io.github.xiaou61.plugento.common.util.Utils;
+import io.github.xiaou61.plugento.kernel.api.channel.ChannelCard;
 import io.github.xiaou61.plugento.kernel.api.identity.WeComCredentialProvider;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -10,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,18 +70,34 @@ public class WeComClient {
 
     public void sendConfirmCard(WeComCredentialProvider.Credentials creds, String touser, String taskId,
             String toolName, String argumentsPreview) {
+        sendCard(creds, touser, taskId, ChannelCard.confirmation(taskId, toolName, argumentsPreview));
+    }
+
+    /** 把统一卡片模型渲染为企业微信 template_card（button_interaction）并发送。 */
+    public void sendCard(WeComCredentialProvider.Credentials creds, String touser, String taskId,
+            ChannelCard channelCard) {
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("card_type", "button_interaction");
         card.put("task_id", taskId);
-        card.put("main_title", Map.of("title", "需要确认工具执行", "desc", Utils.oneLine(toolName, 100)));
-        card.put("sub_title_text", Utils.oneLine(argumentsPreview == null || argumentsPreview.isBlank()
-                ? "该工具会修改或生成文件，确认后才执行。" : argumentsPreview, 260));
+        card.put("main_title", Map.of("title", Utils.oneLine(channelCard.title(), 26),
+                "desc", Utils.oneLine(channelCard.markdown(), 100)));
+        card.put("sub_title_text", Utils.oneLine(channelCard.markdown(), 260));
         card.put("horizontal_content_list", List.of(
-                Map.of("keyname", "工具", "value", Utils.oneLine(toolName, 100)),
                 Map.of("keyname", "确认单号", "value", taskId)));
-        card.put("button_list", List.of(
-                Map.of("text", "同意执行", "style", 1, "key", "approve"),
-                Map.of("text", "拒绝", "style", 2, "key", "reject")));
+        List<Map<String, Object>> buttons = new ArrayList<>();
+        for (ChannelCard.Button button : channelCard.buttons()) {
+            boolean approve = button.action() == ChannelCard.Action.CONFIRM
+                    || button.action() == ChannelCard.Action.APPROVE;
+            String key = button.action() == ChannelCard.Action.CUSTOM && button.payload() != null
+                    && !button.payload().isBlank() ? button.payload()
+                    : approve ? "approve" : "reject";
+            buttons.add(Map.of("text", Utils.oneLine(button.label(), 20), "style", approve ? 1 : 2, "key", key));
+        }
+        if (buttons.isEmpty()) {
+            buttons.add(Map.of("text", "同意执行", "style", 1, "key", "approve"));
+            buttons.add(Map.of("text", "拒绝", "style", 2, "key", "reject"));
+        }
+        card.put("button_list", buttons);
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("touser", touser);

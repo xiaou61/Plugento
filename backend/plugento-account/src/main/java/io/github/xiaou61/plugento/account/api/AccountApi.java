@@ -33,6 +33,19 @@ public interface AccountApi {
     /** 管理端/SCIM 目录同步使用的成员详情（含账号启停状态）。 */
     record MemberDetail(long userId, String username, String displayName, String role, String status) {}
 
+    /** 外部身份（IM/SSO 提供商 subject 与邮箱），用于审批通知等渠道触达（ADR-0086）。 */
+    record ExternalIdentityView(String providerKind, String issuer, String subject, String email) {}
+
+    /** 成员联系方式视图：email 取外部身份邮箱（如有），externalIdentities 用于映射 IM 渠道外部用户 ID。 */
+    record MemberContact(long userId, String username, String displayName, String email,
+            List<ExternalIdentityView> externalIdentities) {
+        public MemberContact {
+            externalIdentities = externalIdentities == null ? List.of() : List.copyOf(externalIdentities);
+        }
+    }
+
+    MemberContact getMemberContact(long workspaceId, long userId);
+
     List<MemberDetail> listMemberDetails(long workspaceId);
 
     MemberDetail getMemberDetail(long workspaceId, long userId);
