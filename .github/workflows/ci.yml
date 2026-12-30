@@ -35,7 +35,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install plugin runtime dependencies
@@ -141,7 +141,7 @@ jobs:
       - name: TypeScript plugin SDK tests
         working-directory: sdk/plugin-sdk-ts
         run: node --test test/plugin.test.mjs
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Python plugin SDK syntax check
