@@ -157,8 +157,9 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             error = Utils.truncate(error, 1000);
         }
         taskMapper.setResult(task.id, finishedAt, error, now);
+        boolean emailPush = "email".equals(task.pushChannelType);
         if (task.pushChannelType != null && !task.pushChannelType.isBlank()
-                && task.pushChannelKey != null && !task.pushChannelKey.isBlank()
+                && (emailPush || (task.pushChannelKey != null && !task.pushChannelKey.isBlank()))
                 && task.pushTarget != null && !task.pushTarget.isBlank()) {
             String content = buildPushContent(task, run);
             Thread.ofVirtual().name("plugento-push-" + task.id).start(() -> {

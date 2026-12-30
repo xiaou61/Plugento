@@ -11,8 +11,17 @@ public interface PushDeliveryApi {
             String channelKey, String target, String content, String status, int attempts, String lastError,
             Instant createdAt, Instant updatedAt) {}
 
-    PageResult<PushDeliveryView> list(long workspaceId, String status, PageQuery query);
+    PageResult<PushDeliveryView> list(long workspaceId, String status, String sourceType, Long sourceId,
+            PageQuery query);
+
+    default PageResult<PushDeliveryView> list(long workspaceId, String status, PageQuery query) {
+        return list(workspaceId, status, null, null, query);
+    }
 
     /** 手动重投：按原记录内容新建一条投递并返回新投递记录（来源与目标沿用原记录）；记录不存在 404。 */
     PushDeliveryView retry(long workspaceId, long id);
+
+    /** 投递一条文本（wecom/dingtalk/feishu/email），始终落一条投递记录并返回最终结果；失败不抛出（记录 FAILED 与 lastError）。 */
+    PushDeliveryView deliver(long workspaceId, String sourceType, Long sourceId, String channelType,
+            String channelKey, String target, String content);
 }

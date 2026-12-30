@@ -8,6 +8,8 @@ import io.github.xiaou61.plugento.account.api.UnauthenticatedException;
 import io.github.xiaou61.plugento.account.api.UserView;
 import io.github.xiaou61.plugento.account.internal.persistence.AuthSessionMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.AuthSessionRow;
+import io.github.xiaou61.plugento.account.internal.persistence.ExternalIdentityMapper;
+import io.github.xiaou61.plugento.account.internal.persistence.ExternalIdentityRow;
 import io.github.xiaou61.plugento.account.internal.persistence.MemberRow;
 import io.github.xiaou61.plugento.account.internal.persistence.MembershipMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.MembershipRow;
@@ -42,6 +44,7 @@ public class LocalAccountService implements AccountApi {
     private final MembershipMapper membershipMapper;
     private final AuthSessionMapper authSessionMapper;
     private final PersonalAccessTokenMapper personalAccessTokenMapper;
+    private final ExternalIdentityMapper externalIdentityMapper;
     private final AuthProperties properties;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final String dummyHash = passwordEncoder.encode("plugento-dummy-password-for-timing");
@@ -51,11 +54,13 @@ public class LocalAccountService implements AccountApi {
             MembershipMapper membershipMapper,
             AuthSessionMapper authSessionMapper,
             PersonalAccessTokenMapper personalAccessTokenMapper,
+            ExternalIdentityMapper externalIdentityMapper,
             AuthProperties properties) {
         this.userMapper = userMapper;
         this.membershipMapper = membershipMapper;
         this.authSessionMapper = authSessionMapper;
         this.personalAccessTokenMapper = personalAccessTokenMapper;
+        this.externalIdentityMapper = externalIdentityMapper;
         this.properties = properties;
     }
 
@@ -206,6 +211,25 @@ public class LocalAccountService implements AccountApi {
         UserRow user = userMapper.findById(userId)
                 .orElseThrow(() -> new io.github.xiaou61.plugento.kernel.api.chat.NotFoundException("成员不存在：" + userId));
         return new MemberDetail(user.id, user.username, user.displayName, membership.role, user.status);
+    }
+
+    @Override
+    public MemberContact getMemberContact(long workspaceId, long userId) {
+        MemberDetail detail = getMemberDetail(workspaceId, userId);
+        List<ExternalIdentityRow> rows = externalIdentityMapper.listByUserId(userId);
+        String email = null;
+        List<ExternalIdentityView> identities = new ArrayList<>();
+        for (ExternalIdentityRow row : rows) {
+            if (email == null && row.email != null && !row.email.isBlank()) {
+                email = row.email.trim();
+            }
+            identities.add(new ExternalIdentityView(row.providerKind, row.issuer, row.subject, row.email));
+        }
+        if (email == null && detail.username() != null && detail.username().contains("@")) {
+            email = detail.username();
+        }
+        return new MemberContact(detail.userId(), detail.username(), detail.displayName(), email,
+                List.copyOf(identities));
     }
 
     @Override

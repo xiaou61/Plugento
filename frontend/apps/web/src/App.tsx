@@ -6,8 +6,8 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Button, ClockCircleOutlined, Empty, Flex, Layout, PaperClipOutlined, Typography, theme } from '@plugento/ui';
 import type { AgentAvatarMotionState } from '@plugento/ui/avatar';
 import { apiRequest, type SessionRole } from '@plugento/core';
 import { isExternalAgent } from './shared/agent';
@@ -50,6 +50,9 @@ const PublicSharePage = lazy(() =>
   import('./features/sessions/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
 );
 const ShareModal = lazy(() => import('./features/sessions/ShareModal').then((m) => ({ default: m.ShareModal })));
+const ApprovalsPage = lazy(() =>
+  import('./features/approvals/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })),
+);
 
 export default function App() {
   return (
@@ -57,6 +60,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Workbench />} />
         <Route path="/chat/:sessionId" element={<Workbench />} />
+        <Route path="/approvals" element={<Workbench />} />
         <Route
           path="/share/:token"
           element={
@@ -74,7 +78,9 @@ export default function App() {
 function Workbench() {
   const { token: antdToken } = theme.useToken();
   const { sessionId: sessionParam } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
+  const isApprovalsRoute = location.pathname === '/approvals';
   const routeSessionId = sessionParam != null && /^\d+$/.test(sessionParam) ? Number(sessionParam) : null;
   const routeInvalid = sessionParam != null && routeSessionId == null;
   const auth = useWebAuth();
@@ -225,8 +231,8 @@ function Workbench() {
           workspace.loadAgents(activeToken),
         ]);
         workspace.setSelectedAgentId(agentList.find((agent) => agent.isDefault)?.id ?? agentList[0]?.id ?? null);
-        // 深链访问保持原地址，由路由副作用加载；否则落地最近会话
-        if (routeSessionId == null && page.items.length > 0) {
+        // 深链访问保持原地址，由路由副作用加载；否则落地最近会话（待审批页不跳转）
+        if (routeSessionId == null && page.items.length > 0 && location.pathname === '/') {
           navigate(`/chat/${page.items[0].id}`, { replace: true });
         }
       } catch {
@@ -490,18 +496,35 @@ function Workbench() {
             }
             onMergeBranch={() => void chat.mergeBranch()}
             headerExtra={
-              <Suspense fallback={null}>
-                <NotificationBell
-                  token={activeToken}
-                  onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
-                  onError={chat.setError}
-                />
-              </Suspense>
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ClockCircleOutlined />}
+                  onClick={() => navigate('/approvals')}
+                  aria-label="我的待审批"
+                >
+                  待审批
+                </Button>
+                <Suspense fallback={null}>
+                  <NotificationBell
+                    token={activeToken}
+                    onOpenSession={(sessionId) => navigate(`/chat/${sessionId}`)}
+                    onError={chat.setError}
+                  />
+                </Suspense>
+              </>
             }
           />
         </Layout.Header>
 
         <Layout.Content className="plugento-web-content">
+          {isApprovalsRoute ? (
+            <Suspense fallback={null}>
+              <ApprovalsPage onBack={() => navigate('/')} />
+            </Suspense>
+          ) : (
+            <>
           <div
             className={`plugento-chat-main${dragActive ? ' is-drop-target' : ''}`}
             onDragEnter={handleFileDragEnter}
@@ -628,6 +651,8 @@ function Workbench() {
                 citationRunId={chat.citationRunId}
                 onOpenCitation={chat.openCitation}
               />
+            </>
+          )}
             </>
           )}
         </Layout.Content>

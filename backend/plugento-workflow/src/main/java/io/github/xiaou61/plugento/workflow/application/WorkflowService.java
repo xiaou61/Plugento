@@ -4,6 +4,7 @@ import io.github.xiaou61.plugento.account.api.AccountApi;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
+import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
@@ -85,6 +86,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final AgentProfileApi agentProfileApi;
     private final PromptTemplateApi promptTemplateApi;
     private final AccountApi accountApi;
+    private final AuditLogApi auditLogApi;
+    private final WorkflowApprovalNotifier approvalNotifier;
     private final TransactionTemplate transactionTemplate;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService staleReaper;
@@ -92,6 +95,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
             WorkflowRunStepMapper stepMapper, WorkflowVersionMapper versionMapper, ChatApi chatApi,
             AgentProfileApi agentProfileApi, PromptTemplateApi promptTemplateApi, AccountApi accountApi,
+            AuditLogApi auditLogApi, WorkflowApprovalNotifier approvalNotifier,
             TransactionTemplate transactionTemplate) {
         this.definitionMapper = definitionMapper;
         this.runMapper = runMapper;
@@ -101,6 +105,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         this.agentProfileApi = agentProfileApi;
         this.promptTemplateApi = promptTemplateApi;
         this.accountApi = accountApi;
+        this.auditLogApi = auditLogApi;
+        this.approvalNotifier = approvalNotifier;
         this.transactionTemplate = transactionTemplate;
         this.staleReaper = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "workflow-stale-reaper");
@@ -236,6 +242,17 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 }
                 if (step.timeoutMinutes() != null) {
                     note.append("，超时 ").append(step.timeoutMinutes()).append(" 分钟自动拒绝");
+                }
+                if (step.escalateBeforeMinutes() != null) {
+                    note.append("，超时前 ").append(step.escalateBeforeMinutes()).append(" 分钟提醒");
+                    if (step.escalateUserIds() != null && !step.escalateUserIds().isEmpty()) {
+                        note.append("升级对象 ").append(step.escalateUserIds());
+                    }
+                }
+                note.append(step.notifyOnCreate() != null && !step.notifyOnCreate()
+                        ? "，不推送待审批通知" : "，推送待审批通知");
+                if (step.notifyChannel() != null && !step.notifyChannel().isBlank()) {
+                    note.append("（渠道 ").append(step.notifyChannel()).append("）");
                 }
                 out.add(new DryRunStepView(step.index(), step.name(), step.type(), null, null, note.toString()));
             } else {
@@ -495,6 +512,19 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         after.put("transferredTo", toUserId);
         AuditChanges.record("workflow-run", Map.of("status", "WAITING_APPROVAL", "stepIndex", stepIndex,
                 "pendingApproverUserIds", before), after);
+        final WorkflowRunRow transferRun = run;
+        final WorkflowRunStepRow transferStep = step;
+        final ApprovalState transferredState = state;
+        if (transferredState.notifyOnCreate == null || transferredState.notifyOnCreate) {
+            runAfterCommit(() -> {
+                try {
+                    approvalNotifier.notifyTransfer(transferRun.workspaceId, transferRun.id, transferRun.workflowName,
+                            transferStep.stepName, toUserId, userId, transferredState.notifyChannel);
+                } catch (RuntimeException e) {
+                    log.warn("审批转交通知失败（run={}）：{}", transferRun.id, e.getMessage());
+                }
+            });
+        }
         return getRun(workspaceId, runId);
     }
 
@@ -528,8 +558,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     }
 
     /**
-     * 审批超时自动拒绝（ADR-0074）：对 WAITING_APPROVAL 且当前审批步骤配置 timeoutMinutes 的运行，
-     * 超过 startedAt + timeoutMinutes 仍未决时置 FAILED / 步骤 REJECTED 并记录 TIMEOUT_REJECT。返回本轮处理条数。
+     * 审批超时自动拒绝（ADR-0074）与超时升级（ADR-0086）：对 WAITING_APPROVAL 且当前审批步骤配置 timeoutMinutes 的运行，
+     * 进入升级窗口时先向升级对象/审批人/管理员推送提醒（记录 ESCALATE 与审计），
+     * 超过 startedAt + timeoutMinutes 仍未决时置 FAILED / 步骤 REJECTED 并记录 TIMEOUT_REJECT、审计与超时通知。
+     * 返回本轮超时拒绝条数。
      */
     public int expireOverdueApprovals() {
         int expired = 0;
@@ -546,7 +578,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             if (state.timeoutMinutes == null || step.startedAt == null) {
                 continue;
             }
-            if (now.isBefore(step.startedAt.plusSeconds(state.timeoutMinutes * 60L))) {
+            Instant deadline = step.startedAt.plusSeconds(state.timeoutMinutes * 60L);
+            if (now.isBefore(deadline)) {
+                maybeSendEscalationReminder(run, step, state, now, deadline);
                 continue;
             }
             String error = Utils.truncate("审批超时自动拒绝：" + step.stepName, 900);
@@ -563,9 +597,65 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 log.warn("审批超时更新步骤状态冲突（run={}, step={}）", run.id, run.currentStepIndex);
                 continue;
             }
+            recordApprovalSystemAudit(run, step, "workflow.run.timeout", "审批超时自动拒绝", state);
+            try {
+                approvalNotifier.notifyTimedOut(run.workspaceId, run.id, run.workflowName, step.stepName,
+                        state.safeEscalate(), state.safePending(), state.notifyChannel);
+            } catch (RuntimeException e) {
+                log.warn("审批超时通知失败（run={}）：{}", run.id, e.getMessage());
+            }
             expired++;
         }
         return expired;
+    }
+
+    private void maybeSendEscalationReminder(WorkflowRunRow run, WorkflowRunStepRow step, ApprovalState state,
+            Instant now, Instant deadline) {
+        if (state.escalateBeforeMinutes == null || state.escalateBeforeMinutes <= 0) {
+            return;
+        }
+        if (Boolean.TRUE.equals(state.escalationReminded)) {
+            return;
+        }
+        Instant remindAt = deadline.minusSeconds(state.escalateBeforeMinutes * 60L);
+        if (now.isBefore(remindAt)) {
+            return;
+        }
+        String expectedJson = step.approvalJson;
+        state.escalationReminded = true;
+        state.addRecord(0L, "ESCALATE", null, "超时前提醒", now.toString());
+        step.approvalJson = Utils.stringify(state);
+        if (stepMapper.updateApprovalIfUnchanged(step, "WAITING_APPROVAL", expectedJson) == 0) {
+            log.warn("审批升级提醒更新步骤状态冲突（run={}, step={}）", run.id, run.currentStepIndex);
+            return;
+        }
+        recordApprovalSystemAudit(run, step, "workflow.run.escalate", "审批超时前升级提醒", state);
+        long remainingSeconds = Math.max(1, java.time.Duration.between(now, deadline).toSeconds());
+        int remainingMinutes = (int) Math.max(1, (remainingSeconds + 59) / 60);
+        try {
+            approvalNotifier.notifyEscalationReminder(run.workspaceId, run.id, run.workflowName, step.stepName,
+                    state.safeEscalate(), state.safePending(), state.notifyChannel, remainingMinutes);
+        } catch (RuntimeException e) {
+            log.warn("审批升级提醒发送失败（run={}）：{}", run.id, e.getMessage());
+        }
+    }
+
+    private void recordApprovalSystemAudit(WorkflowRunRow run, WorkflowRunStepRow step, String action,
+            String description, ApprovalState state) {
+        try {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("runId", run.id);
+            detail.put("stepIndex", step.stepIndex);
+            detail.put("workflowName", run.workflowName);
+            detail.put("stepName", step.stepName);
+            detail.put("records", state.safeRecords().size());
+            auditLogApi.record(new AuditLogApi.AuditLogEntry(run.workspaceId, 0L, "system", "系统", "SYSTEM", action,
+                    description, "POST", "/api/v1/workflow-approvals/{runId}/steps/{stepIndex}/decision",
+                    "workflow-run", String.valueOf(run.id), 200, true, null, null, Utils.stringify(detail),
+                    null, null));
+        } catch (RuntimeException e) {
+            log.debug("记录审批超时审计失败：{}", e.getMessage());
+        }
     }
 
     @Override
@@ -689,6 +779,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             if (TYPE_APPROVAL.equals(step.stepType)) {
                 Instant now = Instant.now();
+                java.util.concurrent.atomic.AtomicBoolean entered = new java.util.concurrent.atomic.AtomicBoolean(false);
                 // 运行状态与审批步骤状态在同一事务提交：轮询不会读到 WAITING_APPROVAL 但步骤仍 PENDING / startedAt 为空
                 transactionTemplate.executeWithoutResult(status -> {
                     if (runMapper.transition(runId, run.status, "WAITING_APPROVAL", index, null, now, null) == 0) {
@@ -696,8 +787,21 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                     }
                     step.status = "WAITING_APPROVAL";
                     step.startedAt = now;
-                    stepMapper.updateIfStatus(step, "PENDING");
+                    if (stepMapper.updateIfStatus(step, "PENDING") > 0) {
+                        entered.set(true);
+                    }
                 });
+                if (entered.get()) {
+                    ApprovalState state = parseApproval(step);
+                    if (state.notifyOnCreate == null || state.notifyOnCreate) {
+                        try {
+                            approvalNotifier.notifyApprovalPending(workspaceId, runId, run.workflowName,
+                                    step.stepName, state.safePending(), state.notifyChannel);
+                        } catch (RuntimeException e) {
+                            log.warn("审批待办通知失败（run={}）：{}", runId, e.getMessage());
+                        }
+                    }
+                }
                 return;
             }
             executeAgentStep(run, step, steps);
@@ -1061,6 +1165,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             Integer timeoutMinutes = null;
             Integer timeoutSeconds = null;
             Integer maxRetries = null;
+            Boolean notifyOnCreate = null;
+            String notifyChannel = null;
+            List<Long> escalateUserIds = List.of();
+            Integer escalateBeforeMinutes = null;
             if (TYPE_AGENT.equals(type)) {
                 if (agentProfileId == null) {
                     throw new IllegalArgumentException(prefix + "需要选择 Agent");
@@ -1101,6 +1209,18 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 if (APPROVAL_ALL.equals(approvalMode) && approverIds.isEmpty()) {
                     throw new IllegalArgumentException(prefix + "会签（ALL）需要至少指定一名审批人");
                 }
+                notifyOnCreate = step.notifyOnCreate();
+                notifyChannel = normalizeNotifyChannel(step.notifyChannel(), prefix);
+                escalateUserIds = normalizeUsers(workspaceId, step.escalateUserIds(), prefix + "的超时升级对象");
+                escalateBeforeMinutes = step.escalateBeforeMinutes();
+                if (escalateBeforeMinutes != null) {
+                    if (timeoutMinutes == null) {
+                        throw new IllegalArgumentException(prefix + "配置超时升级（escalateBeforeMinutes）时必须同时配置 timeoutMinutes");
+                    }
+                    if (escalateBeforeMinutes < 1 || escalateBeforeMinutes >= timeoutMinutes) {
+                        throw new IllegalArgumentException(prefix + "超时升级提前分钟数需在 1~" + (timeoutMinutes - 1) + " 之间");
+                    }
+                }
             } else {
                 agentProfileId = null;
                 prompt = "";
@@ -1116,7 +1236,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             boolean agent = TYPE_AGENT.equals(type);
             cleaned.add(new StepInput(stepName, type, agentProfileId, prompt, conditionText, trueStep, falseStep,
                     approval ? approvalMode : null, approval ? approverIds : null, approval ? timeoutMinutes : null,
-                    agent ? timeoutSeconds : null, agent ? maxRetries : null));
+                    agent ? timeoutSeconds : null, agent ? maxRetries : null,
+                    approval ? notifyOnCreate : null, approval ? notifyChannel : null,
+                    approval ? escalateUserIds : null, approval ? escalateBeforeMinutes : null));
         }
         return cleaned;
     }
@@ -1170,6 +1292,18 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             if (step.maxRetries() != null) {
                 item.put("maxRetries", step.maxRetries());
+            }
+            if (step.notifyOnCreate() != null) {
+                item.put("notifyOnCreate", step.notifyOnCreate());
+            }
+            if (step.notifyChannel() != null) {
+                item.put("notifyChannel", step.notifyChannel());
+            }
+            if (step.escalateUserIds() != null && !step.escalateUserIds().isEmpty()) {
+                item.put("escalateUserIds", step.escalateUserIds());
+            }
+            if (step.escalateBeforeMinutes() != null) {
+                item.put("escalateBeforeMinutes", step.escalateBeforeMinutes());
             }
             out.add(item);
         }
@@ -1237,9 +1371,25 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                         ? item.get("timeoutSeconds").asInt() : null;
                 Integer maxRetries = item.has("maxRetries") && item.get("maxRetries").isNumber()
                         ? item.get("maxRetries").asInt() : null;
+                Boolean notifyOnCreate = item.has("notifyOnCreate") && item.get("notifyOnCreate").isBoolean()
+                        ? item.get("notifyOnCreate").asBoolean() : null;
+                String notifyChannel = item.has("notifyChannel") && item.get("notifyChannel").isString()
+                        ? item.get("notifyChannel").asText("") : null;
+                List<Long> escalateUserIds = new ArrayList<>();
+                if (item.has("escalateUserIds") && item.get("escalateUserIds").isArray()) {
+                    for (JsonNode idNode : item.get("escalateUserIds")) {
+                        if (idNode.isNumber()) {
+                            escalateUserIds.add(idNode.asLong());
+                        }
+                    }
+                }
+                Integer escalateBeforeMinutes = item.has("escalateBeforeMinutes")
+                        && item.get("escalateBeforeMinutes").isNumber()
+                        ? item.get("escalateBeforeMinutes").asInt() : null;
                 out.add(new StepView(index++, item.path("name").asText(""), item.path("type").asText(""),
                         agentId, item.path("prompt").asText(""), condition, trueStep, falseStep,
-                        approvalMode, List.copyOf(approverIds), timeoutMinutes, timeoutSeconds, maxRetries));
+                        approvalMode, List.copyOf(approverIds), timeoutMinutes, timeoutSeconds, maxRetries,
+                        notifyOnCreate, notifyChannel, List.copyOf(escalateUserIds), escalateBeforeMinutes));
             }
         } catch (Exception e) {
             throw new IllegalStateException("工作流步骤配置损坏", e);
@@ -1280,6 +1430,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         state.mode = step.approvalMode() == null ? APPROVAL_ANY : step.approvalMode();
         state.approverUserIds = new ArrayList<>(step.approverUserIds() == null ? List.of() : step.approverUserIds());
         state.timeoutMinutes = step.timeoutMinutes();
+        state.notifyOnCreate = step.notifyOnCreate();
+        state.notifyChannel = step.notifyChannel();
+        state.escalateUserIds = new ArrayList<>(step.escalateUserIds() == null ? List.of() : step.escalateUserIds());
+        state.escalateBeforeMinutes = step.escalateBeforeMinutes();
         state.pendingApproverUserIds = new ArrayList<>(state.approverUserIds);
         return Utils.stringify(state);
     }
@@ -1301,27 +1455,42 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     }
 
     private List<Long> normalizeApprovers(long workspaceId, List<Long> ids, String prefix) {
+        return normalizeUsers(workspaceId, ids, prefix + "的审批人");
+    }
+
+    private List<Long> normalizeUsers(long workspaceId, List<Long> ids, String label) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
         java.util.LinkedHashSet<Long> unique = new java.util.LinkedHashSet<>();
         for (Long id : ids) {
             if (id == null || id <= 0) {
-                throw new IllegalArgumentException(prefix + "的审批人 ID 不合法");
+                throw new IllegalArgumentException(label + " ID 不合法");
             }
             unique.add(id);
         }
         if (unique.size() > MAX_APPROVERS) {
-            throw new IllegalArgumentException(prefix + "的审批人数量过多（最多 " + MAX_APPROVERS + " 人）");
+            throw new IllegalArgumentException(label + "数量过多（最多 " + MAX_APPROVERS + " 人）");
         }
         for (Long id : unique) {
             try {
                 accountApi.getMemberDetail(workspaceId, id);
             } catch (RuntimeException e) {
-                throw new IllegalArgumentException(prefix + "的审批人不存在：" + id);
+                throw new IllegalArgumentException(label + "不存在：" + id);
             }
         }
         return List.copyOf(unique);
+    }
+
+    private static String normalizeNotifyChannel(String channel, String prefix) {
+        String value = channel == null ? "" : channel.trim().toLowerCase(java.util.Locale.ROOT);
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (!List.of("auto", "email", "wecom", "dingtalk", "feishu").contains(value)) {
+            throw new IllegalArgumentException(prefix + "通知渠道只支持 auto、email、wecom、dingtalk 或 feishu");
+        }
+        return value;
     }
 
     private AccountApi.MemberDetail actor(long workspaceId, long userId) {

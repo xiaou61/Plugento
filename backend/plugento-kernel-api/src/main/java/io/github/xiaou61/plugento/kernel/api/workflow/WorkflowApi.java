@@ -15,18 +15,32 @@ public interface WorkflowApi {
     /**
      * approval 步骤可选字段：approvalMode=ANY（默认）/ALL；approverUserIds 为空时任意 ADMIN 可审批；
      * timeoutMinutes=1~1440，超时自动拒绝（null 不超时）。
+     * ADR-0086 追加：notifyOnCreate（进入待审批时是否推送，缺省视为开启）、notifyChannel（auto/email/wecom/dingtalk/feishu）、
+     * escalateUserIds + escalateBeforeMinutes（超时前向升级对象提醒，需配合 timeoutMinutes 且提前分钟数小于超时）。
      */
     record StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
-            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {
+            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries,
+            Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
+            Integer escalateBeforeMinutes) {
         public StepInput(String name, String type, Long agentProfileId, String prompt) {
-            this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null);
+            this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null, null, null,
+                    null, null);
+        }
+
+        public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {
+            this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
+                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null);
         }
     }
 
     record StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
             Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
-            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {}
+            Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries,
+            Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
+            Integer escalateBeforeMinutes) {}
 
 
     record WorkflowView(long id, String name, String description, List<StepView> steps, boolean enabled,
