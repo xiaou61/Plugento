@@ -77,7 +77,7 @@ plugento:
   scheduled-tasks:
     poll-interval-ms: ${PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS:15000}
   push:
-    # 主动推送（ADR-0079）：失败重试最多尝试次数与重试间隔（毫秒）
+    # 主动推送（ADR-0081）：失败重试最多尝试次数与重试间隔（毫秒）
     max-attempts: ${PLUGENTO_PUSH_MAX_ATTEMPTS:3}
     retry-delay-ms: ${PLUGENTO_PUSH_RETRY_DELAY_MS:2000}
   webhook:

@@ -41,7 +41,7 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** 主动推送（ADR-0079）：定时任务结果推送到飞书渠道 + 投递记录 + 失败重试。 */
+/** 主动推送（ADR-0081）：定时任务结果推送到飞书渠道 + 投递记录 + 失败重试。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class ScheduledTaskPushIntegrationTest {

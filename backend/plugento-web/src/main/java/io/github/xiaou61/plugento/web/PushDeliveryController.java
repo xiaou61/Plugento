@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 主动推送投递记录（ADR-0079，仅 ADMIN；/api/v1/admin 前缀在 AuthFilter 管理员路径内）。 */
+/** 主动推送投递记录（ADR-0081，仅 ADMIN；/api/v1/admin 前缀在 AuthFilter 管理员路径内）。 */
 @RestController
 @RequestMapping("/api/v1/admin/push-deliveries")
 public class PushDeliveryController {
