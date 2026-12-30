@@ -1,6 +1,6 @@
 # ADR-0083 · 官网交互升级：自动播放剧场 + 插槽实验台 + 能玩的 Bento
 
-- 状态：Accepted（2026-12-30 落地；交互与版式由 [ADR-0085](ADR-0085-official-site-cinema-scroll.md) 修订：钉住 3D 滚动剧场、槽位横向走廊、Bento 自动演示、文案减法与 Hero 视差）
+- 状态：Accepted（2026-12-30 落地；交互与版式由 [ADR-0086](ADR-0086-official-site-cinema-scroll.md) 修订：钉住 3D 滚动剧场、槽位横向走廊、Bento 自动演示、文案减法与 Hero 视差）
 - 日期：2026-12-30
 - 相关：[ADR-0080](ADR-0080-official-site-white-blue-redesign.md)（修订其交互与版式）、[ADR-0079](ADR-0079-official-site-custom-vite-three.md)、[ADR-0076](ADR-0076-official-site-and-seo-geo.md)、[ADR-0003](ADR-0003-clean-white-blue-enterprise-ui.md)
 

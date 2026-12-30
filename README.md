@@ -59,7 +59,7 @@
 | **业务使用手册** | [xiaou61.github.io/Plugento/manual](https://xiaou61.github.io/Plugento/manual/) | 面向业务人员与管理员：工作台、Agent 与 Token 配额、技能/插件、知识库、SSO 与企业微信、运行记录、定时任务与 FAQ（源码 `docs/manual/`） |
 | **演示副本** | [xiaou61.github.io/Plugento/demo](https://xiaou61.github.io/Plugento/demo/) | 37 页可翻页演示「月末供应商对账」（原样发布 `demo/rc1-walkthrough/`） |
 
-三站共用 SEO / GEO 基线：官网在 `docs/landing/index.html` 静态内置 description、canonical、OG 卡片与 JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description、canonical、OG 卡片、JSON-LD、sitemap）（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](spec/adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](spec/adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](spec/adr/ADR-0083-official-site-interactive-upgrade.md)、[ADR-0085](spec/adr/ADR-0085-official-site-cinema-scroll.md)）。
+三站共用 SEO / GEO 基线：官网在 `docs/landing/index.html` 静态内置 description、canonical、OG 卡片与 JSON-LD，`public/` 提供 `sitemap.xml`、`robots.txt`、`llms.txt`；两个 VitePress 文档站共用 `docs/seo.mts`（每页 description、canonical、OG 卡片、JSON-LD、sitemap）（[ADR-0076](spec/adr/ADR-0076-official-site-and-seo-geo.md)、[ADR-0079](spec/adr/ADR-0079-official-site-custom-vite-three.md)、[ADR-0080](spec/adr/ADR-0080-official-site-white-blue-redesign.md)、[ADR-0083](spec/adr/ADR-0083-official-site-interactive-upgrade.md)、[ADR-0086](spec/adr/ADR-0086-official-site-cinema-scroll.md)）。
 
 本地构建：`cd docs && pnpm install --frozen-lockfile && pnpm build`（同时构建三个站点）。
 
