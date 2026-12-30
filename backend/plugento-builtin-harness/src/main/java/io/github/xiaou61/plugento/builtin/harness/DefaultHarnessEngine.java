@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.builtin.harness;
 
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
@@ -134,7 +134,7 @@ public class DefaultHarnessEngine implements HarnessEngine {
                 boolean error = result != null && result.error();
                 if (request.contextWindow() > 0) {
                     int maxToolTokens = Math.max(200, (int) (request.contextWindow() * 0.8 / 4));
-                    content = TokenEstimates.truncateToTokens(content, maxToolTokens);
+                    content = Utils.truncateToTokens(content, maxToolTokens);
                 }
                 sink.emit(new HarnessEvent.ToolFinished(call.id(), error, content));
                 loopMessages.add(new ChatMessage("tool", content, List.of(), call.id()));
@@ -240,7 +240,7 @@ public class DefaultHarnessEngine implements HarnessEngine {
         for (ChatMessage message : block) {
             int total = messageTokens(message);
             tokens += total;
-            overhead += total - TokenEstimates.estimate(message.content());
+            overhead += total - Utils.estimateTokens(message.content());
         }
         if (tokens <= budget) {
             return block;
@@ -250,8 +250,8 @@ public class DefaultHarnessEngine implements HarnessEngine {
         List<ChatMessage> out = new ArrayList<>(block.size());
         for (ChatMessage message : block) {
             String content = message.content() == null ? "" : message.content();
-            if (TokenEstimates.estimate(content) > share) {
-                content = TokenEstimates.truncateToTokens(content, share);
+            if (Utils.estimateTokens(content) > share) {
+                content = Utils.truncateToTokens(content, share);
             }
             out.add(new ChatMessage(message.role(), content, message.toolCalls(), message.toolCallId()));
         }
@@ -262,13 +262,13 @@ public class DefaultHarnessEngine implements HarnessEngine {
         if (message == null) {
             return 0;
         }
-        int content = TokenEstimates.estimate(message.content());
+        int content = Utils.estimateTokens(message.content());
         int calls = 0;
         if (message.toolCalls() != null && !message.toolCalls().isEmpty()) {
             int callTokens = 0;
             for (ToolCall call : message.toolCalls()) {
-                callTokens += TokenEstimates.estimate(String.valueOf(call.name()))
-                        + TokenEstimates.estimate(String.valueOf(call.argumentsJson())) + 4;
+                callTokens += Utils.estimateTokens(String.valueOf(call.name()))
+                        + Utils.estimateTokens(String.valueOf(call.argumentsJson())) + 4;
             }
             calls = callTokens;
         }

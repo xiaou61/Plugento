@@ -1,8 +1,7 @@
 package io.github.xiaou61.plugento.knowledge;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.acl.AclEntryView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -174,7 +173,7 @@ public class KnowledgeService implements KnowledgeApi {
         row.workspaceId = workspaceId;
         row.kbKey = kbKey;
         row.name = cleanName;
-        row.description = truncate(description, 500);
+        row.description = Utils.truncateOrNull(description, 500);
         row.enabled = enabled == null || enabled;
         row.embeddingProfileId = embeddingProfileId == null || embeddingProfileId <= 0 ? null : embeddingProfileId;
         row.createdBy = actorId;
@@ -204,7 +203,7 @@ public class KnowledgeService implements KnowledgeApi {
             row.name = requireText(name, "name", 100);
         }
         if (description != null) {
-            row.description = truncate(description, 500);
+            row.description = Utils.truncateOrNull(description, 500);
         }
         if (enabled != null) {
             row.enabled = enabled;
@@ -298,7 +297,7 @@ public class KnowledgeService implements KnowledgeApi {
         if (bytes.length > maxDocMb * 1024L * 1024L) {
             throw new IllegalArgumentException("文档不能超过 " + maxDocMb + "MB");
         }
-        String checksum = Digests.sha256Hex(bytes);
+        String checksum = Utils.sha256Hex(bytes);
         if (!force) {
             KnowledgeDocumentRow existing = documentMapper.findByChecksum(workspaceId, base.id, checksum).orElse(null);
             if (existing != null) {
@@ -337,7 +336,7 @@ public class KnowledgeService implements KnowledgeApi {
         row.workspaceId = workspaceId;
         row.kbId = base.id;
         row.name = name;
-        row.mimeType = truncate(mimeType, 100);
+        row.mimeType = Utils.truncateOrNull(mimeType, 100);
         row.sizeBytes = (long) bytes.length;
         row.checksumSha256 = checksum;
         row.storedPath = stored.toString();
@@ -492,7 +491,7 @@ public class KnowledgeService implements KnowledgeApi {
         chunk.anchor = anchor;
         chunk.headingPath = headingPath;
         chunk.parentText = parentText;
-        chunk.contentHash = Digests.sha256Hex(text);
+        chunk.contentHash = Utils.sha256Hex(text);
         chunk.tokenCount = TextChunker.estimateTokens(text);
         chunk.embedding = embedding;
         chunk.embeddingModel = embeddingModel;
@@ -546,8 +545,8 @@ public class KnowledgeService implements KnowledgeApi {
         KnowledgeBaseRow base = requireBase(workspaceId, kbKey);
         KnowledgeDocumentRow row = requireDocument(workspaceId, base, documentId);
         List<String> clean = normalizeTags(tags);
-        documentMapper.updateTags(row.id, workspaceId, Json.stringifyOrFallback(clean, "[]"), Instant.now());
-        row.tagsJson = Json.stringifyOrFallback(clean, "[]");
+        documentMapper.updateTags(row.id, workspaceId, Utils.stringifyOrFallback(clean, "[]"), Instant.now());
+        row.tagsJson = Utils.stringifyOrFallback(clean, "[]");
         return toDocumentView(row, base.kbKey, false);
     }
 
@@ -696,10 +695,10 @@ public class KnowledgeService implements KnowledgeApi {
                 chunkRow.text = chunk.text();
                 chunkRow.indexText = indexTexts.get(i);
                 chunkRow.tokenCount = chunk.tokenCount();
-                chunkRow.anchor = truncate(chunk.anchor(), 255);
-                chunkRow.headingPath = truncate(chunk.headingPath(), 500);
+                chunkRow.anchor = Utils.truncateOrNull(chunk.anchor(), 255);
+                chunkRow.headingPath = Utils.truncateOrNull(chunk.headingPath(), 500);
                 chunkRow.parentText = chunk.parentText();
-                chunkRow.contentHash = Digests.sha256Hex(chunk.text());
+                chunkRow.contentHash = Utils.sha256Hex(chunk.text());
                 chunkRow.embedding = vectors == null ? null : vectors.get(i);
                 chunkRow.embeddingModel = embeddingModel;
                 chunkRow.embeddingProfileId = embeddingProfileId;
@@ -707,7 +706,7 @@ public class KnowledgeService implements KnowledgeApi {
                 chunkRows.add(chunkRow);
             }
             row.summary = buildSummary(sections);
-            row.tocJson = Json.stringifyOrFallback(buildToc(sections), "[]");
+            row.tocJson = Utils.stringifyOrFallback(buildToc(sections), "[]");
             chunkStore.replaceChunks(row, chunkRows, embeddingModel, embeddingProfileId,
                     lexicalOnly ? "READY_LEXICAL" : "READY");
             try {
@@ -726,7 +725,7 @@ public class KnowledgeService implements KnowledgeApi {
         } catch (Exception e) {
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             row.status = "FAILED";
-            row.errorMessage = truncate(message, 1000);
+            row.errorMessage = Utils.truncateOrNull(message, 1000);
             row.updatedAt = Instant.now();
             documentMapper.updateStatus(row);
         }
@@ -824,7 +823,7 @@ public class KnowledgeService implements KnowledgeApi {
 
     private SearchHit toSearchHit(KnowledgeHit hit) {
         return new SearchHit(hit.chunkId(), hit.documentId(), hit.documentName(), hit.anchor(),
-                truncate(hit.injectText(), 500), hit.score());
+                Utils.truncateOrNull(hit.injectText(), 500), hit.score());
     }
 
     @Override
@@ -875,11 +874,11 @@ public class KnowledgeService implements KnowledgeApi {
             row.chunkId = hit.chunkId();
             row.rankNo = rank;
             row.score = hit.score();
-            row.documentNameSnapshot = truncate(hit.documentName(), 255);
-            row.anchorSnapshot = truncate(hit.anchor(), 255);
-            row.snippetSnapshot = truncate(hit.injectText(), 2000);
-            row.kbNameSnapshot = base == null ? null : truncate(base.name, 100);
-            row.sourceUrl = truncate(hit.sourceUrl(), 1000);
+            row.documentNameSnapshot = Utils.truncateOrNull(hit.documentName(), 255);
+            row.anchorSnapshot = Utils.truncateOrNull(hit.anchor(), 255);
+            row.snippetSnapshot = Utils.truncateOrNull(hit.injectText(), 2000);
+            row.kbNameSnapshot = base == null ? null : Utils.truncateOrNull(base.name, 100);
+            row.sourceUrl = Utils.truncateOrNull(hit.sourceUrl(), 1000);
             row.chunkHash = hit.contentHash();
             row.documentChecksum = doc == null ? null : doc.checksumSha256;
             row.createdAt = now;
@@ -934,9 +933,9 @@ public class KnowledgeService implements KnowledgeApi {
         Map<String, Object> before = existing == null ? null : embeddingSnapshot(existing);
         EmbeddingProfileRow row = existing == null ? new EmbeddingProfileRow() : existing;
         row.workspaceId = workspaceId;
-        row.name = truncate(name, 100);
+        row.name = Utils.truncateOrNull(name, 100);
         row.providerKind = row.providerKind == null ? "openai" : row.providerKind;
-        row.baseUrl = truncate(baseUrl, 500);
+        row.baseUrl = Utils.truncateOrNull(baseUrl, 500);
         row.model = model;
         row.dimensions = input.dimensions();
         if (input.apiKey() != null && !input.apiKey().isBlank()) {
@@ -987,8 +986,8 @@ public class KnowledgeService implements KnowledgeApi {
                     .orElseThrow(() -> new NotFoundException("Embedding 配置不存在：" + id));
             before = embeddingSnapshot(row);
         }
-        row.name = truncate(name, 100);
-        row.baseUrl = truncate(baseUrl, 500);
+        row.name = Utils.truncateOrNull(name, 100);
+        row.baseUrl = Utils.truncateOrNull(baseUrl, 500);
         row.model = model;
         row.dimensions = input.dimensions();
         if (input.apiKey() != null && !input.apiKey().isBlank()) {
@@ -1056,7 +1055,7 @@ public class KnowledgeService implements KnowledgeApi {
         } catch (RuntimeException e) {
             long elapsed = System.currentTimeMillis() - started;
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            return new EmbeddingTestResult(false, truncate(message, 300), elapsed);
+            return new EmbeddingTestResult(false, Utils.truncateOrNull(message, 300), elapsed);
         }
     }
 
@@ -1132,7 +1131,7 @@ public class KnowledgeService implements KnowledgeApi {
         row.workspaceId = workspaceId;
         row.kbId = base.id;
         row.name = name;
-        row.casesJson = Json.stringifyOrFallback(cases, "[]");
+        row.casesJson = Utils.stringifyOrFallback(cases, "[]");
         row.createdAt = now;
         row.updatedAt = now;
         evalSetMapper.insert(row);
@@ -1161,7 +1160,7 @@ public class KnowledgeService implements KnowledgeApi {
             row.name = requireText(input.name(), "name", 100);
         }
         if (input.cases() != null) {
-            row.casesJson = Json.stringifyOrFallback(normalizeEvalCases(input.cases()), "[]");
+            row.casesJson = Utils.stringifyOrFallback(normalizeEvalCases(input.cases()), "[]");
         }
         row.updatedAt = Instant.now();
         evalSetMapper.update(row);
@@ -1204,7 +1203,7 @@ public class KnowledgeService implements KnowledgeApi {
         run.top1Accuracy = result.top1Accuracy();
         run.recall = result.recall();
         run.mrr = result.mrr();
-        run.detailJson = Json.stringifyOrFallback(evalResultToMap(result), "{}");
+        run.detailJson = Utils.stringifyOrFallback(evalResultToMap(result), "{}");
         run.createdAt = now;
         evalRunMapper.insert(run);
         Map<String, Object> after = new LinkedHashMap<>();
@@ -1262,7 +1261,7 @@ public class KnowledgeService implements KnowledgeApi {
             return out;
         }
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     out.add(new EvalCaseInput(item.path("query").asText(""),
@@ -1312,7 +1311,7 @@ public class KnowledgeService implements KnowledgeApi {
             return new EvalResult(0, 0, 0, 0, List.of());
         }
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             List<EvalCaseResult> cases = new ArrayList<>();
             for (JsonNode item : node.path("cases")) {
                 List<SearchHit> hits = new ArrayList<>();
@@ -1388,7 +1387,7 @@ public class KnowledgeService implements KnowledgeApi {
         row.name = cleanName;
         row.connectorType = type;
         row.configJson = cleanConfig;
-        row.secretsEnc = cleanSecrets.isEmpty() ? null : secretCipher.encrypt(Json.stringify(cleanSecrets));
+        row.secretsEnc = cleanSecrets.isEmpty() ? null : secretCipher.encrypt(Utils.stringify(cleanSecrets));
         row.status = "IDLE";
         row.lastSyncedCount = 0;
         row.syncIntervalMinutes = interval;
@@ -1430,12 +1429,12 @@ public class KnowledgeService implements KnowledgeApi {
             DocumentSourceConnector.validate(row.connectorType, cleanConfig, secrets);
             row.configJson = cleanConfig;
             if (input.secrets() != null) {
-                row.secretsEnc = secrets.isEmpty() ? null : secretCipher.encrypt(Json.stringify(secrets));
+                row.secretsEnc = secrets.isEmpty() ? null : secretCipher.encrypt(Utils.stringify(secrets));
             }
         } else if (input.secrets() != null) {
             Map<String, String> secrets = cleanSourceSecrets(input.secrets());
             DocumentSourceConnector.validate(row.connectorType, row.configJson, secrets);
-            row.secretsEnc = secrets.isEmpty() ? null : secretCipher.encrypt(Json.stringify(secrets));
+            row.secretsEnc = secrets.isEmpty() ? null : secretCipher.encrypt(Utils.stringify(secrets));
         }
         Instant now = Instant.now();
         if (input.syncIntervalMinutes() != null) {
@@ -1508,7 +1507,7 @@ public class KnowledgeService implements KnowledgeApi {
                 seen.add(externalId);
                 String fileName = sanitizeFileName(doc.title()) + ".md";
                 byte[] bytes = doc.content().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                String checksum = Digests.sha256Hex(bytes);
+                String checksum = Utils.sha256Hex(bytes);
                 List<KnowledgeDocumentRow> existing = documentMapper.listBySource(workspaceId, base.id, row.id,
                         externalId);
                 if (existing.isEmpty()) {
@@ -1544,7 +1543,7 @@ public class KnowledgeService implements KnowledgeApi {
             finishRun(run, "SYNCED", synced, skipped, archived, null, finished);
             return new SourceSyncResult(synced, "SYNCED", null);
         } catch (RuntimeException e) {
-            String message = truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 1000);
+            String message = Utils.truncateOrNull(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 1000);
             Instant finished = Instant.now();
             sourceMapper.updateSyncResult(row.id, "ERROR", message, finished,
                     row.lastSyncedCount == null ? 0 : row.lastSyncedCount, finished);
@@ -1641,7 +1640,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         Map<String, String> out = new LinkedHashMap<>();
         try {
-            var node = Json.mapper().readTree(secretCipher.decrypt(secretsEnc));
+            var node = Utils.jsonMapper().readTree(secretCipher.decrypt(secretsEnc));
             if (node != null && node.isObject()) {
                 node.properties().forEach(entry -> out.put(entry.getKey(), entry.getValue().asText("")));
             }
@@ -1655,7 +1654,7 @@ public class KnowledgeService implements KnowledgeApi {
         List<String> secretNames = new ArrayList<>();
         if (row.secretsEnc != null && !row.secretsEnc.isBlank()) {
             try {
-                var node = Json.mapper().readTree(secretCipher.decrypt(row.secretsEnc));
+                var node = Utils.jsonMapper().readTree(secretCipher.decrypt(row.secretsEnc));
                 if (node != null && node.isObject()) {
                     node.properties().forEach(entry -> secretNames.add(entry.getKey()));
                 }
@@ -1733,7 +1732,7 @@ public class KnowledgeService implements KnowledgeApi {
         List<KnowledgeHit> hits = pipeline.retrieve(RetrievalPipeline.RetrieveRequest.of(workspaceId, query, topK,
                 kbKeys, List.of(), null, "API", null, null, tags)).hits();
         return hits.stream().map(hit -> new SearchSnippet(hit.chunkId(), hit.documentId(), hit.documentName(),
-                hit.anchor(), truncate(hit.injectText(), 900), hit.sourceUrl(), hit.score())).toList();
+                hit.anchor(), Utils.truncateOrNull(hit.injectText(), 900), hit.sourceUrl(), hit.score())).toList();
     }
 
     @Override
@@ -1818,10 +1817,10 @@ public class KnowledgeService implements KnowledgeApi {
         row.workspaceId = workspaceId;
         row.name = cleanName;
         row.tokenPrefix = prefix;
-        row.tokenHash = Digests.sha256Hex(token);
-        row.kbKeysJson = cleanKeys == null ? null : Json.stringifyOrFallback(cleanKeys, "[]");
+        row.tokenHash = Utils.sha256Hex(token);
+        row.kbKeysJson = cleanKeys == null ? null : Utils.stringifyOrFallback(cleanKeys, "[]");
         List<String> cleanTools = normalizeTools(tools);
-        row.toolsJson = cleanTools == null ? null : Json.stringifyOrFallback(cleanTools, "[]");
+        row.toolsJson = cleanTools == null ? null : Utils.stringifyOrFallback(cleanTools, "[]");
         row.rateLimitPerMinute = Math.max(0, Math.min(600, rateLimitPerMinute));
         row.enabled = true;
         row.expiresAt = expiresAt;
@@ -1867,7 +1866,7 @@ public class KnowledgeService implements KnowledgeApi {
             return null;
         }
         String clean = token.trim();
-        KnowledgeApiTokenRow row = tokenMapper.findByHash(Digests.sha256Hex(clean)).orElse(null);
+        KnowledgeApiTokenRow row = tokenMapper.findByHash(Utils.sha256Hex(clean)).orElse(null);
         if (row == null || row.enabled == null || !row.enabled) {
             return null;
         }
@@ -1911,7 +1910,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         List<String> out = new ArrayList<>();
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     String value = item.asText("").trim();
@@ -2000,7 +1999,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         List<TocEntry> out = new ArrayList<>();
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     String anchor = item.path("anchor").asText("");
@@ -2022,7 +2021,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         List<String> out = new ArrayList<>();
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     String value = item.asText("").trim();
@@ -2101,12 +2100,6 @@ public class KnowledgeService implements KnowledgeApi {
         return trimmed;
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 
     private static int clampInt(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));

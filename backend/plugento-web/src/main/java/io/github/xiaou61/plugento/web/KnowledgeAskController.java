@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeAskApi;
@@ -61,14 +61,14 @@ public class KnowledgeAskController {
                 request.history() == null ? List.of() : request.history(),
                 request.tags() == null ? List.of() : request.tags());
         Thread.ofVirtual().name("knowledge-ask").start(() -> ask.ask(user.workspaceId(), user.userId(), askRequest,
-                delta -> send(emitter, "delta", Json.stringifyOrFallback(Map.of("text", delta), "{}")),
-                citations -> send(emitter, "citations", Json.stringifyOrFallback(Map.of("citations", citations), "{}")),
+                delta -> send(emitter, "delta", Utils.stringifyOrFallback(Map.of("text", delta), "{}")),
+                citations -> send(emitter, "citations", Utils.stringifyOrFallback(Map.of("citations", citations), "{}")),
                 () -> {
                     send(emitter, "done", "{}");
                     emitter.complete();
                 },
                 error -> {
-                    send(emitter, "error", Json.stringifyOrFallback(Map.of("error", error == null ? "问答失败" : error), "{}"));
+                    send(emitter, "error", Utils.stringifyOrFallback(Map.of("error", error == null ? "问答失败" : error), "{}"));
                     emitter.complete();
                 }));
         return emitter;

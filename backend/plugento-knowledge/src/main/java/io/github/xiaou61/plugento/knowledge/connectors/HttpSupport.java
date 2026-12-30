@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.connectors;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -42,7 +42,7 @@ public final class HttpSupport {
     static JsonNode getJson(URI uri, Map<String, String> headers, String action) {
         String body = getText(uri, headers, action, 15);
         try {
-            return Json.mapper().readTree(body.isBlank() ? "{}" : body);
+            return Utils.jsonMapper().readTree(body.isBlank() ? "{}" : body);
         } catch (Exception e) {
             throw new IllegalStateException(action + "失败：响应不是合法 JSON");
         }
@@ -53,14 +53,14 @@ public final class HttpSupport {
             HttpRequest request = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(15))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8))
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException(action + "失败：HTTP " + response.statusCode());
             }
             String text = response.body();
-            return Json.mapper().readTree(text == null || text.isBlank() ? "{}" : text);
+            return Utils.jsonMapper().readTree(text == null || text.isBlank() ? "{}" : text);
         } catch (RuntimeException e) {
             throw e;
         } catch (InterruptedException e) {
@@ -73,7 +73,7 @@ public final class HttpSupport {
 
     static JsonNode parseConfig(String configJson) {
         try {
-            JsonNode node = Json.mapper().readTree(configJson == null || configJson.isBlank() ? "{}" : configJson);
+            JsonNode node = Utils.jsonMapper().readTree(configJson == null || configJson.isBlank() ? "{}" : configJson);
             if (node == null || !node.isObject()) {
                 throw new IllegalArgumentException("文档源配置必须为 JSON 对象");
             }

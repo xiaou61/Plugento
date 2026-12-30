@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.intent;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
@@ -210,11 +210,11 @@ public class AskUserQuestionToolProvider implements ModuleToolProvider {
 
     private static JsonNode parseArgs(String argumentsJson) {
         if (argumentsJson == null || argumentsJson.isBlank()) {
-            return Json.mapper().createObjectNode();
+            return Utils.jsonMapper().createObjectNode();
         }
         try {
-            JsonNode node = Json.mapper().readTree(argumentsJson);
-            return node == null || !node.isObject() ? Json.mapper().createObjectNode() : node;
+            JsonNode node = Utils.jsonMapper().readTree(argumentsJson);
+            return node == null || !node.isObject() ? Utils.jsonMapper().createObjectNode() : node;
         } catch (Exception e) {
             throw new IllegalArgumentException("工具参数不是合法 JSON");
         }

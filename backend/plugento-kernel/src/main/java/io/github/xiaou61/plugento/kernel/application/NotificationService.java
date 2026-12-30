@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.kernel.application;
 
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
@@ -34,9 +34,9 @@ public class NotificationService implements NotificationApi {
         NotificationRow row = new NotificationRow();
         row.workspaceId = resolveWorkspace(userId, sessionId);
         row.userId = userId;
-        row.type = Texts.truncate(type == null || type.isBlank() ? "info" : type, 32);
-        row.title = Texts.truncate(title == null ? "" : title, 200);
-        row.content = Texts.truncate(content == null ? "" : content, 1000);
+        row.type = Utils.truncate(type == null || type.isBlank() ? "info" : type, 32);
+        row.title = Utils.truncate(title == null ? "" : title, 200);
+        row.content = Utils.truncate(content == null ? "" : content, 1000);
         row.sessionId = sessionId;
         row.eventId = eventId;
         row.actorId = actorId;

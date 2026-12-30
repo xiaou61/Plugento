@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.kernel.application;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import java.util.ArrayDeque;
@@ -44,7 +43,7 @@ public final class ContextBudget {
             int contextWindow) {
         int window = normalizeWindow(contextWindow);
         int inputBudget = Math.max(512, (int) Math.floor(window * INPUT_BUDGET_RATIO));
-        int fixedTokens = TokenEstimates.estimate(systemPrompt) + estimateTools(tools) + 32;
+        int fixedTokens = Utils.estimateTokens(systemPrompt) + estimateTools(tools) + 32;
         int remaining = Math.max(64, inputBudget - fixedTokens);
         List<ChatMessage> input = history == null ? List.of() : history;
         if (input.isEmpty()) {
@@ -55,7 +54,7 @@ public final class ContextBudget {
         ChatMessage newest = input.get(input.size() - 1);
         int newestTokens = messageTokens(newest);
         if (newestTokens > remaining) {
-            String content = TokenEstimates.truncateToTokens(newest.content(), Math.max(16, remaining));
+            String content = Utils.truncateToTokens(newest.content(), Math.max(16, remaining));
             newest = new ChatMessage(newest.role(), content, newest.toolCalls(), newest.toolCallId());
             newestTokens = messageTokens(newest);
         }
@@ -79,9 +78,9 @@ public final class ContextBudget {
         if (message == null) {
             return 0;
         }
-        int content = TokenEstimates.estimate(message.content());
+        int content = Utils.estimateTokens(message.content());
         int calls = message.toolCalls() == null || message.toolCalls().isEmpty()
-                ? 0 : TokenEstimates.estimate(Json.stringify(message.toolCalls()));
+                ? 0 : Utils.estimateTokens(Utils.stringify(message.toolCalls()));
         return content + calls + 8;
     }
 
@@ -89,6 +88,6 @@ public final class ContextBudget {
         if (tools == null || tools.isEmpty()) {
             return 0;
         }
-        return TokenEstimates.estimate(Json.stringify(tools));
+        return Utils.estimateTokens(Utils.stringify(tools));
     }
 }

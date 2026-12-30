@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.tools;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
@@ -146,7 +145,7 @@ public class KnowledgeToolProvider implements ModuleToolProvider {
             rank++;
             String anchor = hit.anchor() == null || hit.anchor().isBlank() ? "" : " · " + hit.anchor();
             out.append('[').append(baseRank + rank).append("] 来源：").append(hit.documentName()).append(anchor)
-                    .append('\n').append(Texts.truncate(hit.injectText(), 900)).append("\n\n");
+                    .append('\n').append(Utils.truncate(hit.injectText(), 900)).append("\n\n");
         }
         return new ToolResult(context.toolCallId(), out.toString().trim(), false, List.of());
     }
@@ -177,7 +176,7 @@ public class KnowledgeToolProvider implements ModuleToolProvider {
                     context.workspaceId(), context.userId(), null, null, null,
                     "memory.create", "工具保存长期记忆", "TOOL", TOOL_MEMORY_SAVE,
                     "memory", String.valueOf(memory.id()), 200, true, null,
-                    Json.stringifyOrFallback(Map.of("title", title), "{}"), null, null, null));
+                    Utils.stringifyOrFallback(Map.of("title", title), "{}"), null, null, null));
         } catch (RuntimeException e) {
             log.warn("记录 memory_save 审计失败：{}", e.getMessage());
         }
@@ -186,11 +185,11 @@ public class KnowledgeToolProvider implements ModuleToolProvider {
 
     private static JsonNode parseArgs(String argumentsJson) {
         if (argumentsJson == null || argumentsJson.isBlank()) {
-            return Json.mapper().createObjectNode();
+            return Utils.jsonMapper().createObjectNode();
         }
         try {
-            JsonNode node = Json.mapper().readTree(argumentsJson);
-            return node == null || !node.isObject() ? Json.mapper().createObjectNode() : node;
+            JsonNode node = Utils.jsonMapper().readTree(argumentsJson);
+            return node == null || !node.isObject() ? Utils.jsonMapper().createObjectNode() : node;
         } catch (Exception e) {
             throw new IllegalArgumentException("工具参数不是合法 JSON");
         }

@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.knowledge;
 
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
@@ -197,7 +198,7 @@ public class MemoryService implements MemoryApi {
         for (int i = 0; i < olderCount && transcript.length() < 4000; i++) {
             MessageView message = messages.get(i);
             transcript.append(message.role()).append("：")
-                    .append(truncate(message.content(), 400)).append('\n');
+                    .append(Utils.truncate(message.content(), 400)).append('\n');
         }
         ModelRequest request = new ModelRequest(null, String.valueOf(workspaceId), null, List.of(
                 new ChatMessage("system",
@@ -218,7 +219,7 @@ public class MemoryService implements MemoryApi {
         SessionSummaryRow row = new SessionSummaryRow();
         row.sessionId = sessionId;
         row.workspaceId = workspaceId;
-        row.summary = truncate(text, 4000);
+        row.summary = Utils.truncate(text, 4000);
         row.coveredUntilMessageId = lastOlderId;
         row.createdAt = now;
         row.updatedAt = now;
@@ -251,10 +252,4 @@ public class MemoryService implements MemoryApi {
         return trimmed;
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

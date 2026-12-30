@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.web;
 
-import io.github.xiaou61.plugento.common.util.Errors;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -35,25 +34,25 @@ final class WebAuditSupport {
         if (forwarded != null && !forwarded.isBlank()) {
             String first = forwarded.split(",")[0].trim();
             if (!first.isEmpty()) {
-                return truncate(first, 64);
+                return Utils.truncateOrNull(first, 64);
             }
         }
         String realIp = request.getHeader("X-Real-IP");
         if (realIp != null && !realIp.isBlank()) {
-            return truncate(realIp.trim(), 64);
+            return Utils.truncateOrNull(realIp.trim(), 64);
         }
-        return truncate(request.getRemoteAddr(), 64);
+        return Utils.truncateOrNull(request.getRemoteAddr(), 64);
     }
 
     static String userAgent(HttpServletRequest request) {
         String value = request.getHeader("User-Agent");
-        return value == null || value.isBlank() ? null : truncate(value, 500);
+        return value == null || value.isBlank() ? null : Utils.truncateOrNull(value, 500);
     }
 
     static String targetId(HttpServletRequest request) {
         Object override = request.getAttribute(TARGET_ID_ATTRIBUTE);
         if (override != null && !String.valueOf(override).isBlank()) {
-            return truncate(String.valueOf(override), 128);
+            return Utils.truncateOrNull(String.valueOf(override), 128);
         }
         Object attribute = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (!(attribute instanceof Map<?, ?> variables) || variables.isEmpty()) {
@@ -64,11 +63,11 @@ final class WebAuditSupport {
                 .map(String::valueOf)
                 .reduce((a, b) -> a + "/" + b)
                 .orElse(null);
-        return joined == null ? null : truncate(joined, 128);
+        return joined == null ? null : Utils.truncateOrNull(joined, 128);
     }
 
     static String errorMessage(Throwable error) {
-        return error == null ? null : Errors.message(error, 500);
+        return error == null ? null : Utils.errorMessage(error, 500);
     }
 
     /** 提取脱敏后的请求参数：路径变量 + 查询参数 + JSON 请求体。 */
@@ -104,7 +103,7 @@ final class WebAuditSupport {
             if (body.length > 0 && contentType != null
                     && contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
                 try {
-                    Object parsed = Json.mapper().readValue(body, Object.class);
+                    Object parsed = Utils.jsonMapper().readValue(body, Object.class);
                     summary.put("body", sanitize(parsed));
                 } catch (Exception e) {
                     summary.put("body", "<无法解析的 JSON>");
@@ -126,11 +125,11 @@ final class WebAuditSupport {
     }
 
     private static String truncateJson(Object value) {
-        String json = Json.stringify(sanitize(value));
+        String json = Utils.stringify(sanitize(value));
         if (json.length() <= MAX_JSON_LENGTH) {
             return json;
         }
-        return Json.stringify(Map.of(
+        return Utils.stringify(Map.of(
                 "truncated", true,
                 "preview", json.substring(0, MAX_JSON_LENGTH - 100)));
     }
@@ -170,7 +169,7 @@ final class WebAuditSupport {
         if (value == null) {
             return null;
         }
-        return truncate(value, MAX_STRING_LENGTH);
+        return Utils.truncateOrNull(value, MAX_STRING_LENGTH);
     }
 
     private static boolean isSensitiveKey(String key) {
@@ -188,10 +187,4 @@ final class WebAuditSupport {
                 || normalized.contains("privatekey");
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

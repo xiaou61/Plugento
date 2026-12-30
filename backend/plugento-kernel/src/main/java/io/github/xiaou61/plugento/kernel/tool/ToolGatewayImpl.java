@@ -1,8 +1,6 @@
 package io.github.xiaou61.plugento.kernel.tool;
 
-import io.github.xiaou61.plugento.common.util.Errors;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Numbers;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ArtifactRef;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
@@ -76,8 +74,8 @@ public class ToolGatewayImpl implements ToolGateway {
 
     @Override
     public ToolResult invoke(String runIdText, String workspaceIdText, ToolCall call) {
-        Long runIdValue = Numbers.parseLongOrNull(runIdText);
-        Long workspaceIdValue = Numbers.parseLongOrNull(workspaceIdText);
+        Long runIdValue = Utils.parseLongOrNull(runIdText);
+        Long workspaceIdValue = Utils.parseLongOrNull(workspaceIdText);
         if (runIdValue == null || workspaceIdValue == null) {
             return new ToolResult(call.id(), "工具调用上下文无效", true, List.of());
         }
@@ -185,7 +183,7 @@ public class ToolGatewayImpl implements ToolGateway {
                 registerDisclosedTools(runIdText, call.name(), result.content());
             }
         } catch (RuntimeException e) {
-            result = new ToolResult(call.id(), "工具执行失败：" + Errors.message(e), true, List.of());
+            result = new ToolResult(call.id(), "工具执行失败：" + Utils.errorMessage(e), true, List.of());
         }
 
         Instant finishedAt = Instant.now();
@@ -215,7 +213,7 @@ public class ToolGatewayImpl implements ToolGateway {
             return;
         }
         try {
-            JsonNode root = Json.mapper().readTree(content);
+            JsonNode root = Utils.jsonMapper().readTree(content);
             JsonNode array = root == null ? null : root.isArray() ? root : root.path("tools");
             if (array == null || !array.isArray()) {
                 return;
@@ -262,14 +260,14 @@ public class ToolGatewayImpl implements ToolGateway {
                 workspaceId, runId, sessionId, traceId, spanId, null, seq,
                 "TOOL_CALL", toolName, status, null, toolName, null, null,
                 startedAt, finishedAt, durationMs, errorMessage, requestSummary, responseSummary,
-                Json.stringifyOrFallback(attributes, "{}")));
+                Utils.stringifyOrFallback(attributes, "{}")));
     }
 
     private void recordEvent(long workspaceId, long runId, String traceId, String spanId, int seq,
             String type, String name, String status, Map<String, Object> payload) {
         traceRecorder.recordEvent(new TraceRecorder.Event(
                 java.util.UUID.randomUUID().toString(), workspaceId, runId, traceId, spanId, seq,
-                type, name, status, Json.stringifyOrFallback(payload, "{}"), Instant.now()));
+                type, name, status, Utils.stringifyOrFallback(payload, "{}"), Instant.now()));
     }
 
     private boolean policyRequiresConfirmation(long workspaceId, TrustLevel trustLevel,
@@ -286,8 +284,8 @@ public class ToolGatewayImpl implements ToolGateway {
     private static String requestJson(String argumentsJson) {
         try {
             if (argumentsJson != null && !argumentsJson.isBlank()) {
-                JsonNode args = Json.mapper().readTree(argumentsJson);
-                return Json.stringify(Map.of("arguments", args));
+                JsonNode args = Utils.jsonMapper().readTree(argumentsJson);
+                return Utils.stringify(Map.of("arguments", args));
             }
         } catch (Exception ignored) {
             // 非 JSON 参数按原文保留
@@ -296,11 +294,11 @@ public class ToolGatewayImpl implements ToolGateway {
     }
 
     private static String rawJson(String value) {
-        return Json.stringifyOrFallback(Map.of("argumentsRaw", value == null ? "" : value), "{}");
+        return Utils.stringifyOrFallback(Map.of("argumentsRaw", value == null ? "" : value), "{}");
     }
 
     private static String responseJson(ToolResult result) {
-        return Json.stringifyOrFallback(Map.of(
+        return Utils.stringifyOrFallback(Map.of(
                 "content", result.content() == null ? "" : result.content(),
                 "error", result.error(),
                 "artifacts", result.artifacts()), "{}");

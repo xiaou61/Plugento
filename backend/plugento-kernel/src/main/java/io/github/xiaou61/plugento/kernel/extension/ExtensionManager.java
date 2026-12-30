@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.kernel.extension;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionKind;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionManifest;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
@@ -157,7 +157,7 @@ public class ExtensionManager {
     private LoadedPlugin parsePlugin(Path dir, Path manifestFile) {
         JsonNode root;
         try {
-            root = Json.mapper().readTree(Files.readString(manifestFile, StandardCharsets.UTF_8));
+            root = Utils.jsonMapper().readTree(Files.readString(manifestFile, StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new IllegalStateException("解析插件清单失败：" + manifestFile, e);
         }
@@ -371,7 +371,7 @@ public class ExtensionManager {
                 }
             }
         }
-        return Json.stringify(configNode);
+        return Utils.stringify(configNode);
     }
 
     private static int compareVersions(String left, String right) {

@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.retrieve;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.knowledge.EmbeddingSupport;
@@ -228,7 +228,7 @@ public class RetrievalPipeline {
                 rounds = hop;
                 List<String> evidenceSoFar = new ArrayList<>();
                 for (Acc acc : evidence) {
-                    evidenceSoFar.add(truncate(acc.row.text, 200));
+                    evidenceSoFar.add(Utils.truncate(acc.row.text, 200));
                 }
                 List<Acc> toJudge = hopRanked.subList(0, Math.min(JUDGE_LIMIT, hopRanked.size()));
                 Map<Long, EvidenceJudge.Verdict> verdicts = runJudge(req.workspaceId(), query, toJudge, evidenceSoFar,
@@ -297,7 +297,7 @@ public class RetrievalPipeline {
                 }
                 candidates.add(new DebugCandidate(acc.row.id, acc.row.documentId,
                         acc.row.documentName == null ? "" : acc.row.documentName,
-                        acc.row.anchor == null ? "" : acc.row.anchor, truncate(acc.row.text, 160),
+                        acc.row.anchor == null ? "" : acc.row.anchor, Utils.truncate(acc.row.text, 160),
                         acc.lexicalRank, acc.vectorRank, round4(acc.rrf), acc.judgeScore, acc.finalRank,
                         acc.injected));
             }
@@ -354,7 +354,7 @@ public class RetrievalPipeline {
                 }
             }
             if (last != null) {
-                String contextual = truncate(last, 200) + "\n" + query;
+                String contextual = Utils.truncate(last, 200) + "\n" + query;
                 if (variants.stream().noneMatch(v -> v.text.equals(contextual))) {
                     variants.add(new Variant(contextual, 0.6));
                 }
@@ -456,7 +456,7 @@ public class RetrievalPipeline {
         }
         try {
             Set<String> actual = new LinkedHashSet<>();
-            JsonNode node = Json.mapper().readTree(tagsJson);
+            JsonNode node = Utils.jsonMapper().readTree(tagsJson);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     String value = item.asText("").trim();
@@ -485,7 +485,7 @@ public class RetrievalPipeline {
         List<EvidenceJudge.Candidate> inputs = new ArrayList<>();
         for (Acc acc : candidates) {
             inputs.add(new EvidenceJudge.Candidate(acc.row.id,
-                    acc.row.documentName == null ? "" : acc.row.documentName, truncate(acc.row.text, 300)));
+                    acc.row.documentName == null ? "" : acc.row.documentName, Utils.truncate(acc.row.text, 300)));
         }
         try {
             return evidenceJudge.judge(workspaceId, question, inputs, evidenceSoFar, provider, profileId);
@@ -526,7 +526,7 @@ public class RetrievalPipeline {
     /** 注入上下文：有父段用父段；旧文档（无父段）退化为邻块（ordinal ±1）合并。 */
     private String buildContextText(long workspaceId, KnowledgeChunkRow row) {
         if (row.parentText != null && !row.parentText.isBlank()) {
-            return truncate(row.parentText, CONTEXT_MAX_CHARS);
+            return Utils.truncate(row.parentText, CONTEXT_MAX_CHARS);
         }
         try {
             int ordinal = row.ordinal == null ? 0 : row.ordinal;
@@ -551,9 +551,9 @@ public class RetrievalPipeline {
             if (after != null && !after.isBlank()) {
                 text.append("\n\n").append(after);
             }
-            return truncate(text.toString(), CONTEXT_MAX_CHARS);
+            return Utils.truncate(text.toString(), CONTEXT_MAX_CHARS);
         } catch (RuntimeException e) {
-            return truncate(row.text == null ? "" : row.text, CONTEXT_MAX_CHARS);
+            return Utils.truncate(row.text == null ? "" : row.text, CONTEXT_MAX_CHARS);
         }
     }
 
@@ -562,11 +562,11 @@ public class RetrievalPipeline {
         try {
             KnowledgeRetrievalLogRow row = new KnowledgeRetrievalLogRow();
             row.workspaceId = req.workspaceId();
-            row.kbIdsJson = Json.stringifyOrFallback(kbEntries.stream().map(KbEntry::kbId).toList(), "[]");
+            row.kbIdsJson = Utils.stringifyOrFallback(kbEntries.stream().map(KbEntry::kbId).toList(), "[]");
             row.source = req.source() == null || req.source().isBlank() ? SOURCE_RUN : req.source();
             row.runId = req.runId();
             row.sessionId = req.sessionId();
-            row.query = truncate(req.query() == null ? "" : req.query().trim(), 500);
+            row.query = Utils.truncate(req.query() == null ? "" : req.query().trim(), 500);
             row.mode = mode;
             row.candidates = candidates;
             row.judged = judged;
@@ -595,10 +595,4 @@ public class RetrievalPipeline {
         return Math.round(value * 10000.0) / 10000.0;
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

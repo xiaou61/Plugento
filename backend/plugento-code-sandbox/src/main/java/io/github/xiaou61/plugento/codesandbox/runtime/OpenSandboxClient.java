@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.codesandbox.runtime;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,7 +53,7 @@ final class OpenSandboxClient {
         networkPolicy.put("defaultAction", "deny");
         networkPolicy.put("egress", List.of());
         body.put("networkPolicy", networkPolicy);
-        JsonNode root = parse(send("POST", "/v1/sandboxes", Json.stringify(body), Duration.ofSeconds(30)).body());
+        JsonNode root = parse(send("POST", "/v1/sandboxes", Utils.stringify(body), Duration.ofSeconds(30)).body());
         String id = root.path("id").asText("");
         if (id.isBlank()) {
             throw new IllegalStateException("OpenSandbox 创建响应缺少沙箱 ID");
@@ -108,7 +107,7 @@ final class OpenSandboxClient {
         HttpRequest request = execdRequest(execd, "/code/context")
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofSeconds(5))
-                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of("language", language)),
+                .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(Map.of("language", language)),
                         StandardCharsets.UTF_8))
                 .build();
         try {
@@ -142,7 +141,7 @@ final class OpenSandboxClient {
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .timeout(Duration.ofSeconds(600))
-                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8))
+                .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(body), StandardCharsets.UTF_8))
                 .build();
         int cap = Math.max(1024, maxOutputChars * 2 + 16);
         StringBuilder stdout = new StringBuilder();
@@ -158,7 +157,7 @@ final class OpenSandboxClient {
                     text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 }
                 throw new IllegalStateException("OpenSandbox 代码执行失败，HTTP " + response.statusCode()
-                        + (text.isBlank() ? "" : "：" + Texts.truncate(text.replaceAll("\\s+", " ").trim(), 300)));
+                        + (text.isBlank() ? "" : "：" + Utils.truncate(text.replaceAll("\\s+", " ").trim(), 300)));
             }
             StringBuilder data = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(
@@ -222,7 +221,7 @@ final class OpenSandboxClient {
     private static Outcome dispatch(String data, StringBuilder stdout, StringBuilder stderr, int cap) {
         JsonNode node;
         try {
-            node = Json.mapper().readTree(data);
+            node = Utils.jsonMapper().readTree(data);
         } catch (Exception ignored) {
             return new Outcome(null, false);
         }
@@ -356,10 +355,10 @@ final class OpenSandboxClient {
 
     private static JsonNode parse(String body) {
         try {
-            JsonNode node = Json.mapper().readTree(body == null || body.isBlank() ? "{}" : body);
-            return node == null ? Json.mapper().createObjectNode() : node;
+            JsonNode node = Utils.jsonMapper().readTree(body == null || body.isBlank() ? "{}" : body);
+            return node == null ? Utils.jsonMapper().createObjectNode() : node;
         } catch (Exception e) {
-            throw new IllegalStateException("OpenSandbox 响应不是合法 JSON：" + Texts.truncate(body, 200), e);
+            throw new IllegalStateException("OpenSandbox 响应不是合法 JSON：" + Utils.truncate(body, 200), e);
         }
     }
 
@@ -369,6 +368,6 @@ final class OpenSandboxClient {
 
     private static String detail(HttpResponse<String> response) {
         String body = response.body() == null ? "" : response.body().replaceAll("\\s+", " ").trim();
-        return body.isEmpty() ? "" : "：" + Texts.truncate(body, 300);
+        return body.isEmpty() ? "" : "：" + Utils.truncate(body, 300);
     }
 }

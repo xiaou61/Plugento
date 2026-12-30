@@ -76,6 +76,7 @@
 | [ADR-0070](ADR-0070-outbound-webhooks.md) | 出站 Webhook：Run 终态事件订阅、HMAC-SHA256 签名投递、退避重试与投递记录、SSRF 校验 | Accepted | 2026-12-30 |
 | [ADR-0071](ADR-0071-audit-log-export.md) | 审计日志合规导出：按时间/操作者/资源筛选，XLSX（默认）/CSV/JSON，脱敏不变并留痕 | Accepted | 2026-12-30 |
 | [ADR-0072](ADR-0072-deployment-topology-single-instance.md) | 0.0.1 部署拓扑：单后端实例承诺、容量边界与启动拓扑提示（`PLUGENTO_CLUSTER_REDIS_URL` 仅部分能力） | Accepted | 2026-12-30 |
+| [ADR-0073](ADR-0073-unified-utils.md) | 统一工具类 `Utils`：合并 common 原 6 个工具类，收口 truncate/日期格式化/CSV 转义/HMAC 等重复实现 | Accepted | 2026-12-30 |
 
 ## 模板
 

@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.web;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.WebhookTriggerApi;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -45,7 +45,7 @@ public class WebhookTriggerInboundController {
             return null;
         }
         try {
-            Object parsed = Json.mapper().readValue(bytes, Object.class);
+            Object parsed = Utils.jsonMapper().readValue(bytes, Object.class);
             if (parsed == null) {
                 return null;
             }

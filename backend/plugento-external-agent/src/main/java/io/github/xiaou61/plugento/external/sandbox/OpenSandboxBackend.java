@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.external.sandbox;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.external.config.ExternalAgentProperties;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -227,7 +227,7 @@ public final class OpenSandboxBackend implements SandboxBackend {
             config.put("command", command);
             config.put("env", env == null ? Map.of() : env);
             config.put("cwd", CONTAINER_WORKDIR);
-            client.uploadFile(state.execd, CONFIG_PATH, Json.stringify(config).getBytes(StandardCharsets.UTF_8),
+            client.uploadFile(state.execd, CONFIG_PATH, Utils.stringify(config).getBytes(StandardCharsets.UTF_8),
                     600, httpScheme());
             // 沙箱 Running 不代表镜像内 Node 桥已监听端口：短暂退避重试，避免首次/重建时握手失败。
             long deadline = System.currentTimeMillis() + 15_000;

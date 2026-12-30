@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.sdk;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +62,6 @@ public record ConfigField(
         if (!options.isEmpty()) {
             map.put("options", options);
         }
-        return Json.stringify(map);
+        return Utils.stringify(map);
     }
 }

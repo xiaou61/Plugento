@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -130,7 +130,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.category = template.category();
         row.runtimeKind = NATIVE_RUNTIME;
         row.systemPrompt = template.systemPrompt();
-        row.skillKeysJson = Json.stringify(template.skillKeys());
+        row.skillKeysJson = Utils.stringify(template.skillKeys());
         row.isDefault = mapper.countByWorkspace(workspaceId) == 0;
         row.enabled = true;
         row.createdAt = now;
@@ -354,7 +354,7 @@ public class AgentProfileService implements AgentProfileApi {
             return List.of();
         }
         try {
-            JsonNode array = Json.mapper().readTree(json);
+            JsonNode array = Utils.jsonMapper().readTree(json);
             if (array == null || !array.isArray()) {
                 return List.of();
             }
@@ -381,7 +381,7 @@ public class AgentProfileService implements AgentProfileApi {
                 unique.add(key.trim());
             }
         }
-        return Json.stringify(List.copyOf(unique));
+        return Utils.stringify(List.copyOf(unique));
     }
 
     /**
@@ -393,7 +393,7 @@ public class AgentProfileService implements AgentProfileApi {
             return null;
         }
         try {
-            JsonNode array = Json.mapper().readTree(json);
+            JsonNode array = Utils.jsonMapper().readTree(json);
             if (array == null || !array.isArray()) {
                 return List.of();
             }
@@ -426,7 +426,7 @@ public class AgentProfileService implements AgentProfileApi {
                 unique.add(key.trim());
             }
         }
-        return Json.stringify(List.copyOf(unique));
+        return Utils.stringify(List.copyOf(unique));
     }
 
     /** 判断插件是否在该 Agent 的可用插件范围内：agentProfile 为空或 pluginKeys 为 null 时视为不限制。 */
@@ -464,7 +464,7 @@ public class AgentProfileService implements AgentProfileApi {
     }
 
     private static String serializeAvatar(AgentAvatar avatar) {
-        return avatar == null ? null : Json.stringify(avatar);
+        return avatar == null ? null : Utils.stringify(avatar);
     }
 
     /** 解析 agent_profiles.avatar_style_json：NULL 或非法内容回退默认外观，不让历史脏数据拖垮读取。 */
@@ -473,7 +473,7 @@ public class AgentProfileService implements AgentProfileApi {
             return DEFAULT_AVATAR;
         }
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node == null || !node.isObject()) {
                 return DEFAULT_AVATAR;
             }

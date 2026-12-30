@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.kernel.tool;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
@@ -158,7 +157,7 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
                 }
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("name", tool.name());
-                item.put("description", Texts.truncate(tool.description() == null ? "" : tool.description(),
+                item.put("description", Utils.truncate(tool.description() == null ? "" : tool.description(),
                         NAMESPACE_DESC_CHARS));
                 index.add(item);
             }
@@ -166,7 +165,7 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
             out.put("namespace", nsFilter);
             out.put("total", inNamespace.size());
             out.put("tools", index);
-            return new ToolResult(context.toolCallId(), Json.stringifyOrFallback(out, "{}"), false, List.of());
+            return new ToolResult(context.toolCallId(), Utils.stringifyOrFallback(out, "{}"), false, List.of());
         }
         String needle = query.toLowerCase(Locale.ROOT);
         List<ToolDescriptor> matched = new ArrayList<>();
@@ -194,7 +193,7 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", matched.size());
         out.put("tools", limited);
-        return new ToolResult(context.toolCallId(), Json.stringifyOrFallback(out, "{}"), false, List.of());
+        return new ToolResult(context.toolCallId(), Utils.stringifyOrFallback(out, "{}"), false, List.of());
     }
 
     private ToolResult describe(String argumentsJson, ToolInvocationContext context,
@@ -232,7 +231,7 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tools", found);
-        return new ToolResult(context.toolCallId(), Json.stringifyOrFallback(out, "{}"), false, List.of());
+        return new ToolResult(context.toolCallId(), Utils.stringifyOrFallback(out, "{}"), false, List.of());
     }
 
     private static int matchRank(ToolDescriptor tool, String needle) {
@@ -254,17 +253,17 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
 
     private static ToolResult jsonError(ToolInvocationContext context, String message) {
         return new ToolResult(context.toolCallId(),
-                Json.stringifyOrFallback(Map.of("error", message == null ? "工具调用失败" : message), "{}"),
+                Utils.stringifyOrFallback(Map.of("error", message == null ? "工具调用失败" : message), "{}"),
                 false, List.of());
     }
 
     private static JsonNode parseArgs(String argumentsJson) {
         if (argumentsJson == null || argumentsJson.isBlank()) {
-            return Json.mapper().createObjectNode();
+            return Utils.jsonMapper().createObjectNode();
         }
         try {
-            JsonNode node = Json.mapper().readTree(argumentsJson);
-            return node == null || !node.isObject() ? Json.mapper().createObjectNode() : node;
+            JsonNode node = Utils.jsonMapper().readTree(argumentsJson);
+            return node == null || !node.isObject() ? Utils.jsonMapper().createObjectNode() : node;
         } catch (Exception e) {
             throw new IllegalArgumentException("工具参数不是合法 JSON");
         }

@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.channel.wecom;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.identity.WeComCredentialProvider;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -62,7 +62,7 @@ public class WeComClient {
         body.put("touser", touser);
         body.put("msgtype", "text");
         body.put("agentid", parseAgentId(creds.agentId()));
-        body.put("text", Map.of("content", truncate(content, 2000)));
+        body.put("text", Map.of("content", Utils.oneLine(content, 2000)));
         sendWithRetry(creds, body);
     }
 
@@ -71,11 +71,11 @@ public class WeComClient {
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("card_type", "button_interaction");
         card.put("task_id", taskId);
-        card.put("main_title", Map.of("title", "需要确认工具执行", "desc", truncate(toolName, 100)));
-        card.put("sub_title_text", truncate(argumentsPreview == null || argumentsPreview.isBlank()
+        card.put("main_title", Map.of("title", "需要确认工具执行", "desc", Utils.oneLine(toolName, 100)));
+        card.put("sub_title_text", Utils.oneLine(argumentsPreview == null || argumentsPreview.isBlank()
                 ? "该工具会修改或生成文件，确认后才执行。" : argumentsPreview, 260));
         card.put("horizontal_content_list", List.of(
-                Map.of("keyname", "工具", "value", truncate(toolName, 100)),
+                Map.of("keyname", "工具", "value", Utils.oneLine(toolName, 100)),
                 Map.of("keyname", "确认单号", "value", taskId)));
         card.put("button_list", List.of(
                 Map.of("text", "同意执行", "style", 1, "key", "approve"),
@@ -111,13 +111,13 @@ public class WeComClient {
                             URI.create(creds.apiBase() + "/cgi-bin/message/send?access_token=" + enc(token)))
                     .timeout(HTTP_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8))
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("企业微信消息接口异常：HTTP " + response.statusCode());
             }
-            return Json.mapper().readTree(response.body());
+            return Utils.jsonMapper().readTree(response.body());
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -136,7 +136,7 @@ public class WeComClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("企业微信接口异常：HTTP " + response.statusCode());
             }
-            return Json.mapper().readTree(response.body());
+            return Utils.jsonMapper().readTree(response.body());
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -157,11 +157,4 @@ public class WeComClient {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        String cleaned = value.replaceAll("[\\r\\n]+", " ").trim();
-        return cleaned.length() <= max ? cleaned : cleaned.substring(0, max) + "…";
-    }
 }

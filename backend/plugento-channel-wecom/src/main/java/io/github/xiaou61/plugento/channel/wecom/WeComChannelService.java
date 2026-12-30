@@ -8,7 +8,7 @@ import io.github.xiaou61.plugento.channel.wecom.persistence.ChannelInboundMapper
 import io.github.xiaou61.plugento.channel.wecom.persistence.WeComChannelMapper;
 import io.github.xiaou61.plugento.channel.wecom.persistence.WeComChannelRow;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.channel.WeComChannelApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
@@ -459,7 +459,7 @@ public class WeComChannelService implements WeComChannelApi {
     /** 把 ask_user_question 入参渲染为企业微信文本 + 编号（选项按出现顺序扁平编号 1..N）；参数不可用返回空串。 */
     static String formatClarifyQuestions(String argumentsJson, List<String> optionLabelsOut) {
         try {
-            JsonNode root = Json.mapper().readTree(argumentsJson == null || argumentsJson.isBlank()
+            JsonNode root = Utils.jsonMapper().readTree(argumentsJson == null || argumentsJson.isBlank()
                     ? "{}" : argumentsJson);
             JsonNode questions = root == null ? null : root.get("questions");
             if (questions == null || !questions.isArray() || questions.isEmpty() || questions.size() > 3) {

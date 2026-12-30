@@ -2,7 +2,7 @@ package io.github.xiaou61.plugento.intent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.model.ModelChunk;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
@@ -114,7 +114,7 @@ class IntentSignalAugmenterTest {
                 () -> "{\"intent\":\"x\",\"confidence\":10}").augment(REQUEST);
         assertThat(calls.get()).isZero();
         assertThat(result.promptBlock()).isEqualTo(IntentSignalPrompt.CLARIFY_GUIDANCE);
-        assertThat(TokenEstimates.estimate(result.promptBlock())).isLessThanOrEqualTo(100);
+        assertThat(Utils.estimateTokens(result.promptBlock())).isLessThanOrEqualTo(100);
         assertThat(result.attributes()).isEmpty();
         assertThat(result.citations()).isEmpty();
     }

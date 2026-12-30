@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.RunFeedbackView;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
@@ -103,7 +103,7 @@ public class RunController {
 
     private static void send(SseEmitter emitter, RunStreamEvent event) {
         try {
-            String payload = Json.stringify(event.data());
+            String payload = Utils.stringify(event.data());
             emitter.send(SseEmitter.event()
                     .id(String.valueOf(event.seq()))
                     .name(event.type())

@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.external.acp;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEvent;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEventSink;
@@ -73,7 +72,7 @@ public final class AcpExternalClient {
         List<ChatMessage> recent = messages.subList(from, messages.size());
         StringBuilder builder = new StringBuilder();
         if (recent.size() == 1 && "user".equalsIgnoreCase(recent.get(0).role())) {
-            builder.append(Texts.truncate(recent.get(0).content(), MAX_MESSAGE_CHARS));
+            builder.append(Utils.truncate(recent.get(0).content(), MAX_MESSAGE_CHARS));
         } else {
             for (ChatMessage message : recent) {
                 String role = message.role() == null ? "" : message.role().toLowerCase(Locale.ROOT);
@@ -84,7 +83,7 @@ public final class AcpExternalClient {
                     builder.append("\n\n");
                 }
                 builder.append("assistant".equals(role) ? "助手：" : "用户：");
-                builder.append(Texts.truncate(message.content(), MAX_MESSAGE_CHARS));
+                builder.append(Utils.truncate(message.content(), MAX_MESSAGE_CHARS));
             }
         }
         if (attachmentNames != null && !attachmentNames.isEmpty()) {
@@ -99,7 +98,7 @@ public final class AcpExternalClient {
         String content = "";
         for (int i = messages.size() - 1; i >= 0; i--) {
             if ("user".equalsIgnoreCase(messages.get(i).role())) {
-                content = Texts.truncate(messages.get(i).content(), MAX_MESSAGE_CHARS);
+                content = Utils.truncate(messages.get(i).content(), MAX_MESSAGE_CHARS);
                 break;
             }
         }
@@ -288,7 +287,7 @@ public final class AcpExternalClient {
             }
             JsonNode rawInput = update.get("rawInput");
             String args = rawInput == null || rawInput.isNull()
-                    ? "{}" : Json.stringifyOrFallback(rawInput, "{}");
+                    ? "{}" : Utils.stringifyOrFallback(rawInput, "{}");
             sink.emit(new HarnessEvent.ToolRequested(toolCallId, title, args));
         }
         if (completedOrFailed && seenToolCalls.remove(toolCallId) != null) {
@@ -321,10 +320,10 @@ public final class AcpExternalClient {
         if (out.length() == 0) {
             JsonNode rawOutput = update.get("rawOutput");
             if (rawOutput != null && !rawOutput.isNull()) {
-                out.append(rawOutput.isTextual() ? rawOutput.asText() : Json.stringifyOrFallback(rawOutput, ""));
+                out.append(rawOutput.isTextual() ? rawOutput.asText() : Utils.stringifyOrFallback(rawOutput, ""));
             }
         }
-        return Texts.truncate(out.toString().strip(), 4000);
+        return Utils.truncate(out.toString().strip(), 4000);
     }
 
     private void handleAgentRequest(JsonNode message) {
@@ -374,7 +373,7 @@ public final class AcpExternalClient {
 
     private synchronized void send(Map<String, Object> payload) {
         try {
-            writer.write(Json.stringify(payload));
+            writer.write(Utils.stringify(payload));
             writer.write('\n');
             writer.flush();
         } catch (IOException e) {
@@ -387,7 +386,7 @@ public final class AcpExternalClient {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (!line.isBlank()) {
-                    return Json.mapper().readTree(line);
+                    return Utils.jsonMapper().readTree(line);
                 }
             }
             return null;

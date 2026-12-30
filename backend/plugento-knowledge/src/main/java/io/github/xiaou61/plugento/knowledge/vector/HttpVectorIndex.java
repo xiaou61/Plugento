@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.vector;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -47,7 +47,7 @@ public class HttpVectorIndex implements VectorIndex {
             if (embeddingModel != null && !embeddingModel.isBlank()) {
                 body.put("embeddingModel", embeddingModel);
             }
-            JsonNode root = post("/search", Json.stringifyOrFallback(body, "{}"));
+            JsonNode root = post("/search", Utils.stringifyOrFallback(body, "{}"));
             JsonNode array = root == null ? null : root.isArray() ? root : root.path("matches");
             List<Match> out = new ArrayList<>();
             if (array != null && array.isArray()) {
@@ -84,7 +84,7 @@ public class HttpVectorIndex implements VectorIndex {
             body.put("kbId", kbId);
             body.put("documentId", documentId);
             body.put("entries", list);
-            post("/upsert", Json.stringifyOrFallback(body, "{}"));
+            post("/upsert", Utils.stringifyOrFallback(body, "{}"));
         } catch (RuntimeException e) {
             log.warn("写入外部向量索引失败（doc={}）：{}", documentId, e.getMessage());
         }
@@ -96,7 +96,7 @@ public class HttpVectorIndex implements VectorIndex {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("workspaceId", workspaceId);
             body.put("documentId", documentId);
-            post("/delete", Json.stringifyOrFallback(body, "{}"));
+            post("/delete", Utils.stringifyOrFallback(body, "{}"));
         } catch (RuntimeException e) {
             log.warn("删除外部向量索引失败（doc={}）：{}", documentId, e.getMessage());
         }
@@ -116,7 +116,7 @@ public class HttpVectorIndex implements VectorIndex {
                 throw new IllegalStateException("HTTP " + response.statusCode());
             }
             String body = response.body();
-            return body == null || body.isBlank() ? null : Json.mapper().readTree(body);
+            return body == null || body.isBlank() ? null : Utils.jsonMapper().readTree(body);
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e.getMessage(), e);
         } catch (InterruptedException e) {

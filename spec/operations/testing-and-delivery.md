@@ -8,6 +8,7 @@
 
 | 模块 | 测试 | 覆盖 |
 | --- | --- | --- |
+| `plugento-common` | `UtilsTest`（7） | 统一工具类（ADR-0073）：截断/单行化/trimToNull/requireText、CSV 转义与公式注入防护、时间格式化与 ISO/yyyy-MM-dd 边界解析、SHA-256/HMAC 标准向量、JSON/错误/Token 估算 |
 | `plugento-kernel` | `ModuleRegistryTest`（4） | 可选模块能力汇总与排序、重复 id/缺失依赖启动失败、空注册表 |
 | `plugento-builtin-mcp` | `StdioMcpHostEnvironmentTest`（1） | 插件子进程环境变量白名单：不继承宿主密钥、显式 env 注入 |
 | `plugento-kernel` | `AuditLogRetentionServiceTest`（2） | 审计日志 retention-days 配置、cutoff 计算、默认关闭 |

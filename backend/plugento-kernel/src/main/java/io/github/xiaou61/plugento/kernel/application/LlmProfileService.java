@@ -1,8 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.LlmProfileApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
@@ -142,9 +141,9 @@ public class LlmProfileService implements LlmProfileApi {
             HttpResponse<String> response = client.send(httpRequest, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalArgumentException("获取模型列表失败：HTTP " + response.statusCode()
-                        + " " + Texts.truncate(response.body(), 200));
+                        + " " + Utils.truncate(response.body(), 200));
             }
-            JsonNode root = Json.mapper().readTree(response.body());
+            JsonNode root = Utils.jsonMapper().readTree(response.body());
             JsonNode array = root != null && root.path("data").isArray() ? root.path("data")
                     : root != null && root.path("models").isArray() ? root.path("models") : null;
             Set<String> seen = new LinkedHashSet<>();

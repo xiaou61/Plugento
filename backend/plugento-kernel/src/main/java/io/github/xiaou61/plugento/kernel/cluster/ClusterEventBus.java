@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.kernel.cluster;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.pubsub.RedisPubSubAdapter;
@@ -98,7 +98,7 @@ public class ClusterEventBus {
             return;
         }
         try {
-            pubConnection.sync().publish(channel, Json.stringify(envelope));
+            pubConnection.sync().publish(channel, Utils.stringify(envelope));
         } catch (RuntimeException e) {
             log.debug("发布集群事件失败：{}", e.getMessage());
         }
@@ -106,7 +106,7 @@ public class ClusterEventBus {
 
     private void onMessage(String message) {
         try {
-            ClusterEnvelope envelope = Json.mapper().readValue(message, ClusterEnvelope.class);
+            ClusterEnvelope envelope = Utils.jsonMapper().readValue(message, ClusterEnvelope.class);
             if (envelope == null || instanceId.equals(envelope.origin())) {
                 return;
             }

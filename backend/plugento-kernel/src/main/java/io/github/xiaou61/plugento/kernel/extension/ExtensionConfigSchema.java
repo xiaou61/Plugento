@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.kernel.extension;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.ExtensionAdminApi.ExtensionConfigField;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +17,7 @@ public final class ExtensionConfigSchema {
         }
         List<ExtensionConfigField> fields = new ArrayList<>();
         try {
-            JsonNode array = Json.mapper().readTree(configSchemaJson);
+            JsonNode array = Utils.jsonMapper().readTree(configSchemaJson);
             if (array == null || !array.isArray()) {
                 return List.of();
             }

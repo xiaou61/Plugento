@@ -91,6 +91,35 @@ sharedPoints:
     verifiedAt: "2026-12-30"
     rank: "must-inspect"
 
+  - id: "shared.utils"
+    label: "统一工具类（plugento-common Utils）"
+    note: |
+      plugento-common 的 Utils 是后端唯一通用静态工具类（ADR-0073）：时间与日期边界解析、文本截断/单行化/CSV 单元格转义、
+      数字解析、SHA-256 与 HMAC-SHA256、JSON 序列化、错误消息、Token 估算；原 Texts/Numbers/Digests/Errors/Json/TokenEstimates 已并入。
+      业务模块不得再各自复制 truncate/日期格式化/CSV 转义/HMAC 等小工具；有状态的 AuditChanges 单独保留。
+    codeSeeds:
+      - file: "backend/plugento-common/src/main/java/io/github/xiaou61/plugento/common/util/Utils.java"
+        symbol: "truncate"
+      - file: "backend/plugento-common/src/main/java/io/github/xiaou61/plugento/common/util/Utils.java"
+        symbol: "parseTimeBound"
+      - file: "backend/plugento-common/src/main/java/io/github/xiaou61/plugento/common/util/Utils.java"
+        symbol: "csvCell"
+      - file: "backend/plugento-common/src/main/java/io/github/xiaou61/plugento/common/util/Utils.java"
+        symbol: "hmacSha256Hex"
+    reaches:
+      - "全部后端模块（common / kernel / web / account / knowledge / workflow / channel / observability 等）"
+      - "提示词内置变量 datetime、审计导出文件名与时间边界、出站 Webhook 签名、CSV 导出"
+    invariants:
+      - "Utils 纯静态无状态、不依赖 Spring/MyBatis；有状态 AuditChanges 不并入"
+      - "时间口径：datetime 为 yyyy-MM-dd HH:mm:ss（本地时区）；文件名时间戳与日期边界按 UTC；边界区间左闭右开"
+      - "truncate 不劈开代理对；csvCell 对 = + - @ 开头前置单引号防公式注入；hmacSha256Hex 输出小写十六进制"
+      - "业务模块不再自建 truncate/日期格式化/CSV 转义/HMAC 私有副本（跨模块通用纯函数先加到 Utils）"
+    specRefs:
+      - "spec/architecture/overview.md"
+      - "spec/adr/ADR-0073-unified-utils.md"
+    verifiedAt: "2026-12-30"
+    rank: "should-inspect"
+
   - id: "shared.pagination"
     label: "统一分页（PageQuery / PageResult / PagedTable）"
     note: |

@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
@@ -9,10 +9,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 import org.apache.poi.ss.usermodel.Row;
@@ -32,8 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/admin/audit-logs")
 public class AuditLogController {
 
-    private static final DateTimeFormatter FILE_STAMP =
-            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
     private static final String CSV_HEADER =
             "id,createdAt,actorUsername,actorDisplayName,actorRole,action,description,httpMethod,path,"
                     + "targetType,targetId,statusCode,success,errorMessage,requestJson,changesJson,ip,userAgent";
@@ -81,15 +75,15 @@ public class AuditLogController {
             throw new IllegalArgumentException("format 仅支持 xlsx、csv 或 json");
         }
         AuditLogApi.AuditLogFilter filter = new AuditLogApi.AuditLogFilter(keyword, action, success,
-                parseTime(from, false, "from"), parseTime(to, true, "to"), actor, targetType, targetId, limit);
+                Utils.parseTimeBound(from, false, "from"), Utils.parseTimeBound(to, true, "to"), actor, targetType, targetId, limit);
         List<AuditLogApi.AuditLogView> rows = auditLogApi.export(user.workspaceId(), filter);
-        String filename = "audit-logs-" + FILE_STAMP.format(Instant.now()) + "." + fmt;
+        String filename = "audit-logs-" + Utils.formatStampUtc(Instant.now()) + "." + fmt;
         String disposition = ContentDisposition.attachment().filename(filename).build().toString();
         if ("json".equals(fmt)) {
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
                     .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
-                    .body(Json.stringify(rows).getBytes(StandardCharsets.UTF_8));
+                    .body(Utils.stringify(rows).getBytes(StandardCharsets.UTF_8));
         }
         if ("xlsx".equals(fmt)) {
             return ResponseEntity.ok()
@@ -100,23 +94,23 @@ public class AuditLogController {
         StringBuilder csv = new StringBuilder("\uFEFF").append(CSV_HEADER).append('\n');
         for (AuditLogApi.AuditLogView row : rows) {
             csv.append(row.id()).append(',')
-                    .append(cell(row.createdAt() == null ? null : row.createdAt().toString())).append(',')
-                    .append(cell(row.actorUsername())).append(',')
-                    .append(cell(row.actorDisplayName())).append(',')
-                    .append(cell(row.actorRole())).append(',')
-                    .append(cell(row.action())).append(',')
-                    .append(cell(row.description())).append(',')
-                    .append(cell(row.httpMethod())).append(',')
-                    .append(cell(row.path())).append(',')
-                    .append(cell(row.targetType())).append(',')
-                    .append(cell(row.targetId())).append(',')
+                    .append(Utils.csvCell(row.createdAt() == null ? null : row.createdAt().toString())).append(',')
+                    .append(Utils.csvCell(row.actorUsername())).append(',')
+                    .append(Utils.csvCell(row.actorDisplayName())).append(',')
+                    .append(Utils.csvCell(row.actorRole())).append(',')
+                    .append(Utils.csvCell(row.action())).append(',')
+                    .append(Utils.csvCell(row.description())).append(',')
+                    .append(Utils.csvCell(row.httpMethod())).append(',')
+                    .append(Utils.csvCell(row.path())).append(',')
+                    .append(Utils.csvCell(row.targetType())).append(',')
+                    .append(Utils.csvCell(row.targetId())).append(',')
                     .append(row.statusCode() == null ? "" : row.statusCode()).append(',')
                     .append(row.success()).append(',')
-                    .append(cell(row.errorMessage())).append(',')
-                    .append(cell(row.requestJson())).append(',')
-                    .append(cell(row.changesJson())).append(',')
-                    .append(cell(row.ip())).append(',')
-                    .append(cell(row.userAgent()))
+                    .append(Utils.csvCell(row.errorMessage())).append(',')
+                    .append(Utils.csvCell(row.requestJson())).append(',')
+                    .append(Utils.csvCell(row.changesJson())).append(',')
+                    .append(Utils.csvCell(row.ip())).append(',')
+                    .append(Utils.csvCell(row.userAgent()))
                     .append('\n');
         }
         return ResponseEntity.ok()
@@ -164,38 +158,5 @@ public class AuditLogController {
         } catch (IOException e) {
             throw new IllegalStateException("生成 XLSX 导出失败", e);
         }
-    }
-
-    /** 支持 ISO-8601 时刻（2026-12-30T08:00:00Z）与日期（yyyy-MM-dd，UTC）：from 取当日零点，to 取次日零点（左闭右开）。 */
-    private static Instant parseTime(String value, boolean endOfDay, String field) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        String text = value.trim();
-        try {
-            return Instant.parse(text);
-        } catch (DateTimeParseException ignored) {
-            try {
-                LocalDate date = LocalDate.parse(text);
-                return (endOfDay ? date.plusDays(1) : date).atStartOfDay(ZoneOffset.UTC).toInstant();
-            } catch (DateTimeParseException e) {
-                throw new IllegalArgumentException(field + " 时间格式不合法（支持 ISO-8601 时刻或 yyyy-MM-dd）");
-            }
-        }
-    }
-
-    /** CSV 单元格：空值空串；以 = + - @ 等开头加单引号防公式注入；含逗号/引号/换行时加双引号转义。 */
-    private static String cell(String value) {
-        if (value == null) {
-            return "";
-        }
-        String text = value;
-        if (!text.isEmpty() && "=+-@\t\r".indexOf(text.charAt(0)) >= 0) {
-            text = "'" + text;
-        }
-        if (text.indexOf(',') >= 0 || text.indexOf('"') >= 0 || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
-            text = "\"" + text.replace("\"", "\"\"") + "\"";
-        }
-        return text;
     }
 }

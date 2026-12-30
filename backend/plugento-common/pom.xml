@@ -10,11 +10,16 @@
   </parent>
   <artifactId>plugento-common</artifactId>
   <name>plugento-common</name>
-  <description>跨模块共享的无业务工具：JSON、摘要、文本截断、错误消息、数字解析</description>
+  <description>跨模块共享的无业务统一工具类 Utils：时间/文本与 CSV/数字/摘要与 HMAC/JSON/错误/Token 估算（ADR-0073）</description>
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jackson</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 </project>

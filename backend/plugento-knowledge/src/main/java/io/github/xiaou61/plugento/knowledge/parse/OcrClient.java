@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.parse;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -47,7 +47,7 @@ public class OcrClient {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(ocrUrl))
                     .timeout(Duration.ofSeconds(30))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringifyOrFallback(body, "{}")));
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringifyOrFallback(body, "{}")));
             if (!apiKey.isEmpty()) {
                 builder.header("Authorization", "Bearer " + apiKey);
             }
@@ -55,7 +55,7 @@ public class OcrClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return null;
             }
-            JsonNode node = Json.mapper().readTree(response.body());
+            JsonNode node = Utils.jsonMapper().readTree(response.body());
             String text = node.path("text").asText("");
             return text.isBlank() ? null : text.trim();
         } catch (Exception e) {

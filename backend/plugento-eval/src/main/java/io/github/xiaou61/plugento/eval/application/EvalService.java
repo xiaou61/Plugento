@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.eval.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.eval.persistence.EvalCaseMapper;
 import io.github.xiaou61.plugento.eval.persistence.EvalCaseRow;
 import io.github.xiaou61.plugento.eval.persistence.EvalDatasetMapper;
@@ -90,7 +90,7 @@ public class EvalService implements EvalApi, DisposableBean {
         Instant now = Instant.now();
         EvalDatasetRow row = new EvalDatasetRow();
         row.workspaceId = workspaceId;
-        row.name = requireText(input.name(), "name", 120);
+        row.name = Utils.requireText(input.name(), "name", 120);
         row.description = trimToNull(input.description(), 500);
         row.agentProfileId = input.agentProfileId();
         row.createdBy = userId;
@@ -111,7 +111,7 @@ public class EvalService implements EvalApi, DisposableBean {
         }
         requireAgent(workspaceId, input.agentProfileId());
         DatasetView before = toDatasetView(row);
-        row.name = requireText(input.name(), "name", 120);
+        row.name = Utils.requireText(input.name(), "name", 120);
         row.description = trimToNull(input.description(), 500);
         row.agentProfileId = input.agentProfileId();
         row.updatedAt = Instant.now();
@@ -212,8 +212,8 @@ public class EvalService implements EvalApi, DisposableBean {
     }
 
     private static void fillCase(EvalCaseRow row, CaseInput input) {
-        String inputText = requireText(input.input(), "input", 4000);
-        String expected = requireText(input.expected(), "expected", 4000);
+        String inputText = Utils.requireText(input.input(), "input", 4000);
+        String expected = Utils.requireText(input.expected(), "expected", 4000);
         String mode = input.matchMode() == null || input.matchMode().isBlank()
                 ? "CONTAINS" : input.matchMode().trim().toUpperCase(Locale.ROOT);
         if (!MATCH_MODES.contains(mode)) {
@@ -227,7 +227,7 @@ public class EvalService implements EvalApi, DisposableBean {
             }
         }
         row.name = input.name() == null || input.name().isBlank()
-                ? "用例 " + inputText.substring(0, Math.min(20, inputText.length())) : requireText(input.name(), "name", 120);
+                ? "用例 " + inputText.substring(0, Math.min(20, inputText.length())) : Utils.requireText(input.name(), "name", 120);
         row.inputText = inputText;
         row.expectedText = expected;
         row.matchMode = mode;
@@ -309,7 +309,7 @@ public class EvalService implements EvalApi, DisposableBean {
                 boolean pass = false;
                 try {
                     long session = chatApi.createSession(workspaceId, userId,
-                            truncate("评测「" + dataset.name + "」· " + evalCase.name, 120),
+                            Utils.truncate("评测「" + dataset.name + "」· " + evalCase.name, 120),
                             dataset.agentProfileId).id();
                     sessionId = session;
                     io.github.xiaou61.plugento.kernel.api.chat.RunView child = chatApi.startRun(workspaceId, userId, session, evalCase.inputText, List.of(), null);
@@ -343,7 +343,7 @@ public class EvalService implements EvalApi, DisposableBean {
                     Thread.currentThread().interrupt();
                     error = "评测被中断";
                 } catch (RuntimeException e) {
-                    error = truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
+                    error = Utils.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
                 } finally {
                     if (sessionId > 0) {
                         try {
@@ -364,10 +364,10 @@ public class EvalService implements EvalApi, DisposableBean {
                 result.caseName = evalCase.name;
                 result.inputText = evalCase.inputText;
                 result.expectedText = evalCase.expectedText;
-                result.actualText = truncate(actual, 20000);
+                result.actualText = Utils.truncate(actual, 20000);
                 result.passed = pass;
                 result.latencyMs = latency;
-                result.errorMessage = error == null ? null : truncate(error, 900);
+                result.errorMessage = error == null ? null : Utils.truncate(error, 900);
                 result.createdAt = Instant.now();
                 resultMapper.insert(result);
                 run.passedCases = passed;
@@ -383,7 +383,7 @@ public class EvalService implements EvalApi, DisposableBean {
             log.warn("评测运行失败（run={}）：{}", runId, e.getMessage());
             if (run != null) {
                 run.status = "FAILED";
-                run.errorMessage = truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
+                run.errorMessage = Utils.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
                 run.finishedAt = Instant.now();
                 runMapper.update(run);
             }
@@ -437,13 +437,6 @@ public class EvalService implements EvalApi, DisposableBean {
                 row.avgLatencyMs, row.errorMessage, row.createdAt, row.startedAt, row.finishedAt);
     }
 
-    private static String requireText(String value, String field, int maxLength) {
-        String text = value == null ? "" : value.trim();
-        if (text.isEmpty() || text.length() > maxLength) {
-            throw new IllegalArgumentException(field + " 不能为空且不超过 " + maxLength + " 字符");
-        }
-        return text;
-    }
 
     private static String trimToNull(String value, int maxLength) {
         if (value == null) {
@@ -456,7 +449,4 @@ public class EvalService implements EvalApi, DisposableBean {
         return text.length() > maxLength ? text.substring(0, maxLength) : text;
     }
 
-    private static String truncate(String value, int max) {
-        return Texts.truncate(value == null ? "" : value, max);
-    }
 }

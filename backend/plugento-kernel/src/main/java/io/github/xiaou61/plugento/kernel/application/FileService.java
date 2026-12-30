@@ -6,7 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.files.FileView;
 import io.github.xiaou61.plugento.kernel.api.files.StoredFile;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.storage.FileStorage;
-import io.github.xiaou61.plugento.common.util.Digests;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.persistence.FileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.FileRow;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
@@ -69,7 +69,7 @@ public class FileService implements FileApi {
         row.name = safeName;
         row.mimeType = mimeType == null || mimeType.isBlank() ? "application/octet-stream" : mimeType;
         row.size = (long) content.length;
-        row.sha256 = Digests.sha256Hex(content);
+        row.sha256 = Utils.sha256Hex(content);
         row.storageKey = storageKey;
         row.createdAt = Instant.now();
         fileMapper.insert(row);

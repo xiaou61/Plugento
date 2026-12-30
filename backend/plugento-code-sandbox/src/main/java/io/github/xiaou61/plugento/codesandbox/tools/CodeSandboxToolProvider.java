@@ -2,8 +2,7 @@ package io.github.xiaou61.plugento.codesandbox.tools;
 
 import io.github.xiaou61.plugento.codesandbox.config.CodeSandboxProperties;
 import io.github.xiaou61.plugento.codesandbox.runtime.CodeSandboxRuntime;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
@@ -86,8 +85,8 @@ public class CodeSandboxToolProvider implements ModuleToolProvider {
         }
         try {
             JsonNode args = argumentsJson == null || argumentsJson.isBlank()
-                    ? Json.mapper().createObjectNode()
-                    : Json.mapper().readTree(argumentsJson);
+                    ? Utils.jsonMapper().createObjectNode()
+                    : Utils.jsonMapper().readTree(argumentsJson);
             String code = args.path("code").asText("");
             if (code.isBlank()) {
                 return new ToolResult(context.toolCallId(), "code 不能为空", true, List.of());
@@ -104,7 +103,7 @@ public class CodeSandboxToolProvider implements ModuleToolProvider {
         } catch (Exception e) {
             log.warn("代码执行工具失败：{}", e.getMessage());
             return new ToolResult(context.toolCallId(),
-                    "代码执行失败：" + Texts.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 500),
+                    "代码执行失败：" + Utils.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 500),
                     true, List.of());
         }
     }

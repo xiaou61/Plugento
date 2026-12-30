@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
@@ -391,8 +391,7 @@ public class PromptTemplateService implements PromptTemplateApi {
         Map<String, String> defaults = defaultValues(variables);
         Map<String, String> context = new LinkedHashMap<>();
         context.put("date", java.time.LocalDate.now().toString());
-        context.put("datetime", java.time.LocalDateTime.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        context.put("datetime", Utils.nowDateTimeText());
         if (input.context() != null) {
             context.putAll(input.context());
         }
@@ -652,7 +651,7 @@ public class PromptTemplateService implements PromptTemplateApi {
             return Map.of();
         }
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node == null || !node.isObject()) {
                 return Map.of();
             }
@@ -679,7 +678,7 @@ public class PromptTemplateService implements PromptTemplateApi {
                 cleaned.put(entry.getKey().trim(), entry.getValue());
             }
         }
-        return cleaned.isEmpty() ? null : Json.stringify(cleaned);
+        return cleaned.isEmpty() ? null : Utils.stringify(cleaned);
     }
 
     private static List<PromptVariable> normalizeVariables(List<PromptVariable> input) {
@@ -756,7 +755,7 @@ public class PromptTemplateService implements PromptTemplateApi {
     }
 
     static String serializeVariables(List<PromptVariable> variables) {
-        return variables == null || variables.isEmpty() ? null : Json.stringify(variables);
+        return variables == null || variables.isEmpty() ? null : Utils.stringify(variables);
     }
 
     static List<PromptVariable> parseVariables(String json) {
@@ -764,7 +763,7 @@ public class PromptTemplateService implements PromptTemplateApi {
             return List.of();
         }
         try {
-            JsonNode array = Json.mapper().readTree(json);
+            JsonNode array = Utils.jsonMapper().readTree(json);
             if (array == null || !array.isArray()) {
                 return List.of();
             }
@@ -806,7 +805,7 @@ public class PromptTemplateService implements PromptTemplateApi {
     }
 
     private static String serializeTags(List<String> tags) {
-        return tags == null || tags.isEmpty() ? null : Json.stringify(tags);
+        return tags == null || tags.isEmpty() ? null : Utils.stringify(tags);
     }
 
     private static List<String> parseTags(String json) {
@@ -814,7 +813,7 @@ public class PromptTemplateService implements PromptTemplateApi {
             return List.of();
         }
         try {
-            JsonNode array = Json.mapper().readTree(json);
+            JsonNode array = Utils.jsonMapper().readTree(json);
             if (array == null || !array.isArray()) {
                 return List.of();
             }

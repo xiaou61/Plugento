@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.builtin.harness.acp;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEngine;
 import io.github.xiaou61.plugento.kernel.api.harness.HarnessEvent;
@@ -239,7 +239,7 @@ public class AcpHarnessEngine implements HarnessEngine {
 
         private void send(Map<String, Object> payload) {
             try {
-                writer.write(Json.stringify(payload));
+                writer.write(Utils.stringify(payload));
                 writer.write('\n');
                 writer.flush();
             } catch (IOException e) {
@@ -252,7 +252,7 @@ public class AcpHarnessEngine implements HarnessEngine {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (!line.isBlank()) {
-                        return Json.mapper().readTree(line);
+                        return Utils.jsonMapper().readTree(line);
                     }
                 }
                 return null;

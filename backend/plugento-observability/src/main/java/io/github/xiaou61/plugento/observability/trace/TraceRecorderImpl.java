@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.observability.trace;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceIds;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
@@ -166,7 +166,7 @@ public class TraceRecorderImpl implements TraceRecorder {
             Map<String, Object> envelope = new LinkedHashMap<>();
             envelope.put("kind", kind);
             envelope.put("data", data);
-            if (transport.publish(Json.stringify(envelope))) {
+            if (transport.publish(Utils.stringify(envelope))) {
                 enqueued.incrementAndGet();
             } else {
                 dropped.incrementAndGet();

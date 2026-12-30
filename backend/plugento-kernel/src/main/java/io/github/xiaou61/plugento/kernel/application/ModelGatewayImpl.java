@@ -5,7 +5,7 @@ import io.github.xiaou61.plugento.kernel.api.model.ModelEndpoint;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
 import io.github.xiaou61.plugento.kernel.api.model.ModelProvider;
 import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
-import io.github.xiaou61.plugento.common.util.Numbers;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.persistence.LlmProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.LlmProfileRow;
@@ -55,7 +55,7 @@ public class ModelGatewayImpl implements ModelGateway {
     public void stream(ModelRequest request, Consumer<ModelChunk> onChunk) {
         ResolvedProfile profile = resolve(request);
         ModelProvider provider = slotRegistry.get(SlotType.MODEL_PROVIDER, ModelProvider.class,
-                Numbers.parseLongOrNull(request.workspaceId()));
+                Utils.parseLongOrNull(request.workspaceId()));
         AtomicInteger promptTokens = new AtomicInteger();
         AtomicInteger completionTokens = new AtomicInteger();
         long started = System.currentTimeMillis();
@@ -71,8 +71,8 @@ public class ModelGatewayImpl implements ModelGateway {
                     onChunk.accept(chunk);
                 });
         long latencyMs = System.currentTimeMillis() - started;
-        Long workspaceId = Numbers.parseLongOrNull(request.workspaceId());
-        Long runId = Numbers.parseLongOrNull(request.runId());
+        Long workspaceId = Utils.parseLongOrNull(request.workspaceId());
+        Long runId = Utils.parseLongOrNull(request.runId());
         if (workspaceId != null && runId != null) {
             usageRecordMapper.insert(workspaceId, runId, profile.model(), promptTokens.get(),
                     completionTokens.get(), latencyMs, Instant.now());
@@ -82,18 +82,18 @@ public class ModelGatewayImpl implements ModelGateway {
     private ResolvedProfile resolve(ModelRequest request) {
         LlmProfileRow profile = null;
         if (request.modelProfileId() != null && !request.modelProfileId().isBlank()) {
-            Long id = Numbers.parseLongOrNull(request.modelProfileId());
+            Long id = Utils.parseLongOrNull(request.modelProfileId());
             if (id == null) {
                 throw new IllegalStateException("模型 Profile 不存在：" + request.modelProfileId());
             }
-            Long workspaceId = Numbers.parseLongOrNull(request.workspaceId());
+            Long workspaceId = Utils.parseLongOrNull(request.workspaceId());
             if (workspaceId == null) {
                 throw new IllegalStateException("缺少工作区上下文，无法解析模型 Profile");
             }
             profile = profileMapper.findByIdAndWorkspace(id, workspaceId)
                     .orElseThrow(() -> new IllegalStateException("模型 Profile 不存在：" + id));
         } else {
-            Long workspaceId = Numbers.parseLongOrNull(request.workspaceId());
+            Long workspaceId = Utils.parseLongOrNull(request.workspaceId());
             if (workspaceId != null) {
                 profile = profileMapper.findDefaultByWorkspace(workspaceId).orElse(null);
             }
