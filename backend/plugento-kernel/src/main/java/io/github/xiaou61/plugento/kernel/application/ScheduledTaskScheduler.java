@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.application;
 
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
@@ -101,8 +102,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     private String renderPrompt(ScheduledTaskRow task) {
         Map<String, String> context = new HashMap<>();
         context.put("date", LocalDate.now().toString());
-        context.put("datetime", java.time.LocalDateTime.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        context.put("datetime", Utils.nowDateTimeText());
         Map<String, String> values = PromptTemplateService.parseVariableValues(task.promptVariablesJson);
         if (task.promptTemplateId != null) {
             return promptTemplateApi.renderTemplate(task.workspaceId, task.promptTemplateId, task.promptVersionNo,
@@ -149,7 +149,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             error = "Run FAILED";
         }
         if (error != null) {
-            error = io.github.xiaou61.plugento.common.util.Texts.truncate(error, 1000);
+            error = Utils.truncate(error, 1000);
         }
         taskMapper.setResult(task.id, finishedAt, error, now);
     }

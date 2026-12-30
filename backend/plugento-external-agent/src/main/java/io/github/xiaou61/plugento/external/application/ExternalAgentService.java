@@ -1,8 +1,7 @@
 package io.github.xiaou61.plugento.external.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.external.acp.AcpExternalClient;
 import io.github.xiaou61.plugento.external.config.ExternalAgentProperties;
 import io.github.xiaou61.plugento.external.persistence.ExternalAgentMapper;
@@ -121,7 +120,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
         row.category = def.category();
         row.description = def.description();
         row.protocol = "ACP";
-        row.commandJson = Json.stringify(def.command());
+        row.commandJson = Utils.stringify(def.command());
         row.envJson = "{}";
         row.secretEnvEnc = null;
         row.sandboxMode = properties.defaultSandboxMode();
@@ -162,11 +161,11 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
         row.category = normalizeText(input.category(), "编程");
         row.description = normalizeNullable(input.description());
         row.protocol = normalizeProtocol(input.protocol());
-        row.commandJson = Json.stringify(requireCommand(input.command()));
+        row.commandJson = Utils.stringify(requireCommand(input.command()));
         Map<String, String> env = cleanMap(input.env());
-        row.envJson = Json.stringify(env);
+        row.envJson = Utils.stringify(env);
         Map<String, String> secrets = cleanMap(input.secretEnv());
-        row.secretEnvEnc = secrets.isEmpty() ? null : secretCipher.encrypt(Json.stringify(secrets));
+        row.secretEnvEnc = secrets.isEmpty() ? null : secretCipher.encrypt(Utils.stringify(secrets));
         row.sandboxMode = normalizeSandboxMode(input.sandboxMode());
         row.sandboxImage = normalizeNullable(input.sandboxImage());
         row.permissionMode = normalizePermissionMode(input.permissionMode());
@@ -210,10 +209,10 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
             row.protocol = normalizeProtocol(input.protocol());
         }
         if (input.command() != null && !input.command().isEmpty()) {
-            row.commandJson = Json.stringify(requireCommand(input.command()));
+            row.commandJson = Utils.stringify(requireCommand(input.command()));
         }
         if (input.env() != null) {
-            row.envJson = Json.stringify(cleanMap(input.env()));
+            row.envJson = Utils.stringify(cleanMap(input.env()));
         }
         if (input.secretEnv() != null) {
             Map<String, String> existing = decryptSecretEnv(row.secretEnvEnc);
@@ -224,7 +223,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                     existing.put(name, value);
                 }
             }
-            row.secretEnvEnc = existing.isEmpty() ? null : secretCipher.encrypt(Json.stringify(existing));
+            row.secretEnvEnc = existing.isEmpty() ? null : secretCipher.encrypt(Utils.stringify(existing));
         }
         if (input.sandboxMode() != null && !input.sandboxMode().isBlank()) {
             row.sandboxMode = normalizeSandboxMode(input.sandboxMode());
@@ -347,7 +346,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
                     if (!tail.isBlank()) {
                         message = message + "：" + tail;
                     }
-                    terminalEvent.set(new HarnessEvent.RunFailed(Texts.truncate(message, 2000)));
+                    terminalEvent.set(new HarnessEvent.RunFailed(Utils.truncate(message, 2000)));
                 }
             } finally {
                 timeout.cancel(false);
@@ -502,7 +501,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
             row.category = def.category();
             row.description = def.description();
             row.protocol = "ACP";
-            row.commandJson = Json.stringify(def.command());
+            row.commandJson = Utils.stringify(def.command());
             row.envJson = "{}";
             row.secretEnvEnc = null;
             row.sandboxMode = properties.defaultSandboxMode();
@@ -615,7 +614,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
             return List.of();
         }
         try {
-            var node = Json.mapper().readTree(json);
+            var node = Utils.jsonMapper().readTree(json);
             if (node == null || !node.isArray()) {
                 return List.of();
             }
@@ -638,7 +637,7 @@ public class ExternalAgentService implements ExternalAgentAdminApi, AgentExecuti
             return new LinkedHashMap<>();
         }
         try {
-            Object raw = Json.mapper().readValue(json, Object.class);
+            Object raw = Utils.jsonMapper().readValue(json, Object.class);
             if (!(raw instanceof Map<?, ?> map)) {
                 return new LinkedHashMap<>();
             }

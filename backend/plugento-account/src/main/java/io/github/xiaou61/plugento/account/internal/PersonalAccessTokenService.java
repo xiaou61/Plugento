@@ -10,8 +10,7 @@ import io.github.xiaou61.plugento.account.internal.persistence.PersonalAccessTok
 import io.github.xiaou61.plugento.account.internal.persistence.UserMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.UserRow;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -62,8 +61,8 @@ public class PersonalAccessTokenService implements PersonalAccessTokenApi {
         row.userId = actorId;
         row.name = cleanName;
         row.tokenPrefix = prefix;
-        row.tokenHash = Digests.sha256Hex(token);
-        row.scopesJson = Json.stringifyOrFallback(cleanScopes, "[\"read\"]");
+        row.tokenHash = Utils.sha256Hex(token);
+        row.scopesJson = Utils.stringifyOrFallback(cleanScopes, "[\"read\"]");
         row.enabled = true;
         row.expiresAt = expiresAt;
         row.createdAt = now;
@@ -110,7 +109,7 @@ public class PersonalAccessTokenService implements PersonalAccessTokenApi {
             throw new UnauthenticatedException("访问令牌无效");
         }
         Instant now = Instant.now();
-        PersonalAccessTokenRow row = mapper.findByHash(Digests.sha256Hex(token))
+        PersonalAccessTokenRow row = mapper.findByHash(Utils.sha256Hex(token))
                 .orElseThrow(() -> new UnauthenticatedException("访问令牌无效"));
         if (row.enabled != null && !row.enabled) {
             throw new UnauthenticatedException("访问令牌已失效");
@@ -162,7 +161,7 @@ public class PersonalAccessTokenService implements PersonalAccessTokenApi {
         }
         List<String> out = new ArrayList<>();
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     String value = item.asText("").trim().toLowerCase(Locale.ROOT);

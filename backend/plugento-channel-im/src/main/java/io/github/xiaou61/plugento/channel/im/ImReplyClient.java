@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.channel.im;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -36,7 +36,7 @@ final class ImReplyClient {
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("msgtype", "text");
-        body.put("text", Map.of("content", truncate(text, 2000)));
+        body.put("text", Map.of("content", Utils.oneLine(text, 2000)));
         JsonNode response = postJson(URI.create(webhook), null, body);
         int errcode = response.path("errcode").asInt(0);
         if (errcode != 0) {
@@ -51,7 +51,7 @@ final class ImReplyClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("receive_id", openId);
         body.put("msg_type", "text");
-        body.put("content", Json.stringify(Map.of("text", truncate(text, 3000))));
+        body.put("content", Utils.stringify(Map.of("text", Utils.oneLine(text, 3000))));
         JsonNode response = postJson(URI.create(base + "/open-apis/im/v1/messages?receive_id_type=open_id"),
                 token, body);
         int code = response.path("code").asInt(0);
@@ -86,7 +86,7 @@ final class ImReplyClient {
             HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                     .timeout(HTTP_TIMEOUT)
                     .header("Content-Type", "application/json; charset=utf-8")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(body), StandardCharsets.UTF_8));
             if (bearer != null && !bearer.isBlank()) {
                 builder.header("Authorization", "Bearer " + bearer);
             }
@@ -94,7 +94,7 @@ final class ImReplyClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("IM 消息接口异常：HTTP " + response.statusCode());
             }
-            return Json.mapper().readTree(response.body() == null || response.body().isBlank() ? "{}" : response.body());
+            return Utils.jsonMapper().readTree(response.body() == null || response.body().isBlank() ? "{}" : response.body());
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -103,11 +103,4 @@ final class ImReplyClient {
         }
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        String cleaned = value.replaceAll("[\\r\\n]+", " ").trim();
-        return cleaned.length() <= max ? cleaned : cleaned.substring(0, max) + "…";
-    }
 }

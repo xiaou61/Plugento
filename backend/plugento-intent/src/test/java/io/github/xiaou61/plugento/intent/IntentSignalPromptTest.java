@@ -2,7 +2,7 @@ package io.github.xiaou61.plugento.intent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -95,7 +95,7 @@ class IntentSignalPromptTest {
     @DisplayName("澄清指引：静态文本 ≤100 tokens，含工具名与关键约束")
     void clarifyGuidanceIsBounded() {
         String guidance = IntentSignalPrompt.CLARIFY_GUIDANCE;
-        assertThat(TokenEstimates.estimate(guidance)).isLessThanOrEqualTo(100);
+        assertThat(Utils.estimateTokens(guidance)).isLessThanOrEqualTo(100);
         assertThat(guidance)
                 .contains("ask_user_question")
                 .contains("最多一次")

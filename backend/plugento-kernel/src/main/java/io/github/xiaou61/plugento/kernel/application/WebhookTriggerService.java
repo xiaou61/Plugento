@@ -1,8 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.WebhookTriggerApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
@@ -85,7 +84,7 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         WebhookTriggerRow row = new WebhookTriggerRow();
         row.workspaceId = workspaceId;
         row.name = name;
-        row.tokenHash = Digests.sha256Hex(token);
+        row.tokenHash = Utils.sha256Hex(token);
         row.tokenPrefix = token.substring(0, 12);
         row.sessionId = sessionId;
         row.prompt = prompt;
@@ -185,14 +184,14 @@ public class WebhookTriggerService implements WebhookTriggerApi {
         if (token == null || token.isBlank()) {
             throw new NotFoundException("Webhook 触发器不存在或已停用");
         }
-        WebhookTriggerRow row = mapper.findByTokenHash(Digests.sha256Hex(token))
+        WebhookTriggerRow row = mapper.findByTokenHash(Utils.sha256Hex(token))
                 .orElseThrow(() -> new NotFoundException("Webhook 触发器不存在或已停用"));
         if (row.enabled == null || !row.enabled) {
             throw new NotFoundException("Webhook 触发器不存在或已停用");
         }
         String prompt = renderPrompt(row, payload);
         if (payload != null && !payload.isEmpty()) {
-            prompt = prompt + "\n\n[Webhook 事件]\n" + Json.stringify(payload);
+            prompt = prompt + "\n\n[Webhook 事件]\n" + Utils.stringify(payload);
         }
         try {
             int limitPerMinute = row.rateLimitPerMinute != null
@@ -218,10 +217,9 @@ public class WebhookTriggerService implements WebhookTriggerApi {
     private String renderPrompt(WebhookTriggerRow row, Map<String, Object> payload) {
         Map<String, String> context = new java.util.HashMap<>();
         context.put("date", java.time.LocalDate.now().toString());
-        context.put("datetime", java.time.LocalDateTime.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        context.put("datetime", Utils.nowDateTimeText());
         if (payload != null && !payload.isEmpty()) {
-            context.put("payload", Json.stringify(payload));
+            context.put("payload", Utils.stringify(payload));
         }
         Map<String, String> values = PromptTemplateService.parseVariableValues(row.promptVariablesJson);
         if (row.promptTemplateId != null) {

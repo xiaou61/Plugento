@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.install;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.builtin.mcp.McpToolProvider;
 import io.github.xiaou61.plugento.builtin.mcp.StdioMcpHost;
 import io.github.xiaou61.plugento.kernel.api.admin.ExtensionInstallApi;
@@ -338,7 +338,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (ZipOutputStream zip = new ZipOutputStream(out)) {
                 zip.putNextEntry(new ZipEntry("plugin.json"));
-                zip.write(Json.stringify(manifest).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.write(Utils.stringify(manifest).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 zip.closeEntry();
             }
             return installZip(workspaceId, id + ".zip", out.toByteArray());

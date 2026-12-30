@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.builtin.mcp;
 
-import io.github.xiaou61.plugento.common.util.Errors;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ArtifactRef;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpCallResult;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpHost;
@@ -163,10 +162,10 @@ public class StdioMcpHost implements McpHost {
             } catch (RuntimeException ignored) {
                 // 初始化失败后尽力关闭
             }
-            appendLog(spec.extensionId(), "[启动失败] " + Errors.message(e, 300));
+            appendLog(spec.extensionId(), "[启动失败] " + Utils.errorMessage(e, 300));
             connected.put(spec.extensionId(), false);
             throw new IllegalStateException("MCP 插件启动失败：" + spec.extensionId()
-                    + "（" + Errors.message(e) + "）", e);
+                    + "（" + Utils.errorMessage(e) + "）", e);
         }
         connected.put(spec.extensionId(), true);
         return new SdkSession(client, spec.extensionId());
@@ -253,7 +252,7 @@ public class StdioMcpHost implements McpHost {
         out.putIfAbsent("type", "object");
         out.putIfAbsent("properties", Map.of());
         try {
-            return Json.stringify(out);
+            return Utils.stringify(out);
         } catch (Exception e) {
             return "{\"type\":\"object\",\"properties\":{}}";
         }
@@ -265,7 +264,7 @@ public class StdioMcpHost implements McpHost {
             return Map.of();
         }
         try {
-            Object parsed = Json.mapper().readValue(argumentsJson, Object.class);
+            Object parsed = Utils.jsonMapper().readValue(argumentsJson, Object.class);
             if (parsed instanceof Map<?, ?> map) {
                 Map<String, Object> out = new LinkedHashMap<>();
                 map.forEach((key, value) -> out.put(String.valueOf(key), value));

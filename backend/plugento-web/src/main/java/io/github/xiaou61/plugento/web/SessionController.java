@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.BranchMergeResult;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatMention;
@@ -388,7 +388,7 @@ public class SessionController {
             }
             SseEmitter.SseEventBuilder builder = SseEmitter.event()
                     .name(event.type())
-                    .data(Json.stringify(event.data()));
+                    .data(Utils.stringify(event.data()));
             if (event.id() != null) {
                 builder.id(String.valueOf(event.id()));
             }

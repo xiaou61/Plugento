@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.parse;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -53,7 +53,7 @@ public class AsrClient {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(asrUrl))
                     .timeout(Duration.ofMinutes(5))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringifyOrFallback(body, "{}")));
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringifyOrFallback(body, "{}")));
             if (!apiKey.isEmpty()) {
                 builder.header("Authorization", "Bearer " + apiKey);
             }
@@ -61,7 +61,7 @@ public class AsrClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return null;
             }
-            JsonNode root = Json.mapper().readTree(response.body());
+            JsonNode root = Utils.jsonMapper().readTree(response.body());
             List<Segment> segments = new ArrayList<>();
             JsonNode nodes = root.path("segments");
             if (nodes.isArray()) {

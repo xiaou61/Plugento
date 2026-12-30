@@ -5,7 +5,7 @@ import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.account.api.SessionLogin;
 import io.github.xiaou61.plugento.account.api.SsoApi;
 import io.github.xiaou61.plugento.account.api.UserView;
-import io.github.xiaou61.plugento.common.util.Errors;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
@@ -73,7 +73,7 @@ public class SsoController {
                     .build();
         } catch (RuntimeException e) {
             recordAuth("auth.sso.login.failed", "企业单点登录失败", 0L, null, null, null, null,
-                    401, false, Errors.message(e, 401), key, http);
+                    401, false, Utils.errorMessage(e, 401), key, http);
             throw e;
         }
     }

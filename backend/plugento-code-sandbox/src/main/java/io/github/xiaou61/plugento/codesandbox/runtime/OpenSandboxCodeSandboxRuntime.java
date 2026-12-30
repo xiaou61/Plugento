@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.codesandbox.runtime;
 
 import io.github.xiaou61.plugento.codesandbox.config.CodeSandboxProperties;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.RunAdminApi;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import java.util.LinkedHashMap;
@@ -216,8 +216,8 @@ public class OpenSandboxCodeSandboxRuntime implements CodeSandboxRuntime {
         boolean stdoutTruncated = rawStdout.length() > limit;
         boolean stderrTruncated = rawStderr.length() > limit;
         return new ExecutionResult(
-                stdoutTruncated ? Texts.truncate(rawStdout, limit) : rawStdout,
-                stderrTruncated ? Texts.truncate(rawStderr, limit) : rawStderr,
+                stdoutTruncated ? Utils.truncate(rawStdout, limit) : rawStdout,
+                stderrTruncated ? Utils.truncate(rawStderr, limit) : rawStderr,
                 result.errorType(), result.errorMessage(), false, stdoutTruncated, stderrTruncated);
     }
 

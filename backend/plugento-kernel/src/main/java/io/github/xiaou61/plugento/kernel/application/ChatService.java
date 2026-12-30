@@ -1,11 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
-import io.github.xiaou61.plugento.common.util.Errors;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.BranchMergeResult;
@@ -530,8 +526,8 @@ public class ChatService implements ChatApi {
         target.externalRuntimeId = null;
         String baseTitle = source.title == null || source.title.isBlank() ? "新会话" : source.title;
         target.title = title != null && !title.isBlank()
-                ? Texts.truncate(title.trim(), 200)
-                : Texts.truncate(baseTitle + " · 分支", 200);
+                ? Utils.truncate(title.trim(), 200)
+                : Utils.truncate(baseTitle + " · 分支", 200);
         target.parentSessionId = source.id;
         Long lastEventId = sourceEvents.isEmpty() ? null : sourceEvents.get(sourceEvents.size() - 1).id;
         target.baseEventId = throughEventId != null ? throughEventId : lastEventId;
@@ -585,7 +581,7 @@ public class ChatService implements ChatApi {
             }
             String payloadJson = (hasMessageId && ("USER_MESSAGE".equals(event.type)
                     || "ASSISTANT_MESSAGE".equals(event.type) || "CONTEXT_BOUNDARY".equals(event.type)))
-                    ? Json.stringifyOrFallback(payload, event.payloadJson)
+                    ? Utils.stringifyOrFallback(payload, event.payloadJson)
                     : event.payloadJson;
             SessionEventRow copy = new SessionEventRow();
             copy.sessionId = target.id;
@@ -680,7 +676,7 @@ public class ChatService implements ChatApi {
         for (int i = branchMessages.size() - 1; i >= 0; i--) {
             MessageRow message = branchMessages.get(i);
             if ("ASSISTANT".equals(message.role) && message.content != null && !message.content.isBlank()) {
-                summary = Texts.truncate(message.content.trim(), 300);
+                summary = Utils.truncate(message.content.trim(), 300);
                 break;
             }
         }
@@ -791,7 +787,7 @@ public class ChatService implements ChatApi {
         if (displayName != null) {
             payload.put("mergedByName", displayName);
         }
-        payload.put("message", Texts.truncate(notice.toString(), 1500));
+        payload.put("message", Utils.truncate(notice.toString(), 1500));
         appendEvent(branch.parentSessionId, null, 0, "NOTICE", payload, now);
         sessionMapper.touch(branch.parentSessionId, now);
         branch.branchStatus = "MERGED";
@@ -1006,7 +1002,7 @@ public class ChatService implements ChatApi {
             try {
                 attachFiles(workspaceId, sessionId, run.id, attachmentIds);
             } catch (RuntimeException e) {
-                runMapper.updateFinished(run.id, "FAILED", "ATTACH_FAILED", Errors.message(e), null, null, now);
+                runMapper.updateFinished(run.id, "FAILED", "ATTACH_FAILED", Utils.errorMessage(e), null, null, now);
                 throw e;
             }
             Map<String, Object> queuedPayload = new LinkedHashMap<>();
@@ -1114,20 +1110,20 @@ public class ChatService implements ChatApi {
         try {
             doExecuteRun(workspaceId, session, run, agentProfile, existingUserContent, active, now);
         } catch (RuntimeException e) {
-            log.warn("Run 准备或启动失败（run={}）：{}", run.id, Errors.message(e), e);
+            log.warn("Run 准备或启动失败（run={}）：{}", run.id, Utils.errorMessage(e), e);
             if (!active.finished) {
                 try {
-                    finishFailed(run.id, active, "RUN_START_FAILED", Errors.message(e));
+                    finishFailed(run.id, active, "RUN_START_FAILED", Utils.errorMessage(e));
                     return;
                 } catch (RuntimeException finishError) {
-                    log.warn("Run 失败收尾异常（run={}）：{}", run.id, Errors.message(finishError));
+                    log.warn("Run 失败收尾异常（run={}）：{}", run.id, Utils.errorMessage(finishError));
                 }
             }
             activeRuns.remove(run.id);
             toolDisclosureRegistry.clear(String.valueOf(run.id));
             try {
                 runMapper.updateFinished(run.id, "FAILED", "RUN_START_FAILED",
-                        Texts.truncate(Errors.message(e), 2000), null, null, Instant.now());
+                        Utils.truncate(Utils.errorMessage(e), 2000), null, null, Instant.now());
             } catch (RuntimeException ignored) {
                 // 数据库已不可用时无法继续落库
             }
@@ -1187,7 +1183,7 @@ public class ChatService implements ChatApi {
             event.runId = run.id;
             event.seq = 0;
             event.type = "USER_MESSAGE";
-            event.payloadJson = Json.stringifyOrFallback(userPayload, "{}");
+            event.payloadJson = Utils.stringifyOrFallback(userPayload, "{}");
             event.createdAt = now;
             sessionEventMapper.insert(event);
             sessionEventHub.publish(sessionId, toEventView(event));
@@ -1269,7 +1265,7 @@ public class ChatService implements ChatApi {
                             traceRecorder.recordEvent(new TraceRecorder.Event(
                                     java.util.UUID.randomUUID().toString(), workspaceId, run.id, traceId,
                                     active.llmSpanId, active.llmSeq, "context.augmented", augmenter.name(),
-                                    "SUCCESS", Json.stringifyOrFallback(augmentation.attributes(), "{}"), now));
+                                    "SUCCESS", Utils.stringifyOrFallback(augmentation.attributes(), "{}"), now));
                         }
                     } catch (RuntimeException e) {
                         log.warn("上下文增强失败（{}）：{}", augmenter.name(), e.getMessage());
@@ -1308,7 +1304,7 @@ public class ChatService implements ChatApi {
             traceRecorder.recordEvent(new TraceRecorder.Event(
                     java.util.UUID.randomUUID().toString(), workspaceId, run.id, traceId,
                     active.llmSpanId, active.llmSeq, "context.budget", "context budget", "SUCCESS",
-                    Json.stringifyOrFallback(budgetAttrs, "{}"), now));
+                    Utils.stringifyOrFallback(budgetAttrs, "{}"), now));
             nativeRequest = new HarnessRequest(
                     String.valueOf(run.id),
                     String.valueOf(sessionId),
@@ -1325,7 +1321,7 @@ public class ChatService implements ChatApi {
             requestPayload.put("messages", history);
             requestPayload.put("tools", tools.stream().map(ToolDescriptor::name).toList());
             requestPayload.put("contextBudget", budgetAttrs);
-            active.llmRequestJson = Json.stringifyOrFallback(requestPayload, "{}");
+            active.llmRequestJson = Utils.stringifyOrFallback(requestPayload, "{}");
         } else {
             fallbackPrompt = buildFallbackPrompt(fresh, ContextBudget.DEFAULT_CONTEXT_WINDOW, unreadChat.block());
             if (!contextAugmenters.isEmpty()) {
@@ -1348,7 +1344,7 @@ public class ChatService implements ChatApi {
                             traceRecorder.recordEvent(new TraceRecorder.Event(
                                     java.util.UUID.randomUUID().toString(), workspaceId, run.id, traceId,
                                     active.llmSpanId, active.llmSeq, "context.augmented", augmenter.name(),
-                                    "SUCCESS", Json.stringifyOrFallback(augmentation.attributes(), "{}"), now));
+                                    "SUCCESS", Utils.stringifyOrFallback(augmentation.attributes(), "{}"), now));
                         }
                     } catch (RuntimeException e) {
                         log.warn("上下文增强失败（{}）：{}", augmenter.name(), e.getMessage());
@@ -1362,7 +1358,7 @@ public class ChatService implements ChatApi {
             requestPayload.put("messages", history);
             requestPayload.put("attachments", attached.attachments().stream()
                     .map(AgentExecutionRequest.Attachment::name).toList());
-            active.llmRequestJson = Json.stringifyOrFallback(requestPayload, "{}");
+            active.llmRequestJson = Utils.stringifyOrFallback(requestPayload, "{}");
         }
 
         traceRecorder.recordRun(new TraceRecorder.RunSummary(
@@ -1371,7 +1367,7 @@ public class ChatService implements ChatApi {
         traceRecorder.recordEvent(new TraceRecorder.Event(
                 java.util.UUID.randomUUID().toString(), workspaceId, run.id, traceId,
                 active.llmSpanId, active.llmSeq, "run.started", "Run started", "RUNNING",
-                Json.stringifyOrFallback(Map.of("sessionId", sessionId), "{}"), now));
+                Utils.stringifyOrFallback(Map.of("sessionId", sessionId), "{}"), now));
 
         runEventHub.publish(run.id, "run.started",
                 Map.of("runId", run.id, "sessionId", sessionId));
@@ -1386,7 +1382,7 @@ public class ChatService implements ChatApi {
                     handle.cancel();
                 }
             } catch (RuntimeException e) {
-                finishFailed(run.id, active, "HARNESS_START_FAILED", Errors.message(e));
+                finishFailed(run.id, active, "HARNESS_START_FAILED", Utils.errorMessage(e));
             }
         } else {
             AgentExecutionPort port = findExecutionPort(agentKind);
@@ -1404,7 +1400,7 @@ public class ChatService implements ChatApi {
                         handle.cancel();
                     }
                 } catch (RuntimeException e) {
-                    finishFailed(run.id, active, "AGENT_RUNTIME_START_FAILED", Errors.message(e));
+                    finishFailed(run.id, active, "AGENT_RUNTIME_START_FAILED", Utils.errorMessage(e));
                 }
             }
         }
@@ -1544,7 +1540,7 @@ public class ChatService implements ChatApi {
     private void finishQueuedQuotaExceeded(SessionRow session, RunRow run, String message) {
         Instant now = Instant.now();
         long sessionId = session.id;
-        String truncated = Texts.truncate(message == null || message.isBlank() ? "Agent Token 限额已用尽" : message, 2000);
+        String truncated = Utils.truncate(message == null || message.isBlank() ? "Agent Token 限额已用尽" : message, 2000);
         sessionEventMapper.findFirstByRunAndType(run.id, "QUEUED_MESSAGE")
                 .ifPresent(event -> sessionEventMapper.deleteById(event.id));
         appendEvent(sessionId, run.id, 0, "NOTICE", Map.of("kind", "error", "message", truncated), now);
@@ -1822,7 +1818,7 @@ public class ChatService implements ChatApi {
                     if (stepId != null) {
                         Instant now = Instant.now();
                         flushThought(active.sessionId, runId, active, now);
-                        String output = Texts.truncate(finished.output() == null ? "" : finished.output(), 4000);
+                        String output = Utils.truncate(finished.output() == null ? "" : finished.output(), 4000);
                         Map<String, Object> payload = new LinkedHashMap<>();
                         payload.put("stepId", stepId);
                         payload.put("toolCallId", finished.toolCallId());
@@ -1847,7 +1843,7 @@ public class ChatService implements ChatApi {
         row.runId = runId;
         row.seq = seq;
         row.type = type;
-        row.payloadJson = Json.stringifyOrFallback(payload, "{}");
+        row.payloadJson = Utils.stringifyOrFallback(payload, "{}");
         row.createdAt = now;
         sessionEventMapper.insert(row);
         sessionEventHub.publish(sessionId, toEventView(row));
@@ -1934,7 +1930,7 @@ public class ChatService implements ChatApi {
             appendEvent(sessionId, runId, nextEventSeq(active), "ASSISTANT_MESSAGE", payload, now);
         }
         String message = errorMessage == null || errorMessage.isBlank() ? "运行失败" : errorMessage;
-        String truncated = Texts.truncate(message, 2000);
+        String truncated = Utils.truncate(message, 2000);
         appendEvent(sessionId, runId, nextEventSeq(active), "NOTICE",
                 Map.of("kind", "error", "message", truncated), now);
         runMapper.updateFinished(runId, "FAILED", errorCode, truncated,
@@ -2073,7 +2069,7 @@ public class ChatService implements ChatApi {
 
     private static Map<String, Object> readPayload(String payloadJson) {
         try {
-            Object value = Json.mapper().readValue(
+            Object value = Utils.jsonMapper().readValue(
                     payloadJson == null || payloadJson.isBlank() ? "{}" : payloadJson, Object.class);
             if (value instanceof Map<?, ?> map) {
                 Map<String, Object> copy = new LinkedHashMap<>();
@@ -2124,7 +2120,7 @@ public class ChatService implements ChatApi {
                     Object args = payload.get("argumentsJson");
                     String line = "（调用工具 " + (toolName == null ? "工具" : toolName)
                             + (args == null || String.valueOf(args).isBlank() ? ""
-                                    : "：" + Texts.truncate(String.valueOf(args), 300)) + "）";
+                                    : "：" + Utils.truncate(String.valueOf(args), 300)) + "）";
                     transcript.add(new ChatMessage("assistant", line));
                 }
                 case "TOOL_RESULT" -> {
@@ -2132,7 +2128,7 @@ public class ChatService implements ChatApi {
                     Object output = payload.get("output");
                     String line = "（工具" + (error ? "执行失败" : "执行完成")
                             + (output == null || String.valueOf(output).isBlank() ? ""
-                                    : "：" + Texts.truncate(String.valueOf(output), 600)) + "）";
+                                    : "：" + Utils.truncate(String.valueOf(output), 600)) + "）";
                     transcript.add(new ChatMessage("assistant", line));
                 }
                 default -> {
@@ -2153,7 +2149,7 @@ public class ChatService implements ChatApi {
         }
         ContextBudget.Fit fit = ContextBudget.fitHistory(transcript, "", List.of(), contextWindow);
         if (fit.history().size() == 1 && "user".equals(fit.history().get(0).role())) {
-            String single = Texts.truncate(fit.history().get(0).content(), 6000).strip();
+            String single = Utils.truncate(fit.history().get(0).content(), 6000).strip();
             return single.isEmpty() ? null : single;
         }
         StringBuilder builder = new StringBuilder();
@@ -2162,7 +2158,7 @@ public class ChatService implements ChatApi {
                 builder.append("\n\n");
             }
             builder.append("user".equals(message.role()) ? "用户：" : "助手：")
-                    .append(Texts.truncate(message.content(), 6000));
+                    .append(Utils.truncate(message.content(), 6000));
         }
         String prompt = builder.toString().strip();
         return prompt.isEmpty() ? null : prompt;
@@ -2188,9 +2184,9 @@ public class ChatService implements ChatApi {
             Map<String, Object> payload = readPayload(event.payloadJson);
             switch (event.type == null ? "" : event.type) {
                 case "USER_MESSAGE" -> transcript.append("用户：")
-                        .append(Texts.truncate(String.valueOf(payload.getOrDefault("content", "")), 2000)).append('\n');
+                        .append(Utils.truncate(String.valueOf(payload.getOrDefault("content", "")), 2000)).append('\n');
                 case "ASSISTANT_MESSAGE" -> transcript.append("助手：")
-                        .append(Texts.truncate(String.valueOf(payload.getOrDefault("content", "")), 2000)).append('\n');
+                        .append(Utils.truncate(String.valueOf(payload.getOrDefault("content", "")), 2000)).append('\n');
                 case "TOOL_CALL" -> transcript.append("工具调用：")
                         .append(payload.getOrDefault("toolName", "工具")).append('\n');
                 default -> {
@@ -2208,7 +2204,7 @@ public class ChatService implements ChatApi {
                 new ChatMessage("system",
                         "你是会话压缩助手。请把下面的对话压缩为结构化摘要：用户目标、已确认事实与口径、"
                                 + "关键文件/改动、未决事项。只输出摘要正文，400 字以内。"),
-                new ChatMessage("user", Texts.truncate(transcript, 12000)));
+                new ChatMessage("user", Utils.truncate(transcript, 12000)));
         StringBuilder summary = new StringBuilder();
         try {
             modelGateway.stream(new ModelRequest(modelProfileId, String.valueOf(workspaceId), null,
@@ -2218,13 +2214,13 @@ public class ChatService implements ChatApi {
                         }
                     });
         } catch (RuntimeException e) {
-            throw new IllegalArgumentException("生成会话摘要失败：" + Errors.message(e));
+            throw new IllegalArgumentException("生成会话摘要失败：" + Utils.errorMessage(e));
         }
         String text = summary.toString().strip();
         if (text.isEmpty()) {
             throw new IllegalArgumentException("生成会话摘要失败，请检查模型配置");
         }
-        return Texts.truncate(text, 4000);
+        return Utils.truncate(text, 4000);
     }
 
     private Object sessionLock(long sessionId) {
@@ -2252,7 +2248,7 @@ public class ChatService implements ChatApi {
                 null, null, active.promptTokens.get(), active.completionTokens.get(),
                 active.llmStartedAt, finishedAt, durationMs, errorMessage,
                 active.llmRequestJson,
-                response == null ? null : Json.stringifyOrFallback(response, "{}"),
+                response == null ? null : Utils.stringifyOrFallback(response, "{}"),
                 null));
     }
 
@@ -2271,7 +2267,7 @@ public class ChatService implements ChatApi {
         traceRecorder.recordEvent(new TraceRecorder.Event(
                 java.util.UUID.randomUUID().toString(), active.workspaceId, runId, active.traceId,
                 active.llmSpanId, active.llmSeq, "run.finished", "Run finished", status,
-                Json.stringifyOrFallback(Map.of(
+                Utils.stringifyOrFallback(Map.of(
                         "promptTokens", active.promptTokens.get(),
                         "completionTokens", active.completionTokens.get()), "{}"), finishedAt));
         traceRecorder.clearSeq(runId);
@@ -2303,8 +2299,7 @@ public class ChatService implements ChatApi {
             ContextProvider contextProvider) {
         Map<String, String> context = new HashMap<>();
         context.put("date", LocalDate.now().toString());
-        context.put("datetime", java.time.LocalDateTime.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        context.put("datetime", Utils.nowDateTimeText());
         if (agentProfile != null && agentProfile.name != null) {
             context.put("agent_name", agentProfile.name);
         }
@@ -2390,7 +2385,7 @@ public class ChatService implements ChatApi {
         }
         List<String> headings = skillHeadings(prompt);
         String chapters = headings.isEmpty() ? "全文" : String.join(" / ", headings);
-        parts.add("- " + key + "（" + name + "）：" + Texts.truncate(description == null ? "" : description, 120)
+        parts.add("- " + key + "（" + name + "）：" + Utils.truncate(description == null ? "" : description, 120)
                 + "；章节：" + chapters);
     }
 
@@ -2489,7 +2484,7 @@ public class ChatService implements ChatApi {
                     ? "\n- 另有 " + remainingNamespaces + " 个命名空间共 " + remainingTools
                             + " 个工具未展开，可用 tool_search 按关键词或命名空间检索"
                     : "";
-            if (TokenEstimates.estimate(block.toString() + line + suffix) > limit) {
+            if (Utils.estimateTokens(block.toString() + line + suffix) > limit) {
                 break;
             }
             block.append(line);
@@ -2501,12 +2496,12 @@ public class ChatService implements ChatApi {
             int remainingTools = totalRemaining - shownTools;
             String summary = "\n- 另有 " + remainingNamespaces + " 个命名空间共 " + remainingTools
                     + " 个工具未展开，可用 tool_search 按关键词或命名空间检索";
-            if (TokenEstimates.estimate(block.toString() + summary) <= limit) {
+            if (Utils.estimateTokens(block.toString() + summary) <= limit) {
                 block.append(summary);
             } else if (shownNamespaces == 0) {
-                return TokenEstimates.truncateToTokens(block + summary, limit);
+                return Utils.truncateToTokens(block + summary, limit);
             } else {
-                return TokenEstimates.truncateToTokens(block + summary, limit);
+                return Utils.truncateToTokens(block + summary, limit);
             }
         }
         return block.toString();
@@ -2833,7 +2828,7 @@ public class ChatService implements ChatApi {
         }
         payload.put("content", text);
         payload.put("editedAt", Instant.now().toString());
-        row.payloadJson = Json.stringifyOrFallback(payload, "{}");
+        row.payloadJson = Utils.stringifyOrFallback(payload, "{}");
         sessionEventMapper.updatePayload(row.id, row.payloadJson);
         SessionEventView view = toEventView(row);
         sessionEventHub.publishUpdate(sessionId, view);
@@ -2862,7 +2857,7 @@ public class ChatService implements ChatApi {
         recalled.put("recalled", true);
         recalled.put("recalledBy", userId);
         recalled.put("recalledAt", Instant.now().toString());
-        row.payloadJson = Json.stringifyOrFallback(recalled, "{}");
+        row.payloadJson = Utils.stringifyOrFallback(recalled, "{}");
         sessionEventMapper.updatePayload(row.id, row.payloadJson);
         SessionEventView view = toEventView(row);
         sessionEventHub.publishUpdate(sessionId, view);
@@ -2884,7 +2879,7 @@ public class ChatService implements ChatApi {
         SessionShareLinkRow row = new SessionShareLinkRow();
         row.workspaceId = access.session().workspaceId;
         row.sessionId = sessionId;
-        row.tokenHash = Digests.sha256Hex(token);
+        row.tokenHash = Utils.sha256Hex(token);
         row.tokenPrefix = token.substring(0, 8);
         row.createdBy = userId;
         row.expiresAt = expiresInHours == null ? null : now.plusSeconds(expiresInHours * 3600L);
@@ -2916,7 +2911,7 @@ public class ChatService implements ChatApi {
         if (token == null || token.isBlank()) {
             throw new NotFoundException("分享链接不存在或已失效");
         }
-        SessionShareLinkRow link = shareLinkMapper.findByTokenHash(Digests.sha256Hex(token.trim())).orElse(null);
+        SessionShareLinkRow link = shareLinkMapper.findByTokenHash(Utils.sha256Hex(token.trim())).orElse(null);
         if (link == null || link.revokedAt != null
                 || (link.expiresAt != null && !link.expiresAt.isAfter(Instant.now()))) {
             throw new NotFoundException("分享链接不存在或已失效");
@@ -2965,7 +2960,7 @@ public class ChatService implements ChatApi {
             }
             String title = (senderName == null || senderName.isBlank() ? "有成员" : senderName) + " 在会话中提到了你";
             notificationApi.notify(target, "mention", title,
-                    Texts.truncate(content == null ? "" : content.trim(), 200), sessionId, eventId, actorUserId);
+                    Utils.truncate(content == null ? "" : content.trim(), 200), sessionId, eventId, actorUserId);
         }
     }
 
@@ -2998,7 +2993,7 @@ public class ChatService implements ChatApi {
                 item.put("id", mention.id());
             }
             if (mention.label() != null) {
-                item.put("label", Texts.truncate(mention.label().trim(), 100));
+                item.put("label", Utils.truncate(mention.label().trim(), 100));
             }
             out.add(item);
         }

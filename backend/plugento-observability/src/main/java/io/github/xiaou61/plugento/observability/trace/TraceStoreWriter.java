@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.observability.trace;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -40,7 +40,7 @@ public class TraceStoreWriter {
         List<JsonNode> runs = new ArrayList<>();
         for (String envelope : envelopes) {
             try {
-                JsonNode root = Json.mapper().readTree(envelope);
+                JsonNode root = Utils.jsonMapper().readTree(envelope);
                 String kind = root.path("kind").asText("");
                 JsonNode data = root.path("data");
                 switch (kind) {
@@ -80,24 +80,24 @@ public class TraceStoreWriter {
                 setLong(ps, 1, n.path("workspaceId").asLong(1L));
                 setLong(ps, 2, nullableLong(n, "runId"));
                 setLong(ps, 3, nullableLong(n, "sessionId"));
-                setString(ps, 4, truncate(text(n, "traceId"), 64));
-                setString(ps, 5, truncate(text(n, "spanId"), 32));
-                setString(ps, 6, truncate(text(n, "parentSpanId"), 32));
+                setString(ps, 4, Utils.truncateOrNull(text(n, "traceId"), 64));
+                setString(ps, 5, Utils.truncateOrNull(text(n, "spanId"), 32));
+                setString(ps, 6, Utils.truncateOrNull(text(n, "parentSpanId"), 32));
                 ps.setInt(7, n.path("seq").asInt(0));
-                setString(ps, 8, truncate(text(n, "type"), 64));
-                setString(ps, 9, truncate(text(n, "name"), 128));
-                setString(ps, 10, truncate(text(n, "status"), 32));
-                setString(ps, 11, truncate(text(n, "model"), 128));
-                setString(ps, 12, truncate(text(n, "toolName"), 128));
+                setString(ps, 8, Utils.truncateOrNull(text(n, "type"), 64));
+                setString(ps, 9, Utils.truncateOrNull(text(n, "name"), 128));
+                setString(ps, 10, Utils.truncateOrNull(text(n, "status"), 32));
+                setString(ps, 11, Utils.truncateOrNull(text(n, "model"), 128));
+                setString(ps, 12, Utils.truncateOrNull(text(n, "toolName"), 128));
                 setInt(ps, 13, nullableInt(n, "promptTokens"));
                 setInt(ps, 14, nullableInt(n, "completionTokens"));
                 setTimestamp(ps, 15, instant(n, "startedAt"));
                 setTimestamp(ps, 16, instant(n, "finishedAt"));
                 setLong(ps, 17, nullableLong(n, "durationMs"));
-                setString(ps, 18, truncate(text(n, "errorMessage"), MAX_ERROR));
-                setString(ps, 19, truncate(text(n, "requestSummary"), MAX_SUMMARY));
-                setString(ps, 20, truncate(text(n, "responseSummary"), MAX_SUMMARY));
-                setString(ps, 21, truncate(text(n, "attributesJson"), MAX_ATTRIBUTES));
+                setString(ps, 18, Utils.truncateOrNull(text(n, "errorMessage"), MAX_ERROR));
+                setString(ps, 19, Utils.truncateOrNull(text(n, "requestSummary"), MAX_SUMMARY));
+                setString(ps, 20, Utils.truncateOrNull(text(n, "responseSummary"), MAX_SUMMARY));
+                setString(ps, 21, Utils.truncateOrNull(text(n, "attributesJson"), MAX_ATTRIBUTES));
                 ps.setTimestamp(22, now);
             }
 
@@ -119,16 +119,16 @@ public class TraceStoreWriter {
             @Override
             public void setValues(PreparedStatement ps, int i) throws SQLException {
                 JsonNode n = rows.get(i);
-                setString(ps, 1, truncate(text(n, "eventId"), 64));
+                setString(ps, 1, Utils.truncateOrNull(text(n, "eventId"), 64));
                 setLong(ps, 2, n.path("workspaceId").asLong(1L));
                 setLong(ps, 3, nullableLong(n, "runId"));
-                setString(ps, 4, truncate(text(n, "traceId"), 64));
-                setString(ps, 5, truncate(text(n, "spanId"), 32));
+                setString(ps, 4, Utils.truncateOrNull(text(n, "traceId"), 64));
+                setString(ps, 5, Utils.truncateOrNull(text(n, "spanId"), 32));
                 setInt(ps, 6, nullableInt(n, "seq"));
-                setString(ps, 7, truncate(text(n, "type"), 64));
-                setString(ps, 8, truncate(text(n, "name"), 128));
-                setString(ps, 9, truncate(text(n, "status"), 32));
-                setString(ps, 10, truncate(text(n, "payloadJson"), MAX_SUMMARY));
+                setString(ps, 7, Utils.truncateOrNull(text(n, "type"), 64));
+                setString(ps, 8, Utils.truncateOrNull(text(n, "name"), 128));
+                setString(ps, 9, Utils.truncateOrNull(text(n, "status"), 32));
+                setString(ps, 10, Utils.truncateOrNull(text(n, "payloadJson"), MAX_SUMMARY));
                 Instant createdAt = instant(n, "createdAt");
                 ps.setTimestamp(11, createdAt == null ? now : Timestamp.from(createdAt));
             }
@@ -166,14 +166,14 @@ public class TraceStoreWriter {
                 setLong(ps, 1, n.path("workspaceId").asLong(1L));
                 setLong(ps, 2, n.path("runId").asLong(0L));
                 setLong(ps, 3, nullableLong(n, "sessionId"));
-                setString(ps, 4, truncate(text(n, "traceId"), 64));
-                setString(ps, 5, truncate(text(n, "status"), 32));
-                setString(ps, 6, truncate(text(n, "model"), 128));
+                setString(ps, 4, Utils.truncateOrNull(text(n, "traceId"), 64));
+                setString(ps, 5, Utils.truncateOrNull(text(n, "status"), 32));
+                setString(ps, 6, Utils.truncateOrNull(text(n, "model"), 128));
                 setInt(ps, 7, nullableInt(n, "promptTokens"));
                 setInt(ps, 8, nullableInt(n, "completionTokens"));
                 setLong(ps, 9, nullableLong(n, "durationMs"));
-                setString(ps, 10, truncate(text(n, "errorCode"), 64));
-                setString(ps, 11, truncate(text(n, "errorMessage"), MAX_ERROR));
+                setString(ps, 10, Utils.truncateOrNull(text(n, "errorCode"), 64));
+                setString(ps, 11, Utils.truncateOrNull(text(n, "errorMessage"), MAX_ERROR));
                 setTimestamp(ps, 12, instant(n, "startedAt"));
                 setTimestamp(ps, 13, instant(n, "finishedAt"));
                 Instant createdAt = instant(n, "createdAt");
@@ -216,12 +216,6 @@ public class TraceStoreWriter {
         return millis <= 0 ? null : Instant.ofEpochMilli(millis);
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 
     private static void setString(PreparedStatement ps, int idx, String value) throws SQLException {
         if (value == null) {

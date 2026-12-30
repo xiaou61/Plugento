@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.observability.otlp;
 
 import com.google.protobuf.ByteString;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.common.v1.AnyValue;
@@ -112,14 +112,14 @@ public class TraceOtlpIngestor {
         Integer promptTokens = intAttr(attrs, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens");
         Integer completionTokens = intAttr(attrs, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens");
         traceRecorder.recordSpan(new TraceRecorder.Span(
-                workspaceId, runId, sessionId, truncate(traceId, 64), truncate(spanId, 32),
-                parentSpanId == null ? null : truncate(parentSpanId, 32), 0,
-                "OTLP_SPAN", truncate(name == null || name.isBlank() ? "otlp-span" : name, 128),
-                status, model == null ? null : truncate(model, 128),
-                toolName == null ? null : truncate(toolName, 128),
+                workspaceId, runId, sessionId, Utils.truncateOrNull(traceId, 64), Utils.truncateOrNull(spanId, 32),
+                parentSpanId == null ? null : Utils.truncateOrNull(parentSpanId, 32), 0,
+                "OTLP_SPAN", Utils.truncateOrNull(name == null || name.isBlank() ? "otlp-span" : name, 128),
+                status, model == null ? null : Utils.truncateOrNull(model, 128),
+                toolName == null ? null : Utils.truncateOrNull(toolName, 128),
                 promptTokens, completionTokens, startedAt, finishedAt, durationMs,
-                errorMessage == null || errorMessage.isBlank() ? null : truncate(errorMessage, 1000),
-                null, null, truncate(Json.stringifyOrFallback(attrs, "{}"), 4000)));
+                errorMessage == null || errorMessage.isBlank() ? null : Utils.truncateOrNull(errorMessage, 1000),
+                null, null, Utils.truncateOrNull(Utils.stringifyOrFallback(attrs, "{}"), 4000)));
     }
 
     private static String statusFromCode(int code) {
@@ -304,10 +304,4 @@ public class TraceOtlpIngestor {
         return null;
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

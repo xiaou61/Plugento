@@ -1,8 +1,7 @@
 package io.github.xiaou61.plugento.workflow.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
@@ -112,7 +111,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         WorkflowDefinitionRow row = new WorkflowDefinitionRow();
         row.workspaceId = workspaceId;
         row.name = input.name().trim();
-        row.description = trimToNull(input.description());
+        row.description = Utils.trimToNull(input.description());
         row.stepsJson = serializeSteps(steps);
         row.enabled = input.enabled() == null || input.enabled();
         row.createdBy = userId;
@@ -130,7 +129,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         WorkflowView before = toView(row);
         List<StepInput> steps = validate(workspaceId, input);
         row.name = input.name().trim();
-        row.description = trimToNull(input.description());
+        row.description = Utils.trimToNull(input.description());
         row.stepsJson = serializeSteps(steps);
         row.enabled = input.enabled() == null || input.enabled();
         row.updatedAt = Instant.now();
@@ -346,7 +345,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             if (current == null) {
                 return;
             }
-            String message = Texts.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
+            String message = Utils.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
             Instant now = Instant.now();
             if (!List.of("PENDING", "RUNNING", "WAITING_APPROVAL").contains(current.status)) {
                 // 已取消或已终态的运行不再被异常处理覆盖为 FAILED。
@@ -468,15 +467,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         String previousOutput = previousOutput(steps, step.stepIndex);
         Map<String, String> promptContext = new java.util.HashMap<>();
         promptContext.put("date", java.time.LocalDate.now().toString());
-        promptContext.put("datetime", java.time.LocalDateTime.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        promptContext.put("datetime", Utils.nowDateTimeText());
         promptContext.put("input", run.inputText == null ? "" : run.inputText);
         promptContext.put("previous", previousOutput == null ? "" : previousOutput);
         promptContext.put("agent_name", agent.name() == null ? "" : agent.name());
         String renderedStepPrompt = promptTemplateApi.renderText(run.workspaceId, step.promptText, Map.of(),
                 promptContext);
         String prompt = renderPrompt(renderedStepPrompt, run.inputText, previousOutput);
-        String sessionTitle = Texts.truncate("工作流「" + run.workflowName + "」· " + step.stepName, 200);
+        String sessionTitle = Utils.truncate("工作流「" + run.workflowName + "」· " + step.stepName, 200);
         SessionView session = run.sourceSessionId != null
                 ? chatApi.createBranch(run.workspaceId, run.triggeredBy, run.sourceSessionId, null, sessionTitle, null,
                         agentId)
@@ -522,7 +520,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 current = chatApi.getRun(run.workspaceId, run.triggeredBy, started.id());
             } catch (RuntimeException e) {
                 step.status = "FAILED";
-                step.errorMessage = Texts.truncate("查询子运行失败：" + e.getMessage(), 900);
+                step.errorMessage = Utils.truncate("查询子运行失败：" + e.getMessage(), 900);
                 step.finishedAt = Instant.now();
                 stepMapper.updateIfStatus(step, "RUNNING");
                 runMapper.transition(run.id, "RUNNING", "FAILED", step.stepIndex, step.errorMessage,
@@ -543,7 +541,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             if ("FAILED".equals(status) || "CANCELLED".equals(status)) {
                 step.status = status;
-                step.errorMessage = Texts.truncate(current.errorMessage() == null ? "子运行" + status
+                step.errorMessage = Utils.truncate(current.errorMessage() == null ? "子运行" + status
                         : current.errorMessage(), 900);
                 step.finishedAt = Instant.now();
                 stepMapper.updateIfStatus(step, "RUNNING");
@@ -682,7 +680,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         if (name.length() > MAX_NAME_CHARS) {
             throw new IllegalArgumentException("工作流名称过长（最多 " + MAX_NAME_CHARS + " 字符）");
         }
-        String description = trimToNull(input.description());
+        String description = Utils.trimToNull(input.description());
         if (description != null && description.length() > MAX_DESCRIPTION_CHARS) {
             throw new IllegalArgumentException("工作流说明过长（最多 " + MAX_DESCRIPTION_CHARS + " 字符）");
         }
@@ -789,7 +787,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             out.add(item);
         }
-        return Json.stringify(out);
+        return Utils.stringify(out);
     }
 
     @Override
@@ -823,7 +821,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             return out;
         }
         try {
-            JsonNode root = Json.mapper().readTree(json);
+            JsonNode root = Utils.jsonMapper().readTree(json);
             if (root == null || !root.isArray()) {
                 return out;
             }
@@ -911,11 +909,4 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         };
     }
 
-    private static String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
-    }
 }

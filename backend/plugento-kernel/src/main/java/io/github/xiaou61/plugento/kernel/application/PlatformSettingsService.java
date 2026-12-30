@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.persistence.WorkspaceSettingMapper;
 import io.github.xiaou61.plugento.kernel.persistence.WorkspaceSettingRow;
@@ -241,7 +241,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                     mapper.delete(workspaceId, def.key());
                 }
             } else {
-                mapper.upsert(workspaceId, def.key(), Json.stringify(entry.getValue()), now);
+                mapper.upsert(workspaceId, def.key(), Utils.stringify(entry.getValue()), now);
             }
             before.put(def.key(), current);
             after.put(def.key(), entry.getValue());
@@ -319,7 +319,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             return null;
         }
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             Object value = parseNode(def, node);
             if (value == null) {
                 return null;

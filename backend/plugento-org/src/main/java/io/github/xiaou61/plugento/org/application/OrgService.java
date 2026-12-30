@@ -2,8 +2,7 @@ package io.github.xiaou61.plugento.org.application;
 
 import io.github.xiaou61.plugento.account.api.AccountApi;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.acl.AclApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
@@ -73,7 +72,7 @@ public class OrgService implements OrgApi {
         }
         OrgUnitRow row = new OrgUnitRow();
         row.workspaceId = workspaceId;
-        row.externalId = trimToNull(input.externalId());
+        row.externalId = Utils.trimToNull(input.externalId());
         row.name = requireText(input.name(), "name", 120);
         row.parentId = input.parentId();
         validateParent(workspaceId, row.parentId, null);
@@ -96,7 +95,7 @@ public class OrgService implements OrgApi {
             throw new IllegalArgumentException("请求体不能为空");
         }
         OrgUnitView before = toUnitView(row);
-        row.externalId = input.externalId() == null ? row.externalId : trimToNull(input.externalId());
+        row.externalId = input.externalId() == null ? row.externalId : Utils.trimToNull(input.externalId());
         row.name = requireText(input.name(), "name", 120);
         row.parentId = input.parentId();
         validateParent(workspaceId, row.parentId, id);
@@ -227,7 +226,7 @@ public class OrgService implements OrgApi {
         OrgScimTokenRow row = new OrgScimTokenRow();
         row.workspaceId = workspaceId;
         row.name = cleanName;
-        row.tokenHash = Digests.sha256Hex(raw);
+        row.tokenHash = Utils.sha256Hex(raw);
         row.tokenPrefix = raw.substring(0, Math.min(14, raw.length()));
         row.enabled = true;
         row.createdBy = actorId;
@@ -266,7 +265,7 @@ public class OrgService implements OrgApi {
         OrgPolicyTemplateRow row = new OrgPolicyTemplateRow();
         row.workspaceId = workspaceId;
         row.name = requireText(input.name(), "name", 120);
-        row.description = trimToNull(input.description());
+        row.description = Utils.trimToNull(input.description());
         row.settingsJson = settingsJson;
         row.createdBy = actorId;
         Instant now = Instant.now();
@@ -286,7 +285,7 @@ public class OrgService implements OrgApi {
         }
         PolicyTemplateView before = toTemplateView(row);
         row.name = requireText(input.name(), "name", 120);
-        row.description = trimToNull(input.description());
+        row.description = Utils.trimToNull(input.description());
         row.settingsJson = normalizeSettingsJson(input.settingsJson());
         row.updatedAt = Instant.now();
         templateMapper.update(row);
@@ -322,7 +321,7 @@ public class OrgService implements OrgApi {
 
     private static Map<String, Object> parseSettings(String settingsJson) {
         try {
-            JsonNode root = Json.mapper().readTree(settingsJson == null || settingsJson.isBlank() ? "{}" : settingsJson);
+            JsonNode root = Utils.jsonMapper().readTree(settingsJson == null || settingsJson.isBlank() ? "{}" : settingsJson);
             if (root == null || !root.isObject() || root.isEmpty()) {
                 throw new IllegalArgumentException("settingsJson 须为非空 JSON 对象");
             }
@@ -382,7 +381,7 @@ public class OrgService implements OrgApi {
         if (rawToken == null || rawToken.isBlank()) {
             throw new IllegalArgumentException("SCIM 令牌无效");
         }
-        OrgScimTokenRow row = tokenMapper.findByHash(Digests.sha256Hex(rawToken.trim()))
+        OrgScimTokenRow row = tokenMapper.findByHash(Utils.sha256Hex(rawToken.trim()))
                 .orElseThrow(() -> new IllegalArgumentException("SCIM 令牌无效"));
         if (row.enabled == null || !row.enabled) {
             throw new IllegalArgumentException("SCIM 令牌已停用");
@@ -500,7 +499,7 @@ public class OrgService implements OrgApi {
                 row.name = requireText(input.displayName(), "displayName", 120);
             }
             if (input.externalId() != null) {
-                row.externalId = trimToNull(input.externalId());
+                row.externalId = Utils.trimToNull(input.externalId());
             }
             row.updatedAt = Instant.now();
             unitMapper.update(row);
@@ -576,11 +575,4 @@ public class OrgService implements OrgApi {
         return text;
     }
 
-    private static String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String text = value.trim();
-        return text.isEmpty() ? null : text;
-    }
 }

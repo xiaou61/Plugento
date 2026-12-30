@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.kernel.tool;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
@@ -89,7 +88,7 @@ public class HtmlWidgetToolProvider implements ModuleToolProvider {
             return new ToolResult(context.toolCallId(), "缺少会话上下文，无法生成 HTML 产物", true, List.of());
         }
         try {
-            JsonNode args = Json.mapper().readTree(argumentsJson == null || argumentsJson.isBlank()
+            JsonNode args = Utils.jsonMapper().readTree(argumentsJson == null || argumentsJson.isBlank()
                     ? "{}" : argumentsJson);
             String html = args.path("html").asText("").trim();
             if (html.isEmpty()) {
@@ -102,7 +101,7 @@ public class HtmlWidgetToolProvider implements ModuleToolProvider {
             if (name.isEmpty()) {
                 name = "交互产物";
             }
-            name = Texts.truncate(name, 120);
+            name = Utils.truncate(name, 120);
             long sessionId = context.sessionId();
             int version = widgetMapper.maxVersion(sessionId, name) + 1;
             Instant now = Instant.now();
@@ -126,7 +125,7 @@ public class HtmlWidgetToolProvider implements ModuleToolProvider {
             event.runId = row.runId;
             event.seq = 0;
             event.type = "HTML_WIDGET";
-            event.payloadJson = Json.stringifyOrFallback(payload, "{}");
+            event.payloadJson = Utils.stringifyOrFallback(payload, "{}");
             event.createdAt = now;
             sessionEventMapper.insert(event);
             sessionEventHub.publish(sessionId, new SessionEventView(event.id, event.runId, 0, event.type,

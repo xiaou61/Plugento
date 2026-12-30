@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.knowledge;
 
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeAskApi;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
@@ -70,9 +71,9 @@ public class KnowledgeAskService implements KnowledgeAskApi {
                 rank++;
                 String anchor = hit.anchor() == null || hit.anchor().isBlank() ? "" : " · " + hit.anchor();
                 context.append('[').append(rank).append("] 来源：").append(hit.documentName()).append(anchor)
-                        .append('\n').append(truncate(hit.injectText(), 900)).append("\n\n");
+                        .append('\n').append(Utils.truncate(hit.injectText(), 900)).append("\n\n");
                 citations.add(new AskCitation(rank, hit.kbId(), kbNames.getOrDefault(hit.kbId(), ""),
-                        hit.documentName(), hit.anchor(), truncate(hit.injectText(), 500), hit.sourceUrl(),
+                        hit.documentName(), hit.anchor(), Utils.truncate(hit.injectText(), 500), hit.sourceUrl(),
                         hit.score()));
             }
             onCitations.accept(citations);
@@ -93,7 +94,7 @@ public class KnowledgeAskService implements KnowledgeAskApi {
                     continue;
                 }
                 String role = "assistant".equalsIgnoreCase(message.role()) ? "assistant" : "user";
-                messages.add(new ChatMessage(role, truncate(message.content().trim(), 2000)));
+                messages.add(new ChatMessage(role, Utils.truncate(message.content().trim(), 2000)));
             }
             messages.add(new ChatMessage("user", question));
             modelGateway.stream(new ModelRequest(null, String.valueOf(workspaceId), null, messages, List.of()),
@@ -108,10 +109,4 @@ public class KnowledgeAskService implements KnowledgeAskApi {
         }
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

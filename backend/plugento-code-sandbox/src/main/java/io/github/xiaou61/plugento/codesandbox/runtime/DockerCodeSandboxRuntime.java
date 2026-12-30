@@ -1,8 +1,7 @@
 package io.github.xiaou61.plugento.codesandbox.runtime;
 
 import io.github.xiaou61.plugento.codesandbox.config.CodeSandboxProperties;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.RunAdminApi;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import jakarta.annotation.PreDestroy;
@@ -254,7 +253,7 @@ public class DockerCodeSandboxRuntime implements CodeSandboxRuntime {
             payload.put("code", request.code());
             payload.put("maxOutputChars", request.maxOutputChars());
             try {
-                writer.write(Json.stringify(payload));
+                writer.write(Utils.stringify(payload));
                 writer.write('\n');
                 writer.flush();
             } catch (IOException e) {
@@ -289,7 +288,7 @@ public class DockerCodeSandboxRuntime implements CodeSandboxRuntime {
                     continue;
                 }
                 try {
-                    JsonNode node = Json.mapper().readTree(line);
+                    JsonNode node = Utils.jsonMapper().readTree(line);
                     if (expectedId.equals(node.path("id").asText())) {
                         return line;
                     }
@@ -303,7 +302,7 @@ public class DockerCodeSandboxRuntime implements CodeSandboxRuntime {
         private ExecutionResult parseResponse(String line) {
             JsonNode node;
             try {
-                node = Json.mapper().readTree(line);
+                node = Utils.jsonMapper().readTree(line);
             } catch (RuntimeException e) {
                 throw new IllegalStateException("代码执行返回无法解析", e);
             }
@@ -342,7 +341,7 @@ public class DockerCodeSandboxRuntime implements CodeSandboxRuntime {
 
         private String stderrSuffix() {
             synchronized (stderrTail) {
-                String tail = Texts.truncate(stderrTail.toString().strip(), 500);
+                String tail = Utils.truncate(stderrTail.toString().strip(), 500);
                 return tail.isBlank() ? "" : "：" + tail;
             }
         }

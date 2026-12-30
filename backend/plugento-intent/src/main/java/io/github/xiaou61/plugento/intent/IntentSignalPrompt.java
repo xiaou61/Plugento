@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.intent;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,18 +44,18 @@ public final class IntentSignalPrompt {
         }
         JsonNode node;
         try {
-            node = Json.mapper().readTree(raw.substring(start, end + 1));
+            node = Utils.jsonMapper().readTree(raw.substring(start, end + 1));
         } catch (Exception e) {
             return IntentSignal.fallback(recognizer, latencyMs, "invalid-json");
         }
         if (node == null || !node.isObject()) {
             return IntentSignal.fallback(recognizer, latencyMs, "not-json-object");
         }
-        String intent = truncate(clean(text(node.get("intent"))), MAX_INTENT_CHARS);
+        String intent = Utils.truncate(clean(text(node.get("intent"))), MAX_INTENT_CHARS);
         int confidence = confidence(node.get("confidence"));
         boolean ambiguous = bool(node.get("ambiguous"));
         List<String> missing = missing(node.get("missing"));
-        String clarifyQuestion = truncate(clean(text(node.get("clarifyQuestion"))), MAX_CLARIFY_QUESTION_CHARS);
+        String clarifyQuestion = Utils.truncate(clean(text(node.get("clarifyQuestion"))), MAX_CLARIFY_QUESTION_CHARS);
         return new IntentSignal(true, intent, confidence, ambiguous, missing, clarifyQuestion, recognizer, latencyMs, "");
     }
 
@@ -111,7 +111,7 @@ public final class IntentSignalPrompt {
             if (!item.isTextual()) {
                 continue;
             }
-            String text = truncate(clean(item.asText()), MAX_MISSING_ITEM_CHARS);
+            String text = Utils.truncate(clean(item.asText()), MAX_MISSING_ITEM_CHARS);
             if (!text.isEmpty()) {
                 out.add(text);
             }
@@ -126,14 +126,4 @@ public final class IntentSignalPrompt {
         return value == null ? "" : value.replaceAll("\\s+", " ").trim();
     }
 
-    private static String truncate(String value, int max) {
-        if (value.length() <= max) {
-            return value;
-        }
-        int end = max;
-        if (end > 0 && Character.isHighSurrogate(value.charAt(end - 1))) {
-            end--;
-        }
-        return value.substring(0, end);
-    }
 }

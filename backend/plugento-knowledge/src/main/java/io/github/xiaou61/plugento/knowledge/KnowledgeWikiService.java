@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
 import io.github.xiaou61.plugento.knowledge.persistence.KnowledgeBaseMapper;
@@ -148,7 +148,7 @@ public class KnowledgeWikiService {
 
     private void upsertPage(long workspaceId, long kbId, long actorId, String slug, String title, String contentMd,
             List<KnowledgeApi.WikiSourceRef> refs, int[] counts) {
-        String refsJson = Json.stringifyOrFallback(refs, "[]");
+        String refsJson = Utils.stringifyOrFallback(refs, "[]");
         Instant now = Instant.now();
         Optional<KnowledgeWikiPageRow> existing = pageMapper.findBySlug(workspaceId, kbId, slug);
         if (existing.isEmpty()) {
@@ -312,7 +312,7 @@ public class KnowledgeWikiService {
         }
         List<KnowledgeApi.WikiSourceRef> out = new ArrayList<>();
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node != null && node.isArray()) {
                 for (JsonNode item : node) {
                     out.add(new KnowledgeApi.WikiSourceRef(item.path("documentId").asLong(0),

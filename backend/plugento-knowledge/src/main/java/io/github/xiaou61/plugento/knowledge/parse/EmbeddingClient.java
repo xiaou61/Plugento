@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.parse;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -72,7 +72,7 @@ public final class EmbeddingClient {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                 .timeout(TIMEOUT)
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
+                .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(body), StandardCharsets.UTF_8));
         if (apiKey != null && !apiKey.isBlank()) {
             builder.header("Authorization", "Bearer " + apiKey);
         }
@@ -80,7 +80,7 @@ public final class EmbeddingClient {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IllegalStateException("Embedding 服务响应异常：HTTP " + response.statusCode());
         }
-        return Json.mapper().readTree(response.body());
+        return Utils.jsonMapper().readTree(response.body());
     }
 
     private static float[] toVector(JsonNode vector) {

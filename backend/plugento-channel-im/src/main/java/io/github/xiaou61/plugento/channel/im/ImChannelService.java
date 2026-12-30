@@ -8,7 +8,7 @@ import io.github.xiaou61.plugento.channel.im.persistence.ImConversationMapper;
 import io.github.xiaou61.plugento.channel.im.persistence.ImConversationRow;
 import io.github.xiaou61.plugento.channel.im.persistence.ImInboundMapper;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.channel.ImChannelApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
@@ -113,10 +113,10 @@ public class ImChannelService implements ImChannelApi {
         row.workspaceId = workspaceId;
         row.channelType = type;
         row.channelKey = channelKey;
-        row.name = requireText(input.name(), "name", 100);
+        row.name = Utils.requireText(input.name(), "name", 100);
         row.defaultAgentProfileId = input.defaultAgentProfileId();
-        row.configJson = Json.stringify(config);
-        row.secretEnc = secretCipher.encrypt(Json.stringify(secrets));
+        row.configJson = Utils.stringify(config);
+        row.secretEnc = secretCipher.encrypt(Utils.stringify(secrets));
         row.enabled = input.enabled() == null || input.enabled();
         row.createdBy = actorId;
         row.createdAt = now;
@@ -147,7 +147,7 @@ public class ImChannelService implements ImChannelApi {
                 .forEach(entry -> secrets.put(entry.getKey(), entry.getValue().asText("")));
         applyConfig(input, row.channelType, config, secrets, false);
         if (input.name() != null) {
-            row.name = requireText(input.name(), "name", 100);
+            row.name = Utils.requireText(input.name(), "name", 100);
         }
         if (input.defaultAgentProfileId() != null) {
             row.defaultAgentProfileId = input.defaultAgentProfileId();
@@ -155,8 +155,8 @@ public class ImChannelService implements ImChannelApi {
         if (input.enabled() != null) {
             row.enabled = input.enabled();
         }
-        row.configJson = Json.stringify(config);
-        row.secretEnc = secretCipher.encrypt(Json.stringify(secrets));
+        row.configJson = Utils.stringify(config);
+        row.secretEnc = secretCipher.encrypt(Utils.stringify(secrets));
         row.updatedAt = Instant.now();
         channelMapper.update(row);
         Map<String, Object> after = snapshot(row);
@@ -276,7 +276,7 @@ public class ImChannelService implements ImChannelApi {
             throw new IllegalArgumentException("飞书回调 Token 校验失败");
         }
         if (root.has("challenge")) {
-            return Json.stringify(Map.of("challenge", root.path("challenge").asText("")));
+            return Utils.stringify(Map.of("challenge", root.path("challenge").asText("")));
         }
         String eventType = root.path("header").path("event_type").asText("");
         if (!"im.message.receive_v1".equals(eventType)) {
@@ -605,7 +605,7 @@ public class ImChannelService implements ImChannelApi {
 
     static String formatClarifyQuestions(String argumentsJson, List<String> optionLabelsOut) {
         try {
-            JsonNode root = Json.mapper().readTree(argumentsJson == null || argumentsJson.isBlank()
+            JsonNode root = Utils.jsonMapper().readTree(argumentsJson == null || argumentsJson.isBlank()
                     ? "{}" : argumentsJson);
             JsonNode questions = root == null ? null : root.get("questions");
             if (questions == null || !questions.isArray() || questions.isEmpty() || questions.size() > 3) {
@@ -804,7 +804,7 @@ public class ImChannelService implements ImChannelApi {
                 user.username(), user.displayName(), user.role(), action, description, "POST",
                 callbackPath(channel), "im-channel", String.valueOf(channel.id), statusCode, success,
                 errorMessage == null ? null : safeMessage(new RuntimeException(errorMessage)),
-                runId == null ? null : Json.stringify(Map.of("runId", runId)), null, null, null);
+                runId == null ? null : Utils.stringify(Map.of("runId", runId)), null, null, null);
         try {
             auditLogApi.record(entry);
         } catch (RuntimeException e) {
@@ -824,16 +824,16 @@ public class ImChannelService implements ImChannelApi {
 
     private static JsonNode readObject(String json) {
         try {
-            JsonNode node = Json.mapper().readTree(json == null || json.isBlank() ? "{}" : json);
-            return node != null && node.isObject() ? node : Json.mapper().createObjectNode();
+            JsonNode node = Utils.jsonMapper().readTree(json == null || json.isBlank() ? "{}" : json);
+            return node != null && node.isObject() ? node : Utils.jsonMapper().createObjectNode();
         } catch (Exception e) {
-            return Json.mapper().createObjectNode();
+            return Utils.jsonMapper().createObjectNode();
         }
     }
 
     private static JsonNode parseJson(String json) {
         try {
-            JsonNode node = Json.mapper().readTree(json == null || json.isBlank() ? "{}" : json);
+            JsonNode node = Utils.jsonMapper().readTree(json == null || json.isBlank() ? "{}" : json);
             if (node == null || !node.isObject()) {
                 throw new IllegalArgumentException("回调报文不是合法 JSON 对象");
             }
@@ -853,13 +853,6 @@ public class ImChannelService implements ImChannelApi {
         return value;
     }
 
-    private static String requireText(String value, String field, int maxLength) {
-        String text = value == null ? "" : value.trim();
-        if (text.isEmpty() || text.length() > maxLength) {
-            throw new IllegalArgumentException(field + " 不能为空且不超过 " + maxLength + " 字符");
-        }
-        return text;
-    }
 
     private static String firstText(JsonNode... nodes) {
         for (JsonNode node : nodes) {

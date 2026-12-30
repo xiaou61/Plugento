@@ -2,7 +2,7 @@ package io.github.xiaou61.plugento.kernel.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,18 +32,18 @@ class ContextBudgetTest {
                 List.of(new ChatMessage("user", huge)), "你是助手", List.of(), 1024);
         assertThat(fit.history()).hasSize(1);
         assertThat(fit.history().get(0).content()).isNotEqualTo(huge);
-        assertThat(TokenEstimates.estimate(fit.history().get(0).content()))
+        assertThat(Utils.estimateTokens(fit.history().get(0).content()))
                 .isLessThanOrEqualTo(819)
-                .isLessThan(TokenEstimates.estimate(huge));
+                .isLessThan(Utils.estimateTokens(huge));
     }
 
     @Test
-    @DisplayName("TokenEstimates 对 CJK 与 ASCII 使用保守估算并可截断")
+    @DisplayName("Utils.estimateTokens 对 CJK 与 ASCII 使用保守估算并可截断")
     void tokenEstimates() {
-        assertThat(TokenEstimates.estimate("abcd")).isEqualTo(1);
-        assertThat(TokenEstimates.estimate("你好")).isEqualTo(2);
-        String truncated = TokenEstimates.truncateToTokens("abcdabcdabcdabcd", 2);
+        assertThat(Utils.estimateTokens("abcd")).isEqualTo(1);
+        assertThat(Utils.estimateTokens("你好")).isEqualTo(2);
+        String truncated = Utils.truncateToTokens("abcdabcdabcdabcd", 2);
         assertThat(truncated).endsWith("…");
-        assertThat(TokenEstimates.estimate(truncated)).isLessThanOrEqualTo(2);
+        assertThat(Utils.estimateTokens(truncated)).isLessThanOrEqualTo(2);
     }
 }

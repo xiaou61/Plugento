@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge;
 
-import io.github.xiaou61.plugento.common.util.TokenEstimates;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.knowledge.persistence.MemoryRow;
@@ -47,19 +47,19 @@ public class MemoryContextAugmenter implements ContextAugmenter {
             boolean hasSummary = summary != null && summary.summary != null && !summary.summary.isBlank();
             if (hasSummary) {
                 String header = "【会话纪要】（较早对话摘要，供延续上下文参考）\n";
-                int headerTokens = TokenEstimates.estimate(header);
+                int headerTokens = Utils.estimateTokens(header);
                 String text = summary.summary.strip();
                 int available = Math.max(60, tokenBudget - headerTokens);
-                if (TokenEstimates.estimate(text) > available) {
-                    text = TokenEstimates.truncateToTokens(text, available);
+                if (Utils.estimateTokens(text) > available) {
+                    text = Utils.truncateToTokens(text, available);
                 }
                 block.append(header).append(text);
-                usedTokens += headerTokens + TokenEstimates.estimate(text);
+                usedTokens += headerTokens + Utils.estimateTokens(text);
             }
             int injected = 0;
             if (!memories.isEmpty()) {
                 String header = "【长期记忆】（用户偏好与已确认口径，仅作参考）\n";
-                int headerTokens = TokenEstimates.estimate(header);
+                int headerTokens = Utils.estimateTokens(header);
                 if (injected == 0 && !block.isEmpty() && usedTokens + headerTokens + 20 > tokenBudget) {
                     // 纪要已占满预算时不再追加长期记忆
                 } else {
@@ -69,16 +69,16 @@ public class MemoryContextAugmenter implements ContextAugmenter {
                         if (injected >= maxMemories) {
                             break;
                         }
-                        String line = "- " + memory.title + "：" + truncate(memory.content, 300) + "\n";
-                        int lineTokens = TokenEstimates.estimate(line);
+                        String line = "- " + memory.title + "：" + Utils.oneLine(memory.content, 300) + "\n";
+                        int lineTokens = Utils.estimateTokens(line);
                         if (injected > 0 && usedTokens + memoryTokens + lineTokens > tokenBudget) {
                             break;
                         }
                         if (injected == 0 && usedTokens + memoryTokens + lineTokens > tokenBudget) {
                             int available = Math.max(40, tokenBudget - usedTokens - memoryTokens - 4);
-                            line = "- " + memory.title + "：" + TokenEstimates.truncateToTokens(
-                                    truncate(memory.content, 300), available) + "\n";
-                            lineTokens = TokenEstimates.estimate(line);
+                            line = "- " + memory.title + "：" + Utils.truncateToTokens(
+                                    Utils.oneLine(memory.content, 300), available) + "\n";
+                            lineTokens = Utils.estimateTokens(line);
                         }
                         memoryBlock.append(line);
                         memoryTokens += lineTokens;
@@ -112,11 +112,4 @@ public class MemoryContextAugmenter implements ContextAugmenter {
         }
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        String cleaned = value.replaceAll("[\\r\\n]+", " ").trim();
-        return cleaned.length() <= max ? cleaned : cleaned.substring(0, max) + "…";
-    }
 }

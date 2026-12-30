@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.OutboundWebhookApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
@@ -59,7 +59,7 @@ public class OutboundWebhookService implements OutboundWebhookApi {
         if (input == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        String name = requireText(input.name(), "name", 100);
+        String name = Utils.requireText(input.name(), "name", 100);
         String url = urlGuard.validate(input.url());
         List<String> events = normalizeEvents(input.events());
         byte[] raw = new byte[32];
@@ -72,7 +72,7 @@ public class OutboundWebhookService implements OutboundWebhookApi {
         row.url = url;
         row.secretEnc = secretBox.encrypt(secret);
         row.secretPrefix = secret.substring(0, Math.min(10, secret.length()));
-        row.eventsJson = Json.stringify(events);
+        row.eventsJson = Utils.stringify(events);
         row.enabled = input.enabled() == null || input.enabled();
         row.createdBy = actorId;
         row.createdAt = now;
@@ -91,13 +91,13 @@ public class OutboundWebhookService implements OutboundWebhookApi {
         }
         Map<String, Object> before = snapshot(row);
         if (input.name() != null) {
-            row.name = requireText(input.name(), "name", 100);
+            row.name = Utils.requireText(input.name(), "name", 100);
         }
         if (input.url() != null) {
             row.url = urlGuard.validate(input.url());
         }
         if (input.events() != null) {
-            row.eventsJson = Json.stringify(normalizeEvents(input.events()));
+            row.eventsJson = Utils.stringify(normalizeEvents(input.events()));
         }
         if (input.enabled() != null) {
             row.enabled = input.enabled();
@@ -199,7 +199,7 @@ public class OutboundWebhookService implements OutboundWebhookApi {
         delivery.webhookId = hook.id;
         delivery.eventType = eventType;
         delivery.eventId = eventId;
-        delivery.payloadJson = Json.stringify(payload);
+        delivery.payloadJson = Utils.stringify(payload);
         delivery.status = "PENDING";
         delivery.attempts = 0;
         delivery.nextAttemptAt = now;
@@ -213,13 +213,6 @@ public class OutboundWebhookService implements OutboundWebhookApi {
         return mapper.find(id, workspaceId).orElseThrow(() -> new NotFoundException("出站 Webhook 不存在：" + id));
     }
 
-    private static String requireText(String value, String field, int maxLength) {
-        String text = value == null ? "" : value.trim();
-        if (text.isEmpty() || text.length() > maxLength) {
-            throw new IllegalArgumentException(field + " 不能为空且不超过 " + maxLength + " 字符");
-        }
-        return text;
-    }
 
     private static List<String> normalizeEvents(List<String> events) {
         if (events == null || events.isEmpty()) {
@@ -242,7 +235,7 @@ public class OutboundWebhookService implements OutboundWebhookApi {
             return List.of();
         }
         try {
-            JsonNode node = Json.mapper().readTree(json);
+            JsonNode node = Utils.jsonMapper().readTree(json);
             if (node == null || !node.isArray()) {
                 return List.of();
             }

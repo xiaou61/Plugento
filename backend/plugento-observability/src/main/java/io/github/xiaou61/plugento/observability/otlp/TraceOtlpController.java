@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.observability.otlp;
 
 import io.github.xiaou61.plugento.account.api.UnauthenticatedException;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import java.util.Map;
@@ -38,7 +38,7 @@ public class TraceOtlpController {
         checkAuth(authorization, headerKey);
         JsonNode root;
         try {
-            root = Json.mapper().readTree(body);
+            root = Utils.jsonMapper().readTree(body);
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("OTLP 请求不是合法 JSON");
         }

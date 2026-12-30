@@ -15,7 +15,7 @@ import io.github.xiaou61.plugento.account.internal.persistence.PersonalAccessTok
 import io.github.xiaou61.plugento.account.internal.persistence.UserMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.UserRow;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.security.SecureRandom;
@@ -88,12 +88,12 @@ public class LocalAccountService implements AccountApi {
         AuthSessionRow row = new AuthSessionRow();
         row.userId = user.id;
         row.workspaceId = membership.workspaceId;
-        row.tokenHash = Digests.sha256Hex(sessionToken);
+        row.tokenHash = Utils.sha256Hex(sessionToken);
         row.createdAt = now;
         row.lastSeenAt = now;
         row.expiresAt = now.plus(properties.sessionMaxTtl());
-        row.ip = truncate(ip, 64);
-        row.userAgent = truncate(userAgent, 500);
+        row.ip = Utils.truncateOrNull(ip, 64);
+        row.userAgent = Utils.truncateOrNull(userAgent, 500);
         authSessionMapper.insert(row);
         UserView view = new UserView(user.id, user.username, user.displayName, membership.role, membership.workspaceId);
         return new SessionLogin(sessionToken, properties.sessionMaxTtl().toSeconds(), view);
@@ -105,7 +105,7 @@ public class LocalAccountService implements AccountApi {
         if (sessionToken == null || sessionToken.isBlank()) {
             return;
         }
-        authSessionMapper.findByHash(Digests.sha256Hex(sessionToken))
+        authSessionMapper.findByHash(Utils.sha256Hex(sessionToken))
                 .ifPresent(row -> authSessionMapper.revokeById(row.id, Instant.now()));
     }
 
@@ -125,7 +125,7 @@ public class LocalAccountService implements AccountApi {
             throw new UnauthenticatedException("未登录");
         }
         Instant now = Instant.now();
-        AuthSessionRow session = authSessionMapper.findByHash(Digests.sha256Hex(sessionToken))
+        AuthSessionRow session = authSessionMapper.findByHash(Utils.sha256Hex(sessionToken))
                 .orElseThrow(() -> new UnauthenticatedException("会话无效或已过期，请重新登录"));
         if (session.revokedAt != null) {
             throw new UnauthenticatedException("会话已失效，请重新登录");
@@ -289,10 +289,4 @@ public class LocalAccountService implements AccountApi {
         AuditChanges.record("member", before, null);
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

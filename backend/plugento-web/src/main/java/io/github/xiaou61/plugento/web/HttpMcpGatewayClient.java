@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.web;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ArtifactRef;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpCallResult;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayCallRequest;
@@ -46,7 +46,7 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
             if (name.isBlank()) {
                 continue;
             }
-            String schema = node.hasNonNull("inputSchema") ? Json.stringify(node.get("inputSchema")) : "{}";
+            String schema = node.hasNonNull("inputSchema") ? Utils.stringify(node.get("inputSchema")) : "{}";
             out.add(new McpToolDefinition(
                     name,
                     node.path("description").asText(""),
@@ -69,9 +69,9 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
         body.put("userId", request.userId() == null ? 0 : request.userId());
         body.put("userToken", request.userToken() == null ? "" : request.userToken());
         try {
-            body.put("arguments", Json.mapper().readTree(request.argumentsJson()));
+            body.put("arguments", Utils.jsonMapper().readTree(request.argumentsJson()));
         } catch (RuntimeException e) {
-            body.put("arguments", Json.mapper().createObjectNode());
+            body.put("arguments", Utils.jsonMapper().createObjectNode());
         }
         JsonNode root = post("/v1/mcp/tools/call", body);
         List<ArtifactRef> artifacts = new ArrayList<>();
@@ -100,7 +100,7 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
                     .header("Authorization", "Bearer " + token)
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(payload), StandardCharsets.UTF_8))
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringify(payload), StandardCharsets.UTF_8))
                     .build();
         } catch (RuntimeException e) {
             throw new IllegalStateException("MCP 网关请求构造失败：" + e.getMessage(), e);
@@ -111,7 +111,7 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 String message = body;
                 try {
-                    JsonNode error = Json.mapper().readTree(body);
+                    JsonNode error = Utils.jsonMapper().readTree(body);
                     if (error != null && error.hasNonNull("error")) {
                         message = error.get("error").asText();
                     }
@@ -120,8 +120,8 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
                 }
                 throw new IllegalStateException("MCP 网关返回 HTTP " + response.statusCode() + "：" + message);
             }
-            JsonNode root = Json.mapper().readTree(body);
-            return root == null ? Json.mapper().createObjectNode() : root;
+            JsonNode root = Utils.jsonMapper().readTree(body);
+            return root == null ? Utils.jsonMapper().createObjectNode() : root;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("MCP 网关请求被中断");

@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.web;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.knowledge.KnowledgeApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
@@ -44,20 +44,20 @@ public class McpKnowledgeController {
             @RequestBody(required = false) String body) {
         KnowledgeApi api = knowledgeApi.getIfAvailable();
         if (api == null) {
-            return json(HttpStatus.NOT_FOUND, Json.stringify(Map.of("error", "知识库模块未启用")));
+            return json(HttpStatus.NOT_FOUND, Utils.stringify(Map.of("error", "知识库模块未启用")));
         }
         String token = authorization != null && authorization.startsWith("Bearer ")
                 ? authorization.substring(7).trim() : "";
         KnowledgeApi.TokenPrincipal principal = token.isEmpty() ? null : api.authenticateToken(token);
         if (principal == null) {
-            return json(HttpStatus.UNAUTHORIZED, Json.stringify(Map.of("error", "访问令牌无效或已过期")));
+            return json(HttpStatus.UNAUTHORIZED, Utils.stringify(Map.of("error", "访问令牌无效或已过期")));
         }
         if (!settingsApi.isFeatureEnabled(principal.workspaceId(), "knowledge")) {
-            return json(HttpStatus.NOT_FOUND, Json.stringify(Map.of("error", "知识库模块未启用")));
+            return json(HttpStatus.NOT_FOUND, Utils.stringify(Map.of("error", "知识库模块未启用")));
         }
         JsonNode request;
         try {
-            request = Json.mapper().readTree(body == null || body.isBlank() ? "{}" : body);
+            request = Utils.jsonMapper().readTree(body == null || body.isBlank() ? "{}" : body);
         } catch (Exception e) {
             return json(HttpStatus.BAD_REQUEST, rpcError("null", -32700, "请求不是合法 JSON"));
         }
@@ -65,14 +65,14 @@ public class McpKnowledgeController {
             return json(HttpStatus.BAD_REQUEST, rpcError("null", -32600, "请求必须是 JSON-RPC 对象"));
         }
         JsonNode idNode = request.get("id");
-        String idJson = idNode == null || idNode.isNull() ? "null" : Json.stringify(idNode);
+        String idJson = idNode == null || idNode.isNull() ? "null" : Utils.stringify(idNode);
         String method = request.path("method").asText("");
         JsonNode params = request.path("params");
         if (method.startsWith("notifications/")) {
             return ResponseEntity.status(HttpStatus.ACCEPTED).build();
         }
         if ("tools/call".equals(method) && !allowRate(principal)) {
-            return json(HttpStatus.TOO_MANY_REQUESTS, Json.stringify(Map.of("error", "请求过于频繁，请稍后再试")));
+            return json(HttpStatus.TOO_MANY_REQUESTS, Utils.stringify(Map.of("error", "请求过于频繁，请稍后再试")));
         }
         try {
             return switch (method) {
@@ -287,14 +287,14 @@ public class McpKnowledgeController {
     }
 
     private static String rpcResult(String idJson, Object result) {
-        return "{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + Json.stringifyOrFallback(result, "{}") + "}";
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + Utils.stringifyOrFallback(result, "{}") + "}";
     }
 
     private static String rpcError(String idJson, int code, String message) {
         Map<String, Object> error = new LinkedHashMap<>();
         error.put("code", code);
         error.put("message", message == null ? "error" : message);
-        return "{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"error\":" + Json.stringifyOrFallback(error, "{}") + "}";
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"error\":" + Utils.stringifyOrFallback(error, "{}") + "}";
     }
 
     private static ResponseEntity<String> json(HttpStatus status, String body) {

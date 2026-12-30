@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.kernel.tool;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
@@ -130,7 +129,7 @@ public class SkillReadToolProvider implements ModuleToolProvider {
                 }
                 out.append('\n');
                 if (prompt.length() > MAX_CHARS) {
-                    out.append(Texts.truncate(prompt, MAX_CHARS))
+                    out.append(Utils.truncate(prompt, MAX_CHARS))
                             .append("\n\n（正文超过 ").append(MAX_CHARS).append(" 字符已截断，请用 section 参数按二级标题读取指定章节）");
                 } else {
                     out.append(prompt);
@@ -158,7 +157,7 @@ public class SkillReadToolProvider implements ModuleToolProvider {
                 return jsonError(context, "未找到章节：" + section);
             }
             String content = String.join("\n", lines.subList(start, end)).strip();
-            return new ToolResult(context.toolCallId(), Texts.truncate(content, MAX_CHARS), false, List.of());
+            return new ToolResult(context.toolCallId(), Utils.truncate(content, MAX_CHARS), false, List.of());
         } catch (IllegalArgumentException e) {
             return jsonError(context, e.getMessage());
         } catch (RuntimeException e) {
@@ -227,17 +226,17 @@ public class SkillReadToolProvider implements ModuleToolProvider {
 
     private static ToolResult jsonError(ToolInvocationContext context, String message) {
         return new ToolResult(context.toolCallId(),
-                Json.stringifyOrFallback(Map.of("error", message == null ? "工具调用失败" : message), "{}"),
+                Utils.stringifyOrFallback(Map.of("error", message == null ? "工具调用失败" : message), "{}"),
                 false, List.of());
     }
 
     private static JsonNode parseArgs(String argumentsJson) {
         if (argumentsJson == null || argumentsJson.isBlank()) {
-            return Json.mapper().createObjectNode();
+            return Utils.jsonMapper().createObjectNode();
         }
         try {
-            JsonNode node = Json.mapper().readTree(argumentsJson);
-            return node == null || !node.isObject() ? Json.mapper().createObjectNode() : node;
+            JsonNode node = Utils.jsonMapper().readTree(argumentsJson);
+            return node == null || !node.isObject() ? Utils.jsonMapper().createObjectNode() : node;
         } catch (Exception e) {
             throw new IllegalArgumentException("工具参数不是合法 JSON");
         }

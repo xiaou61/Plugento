@@ -6,7 +6,7 @@ import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.account.api.LoginResult;
 import io.github.xiaou61.plugento.account.api.SessionLogin;
 import io.github.xiaou61.plugento.account.api.UserView;
-import io.github.xiaou61.plugento.common.util.Errors;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,9 +53,9 @@ public class AuthController {
                     .body(new LoginResult(actor, session.expiresInSeconds()));
         } catch (RuntimeException e) {
             String attempted = request == null || request.username() == null
-                    ? null : truncate(request.username().trim(), 64);
+                    ? null : Utils.truncateOrNull(request.username().trim(), 64);
             recordAuth("auth.login.failed", "用户登录失败", 0L, null, attempted, null, null,
-                    401, false, Errors.message(e, 500), "/api/v1/auth/login", http);
+                    401, false, Utils.errorMessage(e, 500), "/api/v1/auth/login", http);
             throw e;
         }
     }
@@ -142,10 +142,4 @@ public class AuthController {
         }
     }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 }

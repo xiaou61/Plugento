@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.intent;
 
-import io.github.xiaou61.plugento.common.util.Errors;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
 import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
@@ -49,7 +49,7 @@ public class IntentSignalService implements DisposableBean {
         if (trimmed.length() < 2) {
             return IntentSignal.fallback(RECOGNIZER, elapsedMs(started), "empty-query");
         }
-        String input = truncate(trimmed, IntentSignalPrompt.MAX_QUERY_CHARS);
+        String input = Utils.truncate(trimmed, IntentSignalPrompt.MAX_QUERY_CHARS);
         Future<String> future = null;
         try {
             future = executor.submit(() -> complete(workspaceId, input));
@@ -69,8 +69,8 @@ public class IntentSignalService implements DisposableBean {
             return IntentSignal.fallback(RECOGNIZER, elapsedMs(started), "interrupted");
         } catch (Exception e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
-            log.warn("意图识别失败，回退 ok=false：{}", Errors.message(cause, 200));
-            return IntentSignal.fallback(RECOGNIZER, elapsedMs(started), "error: " + Errors.message(cause, 200));
+            log.warn("意图识别失败，回退 ok=false：{}", Utils.errorMessage(cause, 200));
+            return IntentSignal.fallback(RECOGNIZER, elapsedMs(started), "error: " + Utils.errorMessage(cause, 200));
         }
     }
 
@@ -91,9 +91,6 @@ public class IntentSignalService implements DisposableBean {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
     }
 
-    private static String truncate(String value, int max) {
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 
     @Override
     public void destroy() {

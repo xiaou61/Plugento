@@ -14,8 +14,7 @@ import io.github.xiaou61.plugento.account.internal.persistence.SsoProviderRow;
 import io.github.xiaou61.plugento.account.internal.persistence.UserMapper;
 import io.github.xiaou61.plugento.account.internal.persistence.UserRow;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Digests;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.identity.ExternalIdentityResolver;
 import io.github.xiaou61.plugento.kernel.api.identity.WeComCredentialProvider;
@@ -103,10 +102,10 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         String state = randomToken(32);
         String verifier = randomToken(48);
         SsoLoginStateRow stateRow = new SsoLoginStateRow();
-        stateRow.stateHash = Digests.sha256Hex(state);
+        stateRow.stateHash = Utils.sha256Hex(state);
         stateRow.providerId = row.id;
         stateRow.returnTo = safeReturnTo(returnTo);
-        stateRow.redirectUri = truncate(redirectUri, 500);
+        stateRow.redirectUri = Utils.truncateOrNull(redirectUri, 500);
         stateRow.codeVerifier = verifier;
         stateRow.expiresAt = Instant.now().plus(STATE_TTL);
         stateRow.createdAt = Instant.now();
@@ -157,7 +156,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             throw new UnauthenticatedException("登录回调参数不完整");
         }
         SsoProviderRow row = enabledByKey(key);
-        SsoLoginStateRow stateRow = stateMapper.findByHash(Digests.sha256Hex(state))
+        SsoLoginStateRow stateRow = stateMapper.findByHash(Utils.sha256Hex(state))
                 .orElseThrow(() -> new UnauthenticatedException("登录状态无效或已过期，请重新登录"));
         if (!Objects.equals(stateRow.providerId, row.id)) {
             throw new UnauthenticatedException("登录状态与身份提供方不匹配");
@@ -195,7 +194,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             throw new IllegalArgumentException("providerKey 已存在：" + key);
         }
         Map<String, Object> config = validateConfig(kind, input.config());
-        String secret = trimToNull(input.secret());
+        String secret = Utils.trimToNull(input.secret());
         if ("wecom".equals(kind) && secret == null) {
             throw new IllegalArgumentException("企业微信登录需要填写应用 Secret");
         }
@@ -206,7 +205,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         row.kind = kind;
         row.name = name;
         row.enabled = input.enabled() == null || input.enabled();
-        row.configJson = Json.stringify(config);
+        row.configJson = Utils.stringify(config);
         row.secretEnc = secret == null ? null : secretCipher.encrypt(secret);
         row.createdBy = actorId;
         row.createdAt = now;
@@ -232,12 +231,12 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             row.name = requireText(input.name(), "name", 100);
         }
         if (input.config() != null) {
-            row.configJson = Json.stringify(validateConfig(row.kind, input.config()));
+            row.configJson = Utils.stringify(validateConfig(row.kind, input.config()));
         }
         if (input.enabled() != null) {
             row.enabled = input.enabled();
         }
-        String secret = trimToNull(input.secret());
+        String secret = Utils.trimToNull(input.secret());
         if (secret != null) {
             row.secretEnc = secretCipher.encrypt(secret);
         }
@@ -307,15 +306,15 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
                 throw new UnauthenticatedException("OIDC id_token 与用户信息 subject 不一致");
             }
         }
-        String email = trimToNull(firstNonBlank(claim(claimsSource, claimName(config, "emailClaim", "email")),
+        String email = Utils.trimToNull(firstNonBlank(claim(claimsSource, claimName(config, "emailClaim", "email")),
                 claim(userinfo, claimName(config, "emailClaim", "email"))));
-        String displayName = trimToNull(firstNonBlank(claim(claimsSource, claimName(config, "nameClaim", "name")),
+        String displayName = Utils.trimToNull(firstNonBlank(claim(claimsSource, claimName(config, "nameClaim", "name")),
                 claim(userinfo, claimName(config, "nameClaim", "name"))));
         if (displayName == null) {
-            displayName = trimToNull(firstNonBlank(claim(claimsSource, "preferred_username"),
+            displayName = Utils.trimToNull(firstNonBlank(claim(claimsSource, "preferred_username"),
                     claim(userinfo, "preferred_username")));
         }
-        String usernameHint = trimToNull(firstNonBlank(
+        String usernameHint = Utils.trimToNull(firstNonBlank(
                 claim(claimsSource, claimName(config, "usernameClaim", "preferred_username")),
                 claim(userinfo, claimName(config, "usernameClaim", "preferred_username"))));
         if (usernameHint == null && email != null && email.contains("@")) {
@@ -338,8 +337,8 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             byte[] headerBytes = Base64.getUrlDecoder().decode(parts[0]);
             byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
             byte[] signatureBytes = Base64.getUrlDecoder().decode(parts[2]);
-            header = Json.mapper().readTree(headerBytes);
-            payload = Json.mapper().readTree(payloadBytes);
+            header = Utils.jsonMapper().readTree(headerBytes);
+            payload = Utils.jsonMapper().readTree(payloadBytes);
             String alg = text(header, "alg");
             if (!"RS256".equals(alg)) {
                 throw new UnauthenticatedException("OIDC id_token 不支持的签名算法：" + alg);
@@ -463,8 +462,8 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             JsonNode user = getJson(URI.create(apiBase + "/cgi-bin/user/get?access_token=" + enc(accessToken)
                     + "&userid=" + enc(subject)), Map.of("Accept", "application/json"));
             if (user.path("errcode").asInt(0) == 0) {
-                displayName = trimToNull(text(user, "name"));
-                email = trimToNull(firstNonBlank(text(user, "email"), text(user, "biz_mail")));
+                displayName = Utils.trimToNull(text(user, "name"));
+                email = Utils.trimToNull(firstNonBlank(text(user, "email"), text(user, "biz_mail")));
             }
         } catch (RuntimeException ignored) {
             // 用户详情仅用于展示名与邮箱，失败不阻塞登录
@@ -575,7 +574,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         UserRow user = new UserRow();
         user.username = username;
         user.passwordHash = passwordEncoder.encode(randomToken(32));
-        user.displayName = truncate(claims.displayName() == null || claims.displayName().isBlank()
+        user.displayName = Utils.truncateOrNull(claims.displayName() == null || claims.displayName().isBlank()
                 ? username : claims.displayName(), 100);
         user.status = "ACTIVE";
         user.createdAt = now;
@@ -594,8 +593,8 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         created.issuer = issuer;
         created.subject = subject;
         created.userId = user.id;
-        created.email = truncate(email, 255);
-        created.displayName = truncate(claims.displayName(), 255);
+        created.email = Utils.truncateOrNull(email, 255);
+        created.displayName = Utils.truncateOrNull(claims.displayName(), 255);
         created.createdAt = now;
         created.lastLoginAt = now;
         identityMapper.insert(created);
@@ -605,7 +604,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
     private String uniqueUsername(String kind, Claims claims) {
         String base = sanitizeUsername(claims.usernameHint());
         if (base.isBlank()) {
-            base = "sso_" + kind + "_" + Digests.sha256Hex(claims.subject()).substring(0, 8);
+            base = "sso_" + kind + "_" + Utils.sha256Hex(claims.subject()).substring(0, 8);
         }
         String candidate = base;
         int suffix = 1;
@@ -627,7 +626,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new UnauthenticatedException("身份提供方响应异常：HTTP " + response.statusCode());
             }
-            return Json.mapper().readTree(response.body());
+            return Utils.jsonMapper().readTree(response.body());
         } catch (UnauthenticatedException e) {
             throw e;
         } catch (Exception e) {
@@ -647,7 +646,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new UnauthenticatedException("身份提供方令牌接口异常：HTTP " + response.statusCode());
             }
-            return Json.mapper().readTree(response.body());
+            return Utils.jsonMapper().readTree(response.body());
         } catch (UnauthenticatedException e) {
             throw e;
         } catch (Exception e) {
@@ -673,7 +672,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
 
     private Map<String, Object> configOf(SsoProviderRow row) {
         try {
-            Object raw = Json.mapper().readValue(row.configJson == null ? "{}" : row.configJson, Object.class);
+            Object raw = Utils.jsonMapper().readValue(row.configJson == null ? "{}" : row.configJson, Object.class);
             if (raw instanceof Map<?, ?> map) {
                 Map<String, Object> out = new LinkedHashMap<>();
                 map.forEach((k, v) -> out.put(String.valueOf(k), v));
@@ -855,7 +854,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
                 || value.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
             return "/";
         }
-        String truncated = truncate(value, 255);
+        String truncated = Utils.truncateOrNull(value, 255);
         try {
             java.net.URI.create(truncated);
         } catch (IllegalArgumentException e) {
@@ -920,20 +919,7 @@ public class SsoService implements SsoApi, ExternalIdentityResolver, WeComCreden
         return "";
     }
 
-    private static String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
-    }
 
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
-    }
 
     private static String sanitizeUsername(String hint) {
         if (hint == null) {

@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.application;
 
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.persistence.OutboundWebhookDeliveryRow;
 import io.github.xiaou61.plugento.kernel.persistence.OutboundWebhookMapper;
 import io.github.xiaou61.plugento.kernel.persistence.OutboundWebhookRow;
@@ -12,13 +13,10 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -123,7 +121,7 @@ public class OutboundWebhookDispatcher implements DisposableBean {
                     .header("X-Plugento-Event", delivery.eventType)
                     .header("X-Plugento-Delivery", delivery.eventId)
                     .header("X-Plugento-Timestamp", timestamp)
-                    .header("X-Plugento-Signature", "sha256=" + sign(secret, timestamp, delivery.payloadJson))
+                    .header("X-Plugento-Signature", "sha256=" + Utils.hmacSha256Hex(secret, timestamp + "." + delivery.payloadJson))
                     .POST(HttpRequest.BodyPublishers.ofString(delivery.payloadJson, StandardCharsets.UTF_8))
                     .build();
             HttpResponse<Void> response = http.send(request, HttpResponse.BodyHandlers.discarding());
@@ -139,17 +137,6 @@ public class OutboundWebhookDispatcher implements DisposableBean {
         } catch (Exception e) {
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             markAttemptFailed(delivery, null, "请求失败：" + message);
-        }
-    }
-
-    /** HMAC-SHA256(secret, timestamp + "." + body) 的小写十六进制结果。 */
-    public static String sign(String secret, String timestamp, String body) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            return HexFormat.of().formatHex(mac.doFinal((timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException("Webhook 签名失败", e);
         }
     }
 
@@ -170,7 +157,7 @@ public class OutboundWebhookDispatcher implements DisposableBean {
         int attempts = attemptCount(delivery) + 1;
         delivery.attempts = attempts;
         delivery.responseStatus = status;
-        delivery.lastError = truncate(error, 500);
+        delivery.lastError = Utils.truncateOrNull(error, 500);
         delivery.updatedAt = now;
         if (attempts >= MAX_ATTEMPTS) {
             delivery.status = "FAILED";
@@ -187,7 +174,7 @@ public class OutboundWebhookDispatcher implements DisposableBean {
         Instant now = Instant.now();
         delivery.status = "FAILED";
         delivery.attempts = attemptCount(delivery) + 1;
-        delivery.lastError = truncate(error, 500);
+        delivery.lastError = Utils.truncateOrNull(error, 500);
         delivery.nextAttemptAt = null;
         delivery.updatedAt = now;
         mapper.updateDelivery(delivery);
@@ -195,13 +182,6 @@ public class OutboundWebhookDispatcher implements DisposableBean {
 
     private static int attemptCount(OutboundWebhookDeliveryRow delivery) {
         return delivery.attempts == null ? 0 : delivery.attempts;
-    }
-
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= max ? value : value.substring(0, max);
     }
 
     @Override

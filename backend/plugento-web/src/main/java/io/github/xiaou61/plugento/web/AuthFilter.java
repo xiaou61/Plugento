@@ -5,7 +5,7 @@ import io.github.xiaou61.plugento.account.api.AuthProperties;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.account.api.PersonalAccessTokenApi;
 import io.github.xiaou61.plugento.account.api.UnauthenticatedException;
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -219,6 +219,6 @@ public class AuthFilter extends OncePerRequestFilter {
     private static void writeError(HttpServletResponse response, int status, String message) throws IOException {
         response.setStatus(status);
         response.setContentType("application/json;charset=UTF-8");
-        response.getWriter().write(Json.stringify(Map.of("error", message)));
+        response.getWriter().write(Utils.stringify(Map.of("error", message)));
     }
 }

@@ -4,7 +4,7 @@ import io.github.xiaou61.plugento.account.api.AccountApi;
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.account.api.UserView;
 import io.github.xiaou61.plugento.common.util.AuditChanges;
-import io.github.xiaou61.plugento.common.util.Errors;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -73,7 +73,7 @@ public class AuditLogInterceptor implements HandlerInterceptor {
                     WebAuditSupport.clientIp(request),
                     WebAuditSupport.userAgent(request)));
         } catch (RuntimeException e) {
-            log.warn("记录操作日志失败：{}", Errors.message(e, 300));
+            log.warn("记录操作日志失败：{}", Utils.errorMessage(e, 300));
         }
     }
 

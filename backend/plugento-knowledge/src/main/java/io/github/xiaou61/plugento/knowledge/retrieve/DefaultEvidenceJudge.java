@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.knowledge.retrieve;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
 import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
@@ -95,7 +95,7 @@ public class DefaultEvidenceJudge implements EvidenceJudge {
             if (start < 0 || end <= start) {
                 return null;
             }
-            JsonNode node = Json.mapper().readTree(text.substring(start, end + 1));
+            JsonNode node = Utils.jsonMapper().readTree(text.substring(start, end + 1));
             if (node == null || !node.isObject()) {
                 return null;
             }
@@ -138,7 +138,7 @@ public class DefaultEvidenceJudge implements EvidenceJudge {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(rerankUrl))
                     .timeout(Duration.ofSeconds(10))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringifyOrFallback(body, "{}"),
+                    .POST(HttpRequest.BodyPublishers.ofString(Utils.stringifyOrFallback(body, "{}"),
                             StandardCharsets.UTF_8));
             if (!rerankApiKey.isEmpty()) {
                 builder.header("Authorization", "Bearer " + rerankApiKey);
@@ -147,7 +147,7 @@ public class DefaultEvidenceJudge implements EvidenceJudge {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return null;
             }
-            JsonNode root = Json.mapper().readTree(response.body());
+            JsonNode root = Utils.jsonMapper().readTree(response.body());
             JsonNode results = root.path("results").isArray() ? root.path("results") : root.path("data");
             if (!results.isArray()) {
                 return null;

@@ -1,7 +1,6 @@
 package io.github.xiaou61.plugento.external.sandbox;
 
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -51,7 +50,7 @@ public final class OpenSandboxClient {
         if (entrypoint != null && !entrypoint.isEmpty()) {
             body.put("entrypoint", entrypoint);
         }
-        JsonNode root = parse(send("POST", "/v1/sandboxes", Json.stringify(body), Duration.ofSeconds(30)).body());
+        JsonNode root = parse(send("POST", "/v1/sandboxes", Utils.stringify(body), Duration.ofSeconds(30)).body());
         String id = root.path("id").asText("");
         if (id.isBlank()) {
             throw new IllegalStateException("OpenSandbox 创建响应缺少沙箱 ID");
@@ -103,7 +102,7 @@ public final class OpenSandboxClient {
 
     public void renew(String sandboxId, Instant expiresAt) {
         send("POST", "/v1/sandboxes/" + encode(sandboxId) + "/renew-expiration",
-                Json.stringify(Map.of("expiresAt", expiresAt.toString())), Duration.ofSeconds(10));
+                Utils.stringify(Map.of("expiresAt", expiresAt.toString())), Duration.ofSeconds(10));
     }
 
     public void deleteSandbox(String sandboxId) {
@@ -202,7 +201,7 @@ public final class OpenSandboxClient {
         }
         String filename = safeFilename(path == null ? "file" : path.substring(path.lastIndexOf('/') + 1));
         write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"metadata\"; filename=\"metadata\"\r\n"
-                + "Content-Type: application/json\r\n\r\n" + Json.stringify(metadata) + "\r\n");
+                + "Content-Type: application/json\r\n\r\n" + Utils.stringify(metadata) + "\r\n");
         write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename
                 + "\"\r\nContent-Type: application/octet-stream\r\n\r\n");
         out.writeBytes(content == null ? new byte[0] : content);
@@ -262,10 +261,10 @@ public final class OpenSandboxClient {
 
     private static JsonNode parse(String body) {
         try {
-            JsonNode node = Json.mapper().readTree(body == null || body.isBlank() ? "{}" : body);
-            return node == null ? Json.mapper().createObjectNode() : node;
+            JsonNode node = Utils.jsonMapper().readTree(body == null || body.isBlank() ? "{}" : body);
+            return node == null ? Utils.jsonMapper().createObjectNode() : node;
         } catch (Exception e) {
-            throw new IllegalStateException("OpenSandbox 响应不是合法 JSON：" + Texts.truncate(body, 200), e);
+            throw new IllegalStateException("OpenSandbox 响应不是合法 JSON：" + Utils.truncate(body, 200), e);
         }
     }
 
@@ -290,6 +289,6 @@ public final class OpenSandboxClient {
 
     private static String detail(HttpResponse<String> response) {
         String body = response.body() == null ? "" : response.body().replaceAll("\\s+", " ").trim();
-        return body.isEmpty() ? "" : "：" + Texts.truncate(body, 300);
+        return body.isEmpty() ? "" : "：" + Utils.truncate(body, 300);
     }
 }

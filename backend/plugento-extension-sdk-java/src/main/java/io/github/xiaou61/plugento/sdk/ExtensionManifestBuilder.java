@@ -1,6 +1,6 @@
 package io.github.xiaou61.plugento.sdk;
 
-import io.github.xiaou61.plugento.common.util.Json;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionKind;
 import io.github.xiaou61.plugento.kernel.api.extension.ExtensionManifest;
 import java.util.ArrayList;
@@ -66,7 +66,7 @@ public final class ExtensionManifestBuilder {
         if (!configFields.isEmpty()) {
             schemaJson = "[" + String.join(",", configFields.stream().map(ConfigField::toJson).toList()) + "]";
             // 校验生成的 JSON 合法
-            Json.mapper().readTree(schemaJson);
+            Utils.jsonMapper().readTree(schemaJson);
         }
         return new ExtensionManifest(apiVersion, id.trim(), name.trim(), version.trim(), kind,
                 contractVersion, description, schemaJson, minHostVersion);

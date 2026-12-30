@@ -1,7 +1,7 @@
 package io.github.xiaou61.plugento.kernel.application;
 
 import io.github.xiaou61.plugento.kernel.api.core.ArtifactRef;
-import io.github.xiaou61.plugento.common.util.Digests;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.FileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.FileRow;
@@ -98,7 +98,7 @@ public class ArtifactCollector {
                 row.name = name;
                 row.mimeType = mimeOf(name);
                 row.size = size;
-                row.sha256 = Digests.sha256Hex(stored);
+                row.sha256 = Utils.sha256Hex(stored);
                 row.storageKey = storageKey;
                 row.createdAt = Instant.now();
                 fileMapper.insert(row);

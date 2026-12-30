@@ -1,8 +1,6 @@
 package io.github.xiaou61.plugento.builtin.llm;
 
-import io.github.xiaou61.plugento.common.util.Errors;
-import io.github.xiaou61.plugento.common.util.Json;
-import io.github.xiaou61.plugento.common.util.Texts;
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
@@ -64,20 +62,20 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
             Thread.currentThread().interrupt();
             throw new ModelCallException("模型调用被中断");
         } catch (IOException | RuntimeException e) {
-            throw new ModelCallException("无法连接模型服务：" + Errors.message(e, 300));
+            throw new ModelCallException("无法连接模型服务：" + Utils.errorMessage(e, 300));
         }
 
         try (Stream<String> lines = response.body()) {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 String body = lines.limit(50).collect(Collectors.joining("\n"));
-                String detail = body.isBlank() ? "" : "：" + Texts.truncate(body, 500);
+                String detail = body.isBlank() ? "" : "：" + Utils.truncate(body, 500);
                 throw new ModelCallException("模型服务返回 HTTP " + response.statusCode() + detail);
             }
             parseSse(lines, onChunk);
         } catch (ModelCallException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new ModelCallException("模型响应解析失败：" + Errors.message(e, 300));
+            throw new ModelCallException("模型响应解析失败：" + Utils.errorMessage(e, 300));
         }
     }
 
@@ -105,7 +103,7 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
             }
             JsonNode chunk;
             try {
-                chunk = Json.mapper().readTree(payload);
+                chunk = Utils.jsonMapper().readTree(payload);
             } catch (Exception malformed) {
                 continue;
             }
@@ -207,7 +205,7 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
             body.put("tools", tools);
         }
         try {
-            return Json.stringify(body);
+            return Utils.stringify(body);
         } catch (RuntimeException e) {
             throw new ModelCallException("构造模型请求失败");
         }
@@ -216,12 +214,12 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
     private static JsonNode parseSchema(String schemaJson) {
         try {
             if (schemaJson != null && !schemaJson.isBlank()) {
-                return Json.mapper().readTree(schemaJson);
+                return Utils.jsonMapper().readTree(schemaJson);
             }
-            return Json.mapper().readTree(EMPTY_SCHEMA);
+            return Utils.jsonMapper().readTree(EMPTY_SCHEMA);
         } catch (Exception e) {
             try {
-                return Json.mapper().readTree(EMPTY_SCHEMA);
+                return Utils.jsonMapper().readTree(EMPTY_SCHEMA);
             } catch (Exception impossible) {
                 throw new IllegalStateException(impossible);
             }
