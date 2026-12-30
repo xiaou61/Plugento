@@ -41,6 +41,7 @@ HTTP 请求
 
 ### 2. 查询与展示
 
+- 合规导出（ADR-0071）：`GET /api/v1/admin/audit-logs/export`（仅 ADMIN）按时间（`[from, to)`，ISO-8601 或 `yyyy-MM-dd`）、操作者（`actor`）、资源（`targetType`/`targetId`）、动作、成功状态与关键字筛选，`format=xlsx`（默认，POI 生成、字符串单元格不成公式）或 `csv`（UTF-8 BOM、字段转义、`= + - @` 开头单元格前置单引号防公式注入）、`json`，`limit` 默认 1000、上限 5000；只导出审计表已脱敏内容，导出行为记 `audit.export` 审计。
 - 接口：`GET /api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=`；`keyword` 模糊匹配操作人、描述、动作、路径、targetId；分页见 [api/api.md](../api/api.md)。
 - 管理端「操作日志」页：统一 `PagedTable`（每页 10/20/50 + 总数 + 跳页），筛选区含动作下拉（中文标签）、关键字、成功/失败；列：时间、操作人（姓名/账号/角色）、动作（中文）、描述、目标（targetType/targetId）、方法与路径、状态码/成功徽标、IP、操作「查看」。
 - **详情抽屉**：基础信息 `Descriptions` + 请求参数（脱敏 JSON 格式化）+ 变更前后对比（before/after）+ 错误信息 + User-Agent；若 targetType=run 且 targetId 存在，可点击“查看运行追踪”打开运行详情抽屉的对应 Tab；运行详情里的审计 Tab 也可反跳审计详情。

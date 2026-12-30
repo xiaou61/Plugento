@@ -29,7 +29,7 @@
 4. **多 Agent 与市场**：5 个内置 Agent 模板、5 个技能模板、三步向导创建/编辑 Agent、Agent 技能组合与可用插件范围（`plugin_keys`）、每 Agent 多窗口 Token 配额（单位 M，5 小时/周/月；支持全站共享、每用户默认与单用户覆盖/提额，超额拒绝新 Run，ADR-0033）、会话绑定 Agent、Agent 图标上传（PNG/JPG/WebP/GIF，1MB，公开缓存读取）、技能 CRUD；rc.4 增加提示词模板库（版本化、变量与片段引用，ADR-0060）。
 5. **POC 与工具链**：Excel 对账插件（读表/比对/写差异表）、text-tools 示例插件、MCP stdio 与 Streamable HTTP 客户端、ToolGateway/PolicyProvider/ConfirmationGate、ArtifactCollector、文件上传与下载。
 6. **管理端**：分组导航（智能体/能力接入/运行治理/组织管理），含 Agent/技能市场、提示词库、模型配置、槽位绑定、插件管理、路由网关、MCP 网关、运行底座、运行记录、定时任务、用量统计、操作日志与成员管理；统一分页 `PagedTable`、操作日志中心与详情抽屉、运行详情（Trace 瀑布/事件/审计 Tabs）。
-7. **审计**：登录/登录失败/logout + 所有 `@AuditAction` 写操作；脱敏请求参数与 before/after 差异；关键事件 `workspace_id=0` 全局可见。
+7. **审计**：登录/登录失败/logout + 所有 `@AuditAction` 写操作；脱敏请求参数与 before/after 差异；关键事件 `workspace_id=0` 全局可见；rc.5 支持按时间/操作者/资源的审计日志合规导出（CSV/JSON，脱敏不变，ADR-0071）。
 8. **Agent 运行追踪**：`trace_runs/trace_spans/trace_events` + 独立 Trace 连接池；热路径 `TraceRecorder` → 有界队列/Redis Streams → `TraceWorker` 批量写；分级采样（默认 0.2）；OTLP HTTP JSON/Protobuf + gRPC 4317；7/30/90 天清理；管理端追踪详情与审计互链。
 9. **SDK**：Java 扩展 SDK、Python/TS/Java 插件 SDK、渠道 SDK、UI SDK + `@plugento/plugin-ui`、ACP Harness 适配说明。
 10. **CI 与压测**：GitHub Actions 后端测试（MySQL 8 service）、两个 Go 网关测试、前端构建、TS SDK 测试、Python/Java SDK 检查；k6 对账链路 smoke 脚本与 SLO v0 草稿（`scripts/loadtest/`）。
