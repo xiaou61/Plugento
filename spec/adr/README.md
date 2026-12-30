@@ -74,6 +74,7 @@
 | [ADR-0068](ADR-0068-personal-access-tokens.md) | 个人访问令牌（PAT）：`pat_` 前缀、哈希存储、read/write scope、有效期与吊销，开放平台 API 调用凭证 | Accepted | 2026-12-29 |
 | [ADR-0069](ADR-0069-acl-org-subject-and-query.md) | 通用 ACL 扩展：组织单元主体（ORG，上级继承/单元删除清理）与管理端统一查询/判定接口 | Accepted | 2026-12-30 |
 | [ADR-0070](ADR-0070-outbound-webhooks.md) | 出站 Webhook：Run 终态事件订阅、HMAC-SHA256 签名投递、退避重试与投递记录、SSRF 校验 | Accepted | 2026-12-30 |
+| [ADR-0071](ADR-0071-audit-log-export.md) | 审计日志合规导出：按时间/操作者/资源筛选，CSV（BOM、转义、防公式注入）/JSON，脱敏不变并留痕 | Accepted | 2026-12-30 |
 
 ## 模板
 

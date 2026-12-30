@@ -21,7 +21,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 40 个，真实 MySQL + 真实插件进程）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 41 个，真实 MySQL + 真实插件进程）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -39,6 +39,7 @@
 | `ScheduledTaskIntegrationTest` | 1 | 定时触发器 CRUD、cron 校验、nextRunAt、审计；`ScheduledTaskSchedulerTest` 覆盖到期触发 |
 | `WebhookTriggerIntegrationTest` | 2 | Webhook 触发器 CRUD、token 一次性返回、公开入口、停用 404、审计；会话删除后 404 与审计真实状态码/lastError；`WebhookRateLimiterTest` 覆盖按触发器限流与关闭 |
 | `OutboundWebhookIntegrationTest` | 1 | 出站 Webhook（ADR-0070）：事件白名单/URL 校验 400；创建只回显一次 `whsec_` 密钥且库内存 SecretBox 密文；run.completed 经 EventBus 入队并签名投递（HMAC-SHA256 校验、事件头/投递 id/负载字段）；run.failed 携带 errorCode；测试事件 `ping` 首次 500 进入 PENDING 重试后成功、连续 5 次失败置 FAILED；停用后测试 400 且不再入队；删除清理投递记录；审计动作齐全且无密钥明文 |
+| `AuditExportIntegrationTest` | 1 | 审计导出（ADR-0071）：默认 XLSX（POI 解析校验 18 列表头、筛选行数、`=1+1` 为字符串单元格）、CSV（UTF-8 BOM、Content-Disposition、时间/操作者/资源/成功/关键字筛选、逗号与引号转义、公式注入前置单引号、id 倒序、工作区隔离）、JSON + limit、非法参数 400（format/时间/区间/limit）、导出已脱敏 `member.create` 无口令明文、非 ADMIN 403、导出留痕 `audit.export` |
 | `KnowledgeIntegrationTest` | 1 | 知识库与记忆：创建、上传 md 解析分块、关键词检索、Run 注入与引用、Embedding 配置/测试连接/向量重建/分块预览/批量重建、`knowledge_search`/`memory_save` 工具、长期记忆与会话纪要注入/查看/手动刷新/删除、Agent 知识库绑定过滤、删除文档后不再命中 |
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |

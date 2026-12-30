@@ -12,6 +12,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class AuditLogService implements AuditLogApi {
 
+    private static final int DEFAULT_EXPORT_LIMIT = 1000;
+    private static final int MAX_EXPORT_LIMIT = 5000;
+
     private final AuditLogMapper mapper;
 
     public AuditLogService(AuditLogMapper mapper) {
@@ -61,6 +64,37 @@ public class AuditLogService implements AuditLogApi {
                 .map(AuditLogService::toView)
                 .toList();
         return PageResult.of(items, total, query);
+    }
+
+    @Override
+    public List<AuditLogView> export(long workspaceId, AuditLogFilter filter) {
+        AuditLogFilter f = filter == null ? new AuditLogFilter(null, null, null, null, null, null, null, null, null)
+                : filter;
+        if (f.from() != null && f.to() != null && !f.from().isBefore(f.to())) {
+            throw new IllegalArgumentException("开始时间必须早于结束时间");
+        }
+        int limit = f.limit() == null ? DEFAULT_EXPORT_LIMIT : f.limit();
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit 必须大于 0（最大 " + MAX_EXPORT_LIMIT + "）");
+        }
+        limit = Math.min(limit, MAX_EXPORT_LIMIT);
+        return mapper.listForExport(workspaceId,
+                        clean(f.keyword(), "keyword"), clean(f.action(), "action"), f.success(), f.from(), f.to(),
+                        clean(f.actor(), "actor"), clean(f.targetType(), "targetType"),
+                        clean(f.targetId(), "targetId"), limit).stream()
+                .map(AuditLogService::toView)
+                .toList();
+    }
+
+    private static String clean(String value, String field) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String text = value.trim();
+        if (text.length() > 200) {
+            throw new IllegalArgumentException(field + " 不能超过 200 字符");
+        }
+        return text;
     }
 
     @Override
