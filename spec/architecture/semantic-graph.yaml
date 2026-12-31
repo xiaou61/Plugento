@@ -172,6 +172,8 @@ sharedPoints:
     label: "工具注册表（ToolRegistry）"
     note: |
       插件与模块工具都注册在 ToolRegistry；配置变化后必须 resetProvider 重置连接。
+      工具别名（插件 mcp.toolAliases → ToolDescriptor.aliases）随注册解析，供 tool_search 检索与 tool_describe 返回（ADR-0090）；
+      ToolGateway.canRunInParallel 通过 ToolRegistry.resolve 判定只读并行资格（ADR-0097）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolRegistry.java"
         symbol: "register"
@@ -185,9 +187,10 @@ sharedPoints:
     invariants:
       - "保存插件配置后调用 resetProvider 重置连接"
       - "community 信任等级的所有工具都需要确认"
+      - "工具别名非空且 ≤40 字符，每个插件最多 8 个别名，重复别名 / 不在白名单的别名拒绝安装（ADR-0090）"
     specRefs:
       - "spec/extensions/extensions-and-slots.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
     rank: "must-inspect"
 
   - id: "shared.slot-registry"
@@ -346,6 +349,7 @@ nodes:
     note: |
       ExtensionInstallService 管 zip 安装 / 版本归档 / 回滚 / 卸载与网关插件安装；
       PluginDraftService 按模板生成并安装草稿插件。
+      安装时校验插件 mcp.toolAliases（key 在白名单内、别名去重、≤8 个/≤40 字符）并透传工具注册（ADR-0090）。
     codeSeeds:
       - file: "backend/plugento-app/src/main/java/io/github/xiaou61/plugento/install/ExtensionInstallService.java"
         symbol: "installZip"
@@ -377,7 +381,7 @@ nodes:
     specRefs:
       - "spec/extensions/extensions-and-slots.md"
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.auth-account"
     label: "认证与会话登录（AuthFilter / LocalAccount / SSO）"
@@ -521,6 +525,8 @@ nodes:
     note: |
       ModelGatewayImpl.stream 解析模型 Profile（或默认配置）后经 SlotRegistry.MODEL_PROVIDER
       取 ModelProvider 流式调用，并记录 usage_records；Profile 的 apiKey 用 SecretBox 解密。
+      stream 同时承担模型输出安全护栏检查/脱敏（ADR-0092）、按 model_prices 计价写 cached_tokens/cost_amount（ADR-0093）、
+      TTFT 计时写入 ttft_ms（ADR-0094）与调用前工作区成本预算兜底；OpenAiCompatibleModelProvider 解析 cached_tokens。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ModelGatewayImpl.java"
         symbol: "stream"
@@ -540,10 +546,12 @@ nodes:
       - "使用量记录按 workspaceId + runId 写入 usage_records"
       - "Provider 解析失败或不存在时明确报错，不静默退回错误模型"
       - "流式读到 [DONE] 后继续消费到 EOF，不提前关闭 HTTP 连接（否则网关记为客户端断开）"
+      - "模型输出护栏 BLOCK 在流结束时抛错终止 Run；REDACT 对流式 chunk 即时脱敏并只记命中策略名不落原文（ADR-0092）"
+      - "未配置 model_prices 单价不写 cost_amount、不计费；预算超限只拒绝新 Run 或模型调用前兜底（ADR-0093）"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.trace-pipeline"
     label: "运行追踪、实时监控与运行异常巡检（TraceRecorder / TraceWorker / RealtimeMetricsAggregator / RunAnomalyScanner）"
@@ -1138,6 +1146,7 @@ nodes:
       主体支持 USER / ROLE / ORG（组织单元 ID，成员继承直属单元及全部上级单元，ADR-0069）。
       AclController 暴露 /api/v1/acl/** 管理接口（仅 ADMIN）：单资源查询/授予/撤销、统一分页查询 /entries 与权限判定 /check。
       授予 ORG 主体要求组织单元属于当前工作区；OrgService.deleteUnit 同步清理该单元的 ORG 条目。
+      AclService 在 grant/revoke/removeSubject 递增工作区 aclVersion（AclApi.aclVersion），供知识检索缓存键携带，授权变化后旧缓存立即失效（ADR-0097/0098）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AclService.java"
         symbol: "isAllowed"
@@ -1163,12 +1172,13 @@ nodes:
       - "ORG 主体 subjectId 为组织单元 ID，匹配直属该单元或其后代的成员（用户直属单元及全部上级单元）；授予时校验单元存在于当前工作区"
       - "删除组织单元时通过 AclApi.removeSubject 清理 subject_type=ORG 的条目"
       - "/api/v1/acl/** 仅 ADMIN（AuthFilter 管理员路径）；acl.grant/acl.revoke 审计只记资源与主体标识"
+      - "ACL 变更递增本地 aclVersion：检索缓存携带该版本避免授权回收后 30s 内仍命中旧结果（多实例间一致性仍受检索缓存 TTL 约束）"
     specRefs:
       - "spec/operations/security-and-config.md"
       - "spec/api/api.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0069-acl-org-subject-and-query.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.outbound-webhook"
     label: "出站 Webhook（事件订阅 / HMAC 签名投递 / 重试）"

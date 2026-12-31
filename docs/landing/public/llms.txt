@@ -14,14 +14,14 @@
 
 ## 关键事实
 
-- 版本：0.0.1-rc.5（按 0.0.1-rc.N 迭代）；开源协议 MIT。
+- 版本：0.0.2-rc.1（按 0.0.2-rc.N 迭代）；开源协议 MIT。
 - 架构：微内核 + 14 个可替换槽位（HARNESS / MCP_HOST / TOOL_PROVIDER / MODEL_PROVIDER / FILE_STORAGE / CONTEXT / CHANNEL / TRIGGER / EXECUTOR / POLICY / IDENTITY / EXTENSION_SOURCE / TELEMETRY / UI）。
-- 技术栈：后端 Java 25 + Spring Boot（16 个 Maven 模块），前端 React 19 + @plugento/ui（Ant Design 6 / Ant Design X 2），可选 Go 服务（模型路由网关 / MCP 网关），MySQL 8 + 可选 Redis。
+- 技术栈：后端 Java 25 + Spring Boot（21 个 Maven 模块），前端 React 19 + @plugento/ui（Ant Design 6 / Ant Design X 2），可选 Go 服务（模型路由网关 / MCP 网关），MySQL 8 + 可选 Redis。
 - 工具安全：所有工具调用统一经 ToolGateway（策略判定 → 人工确认 → 执行 → 产物登记 → 事件推送）；写操作与 community 信任等级插件的工具必须用户确认后才执行。
 - 密钥与审计：敏感配置用 AES-256-GCM 加密保存、接口只回显是否已配置；所有写操作与登录事件入审计日志并自动脱敏；运行追踪与审计分离，支持 OTLP 与分级保留。
 - 模型与底座：任意 OpenAI 兼容模型接口；可选模型路由网关（多 Provider、多 Key 池、回退与冷却）；可选外部 Claude Code / Codex / Pi 运行底座（ACP + Docker 沙箱，可选 OpenSandbox）。
 - 扩展：zip 插件安装 / 版本回滚 / 启停 / 卸载；Python、TypeScript、Java 插件 SDK；MCP 网关接入远程 MCP Server（含 OpenAPI 源与 OAuth/OBO）。
-- 可选模块：知识库 v2（混合检索、重排、连接器、引用溯源）、多 Agent 工作流编排、意图与澄清、代码执行沙箱、企业微信 / 钉钉 / 飞书渠道、组织治理与 SCIM、Agent 评测中心、运行监控大盘。
+- 可选模块：知识库 v2（混合检索、重排、连接器、引用溯源）、多 Agent 工作流编排、意图与澄清、代码执行沙箱、企业微信 / 钉钉 / 飞书渠道、组织治理与 SCIM、Agent 评测中心 2.0（LLM Judge / 性能基准 / 坏例标注）、运行监控大盘与性能 SLO、运行异常巡检、安全护栏与 DLP、成本与配额治理、统一后台任务中心、Agent 版本化与发布门禁、容量背压。
 - 多渠道与触发：企业微信、钉钉、飞书机器人；Webhook 触发器；Cron 定时任务；通用 OIDC / 企业微信单点登录。
 
 ## 文档

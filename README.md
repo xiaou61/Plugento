@@ -4,7 +4,7 @@
 
 **插件化企业 Agent 工作台底座** —— 把企业已有系统接成插件，让业务人员用一句话把活干完。
 
-[![Version](https://img.shields.io/badge/version-0.0.1--rc.5-2563eb)](https://github.com/xiaou61/Plugento/releases)
+[![Version](https://img.shields.io/badge/version-0.0.2--rc.1-2563eb)](https://github.com/xiaou61/Plugento/releases)
 [![CI](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/xiaou61/Plugento/actions/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-25-orange)](backend/pom.xml)
 [![Node](https://img.shields.io/badge/Node-20%2B-3c873a)](frontend/package.json)
@@ -38,7 +38,7 @@
 
 ## 界面预览
 
-以下截图来自当前的 `0.0.1-rc.5` 界面（本地真实运行，示例数据为演示用途）：
+以下截图来自当前界面（本地真实运行，示例数据为演示用途）：
 
 | 工作台：对话、工具步骤与知识引用 | 写操作确认卡：人工同意后才执行 |
 | --- | --- |
@@ -109,9 +109,9 @@
 ### 可观测、运维与多数据库
 
 - **运行追踪与监控大盘**：可选模块 `plugento-observability`（`features.observability` 默认开启）：Trace / Span / 事件与 OTLP 导出（7/30/90 天分级保留）、实时监控大盘（活跃 Run、成功率、Token、LLM/工具调用、最近运行、追踪管线，[ADR-0058](spec/adr/ADR-0058-observability-module-and-realtime-dashboard.md)）。
-- **单后端实例承诺**：0.0.1 只支持单后端实例（`PLUGENTO_CLUSTER_REDIS_URL` 仅扩展会话广播与会话锁），启动时打印拓扑提示（[ADR-0072](spec/adr/ADR-0072-deployment-topology-single-instance.md)）；启动配置校验 fail-fast、健康探针 `/actuator/health` 与优雅停机（[ADR-0066](spec/adr/ADR-0066-ops-readiness.md)）。
+- **单后端实例承诺**：0.0.1 只支持单后端实例（`PLUGENTO_CLUSTER_REDIS_URL` 仅扩展会话广播、会话锁与定时/后台任务调度命名锁），启动时打印拓扑提示（[ADR-0072](spec/adr/ADR-0072-deployment-topology-single-instance.md)）；启动配置校验 fail-fast、健康探针 `/actuator/health` 与优雅停机（[ADR-0066](spec/adr/ADR-0066-ops-readiness.md)）。
 - **多数据库**：默认 MySQL 8；设置 `PLUGENTO_DB_DIALECT=postgres` 即切换 PostgreSQL 16 等价迁移链 + MyBatis `databaseId` 方言分叉，CI 含真实 PostgreSQL job；信创库（人大金仓 / openGauss）按 PG 兼容模式复用，尚未真机烟测（[ADR-0063](spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md)、[ADR-0087](spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md)）。
-- **升级与回滚**：按 RC 归档迁移（rc.5 前已归档 rc.4 为 `baseline_rc4`，活跃链 = `baseline_rc4` + rc.5 增量）；升级步骤、备份恢复与演练模板见 [`upgrade-backup-restore-runbook.md`](spec/operations/upgrade-backup-restore-runbook.md)，正式版检查表见 [`release-checklist-0.0.1.md`](spec/operations/release-checklist-0.0.1.md)。
+- **升级与回滚**：按 RC 归档迁移（rc.5 前已归档 rc.4 为 `baseline_rc4`，活跃链 = `baseline_rc4` + rc.5 增量 + 0.0.2-rc.1 增量 7 个）；升级步骤、备份恢复与演练模板见 [`upgrade-backup-restore-runbook.md`](spec/operations/upgrade-backup-restore-runbook.md)，正式版检查表见 [`release-checklist-0.0.1.md`](spec/operations/release-checklist-0.0.1.md)。
 - **统一工具类**：`io.github.xiaou61.plugento.common.util.Utils` 收口文本 / 数字 / JSON / 摘要 / 错误等公共工具（[ADR-0073](spec/adr/ADR-0073-unified-utils.md)）。
 
 ### 体验与文档
@@ -149,7 +149,7 @@
 git clone https://github.com/xiaou61/Plugento.git
 cd Plugento
 
-# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.1-rc.5.jar）
+# 后端可执行 jar（产物：backend/plugento-app/target/plugento-app-0.0.2-rc.1.jar）
 cd backend && mvn -B -DskipTests package && cd ..
 
 # 前端（产物：frontend/apps/{web,admin,gateway}/dist）
@@ -176,12 +176,12 @@ export PLUGENTO_LLM_BASE_URL='https://<llm-host>/v1'
 export PLUGENTO_LLM_MODEL='<model-name>'
 export PLUGENTO_LLM_API_KEY='<llm-api-key>'
 
-java -jar backend/plugento-app/target/plugento-app-0.0.1-rc.5.jar --spring.profiles.active=dev
+java -jar backend/plugento-app/target/plugento-app-0.0.2-rc.1.jar --spring.profiles.active=dev
 ```
 
 - `dev` profile 会加载 `db/devdata` 的本地开发种子账号：`admin` / `plugento-dev`（**仅本地开发**）。
 - 默认监听 `8080`（`PLUGENTO_PORT` 可改）；健康检查 `GET /actuator/health`。
-- 启动时 Flyway 自动建表/迁移：新装执行 `db/migration/mysql` 的 `V20261227000000__baseline_rc4.sql` + rc.5 增量；老库按 [ADR-0063](spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md) 归档规则升级（逐 RC，不跨版本跳级）。
+- 启动时 Flyway 自动建表/迁移：新装执行 `db/migration/mysql` 的 `V20261227000000__baseline_rc4.sql` + rc.5 增量 + 0.0.2-rc.1 增量；老库按 [ADR-0063](spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md) 归档规则升级（逐 RC，不跨版本跳级）。
 - 使用 PostgreSQL 时设置 `PLUGENTO_DB_DIALECT=postgres` 并把 URL 换为 `jdbc:postgresql://...`（详见 [ADR-0087](spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md)）。
 
 ### 3. 启动前端（开发模式）
@@ -319,7 +319,7 @@ scripts/                   测试辅助 test-db.sh、迁移归档 archive-rc.sh�
 ## 文档与设计规范
 
 - **在线文档站**：[官网](https://xiaou61.github.io/Plugento/)、[技术架构文档](https://xiaou61.github.io/Plugento/docs/)（直接渲染 `spec/`，随代码同步）与 [业务使用手册](https://xiaou61.github.io/Plugento/manual/)（面向业务人员与管理员）。
-- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图与语义图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0088）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md) 与操作手册 [`spec/api/deprecation-policy.md`](spec/api/deprecation-policy.md)。
+- **[`spec/`](spec/README.md)** 是设计与规范真源：做了什么、为什么这样设计、契约是什么、哪些决策已拍板都在这里；目录分为 `product/`、`architecture/`（含图与语义图）、`api/`、`frontend/`、`agents/`、`extensions/`、`operations/` 与 [`adr/`](spec/adr/README.md)（ADR-0001 ～ ADR-0098）；0.0.1 对外契约冻结与弃用政策见 [ADR-0067](spec/adr/ADR-0067-contract-freeze-and-deprecation-policy.md) 与操作手册 [`spec/api/deprecation-policy.md`](spec/api/deprecation-policy.md)。
 - **运维、测试与发布入口**：[测试与交付](spec/operations/testing-and-delivery.md) · [升级 / 备份 / 恢复 Runbook](spec/operations/upgrade-backup-restore-runbook.md) · [0.0.1 发布检查表](spec/operations/release-checklist-0.0.1.md) · [rc.5 外部环境验收](spec/operations/external-acceptance-rc5.md) · [发版前 E2E 固定流程](frontend/e2e/README.md) · [压测与 SLO 基线](scripts/loadtest/README.md) · [安全与配置（开关矩阵 / 安全回归清单）](spec/operations/security-and-config.md)。
 - 插件开发与接入：[`docs/plugin-development.md`](docs/plugin-development.md)。
 - 协作约定（代码与 spec 同一提交更新、公开仓库脱敏红线、测试与部署约定）：[`AGENTS.md`](AGENTS.md)。
@@ -335,13 +335,14 @@ scripts/                   测试辅助 test-db.sh、迁移归档 archive-rc.sh�
 
 ## 版本与路线图
 
-- 当前版本：**`0.0.1-rc.5`**（已发布）；最新已发布 Release：**`0.0.1-rc.5`**（[`v0.0.1-rc.5`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.1-rc.5)）。下一版本为 **`0.0.2-rc.1`**（开发中：运行异常巡检 ADR-0089、工具治理补齐 ADR-0090、统一后台任务中心 ADR-0091、安全护栏与 DLP ADR-0092、成本与配额治理 ADR-0093、性能可观测与 SLO 门禁 ADR-0094、评测中心 2.0 ADR-0095、Agent 版本化与发布门禁 ADR-0096、执行链路加速 ADR-0097、容量与多实例收口 ADR-0098 已落地，10 个主题全部完成）；rc.5 发布说明见 [`.agent/notes/release-0.0.1-rc.5.md`](.agent/notes/release-0.0.1-rc.5.md)。
-- **rc.5 新增**：**工作流 2.0**（并行步骤 / 子流程 / 模板 / 步骤超时重试 / 版本回滚与 dry-run / 管理端画布与运行回放，ADR-0075/0077/0084）、**开放平台**（PAT、出站 Webhook、OpenAPI 与 CLI、应用包导出导入与签名、OAuth2 应用、应用级 API Key、网页嵌入，ADR-0068/0070/0082/0085）、**群聊机器人 / 邮件推送 / 消息卡片 / 审批推送与渠道内回调 / 超时升级 / 成员待审批页**（ADR-0081/0086）、**ACL 组织单元主体 / 权限治理页 / 审计导出**（ADR-0069/0071）、**知识组织层 P0 与 Wiki**（ADR-0064/0065）、**PostgreSQL 多数据库方言**（ADR-0087）、统一 `Utils` 与运维 / QA / 发版工件（ADR-0066/0067/0072/0073/0078）。
+- 当前版本：**`0.0.2-rc.1`**（已发布）；最新已发布 Release：**`0.0.2-rc.1`**（[`v0.0.2-rc.1`](https://github.com/xiaou61/Plugento/releases/tag/v0.0.2-rc.1)）。0.0.2-rc.1 发布说明见 [`.agent/notes/release-0.0.2-rc.1.md`](.agent/notes/release-0.0.2-rc.1.md)；rc.5 发布说明见 [`.agent/notes/release-0.0.1-rc.5.md`](.agent/notes/release-0.0.1-rc.5.md)。
+- **0.0.2-rc.1 新增**：**运行异常巡检**（规则版 `run_anomalies` 定时/手动扫描、运行详情异常 Tab、异常转评测用例，ADR-0089）、**工具治理补齐**（可修正报错、参数顶层校验、`tool_search` 拆词与别名、返回瘦身约定，ADR-0090）、**统一后台任务中心与投递可靠性**（`background_jobs` 台账、退避重试/死信/幂等键与管理端任务中心，ADR-0091）、**安全护栏与 DLP**（关键词/正则拦截或脱敏、PII 脱敏、工具结果不可信边界，ADR-0092）、**成本与配额治理**（`model_prices` 计价、`cost_budgets` 日/月预算 429 硬停、成本报表，ADR-0093）、**性能可观测与 SLO 门禁**（TTFT、p50/p95/p99、耗时分解、`check-slo.mjs` 发版门禁，ADR-0094）、**评测中心 2.0**（LLM Judge / NOT_CONTAINS、性能基准、导出导入、坏例标注队列，ADR-0095）、**Agent 版本化与发布门禁**（不可变快照、字段级 diff、评测门禁发布、按会话灰度、回滚，ADR-0096）、**执行链路加速**（只读工具并行、网关租户隔离响应缓存、知识检索短缓存、缓存命中率，ADR-0097）、**容量与多实例收口**（单工作区并发/排队背压 429、调度 Redis 命名锁、ramp/soak 拐点报告工具，ADR-0098），以及对应管理端页面与测试。
+- **rc.5**：**工作流 2.0**（并行步骤 / 子流程 / 模板 / 步骤超时重试 / 版本回滚与 dry-run / 管理端画布与运行回放，ADR-0075/0077/0084）、**开放平台**（PAT、出站 Webhook、OpenAPI 与 CLI、应用包导出导入与签名、OAuth2 应用、应用级 API Key、网页嵌入，ADR-0068/0070/0082/0085）、**群聊机器人 / 邮件推送 / 消息卡片 / 审批推送与渠道内回调 / 超时升级 / 成员待审批页**（ADR-0081/0086）、**ACL 组织单元主体 / 权限治理页 / 审计导出**（ADR-0069/0071）、**知识组织层 P0 与 Wiki**（ADR-0064/0065）、**PostgreSQL 多数据库方言**（ADR-0087）、统一 `Utils` 与运维 / QA / 发版工件（ADR-0066/0067/0072/0073/0078）。
 - **rc.4**：意图与澄清 v2（[ADR-0044](spec/adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，默认关闭）、会话所有者转移与分支协作（ADR-0054/0055）、多 Agent 工作流编排与条件分支（ADR-0045/0051）、提示词模板库（ADR-0060）、Agent 评测中心（ADR-0049）、插件草稿生成（ADR-0050）、知识库 v2 与跟随 Agent 绑定（ADR-0061/0062）、钉钉/飞书渠道（ADR-0046）、组织治理与 SCIM（ADR-0047）、OpenSandbox 可选沙箱后端（ADR-0036 A2/B2）、运行监控与可观测模块 + 监控大盘（ADR-0058）、动效头像 / 主题定制 / 命令面板 / Fluent 2 与 Carbon 模式（ADR-0053/0056/0057/0059）。
 - **rc.3**：团队协作会话（角色、委托身份、Chat mode、实时与在场、站内通知、消息编辑/撤回、公开分享、跨工作区协作、通用 ACL）+ 工具与文档渐进披露 + 代码执行沙箱 + 交互式 HTML 产物 + 知识库 Phase 3（查询改写/Rerank、外部向量库、OCR、文档源、召回评测）+ 前端扩展点 2.0 + MCP 网关 OpenAPI 源 + Redis Pub/Sub 会话广播 + 系统设置分组导航，见 ADR-0034～ADR-0042。
 - **rc.2**：企业身份联合（OIDC / 企业微信 / Mock OIDC）、企业微信双向渠道与互动卡片确认、Webhook 触发、知识库与引用溯源、统一上下文预算、会话摘要与长期记忆、`knowledge_search`/`memory_save`、平台运行设置、Agent 知识库绑定与多窗口 Token 配额、插件子进程环境变量白名单与运行隔离、槽位绑定按工作区生效、重新生成/运行反馈、双 VitePress 文档站。
 - **rc.1**：微内核 + 14 槽位、多 Agent 与技能、插件全生命周期与卸载、MCP 网关（P0–P2 + Redis 共享状态 + Mock MCP）、模型路由网关、外部运行底座、定时任务、运行追踪与 OTLP、审计脱敏与保留清理、统一分页、白蓝企业 UI、CI 与 k6 压测脚本。
-- **已知限制**：信创库（人大金仓 / openGauss）尚未真机烟测（ADR-0087）；Slack / Teams / Telegram / 微信客服渠道未接入（ADR-0086）；真多人并发压测报告、Playwright 真环境执行与真实 OIDC / 企微 / 钉钉飞书 / ACP / OpenSandbox 外部验收待目标环境执行；企业微信网页授权 / JS-SDK 可信域名需完成域名所有权与备案配置；0.0.1 为单后端实例部署承诺（ADR-0072），`PLUGENTO_CLUSTER_REDIS_URL` 仅扩展会话广播与会话锁；`features.workflow`、`features.knowledge`、`features.im-channel`、`features.wecom-channel`、`features.code-sandbox`、`features.intent`、`features.org`、`features.eval` 等可选模块默认关闭。
+- **已知限制**：信创库（人大金仓 / openGauss）尚未真机烟测（ADR-0087）；Slack / Teams / Telegram / 微信客服渠道未接入（ADR-0086）；真多人并发压测报告、Playwright 真环境执行与真实 OIDC / 企微 / 钉钉飞书 / ACP / OpenSandbox 外部验收待目标环境执行；企业微信网页授权 / JS-SDK 可信域名需完成域名所有权与备案配置；0.0.1 为单后端实例部署承诺（ADR-0072），`PLUGENTO_CLUSTER_REDIS_URL` 仅扩展会话广播、会话锁与定时/后台任务调度命名锁；`features.workflow`、`features.knowledge`、`features.im-channel`、`features.wecom-channel`、`features.code-sandbox`、`features.intent`、`features.org`、`features.eval` 等可选模块默认关闭。
 - **后续候选**：管理端 Trace 采样设置与多层 span 树、真实外部 ACP Agent / 企业微信 / IdP 生产联调、跨工作区/远程插件市场与计费、更多 IM 渠道适配。
 
 ## 贡献与许可

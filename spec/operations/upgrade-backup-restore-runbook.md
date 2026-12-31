@@ -1,6 +1,6 @@
-# 升级、备份、恢复与回滚 Runbook（0.0.1-rc.5）
+# 升级、备份、恢复与回滚 Runbook（0.0.2-rc.1）
 
-> 状态：Active · 版本：`0.0.1-rc.5` · 更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1` · 更新：2026-12-31
 >
 > 关联：[ADR-0066 运维就绪](../adr/ADR-0066-ops-readiness.md)、[ADR-0063 多数据库与 RC 迁移归档](../adr/ADR-0063-multi-database-and-rc-migration-archive.md)、[ADR-0072 单后端实例部署承诺](../adr/ADR-0072-deployment-topology-single-instance.md)、[ADR-0067 契约冻结与弃用政策](../adr/ADR-0067-contract-freeze-and-deprecation-policy.md)、[testing-and-delivery.md](testing-and-delivery.md) §4.1/§4.3、[security-and-config.md](security-and-config.md) §5、[release-checklist-0.0.1.md](release-checklist-0.0.1.md)
 >
@@ -9,12 +9,12 @@
 ## 0. 适用范围与前置约束
 
 - 部署形态：**0.0.1 单后端实例**（ADR-0072）。本 runbook 面向单实例停机升级/回滚；nginx 只反代一个 upstream，升级期间页面与 SSE 短暂断开属预期。
-- 升级路径：**逐 RC 升级**（ADR-0063）。当前 rc.4 → rc.5 是本轮演练路径；**禁止跨 RC 跳级**（如 rc.3 直接升 rc.5），跳级会被 `baseline_rc4` 拦截（见 §2.6）。
+- 升级路径：**逐 RC 升级**（ADR-0063）。当前 `0.0.1-rc.5` → `0.0.2-rc.1` 是本轮演练路径；**禁止跨 RC 跳级**（如 rc.3 直接升 rc.5），跳级会被 `baseline_rc4` 拦截（见 §2.6）。
 - 迁移规则：已发布迁移只增不改；禁止修改已应用迁移的内容/校验和；破坏性清理必须走 [deprecation-policy.md](../api/deprecation-policy.md) 的弃用窗口。
 - 备份/恢复演练只在**独立测试库**（库名以 `_test` / `_e2e` 结尾）执行，绝不在业务库上做恢复演练。
 - 本文件中的命令为通用模板；`<server>`、`<db>`、`<trace_db>`、`<backup-dir>`、`<timestamp>` 等均为占位符，执行前由运维在服务器本机替换。
 
-## 1. 升级前检查清单（rc.4 → rc.5）
+## 1. 升级前检查清单（0.0.1-rc.5 → 0.0.2-rc.1）
 
 - [ ] 确认当前线上版本与健康状态：`/actuator/health` 为 `UP`，`/actuator/health/readiness` 为 `UP`。
 - [ ] 记录当前 Flyway 历史（只读）：`SELECT installed_rank, version, description, type, success, installed_on FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 20;`
@@ -25,7 +25,7 @@
 - [ ] 记录上一版部署产物位置（jar、前端 dist、网关二进制、`plugins/` 与 `data/` 目录），确保可快速回滚。
 - [ ] 通知变更窗口：升级将断开 SSE 与在途页面请求（最多等待 `PLUGENTO_SHUTDOWN_TIMEOUT`，默认 30s）；后台定时任务可能延迟一个调度周期。
 
-### 1.1 rc.5 相对 rc.4 的迁移概览
+### 1.1 0.0.2-rc.1 相对 0.0.1-rc.5 的迁移概览
 
 仓库演化以 `db/migration/mysql/`（活跃）与 `db/archive/`（按 RC 归档）为准：
 
@@ -48,9 +48,10 @@
   - `V20261231200000__workflow_step_retry_timeout.sql`
   - `V20261231220000__workflow_versions.sql`
   - `V20261231240000__scheduled_task_push.sql`
-- **执行前核对**：`ls backend/plugento-app/src/main/resources/db/migration/mysql/`（以实际构建产物/发布提交为准）；rc.5 发布归档后活跃目录应只剩 `baseline_rc4` + 上述 8 个 rc.5 增量，`MigrationVersionFormatTest` 必须通过。
+- **0.0.2-rc.1**：7 个活跃增量（全部为新增表/列/索引，无 `DROP`/`RENAME`，旧版本代码可忽略新增结构）：`V20270102000000__run_anomalies.sql`、`V20270103000000__background_jobs.sql`、`V20270104000000__guardrail_policies.sql`、`V20270105000000__cost_governance.sql`、`V20270106000000__performance_ttft.sql`、`V20270107000000__eval_v2.sql`、`V20270108000000__agent_versions.sql`。
+- **执行前核对**：`ls backend/plugento-app/src/main/resources/db/migration/mysql/`（以实际构建产物/发布提交为准）；0.0.2-rc.1 活跃目录为 `baseline_rc4` + rc.5 11 个增量 + 0.0.2-rc.1 7 个增量（两方言 19 个版本、96 张表等价），`MigrationVersionFormatTest` 必须通过。
 
-## 2. rc.4 → rc.5 升级演练步骤
+## 2. 0.0.1-rc.5 → 0.0.2-rc.1 升级演练步骤
 
 ### 2.1 停止写入并备份
 
@@ -62,7 +63,7 @@
 
 ### 2.2 部署新版本
 
-1. 解压/上传 rc.5 构建产物：新 jar 放部署目录（保留上一版 jar，命名带版本号）；前端 `apps/web/dist` 与 `apps/admin/dist` 替换（先保留旧目录备份）；如需升级 Go 网关则替换二进制并重启对应 unit（网关数据目录单独备份）。
+1. 解压/上传 0.0.2-rc.1 构建产物：新 jar 放部署目录（保留上一版 jar，命名带版本号）；前端 `apps/web/dist` 与 `apps/admin/dist` 替换（先保留旧目录备份）；如需升级 Go 网关则替换二进制并重启对应 unit（网关数据目录单独备份）。
 2. 确认文件权限：jar 可读、`EnvironmentFile` 保持 `600`、数据目录属主正确。
 3. 启动：`systemctl start plugento.service`，实时查看日志（`journalctl -u plugento.service -f`）。
 
@@ -250,13 +251,13 @@
 
 ## 7. 恢复/升级演练记录模板（不含真实地址与凭据）
 
-> 状态：**待执行（rc.5 隔离环境）**。首次执行后按本表填写并保留在变更记录/发布说明；本仓库不写入真实服务器地址、库名、账号、口令、路径或连接串。下列占位符统一用反引号书写。
+> 状态：**待执行（0.0.2-rc.1 隔离环境）**。首次执行后按本表填写并保留在变更记录/发布说明；本仓库不写入真实服务器地址、库名、账号、口令、路径或连接串。下列占位符统一用反引号书写。
 
 | 字段 | 填写内容 |
 | --- | --- |
 | 演练日期 / 执行人 | `<YYYY-MM-DD>` / `<name>` |
 | 环境类型与库 | 隔离测试库 `<_test 库名占位，如 plugento_test>`（不写真实地址） |
-| 起始版本 → 目标版本 | `0.0.1-rc.4` → `0.0.1-rc.5` |
+| 起始版本 → 目标版本 | `0.0.1-rc.5` → `0.0.2-rc.1` |
 | 升级前备份 | 业务库 dump 大小 `<MB>`、sha256 `<hash>`、Trace 库是否独立 `<yes/no>`、应用归档 `<size/hash>` |
 | 升级耗时 | 停服 `<s>` / 启动 `<s>` / Flyway 迁移 `<s>` / 总耗时 `<min>` |
 | Flyway 结果 | 执行迁移版本列表 `<...>`；missing/ignored 行为符合预期 `<yes/no>`；无校验错误 `<yes/no>` |
