@@ -14,6 +14,7 @@ import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
+import io.github.xiaou61.plugento.kernel.cluster.ClusterLock;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
 import java.time.Instant;
@@ -113,7 +114,7 @@ class ScheduledTaskSchedulerTest {
         when(promptTemplateApi.renderText(anyLong(), anyString(), anyMap(), anyMap()))
                 .thenAnswer(invocation -> invocation.getArgument(1));
         return new ScheduledTaskScheduler(mapper, chatApi, new TriggerDispatchService(chatApi), promptTemplateApi,
-                mock(PushDeliveryService.class), 0L);
+                mock(PushDeliveryService.class), new ClusterLock(""), 0L);
     }
 
     private static ScheduledTaskRow dueTask(Instant now) {

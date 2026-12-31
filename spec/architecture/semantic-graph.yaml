@@ -251,6 +251,7 @@ nodes:
       知识/记忆上下文块同时注入 NATIVE 与外部运行底座并落引用快照（ADR-0061）。
       Run 到达终态时经 EventBus 发布 RunTerminalEvent（出站 Webhook 订阅入队，ADR-0070）。
       DefaultHarnessEngine 同轮只读工具并行执行（写操作/需确认仍串行，事件与 tool 消息按原顺序回填，ADR-0097）。
+      ChatService.startRun/regenerateLast 在插入 Run 前调用 CapacityService 准入（capacity 背压开关开启且工作区活跃/排队超限时 429，ADR-0098）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -712,6 +713,62 @@ nodes:
       - "spec/operations/security-and-config.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.capacity-multi-instance"
+    label: "容量与多实例收口（CapacityService / 背压 429 / ClusterLock.tryLock / 容量与拐点报告）"
+    intentTerms: ["容量", "背压", "capacity", "backpressure", "并发上限", "排队上限", "多实例", "拐点", "ramp", "soak"]
+    note: |
+      PlatformSettingsService 新增 capacity 分组（backpressureEnabled 默认 false、maxActiveRunsPerWorkspace 默认 20、maxQueuedRunsPerWorkspace 默认 100）；
+      CapacityService 通过 RunMapper.countCapacityByWorkspace 实时统计工作区 PENDING/RUNNING/WAITING_CONFIRMATION 与 QUEUED 数量，
+      ChatService.startRun/regenerateLast 在入队前调用 assertCanStartRun，超限抛 QuotaExceededException(429) 并累计进程内拒绝计数；
+      GET /api/v1/admin/capacity/status 返回 WorkspaceCapacityView，管理端 features/capacity CapacityPage 展示；
+      ClusterLock.tryLock 为 BackgroundJobScheduler/ScheduledTaskScheduler tick 加 Redis 命名锁（数据库原子 claim 继续兜底）；
+      scripts/loadtest/k6-capacity.js（ramp/soak）与 analyze-capacity.mjs 读取多份 k6 summary 生成容量与拐点报告。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/CapacityService.java"
+        symbol: "assertCanStartRun"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/CapacityService.java"
+        symbol: "status"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
+        symbol: "startRun"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/cluster/ClusterLock.java"
+        symbol: "tryLock"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/persistence/RunMapper.java"
+        symbol: "countCapacityByWorkspace"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/CapacityController.java"
+        symbol: "status"
+      - file: "frontend/apps/admin/src/features/capacity/CapacityPage.tsx"
+        symbol: "CapacityPage"
+      - file: "scripts/loadtest/analyze-capacity.mjs"
+        symbol: "analyze"
+    reaches:
+      - "新 Run / 重新生成 / 同会话入队背压拒绝（429）"
+      - "管理端容量与背压页 / GET /api/v1/admin/capacity/status"
+      - "定时任务与后台任务多实例调度轮询互斥"
+      - "k6 ramp/soak 容量与拐点报告"
+    edges:
+      - to: "domain.chat-run"
+        rank: "must-inspect"
+        why: "ChatService.startRun/regenerateLast 在创建 Run 前执行 CapacityService.assertCanStartRun"
+      - to: "domain.job-center"
+        rank: "should-inspect"
+        why: "BackgroundJobScheduler/ScheduledTaskScheduler tick 使用 ClusterLock.tryLock 命名锁"
+      - to: "shared.audit"
+        rank: "conditional"
+        why: "capacity.* 平台设置定义与管理端系统设置修改走 settings.update 审计"
+    invariants:
+      - "背压开关默认关闭，关闭时零行为且 saturated/queueSaturated 恒 false"
+      - "活跃 Run = PENDING/RUNNING/WAITING_CONFIRMATION；超 maxActiveRunsPerWorkspace 拒绝新 Run（429），超 maxQueuedRunsPerWorkspace（>0 时）拒绝同会话入队（429）"
+      - "Redis 未配置或异常时 ClusterLock.tryLock 返回空操作放行，由数据库原子 claim 保证不重复执行"
+      - "分析脚本默认阈值对齐 SLO v1，首个违规阶段为拐点；隔离环境真实压测数字不在仓库预填"
+    specRefs:
+      - "spec/adr/ADR-0098-capacity-and-multi-instance-closeout.md"
+      - "spec/api/api.md"
+      - "spec/frontend/ux.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/operations/testing-and-delivery.md"
+      - "scripts/loadtest/README.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.evaluation"
     label: "Agent 评测中心 2.0（EvalService / LLM Judge / 性能基准 / 坏例标注队列）"
     intentTerms: ["评测", "eval", "LLM Judge", "标注", "annotation", "回归", "用例", "benchmark"]
@@ -910,6 +967,7 @@ nodes:
       BackgroundJobService 聚合 background_jobs 通用台账与定时任务、出站 Webhook、推送、评测、工作流运行最近 200 条执行历史；
       BackgroundJobScheduler 定时认领到期 PENDING 并调用注册的 BackgroundJobHandler，失败按指数退避重试、耗尽置 DEAD；
       管理端「任务中心」页统一展示并可手动重试/重跑（job/outbound 重置，push/eval/workflow 新建执行，scheduled 立即触发）。
+      ScheduledTaskScheduler/BackgroundJobScheduler tick 以 ClusterLock.tryLock 命名锁（Redis 可用时）互斥扫描，数据库原子 claim 兜底（ADR-0098）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/BackgroundJobService.java"
         symbol: "executeDue"

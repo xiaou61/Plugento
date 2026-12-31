@@ -29,6 +29,37 @@ k6 run scripts/loadtest/k6-chat-flow.js \
 
 > 真多人压测报告尚待隔离环境执行后按 `slo-baseline.md` 模板补入。
 
+## 容量阶梯 ramp / soak 与拐点报告（ADR-0098）
+
+多用户阶梯压测用 `k6-capacity.js`（`ramping-vus` 执行器），每个阶段结束导出 summary 后用 `analyze-capacity.mjs`
+自动汇总吞吐、checks 通过率、流程失败率、分位数与拐点：
+
+```bash
+# ramp（默认 10/50/100/200 VU 阶梯；每档可用 LOADTEST_STAGES 自定义）
+k6 run scripts/loadtest/k6-capacity.js \
+  -e BASE_URL=http://localhost:8080 \
+  -e LOADTEST_USERS='user1:pass1,user2:pass2' \
+  --summary-export reports/ramp.json
+
+# soak（默认 50 VU × 30m，可用 LOADTEST_SOAK_VUS / LOADTEST_SOAK_DURATION 覆盖）
+k6 run scripts/loadtest/k6-capacity.js \
+  -e BASE_URL=http://localhost:8080 \
+  -e LOADTEST_USERS='user1:pass1,user2:pass2' \
+  -e LOADTEST_PROFILE=soak \
+  --summary-export reports/soak.json
+
+# 汇总容量与拐点报告（Markdown；--json 输出 JSON；--strict 存在拐点时退出 1）
+node scripts/loadtest/analyze-capacity.mjs reports/ramp.json reports/soak.json --out reports/capacity-report.md
+```
+
+- 也可按档位分别执行 `k6 run ... -e VUS=50 ...`（`k6-chat-flow.js`）得到多份 JSON 后一起传给分析脚本。
+- 分析阈值（环境变量覆盖，默认对齐 SLO v1）：`CAPACITY_CHECKS_RATE_MIN=0.99`、
+  `CAPACITY_FLOW_FAIL_RATE_MAX=0.01`、`CAPACITY_START_P95_MAX_MS=2000`、`CAPACITY_TERMINAL_P95_MAX_MS=30000`、
+  `CAPACITY_HTTP_FAIL_RATE_MAX=0.01`；出现 `dropped_iterations>0` 也计为违规。
+- 报告输出首个违规阶段为「拐点」与建议容量上界、soak 摘要；自测：`node --test scripts/loadtest/analyze-capacity.test.mjs`。
+- 管理端「运行治理 · 容量与背压」页可配合观察压测时的活跃/排队与 429 拒绝计数；需要验证背压时在
+  「系统设置 · 容量与背压」开启并设置 `capacity.maxActiveRunsPerWorkspace` / `capacity.maxQueuedRunsPerWorkspace`。
+
 ## SLO 发版门禁（ADR-0094）
 
 k6 运行时加 `--summary-export` 输出 JSON，再用 `check-slo.mjs` 校验 SLO v1 阈值：

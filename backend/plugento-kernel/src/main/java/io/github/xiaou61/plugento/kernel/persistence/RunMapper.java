@@ -73,6 +73,18 @@ public interface RunMapper {
     @Select("SELECT " + COLUMNS + " FROM runs WHERE status IN " + OPEN + " ORDER BY id ASC")
     List<RunRow> listOpenRuns();
 
+    /** 容量与背压（ADR-0098）：一次查询统计工作区活跃（PENDING/RUNNING/WAITING_CONFIRMATION）与排队（QUEUED）Run 数。 */
+    @Select("""
+            SELECT COALESCE(SUM(CASE WHEN r.status IN ('PENDING','RUNNING','WAITING_CONFIRMATION') THEN 1 ELSE 0 END), 0) AS active,
+                   COALESCE(SUM(CASE WHEN r.status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending,
+                   COALESCE(SUM(CASE WHEN r.status = 'RUNNING' THEN 1 ELSE 0 END), 0) AS running,
+                   COALESCE(SUM(CASE WHEN r.status = 'WAITING_CONFIRMATION' THEN 1 ELSE 0 END), 0) AS waiting,
+                   COALESCE(SUM(CASE WHEN r.status = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queued
+            FROM runs r JOIN sessions s ON s.id = r.session_id
+            WHERE s.workspace_id = #{workspaceId}
+            """)
+    java.util.Map<String, Object> countCapacityByWorkspace(@Param("workspaceId") long workspaceId);
+
     /** 监控大盘：一次查询统计 RUNNING 与 WAITING_CONFIRMATION 的 Run 数量。 */
     @Select("""
             SELECT COALESCE(SUM(CASE WHEN r.status = 'RUNNING' THEN 1 ELSE 0 END), 0) AS running,

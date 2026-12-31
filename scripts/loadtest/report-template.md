@@ -64,7 +64,7 @@
 ## 6. 结论与跟进
 
 - 是否满足 SLO v1：`<是/否/有条件>`
-- 单实例容量拐点与建议（ramp）：`<...>`
+- 单实例容量拐点与建议（ramp）：`<...>`（可用 `node scripts/loadtest/analyze-capacity.mjs reports/*.json --out reports/capacity-report.md` 生成拐点报告后摘录；ADR-0098）
 - 需修复问题：`<Issue 链接或待建；无则写无>`
 - 与上次报告对比：`<变化说明>`
 - SLO 校准建议：`<是否需要更新 slo-baseline.md 与 ADR-0078；变更需同步文档>`

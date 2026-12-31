@@ -21,6 +21,7 @@ export const ADMIN_TABS = [
   'jobs',
   'cost',
   'performance',
+  'capacity',
   'webhooks',
   'usage',
   'logs',

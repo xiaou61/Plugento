@@ -46,6 +46,9 @@ plugento:
     # 多实例部署（rc.3）：非空启用会话事件 Redis Pub/Sub 跨实例广播与分布式会话锁；留空为单实例模式
     redis-url: ${PLUGENTO_CLUSTER_REDIS_URL:}
     channel: ${PLUGENTO_CLUSTER_CHANNEL:plugento:session-events}
+  capacity:
+    # 容量与背压（ADR-0098）：背压开关默认值；管理端「系统设置 · 容量与背压」分组可覆盖
+    backpressure-enabled: ${PLUGENTO_CAPACITY_BACKPRESSURE_ENABLED:false}
   audit-log:
     retention-days: ${PLUGENTO_AUDIT_LOG_RETENTION_DAYS:0}
     cleanup-interval-minutes: ${PLUGENTO_AUDIT_LOG_CLEANUP_INTERVAL_MINUTES:60}
@@ -137,6 +140,8 @@ plugento:
     rerank-api-key: ${PLUGENTO_KNOWLEDGE_RERANK_API_KEY:}
     asr-url: ${PLUGENTO_KNOWLEDGE_ASR_URL:}
     asr-api-key: ${PLUGENTO_KNOWLEDGE_ASR_API_KEY:}
+    # 知识检索结果短缓存（ADR-0097）：TTL 秒，0 关闭；分块替换/文档删除/Embedding 变更按工作区失效
+    retrieval-cache-ttl-seconds: ${PLUGENTO_KNOWLEDGE_RETRIEVAL_CACHE_TTL_SECONDS:30}
   code-sandbox:
     # enabled 为默认值，管理端「系统设置」features.code-sandbox 可覆盖
     enabled: ${PLUGENTO_CODE_SANDBOX_ENABLED:false}

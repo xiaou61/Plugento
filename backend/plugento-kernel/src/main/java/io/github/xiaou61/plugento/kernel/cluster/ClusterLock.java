@@ -45,6 +45,28 @@ public class ClusterLock {
         return client != null;
     }
 
+    /**
+     * 非会话命名锁（ADR-0098，多实例定时调度互斥）：Redis 可用时 SET NX PX 抢占，抢不到返回 null；
+     * 未配置 Redis（单实例）或 Redis 异常时返回空操作 Lease（放行，由数据库原子 claim 兜底）。
+     */
+    public Lease tryLock(String name, long ttlMs) {
+        if (client == null) {
+            return NOOP;
+        }
+        String key = "plugento:lock:" + name;
+        String token = UUID.randomUUID().toString();
+        try {
+            String reply = connection().sync().set(key, token, SetArgs.Builder.nx().px(Math.max(1000L, ttlMs)));
+            if (!"OK".equalsIgnoreCase(reply)) {
+                return null;
+            }
+        } catch (RuntimeException e) {
+            log.warn("获取命名分布式锁失败，按单实例放行（数据库 claim 兜底）：{}", e.getMessage());
+            return NOOP;
+        }
+        return () -> releaseRedis(key, token);
+    }
+
     public Lease acquire(long sessionId) {
         if (client == null) {
             return NOOP;
