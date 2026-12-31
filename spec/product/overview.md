@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速已落地） · 更新：2026-12-31
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：10 个主题全部落地——运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口） · 更新：2026-12-31
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
+- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
 
 ## 2. 目标用户与角色
 
@@ -101,7 +101,7 @@
 7. **评测中心 2.0（已落地，ADR-0095）**：匹配模式新增 `NOT_CONTAINS` 与 `LLM_JUDGE`（`expected` 作为评分标准，经 `ModelGateway` 调默认模型裁判，回复以 PASS/FAIL 开头判定通过）；`eval_runs` 新增 `p95_latency_ms/avg_ttft_ms/total_cost` 性能基准并按子 Run 的 usage 聚合；评测集 JSON 导出/批量导入（1~500 条、整批事务校验、审计 `eval.dataset.import`）；`eval_annotations` 坏例标注队列（标签/备注/认领/解决/忽略，来源 RUN/EVAL_RESULT）及 `/api/v1/admin/eval/annotations` 系列接口；管理端评测中心页新增基准列、导出导入与标注面板。在线抽样评测与「坏例一键转评测用例」留后续。
 8. **Agent 版本化与发布门禁（已落地，ADR-0096）**：新建/更新/回滚自动生成不可变版本快照 `agent_profile_versions`（JSON 覆盖提示词、模型、技能/插件/知识库组合等可发布配置），老数据首次操作自动补录 v1；`GET /api/v1/agent-profiles/{id}/versions[/{versionNo}|/diff|/release]` 版本列表/快照/字段级 diff；`POST /{id}/publish` 发布指定/最新版本，可选 `gateDatasetId` 评测门禁（评测集须绑定当前 Agent 且最近一次运行 COMPLETED 且全部通过，否则 400）；`POST /{id}/canary` 0~100% 按会话 ID 稳定分桶用灰度版本快照覆盖运行时配置；`POST /{id}/versions/{versionNo}/rollback` 复制旧快照为新版本并恢复配置（写 `AuditChanges`），审计 `agent.publish/agent.canary.update/agent.rollback`；管理端 Agent 市场卡片「版本」按钮打开「版本与发布」抽屉（状态栏/版本历史/对比/快照 JSON/发布门禁选择/灰度比例/回滚）。
 9. **执行链路加速（已落地，ADR-0097）**：Harness 同轮连续的只读且非 COMMUNITY、无需人工确认的工具用虚拟线程并行执行（写操作/需确认调用仍串行且作为分组边界，事件与结果按模型原顺序回填，`ToolGateway.canRunInParallel` 默认 false）；模型路由网关进程内 TTL+LRU 响应缓存（租户=客户端 Key ID 隔离、仅缓存确定性非流式纯文本补全、`X-Plugento-Cache: HIT/MISS`、`PLUGENTO_GATEWAY_RESPONSE_CACHE_*` 三个配置，semantic 模式做空白规范化键），`/admin/api/overview` 返回 `responseCache` 统计；`RetrievalPipeline` 接入 `RetrievalCache`（默认 30s TTL、500 条 LRU，按工作区/查询/知识库/用户/标签/模式隔离，文档分块替换/删除与 Embedding 变更按工作区失效，debug/测试/评测直通）；性能面板新增 `cacheHitRatePercent` 前缀缓存命中率（Run 汇总卡与按模型表展示）。
-10. **容量与多实例收口（开发中）**：隔离环境真多人 ramp/soak 压测与拐点报告、单工作区并发/队列上限与背压降级、分布式定时调度/锁。
+10. **容量与多实例收口（已落地，ADR-0098）**：平台设置新增「容量与背压」分组（`capacity.backpressureEnabled` 默认关、`capacity.maxActiveRunsPerWorkspace` 1~500 默认 20、`capacity.maxQueuedRunsPerWorkspace` 0~1000 默认 100）；`CapacityService` 按工作区实时聚合 runs 状态，`ChatService.startRun/regenerateLast` 超活跃上限拒绝新 Run（429「工作区并发运行数已达上限（N）…」）、超排队上限拒绝同会话入队（429「工作区排队任务已达上限（N）…」），进程内记录拒绝计数；`GET /api/v1/admin/capacity/status` 与「运行治理 · 容量与背压」页展示活跃/排队/饱和/分布式锁与拒绝计数；`ClusterLock.tryLock(name, ttlMs)` 为定时任务与后台任务调度轮询加 Redis 命名锁（数据库原子 claim 继续兜底，单实例/Redis 异常自动放行）；新增 `scripts/loadtest/k6-capacity.js`（ramp/soak）+ `analyze-capacity.mjs`（多档 summary 汇总、按 SLO 阈值识别拐点与建议容量上界、Markdown/JSON 输出、`--strict` 退出码）及自测；隔离环境真多人压测与拐点数字待运维执行后按模板补入。
 
 ## 4. 明确不在 rc.1–rc.4 范围 / 后续候选
 

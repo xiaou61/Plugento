@@ -43,6 +43,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   triggers: <ThunderboltOutlined />,
   disclosure: <SettingOutlined />,
   guardrails: <LockOutlined />,
+  capacity: <DeploymentUnitOutlined />,
 };
 
 function groupIcon(key: string) {

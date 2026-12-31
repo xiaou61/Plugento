@@ -7,6 +7,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.trigger.TriggerDispatchApi;
+import io.github.xiaou61.plugento.kernel.cluster.ClusterLock;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskMapper;
 import io.github.xiaou61.plugento.kernel.persistence.ScheduledTaskRow;
 import jakarta.annotation.PreDestroy;
@@ -36,6 +37,7 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     private final TriggerDispatchApi triggerDispatch;
     private final PromptTemplateApi promptTemplateApi;
     private final PushDeliveryService pushService;
+    private final ClusterLock clusterLock;
     private final long pollIntervalMs;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "plugento-scheduled-tasks");
@@ -45,13 +47,14 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
 
     public ScheduledTaskScheduler(ScheduledTaskMapper taskMapper, ChatApi chatApi,
             TriggerDispatchApi triggerDispatch, PromptTemplateApi promptTemplateApi,
-            PushDeliveryService pushService,
+            PushDeliveryService pushService, ClusterLock clusterLock,
             @Value("${plugento.scheduled-tasks.poll-interval-ms:15000}") long pollIntervalMs) {
         this.taskMapper = taskMapper;
         this.chatApi = chatApi;
         this.triggerDispatch = triggerDispatch;
         this.promptTemplateApi = promptTemplateApi;
         this.pushService = pushService;
+        this.clusterLock = clusterLock;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -64,7 +67,11 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
     }
 
     private void tick() {
-        try {
+        ClusterLock.Lease lease = clusterLock.tryLock("scheduled-tasks:tick", 30_000L);
+        if (lease == null) {
+            return; // 其他实例正在执行本轮扫描
+        }
+        try (lease) {
             runDue(Instant.now());
         } catch (RuntimeException e) {
             log.warn("定时触发器轮询失败：{}", e.getMessage());

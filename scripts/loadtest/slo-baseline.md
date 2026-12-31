@@ -63,3 +63,9 @@ node scripts/loadtest/check-slo.mjs reports/smoke.json
 ```
 
 脚本按上表 SLO v1 阈值（`checks rate >= 0.99`、`chat_flow_fail_rate < 0.01`、`run_start_duration p95 < 2000ms`、存在时 `run_terminal_duration p95 < 30000ms`）逐项判定并打印 PASS/FAIL；任一违规或缺少核心指标退出码为 1。管理端「性能与 SLO」页（`/api/v1/admin/observability/performance`）使用同一组默认阈值（`plugento.observability.slo.*`）判定窗口内 Run / 模型 / Agent 分位数并展示 `sloBreached`。
+
+## 容量与拐点报告（ADR-0098）
+
+`k6-capacity.js`（ramp/soak）+ `analyze-capacity.mjs` 可按档位生成容量与拐点 Markdown 报告（默认阈值对齐上表 SLO v1，
+可用 `CAPACITY_*` 环境变量覆盖）；首个违规阶段即拐点，报告给出建议容量上界与 soak 摘要。隔离环境真多人压测的结果数字
+与拐点结论仍待执行后按 [report-template.md](report-template.md) 填入 `scripts/loadtest/reports/`，仓库不预填。

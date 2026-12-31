@@ -33,6 +33,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     private static final String GROUP_DISCLOSURE = "disclosure";
     private static final String GROUP_INTENT = "intent";
     private static final String GROUP_GUARDRAILS = "guardrails";
+    private static final String GROUP_CAPACITY = "capacity";
 
     private enum Type {
         BOOL, INT
@@ -158,7 +159,16 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         false),
                 boolDef("guardrails.untrustedBoundary", GROUP_GUARDRAILS, "工具结果不可信边界",
                         "开启后在工具结果前后加不可信内容边界标记，提示模型把工具输出当数据处理而非系统指令（需同时开启安全护栏）",
-                        false));
+                        false),
+                boolDef("capacity.backpressureEnabled", GROUP_CAPACITY, "工作区容量背压",
+                        "总开关：按工作区限制同时活跃 Run 数与排队 Run 数，超限返回 429 并提示稍后重试；默认关闭（关闭时行为不变）",
+                        environment.getProperty("plugento.capacity.backpressure-enabled", Boolean.class, false)),
+                intDef("capacity.maxActiveRunsPerWorkspace", GROUP_CAPACITY, "单工作区最大活跃 Run 数",
+                        "工作区内 PENDING/RUNNING/WAITING_CONFIRMATION 状态 Run 总数上限（1~500，默认 20）；超限拒绝新 Run 与重新生成",
+                        20, 1, 500),
+                intDef("capacity.maxQueuedRunsPerWorkspace", GROUP_CAPACITY, "单工作区最大排队 Run 数",
+                        "工作区内 QUEUED 状态 Run 总数上限（0~1000，0 表示不限；默认 100）；达到上限后新消息入队返回 429",
+                        100, 0, 1000));
         Map<String, Def> index = new LinkedHashMap<>();
         for (Def def : definitions) {
             index.put(def.key(), def);
@@ -452,6 +462,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_DISCLOSURE -> "渐进披露";
             case GROUP_INTENT -> "意图与澄清";
             case GROUP_GUARDRAILS -> "安全护栏与 DLP";
+            case GROUP_CAPACITY -> "容量与背压";
             default -> group;
         };
     }
@@ -464,6 +475,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_DISCLOSURE -> "工具与技能的按需展开；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             case GROUP_INTENT -> "内联澄清工具 ask_user_question 与澄清指引、可选 LLM 影子信号（仅 Trace）；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             case GROUP_GUARDRAILS -> "输入/模型输出/工具输出的关键词与正则拦截或脱敏、PII 脱敏与工具结果不可信边界；默认关闭（关闭时行为不变）";
+            case GROUP_CAPACITY -> "单工作区并发/排队上限与背压降级：活跃 Run 与排队 Run 达到上限时拒绝新请求（429），保护实例与上游稳定性；默认关闭（关闭时行为不变）";
             default -> "";
         };
     }

@@ -188,6 +188,7 @@ public class ChatService implements ChatApi {
     private final EventBus eventBus;
     private final GuardrailService guardrailService;
     private final CostService costService;
+    private final CapacityService capacityService;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -229,7 +230,8 @@ public class ChatService implements ChatApi {
             PromptTemplateApi promptTemplateApi,
             EventBus eventBus,
             GuardrailService guardrailService,
-            CostService costService) {
+            CostService costService,
+            CapacityService capacityService) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -244,6 +246,7 @@ public class ChatService implements ChatApi {
         this.eventBus = eventBus;
         this.guardrailService = guardrailService;
         this.costService = costService;
+        this.capacityService = capacityService;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -1011,6 +1014,7 @@ public class ChatService implements ChatApi {
         synchronized (sessionLock(sessionId)) {
             try (ClusterLock.Lease ignored = clusterLock.acquire(sessionId)) {
             boolean startNow = runMapper.findOpenBySession(sessionId).isEmpty();
+            capacityService.assertCanStartRun(workspaceId, !startNow);
             run.status = startNow ? "PENDING" : "QUEUED";
             runMapper.insert(run);
             try {
@@ -1046,6 +1050,7 @@ public class ChatService implements ChatApi {
             if (runMapper.findOpenBySession(sessionId).isPresent()) {
                 throw new IllegalArgumentException("会话正在运行或排队中，请先等待完成或取消");
             }
+            capacityService.assertCanStartRun(workspaceId, false);
             AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, session);
             SessionEventRow lastUser = null;
             for (SessionEventRow event : sessionEventMapper.listBySession(sessionId)) {
