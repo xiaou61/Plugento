@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理已落地） · 更新：2026-12-31
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁已落地） · 更新：2026-12-31
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
+- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
 
 ## 2. 目标用户与角色
 
@@ -97,7 +97,7 @@
 3. **安全护栏与 DLP（已落地，ADR-0092）**：工作区级 `guardrail_policies`（KEYWORD/REGEX × BLOCK/REDACT × INPUT/OUTPUT/TOOL/ALL）与 `/api/v1/admin/guardrails/policies` CRUD；`guardrails.enabled / piiRedaction / untrustedBoundary` 三个平台设置（默认关闭）；输入（ChatService 拒绝/脱敏后入队）、模型输出（ModelGatewayImpl 流式脱敏/中止）、工具输出（ToolGatewayImpl 脱敏/拦截 + 不可信边界包裹）三关口确定性检查；`guardrail.hit` 命中审计仅记策略名与阶段不落原文；管理端「安全护栏」策略页。
 4. **成本与配额治理（已落地，ADR-0093）**：`model_prices` 模型单价表（精确/末尾通配符，每百万 tokens、含缓存输入单价与币种）与 CRUD；`usage_records` 扩展 `cached_tokens/cost_amount/currency` 并在 `ModelGatewayImpl` 按单价逐次计价（`OpenAiCompatibleModelProvider` 解析 cached token）；`cost_budgets` 工作区/Agent/用户日/月预算，`ChatService.startRun/regenerateLast` 启动前 429 硬停 + `ModelGatewayImpl` 每次调用前工作区兜底；`/api/v1/admin/cost/report|budgets/status` 成本归因报表与管理端「成本与配额」页；用量统计页展示缓存 Token 与费用。API Key 维度归因/预算留后续。
 5. **统一后台任务中心与投递可靠性（已落地，ADR-0091）**：`background_jobs` 通用台账（幂等键 `(workspace_id, idempotency_key)`、`BackgroundJobHandler` SPI、到期认领、指数退避、死信与手动重试）+ `BackgroundJobApi` 聚合定时任务、出站 Webhook、推送投递、评测运行、工作流运行最近 200 条执行历史；管理端「任务中心」页（汇总卡/来源与状态筛选/自动刷新/重试与重跑）与 `/api/v1/admin/jobs` 接口（重试写 `job.retry` 审计）。
-6. **性能可观测与 SLO 门禁（开发中）**：TTFT、排队/检索/工具/模型耗时分解、cached tokens 打通到 Trace/用量；按 Agent/模型/接口 p50/p95/p99 看板、SLO 阈值告警、真实压测报告与发版门禁。
+6. **性能可观测与 SLO 门禁（已落地，ADR-0094）**：`usage_records` 新增 `ttft_ms` 并在 `ModelGatewayImpl` 首内容 chunk 计时；`PerformanceService` 从 `runs/usage_records` 窗口样本（上限 2000）计算 Run/模型/Agent 的 p50/p95/p99、成功率、TTFT、Prompt/Completion/Cached 均值，并从 `trace_spans` 聚合 LLM/工具耗时分解；`plugento.observability.slo.*` 4 项阈值与 `GET /api/v1/admin/observability/performance` 返回 `sloBreached`；管理端「性能与 SLO」页（汇总卡/SLO 判定/按模型/按 Agent/5s 自动刷新）；`scripts/loadtest/check-slo.mjs` 读取 k6 summary 作为发版门禁。按 REST 接口服务端分位数与检索阶段单独分解留后续。
 7. **评测中心 2.0（开发中）**：坏例标注队列（标签/备注/认领）、LLM-as-judge 评分规则、在线抽样评测、数据集导入导出、性能基准（质量 + TTFT + p95 + 单次成本）。
 8. **Agent 版本化与发布门禁（开发中）**：Agent 配置快照、diff、发布/回滚、灰度或 A/B 分流、发布前自动跑评测集、变更记录。
 9. **执行链路加速（开发中）**：同轮只读工具并行、提示词前缀缓存（稳定工具段顺序、解析 `cached_tokens`）、模型路由网关租户隔离的精确/语义响应缓存、上下文压缩与检索缓存调优。

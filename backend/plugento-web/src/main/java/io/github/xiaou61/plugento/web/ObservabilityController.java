@@ -52,6 +52,13 @@ public class ObservabilityController {
     }
 
 
+    @GetMapping("/observability/performance")
+    public ObservabilityApi.PerformanceOverviewView performance(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(defaultValue = "60") int window) {
+        return api(user.workspaceId()).performance(user.workspaceId(), window);
+    }
+
     @GetMapping("/observability/anomalies")
     public PageResult<ObservabilityApi.RunAnomalyView> anomalies(
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,

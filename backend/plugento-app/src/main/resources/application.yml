@@ -80,6 +80,12 @@ plugento:
     # 运行异常巡检（ADR-0089）：定时扫描周期与单轮上限；features.observability 关闭时零行为
     anomaly-scan-interval: ${PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_INTERVAL:PT5M}
     anomaly-scan-batch: ${PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_BATCH:200}
+    # 性能可观测与 SLO 阈值（ADR-0094）：对齐 SLO v1（ADR-0078）并补充 TTFT / 模型 P95
+    slo:
+      run-p95-duration-ms: ${PLUGENTO_SLO_RUN_P95_DURATION_MS:30000}
+      run-failure-rate-percent: ${PLUGENTO_SLO_RUN_FAILURE_RATE_PERCENT:1.0}
+      run-p95-ttft-ms: ${PLUGENTO_SLO_RUN_P95_TTFT_MS:5000}
+      model-p95-latency-ms: ${PLUGENTO_SLO_MODEL_P95_LATENCY_MS:20000}
   extensions:
     dir: ${PLUGENTO_EXTENSIONS_DIR:plugins}
     install-dir: ${PLUGENTO_EXTENSIONS_INSTALL_DIR:data/extensions}

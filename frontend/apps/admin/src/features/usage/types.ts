@@ -16,6 +16,7 @@ export type UsageRecordView = {
   cachedTokens: number;
   costAmount: number | null;
   currency: string | null;
+  ttftMs: number | null;
   latencyMs: number;
   createdAt: string;
 };

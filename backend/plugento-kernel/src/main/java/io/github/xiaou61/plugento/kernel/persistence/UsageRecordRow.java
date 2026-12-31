@@ -13,6 +13,7 @@ public class UsageRecordRow {
     public Integer cachedTokens;
     public BigDecimal costAmount;
     public String currency;
+    public Long ttftMs;
     public Long latencyMs;
     public Instant createdAt;
 }

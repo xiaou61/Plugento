@@ -14,6 +14,7 @@ import { membersRoute } from '../features/members';
 import { modelsRoute } from '../features/models';
 import { observabilityRoute } from '../features/observability';
 import { orgRoute } from '../features/org';
+import { performanceRoute } from '../features/performance';
 import { promptsRoute } from '../features/prompts';
 import { jobsRoute } from '../features/jobs';
 import { runsRoute } from '../features/runs';
@@ -45,6 +46,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   scheduledRoute,
   jobsRoute,
   costRoute,
+  performanceRoute,
   webhooksRoute,
   usageRoute,
   logsRoute,

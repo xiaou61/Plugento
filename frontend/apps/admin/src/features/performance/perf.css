@@ -1,0 +1,79 @@
+.plugento-perf-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--pl-space-16);
+}
+
+.plugento-perf-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-4);
+  min-height: 84px;
+  padding: var(--pl-space-16) var(--pl-space-20);
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-lg);
+  box-shadow: var(--pl-shadow-card);
+}
+
+.plugento-perf-label {
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-perf-value {
+  font-size: var(--pl-font-2xl);
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--pl-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.plugento-perf-hint {
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-perf-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-8);
+}
+
+.plugento-perf-slos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--pl-space-12);
+}
+
+.plugento-perf-slo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-4);
+  padding: var(--pl-space-12) var(--pl-space-16);
+  border-radius: var(--pl-radius);
+  border: 1px solid var(--pl-border);
+  background: var(--pl-surface-tint);
+}
+
+.plugento-perf-slo.is-breach {
+  border-color: var(--pl-error);
+  background: var(--pl-error-soft);
+}
+
+.plugento-perf-slo-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-8);
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-soft);
+}
+
+.plugento-perf-slo-value {
+  font-size: var(--pl-font-xl);
+  font-weight: 600;
+  color: var(--pl-ink);
+  font-variant-numeric: tabular-nums;
+}

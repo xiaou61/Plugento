@@ -78,6 +78,13 @@ export default function UsagePage() {
       render: (_, record) =>
         record.costAmount == null ? '—' : `${Number(record.costAmount).toFixed(4)} ${record.currency ?? ''}`.trim(),
     },
+    {
+      title: 'TTFT (ms)',
+      dataIndex: 'ttftMs',
+      width: 110,
+      align: 'right',
+      render: (_, record) => (record.ttftMs == null ? '—' : formatNumber(record.ttftMs)),
+    },
     { title: '耗时 (ms)', dataIndex: 'latencyMs', width: 110, align: 'right' },
   ];
 
@@ -152,7 +159,7 @@ export default function UsagePage() {
           request={(params) =>
             fetchPaged<UsageRecordView>('/api/v1/admin/usage', params, [], (msg) => message.error(msg))
           }
-          scroll={{ x: 1120 }}
+          scroll={{ x: 1240 }}
         />
       </ListPanel>
     </Flex>
