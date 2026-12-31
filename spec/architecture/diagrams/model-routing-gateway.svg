@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="450" viewBox="0 0 680 450" role="img">
-  <title>Plugento 模型路由网关架构（0.0.1-rc.5）</title>
+  <title>Plugento 模型路由网关架构（0.0.2-rc.1）</title>
   <desc>客户端经 Go 单二进制网关的数据面转发到上游 Provider，控制面负责管理 API、配置、日志与实时流转动画事件流；请求日志状态 COMPLETED / FAILED / CANCELLED，客户端主动取消不计入失败。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">

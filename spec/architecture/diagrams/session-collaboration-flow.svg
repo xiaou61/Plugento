@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="920" height="990" viewBox="0 0 920 990" role="img">
-  <title>团队协作会话与渐进披露流程（0.0.1-rc.5）</title>
+  <title>团队协作会话与渐进披露流程（0.0.2-rc.1）</title>
   <desc>同一工作区成员按会话角色访问共享会话：Chat mode 的聊天消息只写会话事件并广播会话 SSE 不建 Run；给 Agent 发消息发起 Run 并记录发起人，个人记忆/工具上下文/用户配额按发起人计算，未读聊天以 chat 块注入；开启工具渐进披露时初始只下发常驻工具与目录，按需 tool_search/tool_describe 展开 schema 并经同一 ToolGateway 校验链执行。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -40,7 +40,7 @@
   </style>
 
   <text class="title" x="24" y="32">团队协作会话与渐进披露流程</text>
-  <text class="subtitle" x="24" y="52">0.0.1-rc.5 · 角色访问 → Chat mode / 发起人委托 → 分支协作 / 所有者转移 → Run 执行与工具渐进披露</text>
+  <text class="subtitle" x="24" y="52">0.0.2-rc.1 · 角色访问 → Chat mode / 发起人委托 → 分支协作 / 所有者转移 → Run 执行与工具渐进披露</text>
 
   <g class="note">
     <rect x="24" y="66" width="872" height="36" rx="8"/>

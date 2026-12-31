@@ -32,7 +32,7 @@
 
 Issue 约定：
 
-- 标题前缀：`[Bug] ` / `[Feature] ` / `[Task] `；按需指定 milestone（如 `0.0.1-rc.5`）。
+- 标题前缀：`[Bug] ` / `[Feature] ` / `[Task] `；按需指定 milestone（如 `0.0.2-rc.1`）。
 - 公开仓库脱敏红线：Issue / PR / 截图不得写入真实服务器地址、账号、口令、Token、API Key、私钥或连接串。
 
 ## 3. 分支与开发
@@ -68,14 +68,14 @@ Issue 约定：
 ## 5. 合并与发布
 
 - 合并到 `master` 后保持 CI 绿色；不为赶发布跳过门禁。
-- 版本按 `0.0.1-rc.N` 迭代：**`0.0.1-rc.5` 是 `0.0.1` 正式版前最后一个 RC**，功能冻结后只修复阻塞级问题，然后发布 `0.0.1` 正式版。
+- 版本按 `0.0.2-rc.N` 迭代：**`0.0.2-rc.1` 已完成 10 个治理与性能主题**，后续按 RC 持续收口并在稳定后发布 `0.0.2`。
 - 发版时按 [ADR-0063](spec/adr/ADR-0063-multi-database-and-rc-migration-archive.md) 归档迁移（`scripts/archive-rc.sh generate/verify`）；发版前全量核对语义图（`python scripts/validate-graph.py` / `python scripts/render-graph.py`）。
 - 发版、打 tag、创建 GitHub Release 由维护者执行（见 [spec/operations/testing-and-delivery.md](spec/operations/testing-and-delivery.md) §5）。
 
 ## 6. 当前版本口径
 
-- 当前版本：`0.0.1-rc.5`（已发布，最新 Release `0.0.1-rc.5`）
-- 正式版：`0.0.1`（rc.5 之后的下一个版本）
+- 当前版本：`0.0.2-rc.1`（已发布，最新 Release `0.0.2-rc.1`）
+- 后续版本：按 `0.0.2-rc.N` 迭代，稳定后发布 `0.0.2`
 
 ## 相关文档
 

@@ -43,8 +43,8 @@ body:
     id: environment
     attributes:
       label: 环境信息
-      description: 版本（如 0.0.1-rc.5）、部署方式、数据库、相关模块/浏览器等
-      placeholder: 版本 0.0.1-rc.5 / MySQL 8 / 工作台 / Chromium
+      description: 版本（如 0.0.2-rc.1）、部署方式、数据库、相关模块/浏览器等
+      placeholder: 版本 0.0.2-rc.1 / MySQL 8 / 工作台 / Chromium
     validations:
       required: false
   - type: textarea

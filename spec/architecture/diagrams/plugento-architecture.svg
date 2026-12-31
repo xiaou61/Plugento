@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1500" viewBox="0 0 1600 1500" role="img" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',system-ui,sans-serif">
-<title>Plugento 整体架构 0.0.1-rc.5</title>
+<title>Plugento 整体架构 0.0.2-rc.1</title>
 <desc>微内核 + 14 个可插拔能力槽位 + 可选平台模块 + SDK 的总体架构：接入层、Plugento Kernel、14 个能力槽位、rc.4 可选平台模块、扩展包与 SDK、基础设施六层。</desc>
 <defs>
   <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -34,7 +34,7 @@
 <rect width="1600" height="1500" fill="#FFFFFF"/>
 
 <text class="main-title" x="44" y="48">Plugento 整体架构</text>
-<text class="main-sub" x="44" y="76">0.0.1-rc.5 · 微内核 + 14 槽位 + 可选平台模块 + SDK · 2026-12-29</text>
+<text class="main-sub" x="44" y="76">0.0.2-rc.1 · 微内核 + 14 槽位 + 可选平台模块 + SDK · 2026-12-31</text>
 
 <rect x="900" y="38" width="14" height="14" rx="3" fill="#EEF3F9" stroke="#5B708A" stroke-width="1"/>
 <text class="legend-t" x="922" y="50">内核（稳定）</text>
