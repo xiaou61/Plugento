@@ -18,8 +18,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * OAuth2 令牌端点（client_credentials，ADR-0085）：公开路径（AuthFilter 白名单），
- * 同时接受 JSON 与 application/x-www-form-urlencoded（及 Authorization: Basic 客户端认证）。
+ * OAuth2 令牌端点（ADR-0085 / ADR-0104）：公开路径（AuthFilter 白名单），同时接受 JSON 与
+ * application/x-www-form-urlencoded（及 Authorization: Basic 客户端认证）。
+ * 支持 grant_type=client_credentials 与 urn:ietf:params:oauth:grant-type:token-exchange（RFC 8693）。
  * 审计/日志不记录 client_secret 与 access_token 明文。
  */
 @RestController
@@ -35,14 +36,11 @@ public class OAuthTokenController {
     }
 
     @PostMapping("/token")
-    public ResponseEntity<OAuthClientService.TokenResponse> token(HttpServletRequest request) throws IOException {
+    public ResponseEntity<Object> token(HttpServletRequest request) throws IOException {
         Map<String, Object> fields = readFields(request);
         String grantType = stringValue(fields.get("grant_type"));
         if (grantType == null || grantType.isBlank()) {
             throw new IllegalArgumentException("缺少 grant_type");
-        }
-        if (!"client_credentials".equals(grantType.trim())) {
-            throw new IllegalArgumentException("仅支持 grant_type=client_credentials");
         }
         String clientId = stringValue(fields.get("client_id"));
         String clientSecret = stringValue(fields.get("client_secret"));
@@ -59,7 +57,22 @@ public class OAuthTokenController {
             }
         }
         List<String> scopes = scopesValue(fields.get("scope"));
-        OAuthClientService.TokenResponse response = service.issueToken(clientId, clientSecret, scopes);
+        Object response;
+        if ("client_credentials".equals(grantType.trim())) {
+            response = service.issueToken(clientId, clientSecret, scopes);
+        } else if (OAuthClientService.TOKEN_EXCHANGE_GRANT.equals(grantType.trim())) {
+            response = service.exchangeToken(clientId, clientSecret, new OAuthClientService.TokenExchangeRequest(
+                    stringValue(fields.get("subject_token")),
+                    stringValue(fields.get("subject_token_type")),
+                    stringValue(fields.get("actor_token")),
+                    stringValue(fields.get("actor_token_type")),
+                    scopes,
+                    stringValue(fields.get("audience")),
+                    stringValue(fields.get("requested_token_type"))));
+        } else {
+            throw new IllegalArgumentException("仅支持 grant_type=client_credentials 或 "
+                    + OAuthClientService.TOKEN_EXCHANGE_GRANT);
+        }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")

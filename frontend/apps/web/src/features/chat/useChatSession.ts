@@ -35,6 +35,30 @@ function parsePayload(payload: string): Record<string, unknown> {
   }
 }
 
+/** 解析 confirmation.required 载荷：普通工具确认与按次授权提案（ADR-0104）共用同一事件。 */
+function parsePendingConfirmation(runId: number, data: Record<string, unknown>): PendingConfirmation {
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  return {
+    runId,
+    stepId: Number(data.stepId),
+    toolName: String(data.toolName ?? ''),
+    argumentsJson: String(data.argumentsJson ?? ''),
+    authorizationRequired: Boolean(data.authorizationRequired),
+    proposalId: typeof data.proposalId === 'number' ? data.proposalId : undefined,
+    operationSummary: text(data.operationSummary),
+    argumentsSummary: text(data.argumentsSummary),
+    argumentsHash: text(data.argumentsHash),
+    expiresAt: text(data.expiresAt),
+    delegationJson: text(data.delegationJson),
+    stage: data.stage != null ? Number(data.stage) : undefined,
+    requiredApprovals: data.requiredApprovals != null ? Number(data.requiredApprovals) : undefined,
+    firstApproverUserId:
+      data.firstApproverUserId != null && Number(data.firstApproverUserId) > 0
+        ? Number(data.firstApproverUserId)
+        : null,
+  };
+}
+
 function mergeEvent(events: SessionEvent[], incoming: SessionEvent): SessionEvent[] {
   if (events.some((event) => event.id === incoming.id)) {
     return events.map((event) => (event.id === incoming.id ? incoming : event));
@@ -240,18 +264,7 @@ export function useChatSession({
         prev.map((card) => (card.stepId === stepId ? { ...card, status: isError ? 'error' : 'done', output } : card)),
       );
     } else if (type === 'confirmation.required') {
-      setPendingConfirmation({
-        runId: Number(data.runId ?? 0),
-        stepId: Number(data.stepId),
-        toolName: String(data.toolName ?? ''),
-        argumentsJson: String(data.argumentsJson ?? ''),
-        stage: data.stage != null ? Number(data.stage) : undefined,
-        requiredApprovals: data.requiredApprovals != null ? Number(data.requiredApprovals) : undefined,
-        firstApproverUserId:
-          data.firstApproverUserId != null && Number(data.firstApproverUserId) > 0
-            ? Number(data.firstApproverUserId)
-            : null,
-      });
+      setPendingConfirmation(parsePendingConfirmation(Number(data.runId ?? 0), data));
     } else if (type === 'artifact.created') {
       setArtifacts((prev) => [
         ...prev,
@@ -284,18 +297,7 @@ export function useChatSession({
         (type, data) => {
           if (viewTokenRef.current !== viewToken) return;
           if (type === 'confirmation.required') {
-            setPendingConfirmation({
-              runId,
-              stepId: Number(data.stepId),
-              toolName: String(data.toolName ?? ''),
-              argumentsJson: String(data.argumentsJson ?? ''),
-              stage: data.stage != null ? Number(data.stage) : undefined,
-              requiredApprovals: data.requiredApprovals != null ? Number(data.requiredApprovals) : undefined,
-              firstApproverUserId:
-                data.firstApproverUserId != null && Number(data.firstApproverUserId) > 0
-                  ? Number(data.firstApproverUserId)
-                  : null,
-            });
+            setPendingConfirmation(parsePendingConfirmation(runId, data));
             return;
           }
           handleRunEvent(type, data);

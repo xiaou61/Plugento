@@ -20,6 +20,7 @@ export const ADMIN_TABS = [
   'governance',
   'guardrails',
   'security',
+  'agent-identity',
   'scheduled',
   'jobs',
   'cost',

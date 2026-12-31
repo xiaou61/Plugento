@@ -13,17 +13,17 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface OAuthAccessTokenMapper {
 
-    String COLS = "id, client_id, workspace_id, token_prefix, token_hash, scopes_json, expires_at, revoked_at, "
-            + "last_used_at, created_at";
+    String COLS = "id, client_id, workspace_id, token_prefix, token_hash, scopes_json, delegation_json, expires_at, "
+            + "revoked_at, last_used_at, created_at";
 
     @Select("SELECT " + COLS + " FROM oauth_access_tokens WHERE token_hash = #{tokenHash}")
     Optional<OAuthAccessTokenRow> findByHash(@Param("tokenHash") String tokenHash);
 
     @Insert("""
             INSERT INTO oauth_access_tokens (client_id, workspace_id, token_prefix, token_hash, scopes_json,
-                                             expires_at, created_at)
+                                             delegation_json, expires_at, created_at)
             VALUES (#{clientId}, #{workspaceId}, #{tokenPrefix}, #{tokenHash}, #{scopesJson},
-                    #{expiresAt}, #{createdAt})
+                    #{delegationJson}, #{expiresAt}, #{createdAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(OAuthAccessTokenRow row);

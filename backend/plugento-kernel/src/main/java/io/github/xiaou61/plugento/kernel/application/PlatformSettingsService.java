@@ -34,6 +34,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     private static final String GROUP_INTENT = "intent";
     private static final String GROUP_GUARDRAILS = "guardrails";
     private static final String GROUP_AGENTIC_SECURITY = "agenticSecurity";
+    private static final String GROUP_AGENT_IDENTITY = "agentIdentity";
     private static final String GROUP_CAPACITY = "capacity";
 
     private enum Type {
@@ -178,6 +179,17 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         false),
                 boolDef("agenticSecurity.llmClassifier", GROUP_AGENTIC_SECURITY, "可选 LLM 注入分类器",
                         "开启后记忆写入在确定性规则未命中时再用默认模型做注入分类（仅低频写入路径，超时/失败自动降级为确定性规则；需同时开启总开关与记忆投毒防护）",
+                        false),
+                boolDef("agentIdentity.signOutbound", GROUP_AGENT_IDENTITY, "出站请求签名",
+                        "启用后对 MCP 网关等出站请求附加 HTTP Message Signatures（ES256，公钥经 /.well-known/agent-jwks.json 发布）与委托链头；未生成身份的 Agent 首次调用按需生成；签名失败自动回退现有认证",
+                        false),
+                boolDef("agentIdentity.perCallEnabled", GROUP_AGENT_IDENTITY, "按次授权",
+                        "总开关：命中按次授权策略的工具调用先生成「操作 + 参数摘要」提案，用户在工作台或 IM 确认后签发一次性授权令牌并执行；默认关闭（关闭时行为不变）",
+                        false),
+                intDef("agentIdentity.proposalTimeoutSeconds", GROUP_AGENT_IDENTITY, "提案确认超时（秒）",
+                        "按次授权提案等待确认的时长，超时自动按拒绝处理（60~540）", 300, 60, 540),
+                boolDef("agentIdentity.aauthCompat", GROUP_AGENT_IDENTITY, "AAuth 草案兼容（可选）",
+                        "开启后 OAuth Token Exchange（RFC 8693）接受/签发 agent_token（compact JWS，ES256），用于 AAuth 草案兼容；默认关闭不影响标准 Token Exchange",
                         false),
                 boolDef("capacity.backpressureEnabled", GROUP_CAPACITY, "工作区容量背压",
                         "总开关：按工作区限制同时活跃 Run 数与排队 Run 数，超限返回 429 并提示稍后重试；默认关闭（关闭时行为不变）",
@@ -482,6 +494,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_INTENT -> "意图与澄清";
             case GROUP_GUARDRAILS -> "安全护栏与 DLP";
             case GROUP_AGENTIC_SECURITY -> "Agentic 安全 2.0";
+            case GROUP_AGENT_IDENTITY -> "Agent 身份与按次授权";
             case GROUP_CAPACITY -> "容量与背压";
             default -> group;
         };
@@ -496,6 +509,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_INTENT -> "内联澄清工具 ask_user_question 与澄清指引、可选 LLM 影子信号（仅 Trace）；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             case GROUP_GUARDRAILS -> "输入/模型输出/工具输出的关键词与正则拦截或脱敏、PII 脱敏与工具结果不可信边界；默认关闭（关闭时行为不变）";
             case GROUP_AGENTIC_SECURITY -> "OWASP Agentic Top 10 2026 防护：内容污点与指令层级、不可信源写操作强制确认、MCP/插件工具指纹 rug-pull 检测、记忆投毒防护与可选 LLM 注入分类器；默认关闭（关闭时行为不变）";
+            case GROUP_AGENT_IDENTITY -> "Agent 工作负载身份（JWKS 发布、HTTP Message Signatures 出站签名、可选 AAuth 草案兼容）与按次授权（提案 → 确认 → 一次性令牌）；默认关闭（关闭时行为不变）";
             case GROUP_CAPACITY -> "单工作区并发/排队上限与背压降级：活跃 Run 与排队 Run 达到上限时拒绝新请求（429），保护实例与上游稳定性；默认关闭（关闭时行为不变）";
             default -> "";
         };

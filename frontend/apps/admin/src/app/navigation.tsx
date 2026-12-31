@@ -1,6 +1,7 @@
 import { accessRoute } from '../features/access';
 import { aclRoute } from '../features/acl';
 import { agentsRoute } from '../features/agents';
+import { agentIdentityRoute } from '../features/agent-identity';
 import { costRoute } from '../features/cost';
 import { evalRoute } from '../features/eval';
 import { externalRoute } from '../features/external';
@@ -50,6 +51,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   governanceRoute,
   guardrailsRoute,
   securityRoute,
+  agentIdentityRoute,
   scheduledRoute,
   jobsRoute,
   costRoute,

@@ -9,6 +9,7 @@ import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi;
 import io.github.xiaou61.plugento.kernel.api.governance.AgentGovernanceApi;
 import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
+import io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
@@ -66,6 +67,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final AgenticSecurityService agenticSecurityService;
     private final AgentGovernanceApi agentGovernanceApi;
     private final ToolMockRegistry toolMockRegistry;
+    private final AgentIdentityApi agentIdentityApi;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -81,7 +83,8 @@ public class ToolGatewayImpl implements ToolGateway {
             GuardrailService guardrailService,
             AgenticSecurityService agenticSecurityService,
             AgentGovernanceApi agentGovernanceApi,
-            ToolMockRegistry toolMockRegistry) {
+            ToolMockRegistry toolMockRegistry,
+            AgentIdentityApi agentIdentityApi) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -97,6 +100,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.agenticSecurityService = agenticSecurityService;
         this.agentGovernanceApi = agentGovernanceApi;
         this.toolMockRegistry = toolMockRegistry;
+        this.agentIdentityApi = agentIdentityApi;
     }
 
     @Override
@@ -194,6 +198,12 @@ public class ToolGatewayImpl implements ToolGateway {
             needsConfirmation = true;
             taintForcedConfirmation = true;
         }
+        boolean perCallRequired = false;
+        try {
+            perCallRequired = agentIdentityApi.requiresPerCall(workspaceId, run.agentProfileId, call.name());
+        } catch (RuntimeException ignored) {
+            // 按次授权判定异常时保持既有确认策略，不阻断工具调用
+        }
 
         Instant startedAt = Instant.now();
         int seq = traceRecorder.nextSeq(runId);
@@ -203,7 +213,7 @@ public class ToolGatewayImpl implements ToolGateway {
         String requestSummary = requestJson(call.argumentsJson());
         Map<String, Object> attributes = new LinkedHashMap<>();
         attributes.put("trustLevel", String.valueOf(resolved.registration().trustLevel()));
-        attributes.put("needsConfirmation", needsConfirmation);
+        attributes.put("needsConfirmation", perCallRequired || needsConfirmation);
         attributes.put("dualConfirmation", dualConfirm);
         if (confirmation.autonomyLevel() != null) {
             attributes.put("autonomyLevel", confirmation.autonomyLevel());
@@ -215,7 +225,130 @@ public class ToolGatewayImpl implements ToolGateway {
                     Map.of("toolName", call.name(), "runId", runId), runId, run.sessionId);
         }
 
-        if (needsConfirmation) {
+        if (perCallRequired) {
+            Long runUserId = userId(run);
+            long sessionIdValue = run.sessionId == null ? 0L : run.sessionId;
+            long agentIdValue = run.agentProfileId == null ? 0L : run.agentProfileId;
+            Map<String, Object> delegation = new LinkedHashMap<>();
+            delegation.put("human", Map.of("userId", runUserId == null ? 0L : runUserId));
+            delegation.put("session", Map.of("sessionId", sessionIdValue));
+            delegation.put("agent", Map.of("agentProfileId", agentIdValue));
+            delegation.put("tool", Map.of("name", call.name()));
+            delegation.put("runId", runId);
+            delegation.put("traceId", traceId);
+            String delegationJson = Utils.stringify(delegation);
+            attributes.put("perCallAuthorization", true);
+            attributes.put("delegationHumanUserId", runUserId == null ? 0L : runUserId);
+            attributes.put("delegationSessionId", sessionIdValue);
+            attributes.put("delegationAgentProfileId", agentIdValue);
+            attributes.put("delegationTool", call.name());
+            attributes.put("delegationJson", delegationJson);
+            String description = resolved.descriptor() == null ? null : resolved.descriptor().description();
+            String operationSummary = "调用工具 " + call.name()
+                    + (description == null || description.isBlank() ? "" : "：" + description);
+            AgentIdentityApi.ProposalView proposal = agentIdentityApi.createProposal(
+                    new AgentIdentityApi.ProposalCreate(workspaceId, runId, run.sessionId, stepId,
+                            run.agentProfileId, runUserId, call.name(), operationSummary, call.argumentsJson(),
+                            delegationJson));
+            long proposalId = proposal.id();
+            attributes.put("proposalId", proposalId);
+            CompletableFuture<Boolean> decision = confirmationGate.await(
+                    runId, stepId, call.name(), call.argumentsJson());
+            int markedWaiting = runMapper.updateStatusIf(runId, "WAITING_CONFIRMATION", "RUNNING");
+            if (markedWaiting == 0) {
+                confirmationGate.decide(runId, stepId, false);
+            }
+            recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.required", call.name(),
+                    "WAITING", Map.of("stepId", stepId, "proposalId", proposalId, "toolName", call.name(),
+                            "argumentsHash", proposal.argumentsHash(),
+                            "expiresAt", proposal.expiresAt().toString(), "delegation", delegationJson));
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("stepId", stepId);
+            payload.put("toolName", call.name());
+            payload.put("argumentsJson", proposal.argumentsSummary());
+            payload.put("authorizationRequired", true);
+            payload.put("proposalId", proposalId);
+            payload.put("operationSummary", proposal.operationSummary());
+            payload.put("argumentsSummary", proposal.argumentsSummary());
+            payload.put("argumentsHash", proposal.argumentsHash());
+            payload.put("expiresAt", proposal.expiresAt().toString());
+            payload.put("delegationJson", delegationJson);
+            runEventHub.publish(runId, "confirmation.required", payload);
+            boolean approved;
+            try {
+                approved = decision.get(agentIdentityApi.proposalTimeoutSeconds(workspaceId), TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                approved = false;
+            } catch (Exception e) {
+                approved = false;
+            }
+            String currentStatus = runMapper.findById(runId).map(row -> row.status).orElse("");
+            if ("CANCELLED".equals(currentStatus)) {
+                AgentIdentityApi.ProposalView cancelled = agentIdentityApi.cancelProposal(workspaceId, proposalId);
+                attributes.put("approved", false);
+                recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.decided", call.name(),
+                        cancelled.status(), Map.of("stepId", stepId, "proposalId", proposalId, "approved", false));
+                emitToolSpan(workspaceId, runId, run.sessionId, traceId, spanId, seq, call.name(),
+                        "CANCELLED", requestSummary, null, "用户取消", startedAt, Instant.now(), attributes);
+                runEventHub.publish(runId, "tool.finished",
+                        Map.of("stepId", stepId, "toolName", call.name(), "error", true));
+                return new ToolResult(call.id(), "运行已取消", true, List.of());
+            }
+            if (!approved) {
+                AgentIdentityApi.ProposalView after = agentIdentityApi.getProposal(workspaceId, proposalId);
+                if (AgentIdentityApi.PROPOSAL_PENDING.equals(after.status())) {
+                    after = agentIdentityApi.expireProposal(workspaceId, proposalId);
+                }
+                attributes.put("approved", false);
+                recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.decided", call.name(),
+                        after.status(), Map.of("stepId", stepId, "proposalId", proposalId, "approved", false));
+                emitToolSpan(workspaceId, runId, run.sessionId, traceId, spanId, seq, call.name(),
+                        "DENIED", requestSummary, deniedJson(), "按次授权未通过：" + after.status(), startedAt,
+                        Instant.now(), attributes);
+                runEventHub.publish(runId, "tool.finished",
+                        Map.of("stepId", stepId, "toolName", call.name(), "error", true));
+                return new ToolResult(call.id(),
+                        "按次授权未通过（" + after.status() + "），已拒绝执行该工具调用", true, List.of());
+            }
+            String token;
+            try {
+                token = agentIdentityApi.issueOneTimeToken(workspaceId, proposalId);
+            } catch (RuntimeException e) {
+                attributes.put("approved", false);
+                recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.token.issued", call.name(),
+                        "FAILED", Map.of("stepId", stepId, "proposalId", proposalId));
+                emitToolSpan(workspaceId, runId, run.sessionId, traceId, spanId, seq, call.name(),
+                        "DENIED", requestSummary, deniedJson(), "一次性授权令牌签发失败", startedAt, Instant.now(),
+                        attributes);
+                runEventHub.publish(runId, "tool.finished",
+                        Map.of("stepId", stepId, "toolName", call.name(), "error", true));
+                return new ToolResult(call.id(), "按次授权令牌签发失败：" + Utils.errorMessage(e), true, List.of());
+            }
+            String tokenPrefix = token.length() >= 12 ? token.substring(0, 12) : token;
+            attributes.put("authorizationTokenPrefix", tokenPrefix);
+            recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.token.issued", call.name(),
+                    "ISSUED", Map.of("stepId", stepId, "proposalId", proposalId, "tokenPrefix", tokenPrefix));
+            boolean consumed = agentIdentityApi.consumeToken(workspaceId, proposalId, token);
+            recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.token.consumed", call.name(),
+                    consumed ? "CONSUMED" : "REJECTED",
+                    Map.of("stepId", stepId, "proposalId", proposalId, "tokenPrefix", tokenPrefix));
+            if (!consumed) {
+                attributes.put("approved", false);
+                emitToolSpan(workspaceId, runId, run.sessionId, traceId, spanId, seq, call.name(),
+                        "DENIED", requestSummary, deniedJson(), "一次性授权令牌校验失败", startedAt, Instant.now(),
+                        attributes);
+                runEventHub.publish(runId, "tool.finished",
+                        Map.of("stepId", stepId, "toolName", call.name(), "error", true));
+                return new ToolResult(call.id(), "一次性授权令牌校验失败或已被消费", true, List.of());
+            }
+            AgentIdentityApi.ProposalView decided = agentIdentityApi.getProposal(workspaceId, proposalId);
+            attributes.put("approved", true);
+            attributes.put("authorizationDecidedBy", decided.decidedBy() == null ? 0L : decided.decidedBy());
+            recordEvent(workspaceId, runId, traceId, spanId, seq, "authorization.decided", call.name(),
+                    "APPROVED", Map.of("stepId", stepId, "proposalId", proposalId, "approved", true));
+            runMapper.updateStatusIf(runId, "RUNNING", "WAITING_CONFIRMATION");
+        } else if (needsConfirmation) {
             int requiredApprovals = dualConfirm ? 2 : 1;
             // 先登记等待项再发布事件/置状态，避免客户端收到 confirmation.required 后立即答复却找不到等待项
             CompletableFuture<Boolean> decision = confirmationGate.await(

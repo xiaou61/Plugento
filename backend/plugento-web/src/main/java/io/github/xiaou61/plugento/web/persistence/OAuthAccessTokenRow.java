@@ -10,6 +10,8 @@ public class OAuthAccessTokenRow {
     public String tokenPrefix;
     public String tokenHash;
     public String scopesJson;
+    /** Token Exchange（RFC 8693）委托链记录：subject/actor/audience 等，JSON；普通 client_credentials 为 null。 */
+    public String delegationJson;
     public Instant expiresAt;
     public Instant revokedAt;
     public Instant lastUsedAt;

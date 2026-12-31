@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.kernel.api.job.BackgroundJobApi;
+import io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
 import io.github.xiaou61.plugento.kernel.api.module.ModuleDescriptor;
 import io.github.xiaou61.plugento.kernel.api.module.PlatformModule;
@@ -25,7 +26,10 @@ public class McpGatewayConfiguration {
     }
 
     @Bean
-    McpGatewayClient mcpGatewayClient(McpGatewayProperties properties, ObjectProvider<BackgroundJobApi> jobApiProvider) {
-        return new HttpMcpGatewayClient(properties, jobApiProvider.getIfAvailable());
+    McpGatewayClient mcpGatewayClient(McpGatewayProperties properties,
+            ObjectProvider<BackgroundJobApi> jobApiProvider,
+            ObjectProvider<AgentIdentityApi> agentIdentityApiProvider) {
+        return new HttpMcpGatewayClient(properties, jobApiProvider.getIfAvailable(),
+                agentIdentityApiProvider.getIfAvailable());
     }
 }

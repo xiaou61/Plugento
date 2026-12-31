@@ -28,6 +28,26 @@ const STARTER_PROMPTS = [
   { key: 'contract', label: '审查合同条款并标出风险' },
 ];
 
+/** 按次授权提案的委托链文本：人 → 会话 → Agent → 工具。 */
+function delegationChainLabel(json?: string): string {
+  if (!json) return '';
+  try {
+    const parsed = JSON.parse(json) as {
+      human?: { userId?: number };
+      session?: { sessionId?: number };
+      agent?: { agentProfileId?: number };
+      tool?: { name?: string };
+    };
+    const human = parsed.human?.userId ?? '-';
+    const session = parsed.session?.sessionId ?? '-';
+    const agent = parsed.agent?.agentProfileId ?? '-';
+    const tool = parsed.tool?.name ?? '-';
+    return `人 #${human} → 会话 #${session} → Agent #${agent} → 工具 ${tool}`;
+  } catch {
+    return '';
+  }
+}
+
 function legacyEvents(messages: Message[]): SessionEvent[] {
   return messages.map((message, index) => ({
     id: -(index + 1),
@@ -261,7 +281,7 @@ export function MessageList({
                 title={
                   <Space>
                     <ExclamationCircleOutlined style={{ color: antdToken.colorWarning }} />
-                    需要确认：
+                    {pendingConfirmation.authorizationRequired ? '按次授权确认：' : '需要确认：'}
                     {workMode === 'office'
                       ? toolDisplayTitle(pendingConfirmation.toolName)
                       : pendingConfirmation.toolName}
@@ -269,18 +289,53 @@ export function MessageList({
                 }
               >
                 <Flex vertical gap="var(--pl-space-8)">
-                  <Typography.Text type="secondary">
-                    {confirmationIsDual
-                      ? `该工具属于高风险操作，需两位不同管理员先后确认后才执行（当前 ${pendingConfirmation.stage === 2 ? '2/2' : '1/2'}）：`
-                      : '该工具会修改或生成文件，确认后才执行：'}
-                  </Typography.Text>
-                  {workMode === 'office' ? (
-                    <Typography.Text type="secondary" className="plugento-tool-summary">
-                      数据改动：
-                      {summarizeToolCall(pendingConfirmation.toolName, pendingConfirmation.argumentsJson)}
-                    </Typography.Text>
+                  {pendingConfirmation.authorizationRequired ? (
+                    <>
+                      <Typography.Text type="secondary">
+                        该敏感工具调用需要逐次授权，确认后签发一次性授权令牌并执行：
+                      </Typography.Text>
+                      {pendingConfirmation.operationSummary && (
+                        <Typography.Text>
+                          <strong>操作：</strong>
+                          {pendingConfirmation.operationSummary}
+                        </Typography.Text>
+                      )}
+                      <Typography.Text type="secondary" className="plugento-tool-summary">
+                        参数摘要：{pendingConfirmation.argumentsSummary ?? pendingConfirmation.argumentsJson}
+                      </Typography.Text>
+                      {pendingConfirmation.argumentsHash && (
+                        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                          参数 SHA-256：{pendingConfirmation.argumentsHash}
+                        </Typography.Text>
+                      )}
+                      {delegationChainLabel(pendingConfirmation.delegationJson) && (
+                        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                          委托链：{delegationChainLabel(pendingConfirmation.delegationJson)}
+                        </Typography.Text>
+                      )}
+                      {pendingConfirmation.expiresAt && (
+                        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                          请在 {new Date(pendingConfirmation.expiresAt).toLocaleTimeString('zh-CN', { hour12: false })}{' '}
+                          前确认，超时自动拒绝。
+                        </Typography.Text>
+                      )}
+                    </>
                   ) : (
-                    <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                    <>
+                      <Typography.Text type="secondary">
+                        {confirmationIsDual
+                          ? `该工具属于高风险操作，需两位不同管理员先后确认后才执行（当前 ${pendingConfirmation.stage === 2 ? '2/2' : '1/2'}）：`
+                          : '该工具会修改或生成文件，确认后才执行：'}
+                      </Typography.Text>
+                      {workMode === 'office' ? (
+                        <Typography.Text type="secondary" className="plugento-tool-summary">
+                          数据改动：
+                          {summarizeToolCall(pendingConfirmation.toolName, pendingConfirmation.argumentsJson)}
+                        </Typography.Text>
+                      ) : (
+                        <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
+                      )}
+                    </>
                   )}
                   {confirmationSelfApproved ? (
                     <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
@@ -293,7 +348,7 @@ export function MessageList({
                   ) : (
                     <Space>
                       <Button type="primary" icon={<CheckOutlined />} onClick={() => onConfirm(true)}>
-                        同意执行
+                        {pendingConfirmation.authorizationRequired ? '授权并执行' : '同意执行'}
                       </Button>
                       <Button onClick={() => onConfirm(false)}>拒绝</Button>
                     </Space>

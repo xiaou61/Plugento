@@ -803,6 +803,66 @@ describe('App 会话角色与共享', () => {
     expect(await screen.findByText('等待发起人或编辑者确认')).toBeTruthy();
     expect(screen.queryByText('同意执行')).toBeNull();
   });
+
+  it('按次授权提案：卡片展示操作、参数摘要与委托链，授权按钮沿用 /runs/{runId}/confirm', async () => {
+    window.history.replaceState({}, '', '/chat/1');
+    mockApi();
+    let sseHandler: ((event: string, data: Record<string, unknown>) => void) | null = null;
+    streamSseMock.mockImplementation((path: string, _token: string, onEvent: typeof sseHandler) => {
+      if (path.startsWith('/api/v1/sessions/')) {
+        return new Promise<void>(() => undefined);
+      }
+      sseHandler = onEvent;
+      return new Promise<void>(() => undefined);
+    });
+    const base = apiRequestMock.getMockImplementation()! as (
+      path: string,
+      token: string | null,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    apiRequestMock.mockImplementation(async (path: string, token: string | null, init?: RequestInit) => {
+      if (path === '/api/v1/runs/10/confirm' && init?.method === 'POST') return undefined;
+      return base(path, token, init);
+    });
+    render(<App />);
+    await screen.findByText('开始一次 Agent 任务');
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '写入报告' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() => expect(sseHandler).not.toBeNull());
+    act(() =>
+      sseHandler?.('confirmation.required', {
+        stepId: 7,
+        toolName: 'excel__write',
+        argumentsJson: '{"path":"a.xlsx"}',
+        authorizationRequired: true,
+        proposalId: 55,
+        operationSummary: '调用工具 excel__write：写入表格',
+        argumentsSummary: '{"path":"a.xlsx"}',
+        argumentsHash: 'abc123',
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+        delegationJson: JSON.stringify({
+          human: { userId: 1 },
+          session: { sessionId: 1 },
+          agent: { agentProfileId: 3 },
+          tool: { name: 'excel__write' },
+        }),
+      }),
+    );
+    expect(await screen.findByText(/按次授权确认：/)).toBeTruthy();
+    expect(screen.getByText(/调用工具 excel__write：写入表格/)).toBeTruthy();
+    expect(screen.getByText(/参数摘要：\{"path":"a\.xlsx"\}/)).toBeTruthy();
+    expect(screen.getByText(/委托链：人 #1 → 会话 #1 → Agent #3 → 工具 excel__write/)).toBeTruthy();
+    fireEvent.click(screen.getByText('授权并执行'));
+    await waitFor(() =>
+      expect(
+        apiRequestMock.mock.calls.some(
+          ([path, , init]) =>
+            path === '/api/v1/runs/10/confirm' &&
+            String((init as RequestInit | undefined)?.body).includes('"approve":true'),
+        ),
+      ).toBe(true),
+    );
+  });
 });
 
 describe('App Chat mode、提及与会话 SSE', () => {

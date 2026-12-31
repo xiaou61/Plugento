@@ -19,6 +19,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.governance.AgentGovernanceApi;
+import io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi;
 import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
@@ -193,6 +194,7 @@ public class ChatService implements ChatApi {
     private final AgenticSecurityService agenticSecurityService;
     private final AgentGovernanceApi agentGovernanceApi;
     private final io.github.xiaou61.plugento.kernel.tool.ToolMockRegistry toolMockRegistry;
+    private final AgentIdentityApi agentIdentityApi;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -238,7 +240,8 @@ public class ChatService implements ChatApi {
             CapacityService capacityService,
             AgenticSecurityService agenticSecurityService,
             AgentGovernanceApi agentGovernanceApi,
-            io.github.xiaou61.plugento.kernel.tool.ToolMockRegistry toolMockRegistry) {
+            io.github.xiaou61.plugento.kernel.tool.ToolMockRegistry toolMockRegistry,
+            AgentIdentityApi agentIdentityApi) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -257,6 +260,7 @@ public class ChatService implements ChatApi {
         this.agenticSecurityService = agenticSecurityService;
         this.agentGovernanceApi = agentGovernanceApi;
         this.toolMockRegistry = toolMockRegistry;
+        this.agentIdentityApi = agentIdentityApi;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -1799,7 +1803,15 @@ public class ChatService implements ChatApi {
                 throw e;
             }
         }
-        confirmationGate.decide(runId, stepId, userId, approve);
+        boolean proposalHandled = false;
+        try {
+            proposalHandled = agentIdentityApi.decideByRunStep(workspaceId, userId, runId, stepId, approve);
+        } catch (RuntimeException ignored) {
+            // 提案落定失败时仍走原确认通道；网关会按提案最终状态决定是否签发令牌
+        }
+        if (!proposalHandled) {
+            confirmationGate.decide(runId, stepId, userId, approve);
+        }
     }
 
     private boolean canAdminConfirmGovernedRun(long workspaceId, long userId, long runId) {

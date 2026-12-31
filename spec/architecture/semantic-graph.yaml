@@ -53,15 +53,18 @@ sharedPoints:
     reaches:
       - "模型 Profile 的 API Key（LlmProfileService / ModelGatewayImpl）"
       - "插件配置的 secret 字段（ExtensionAdminService / ExtensionConfigResolver）"
+      - "Agent 工作负载身份私钥（agent_identities.private_key_enc，AgentIdentityService，ADR-0104）"
     invariants:
       - "接口只回显 hasApiKey / configuredSecrets，不返回明文"
       - "审计与日志不出现明文"
       - "生产未配置 PLUGENTO_SECRET_KEY 时启动失败（ADR-0066）"
-      - "PLUGENTO_DB_DIALECT 仅允许 mysql|postgres，非法启动失败（ADR-0087）；OAuth clientSecret / API Key / PAT 只存 SHA-256 哈希与前缀（非 SecretBox 密文），同样不回显明文"
+      - "PLUGENTO_DB_DIALECT 仅允许 mysql|postgres，非法启动失败（ADR-0087）；OAuth clientSecret / API Key / PAT / 一次性授权令牌 aat_ 只存 SHA-256 哈希与前缀（非 SecretBox 密文），同样不回显明文"
+      - "agent_identities.private_key_enc 为 SecretBox 密文，IdentityView/审计/JWKS 只含公钥与 kid（ADR-0104）"
     specRefs:
       - "spec/operations/security-and-config.md"
       - "spec/adr/ADR-0066-ops-readiness.md"
-    verifiedAt: "2026-12-30"
+      - "spec/adr/ADR-0104-agent-identity-and-per-call-authorization.md"
+    verifiedAt: "2026-12-31"
     rank: "must-inspect"
 
   - id: "shared.audit"
@@ -262,6 +265,7 @@ nodes:
       0.0.2-rc.2 起 confirmRun 在会话权限校验失败时，对自主等级为 WRITE_CONFIRM/DUAL_CONFIRM 的受治理 Agent 放行工作区 ADMIN 作为审批人（ADR-0105，同一用户不可重复确认仍由 ConfirmationGate 约束）。
       AG-UI 兼容端点 POST /api/v1/ag-ui/run（ADR-0101）复用 ChatApi.startRun 与 RunEventHub 订阅，经 AgUiEventMapper 映射为 AG-UI 事件，不改内部事件模型。
       MCP App / A2UI 界面通过 updateModelContext 上报的上下文落 mcp_ui_contexts，由 McpAppContextAugmenter 以不可信标注注入后续 Run 系统提示词（ADR-0101）。
+      ChatService.confirmRun 先经 AgentIdentityApi.decideByRunStep 落定按次授权提案再唤醒 ConfirmationGate（ADR-0104，IM 确认同入口）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -297,6 +301,9 @@ nodes:
       - to: "domain.trace-pipeline"
         rank: "must-inspect"
         why: "Run / Span / Event 经 TraceRecorder 入队"
+      - to: "domain.agent-identity"
+        rank: "should-inspect"
+        why: "confirmRun 落定按次授权提案；confirmation.required 载荷携带按次授权字段（ADR-0104）"
     invariants:
       - "Run 状态与业务数据落业务 MySQL 同步写，Trace 是独立库/表"
       - "0.0.1 单后端实例承诺（ADR-0072）：会话锁 / RunEventHub / SessionEventHub / 工具披露集 / 确认等待项 / 限流计数均为进程内状态；PLUGENTO_CLUSTER_REDIS_URL 仅扩会话广播与会话锁"
@@ -328,6 +335,8 @@ nodes:
       0.0.2-rc.2 起有治理档案的 Agent 由自主等级（READ_ONLY_AUTO/WRITE_CONFIRM/DUAL_CONFIRM）决定确认与双人确认（ADR-0105，AgentGovernanceApi.policyFor），
       无治理档案时沿用工作区 POLICY 槽位；双人确认分两段 confirmation.required（stage=1/2，requiredApprovals=2）并由 ConfirmationGate 排除第一位审批人重复确认。
       ToolGateway.invokeUiTool（ADR-0101）承接 MCP App / A2UI 界面发起的工具调用：不依附 Run，同样经注册表解析、参数校验、确认策略（需确认时返回 confirmationRequired，由宿主确认后 confirmed=true 重放）、输出护栏与不可信边界，审计由调用方 @AuditAction(mcp-app.tool.call)。
+      开启按次授权（agentIdentity.perCallEnabled + 命中 agent_auth_policies）时 invoke 先生成提案、经 confirmation.required 等待确认、
+      批准后签发并消费一次性 aat_ 令牌才执行工具，拒绝/超时/取消不执行（ADR-0104）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
@@ -357,6 +366,9 @@ nodes:
       - to: "domain.agent-governance"
         rank: "should-inspect"
         why: "ToolGatewayImpl.resolveConfirmation 读取 Agent 治理档案的自主等级决定确认/双人确认，治理检查项与双人确认语义同步"
+      - to: "domain.agent-identity"
+        rank: "must-inspect"
+        why: "按次授权分支生成提案、签发并消费一次性令牌，工具 span 附加委托链属性（ADR-0104）"
     invariants:
       - "工具是否需确认：无治理档案时由 PolicyProvider 判定，有治理档案时由自主等级矩阵判定（READ_ONLY_AUTO 写操作单人确认；WRITE_CONFIRM 高危双人确认；DUAL_CONFIRM 普通写自动、高危双人确认）；community 信任等级始终视为高危"
       - "等待键为 runId:stepId；取消 Run 时 rejectAllForRun 拒绝该 Run 所有等待中的确认；双人确认第二段排除第一位审批人（同一用户重复确认被忽略）"
@@ -364,6 +376,8 @@ nodes:
       - "ADR-0103：工具指纹变更（rug-pull）冻结调用；污点 Run 写操作在策略允许时仍强制确认；指令层级包裹后不叠加旧 untrustedBoundary"
       - "tool_search 返回项保持 name + inputSchemaJson + aliases 字段，披露登记依赖前两项（ADR-0035 / ADR-0090）"
       - "UI（MCP App）发起的工具调用也必须经过 ToolGateway（确认策略 + 输出护栏 + 不可信边界），不得直连 McpGatewayClient；只允许调用所属 Server 的 {extensionId}__{name}（ADR-0101）"
+      - "命中按次授权策略时优先走提案流程：一次性 aat_ 令牌仅能在 APPROVED 状态下消费一次，拒绝/超时/取消/令牌校验失败均不执行工具（ADR-0104）"
+      - "按次授权 confirmation.required 事件的 argumentsJson 为脱敏摘要（不发布原始参数），提案 arguments_hash 绑定原始参数 SHA-256"
     specRefs:
       - "spec/adr/ADR-0105-agent-governance-center.md"
       - "spec/extensions/extensions-and-slots.md"
@@ -373,6 +387,7 @@ nodes:
       - "spec/adr/ADR-0103-agentic-security-owasp-asi.md"
       - "spec/adr/ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md"
       - "spec/adr/ADR-0101-mcp-apps-ag-ui-a2ui.md"
+      - "spec/adr/ADR-0104-agent-identity-and-per-call-authorization.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.extensions"
@@ -1449,11 +1464,83 @@ nodes:
       - "spec/frontend/ux.md"
     verifiedAt: "2026-12-30"
 
+  - id: "domain.agent-identity"
+    label: "Agent 身份与按次授权（AgentIdentityService / JWKS / HTTP Message Signatures / 一次性授权令牌）"
+    intentTerms: ["Agent 身份", "工作负载身份", "JWKS", "agent_identity", "HTTP Message Signatures", "Token Exchange", "RFC 8693", "AAuth", "按次授权", "提案", "一次性令牌", "委托链", "per-call"]
+    note: |
+      AgentIdentityService（kernel）管理 agent_identities（ES256 工作负载密钥，私钥 SecretBox 托管，kid 唯一）、
+      agent_auth_policies（按次授权策略，精确或 * 通配）与 agent_auth_proposals（提案 + 一次性 aat_ 令牌哈希）；
+      /.well-known/agent-jwks.json 发布公钥（ACTIVE + 保留期内 RETIRED，REVOKED 移除），/.well-known/agent-identity.json 发布 issuer/端点/算法元数据；
+      HttpMcpGatewayClient 出站 tools/call 在 agentIdentity.signOutbound 开启且上下文含 agentProfileId 时附加 RFC 9421 签名
+      （Content-Digest / Signature-Input / Signature / Agent-Identity）与 Agent-Delegation 委托链头，失败或无身份自动回退既有 Bearer；
+      OAuthClientService 支持 RFC 8693 Token Exchange（同工作区 oat_ subject_token，scope 交集收窄），actor_token=agent_token 仅在 agentIdentity.aauthCompat 开启时接受；
+      ToolGatewayImpl.invoke 命中策略时先生成提案（操作 + 脱敏参数摘要 + arguments_hash），经 confirmation.required 在工作台/IM 确认后签发并消费一次性 aat_ 令牌才执行。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentIdentityService.java"
+        symbol: "decideProposal"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentIdentityService.java"
+        symbol: "issueOneTimeToken"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentIdentityService.java"
+        symbol: "signOutbound"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentIdentityService.java"
+        symbol: "requiresPerCall"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/identity/HttpMessageSignatures.java"
+        symbol: "sign"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/identity/AgentTokenJwt.java"
+        symbol: "mint"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AgentIdentityController.java"
+        symbol: "ensure"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AgentIdentityWellKnownController.java"
+        symbol: "jwks"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/OAuthClientService.java"
+        symbol: "exchangeToken"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/HttpMcpGatewayClient.java"
+        symbol: "callTool"
+      - file: "frontend/apps/admin/src/features/agent-identity/AgentIdentityPage.tsx"
+        symbol: "AgentIdentityPage"
+    reaches:
+      - "工作台/IM 按次授权确认卡与 Run 委托链视图"
+      - "MCP 网关出站 tools/call 请求头与签名"
+      - "OAuth Token Exchange 委托记录与可选 agent_token"
+      - "管理端 Agent 身份页与系统设置 agentIdentity 分组"
+      - "公开 /.well-known/agent-jwks.json 与 /.well-known/agent-identity.json"
+    edges:
+      - to: "shared.secret-box"
+        rank: "must-inspect"
+        why: "工作负载私钥经 SecretBox 加密存 private_key_enc，接口/审计/JWKS 不含私钥"
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "agent-identity.* / agent-auth.* / oauth.token.exchange 审计只记前缀与摘要，不含令牌明文与私钥"
+      - to: "domain.tool-execution"
+        rank: "must-inspect"
+        why: "ToolGatewayImpl 按次授权分支生成提案、签发并消费一次性令牌，Trace span 附加委托链属性"
+      - to: "domain.open-platform"
+        rank: "must-inspect"
+        why: "Token Exchange 复用 OAuth 客户端与 oat_ 校验，actor_token 需 aauthCompat 开启"
+      - to: "domain.chat-run"
+        rank: "should-inspect"
+        why: "ChatService.confirmRun 经 decideByRunStep 落定提案；confirmation.required 载荷扩展"
+    invariants:
+      - "agentIdentity.* 设置默认全部关闭，关闭时 ToolGateway/出站签名/Token Exchange 行为与既有版本一致"
+      - "私钥只以 SecretBox 密文存储，不进入 IdentityView、审计或日志；JWKS 只发布公钥，REVOKED 立即移除，RETIRED 仅保留期内发布"
+      - "出站签名失败/无身份/开关关闭返回 null，HttpMcpGatewayClient 回退既有 Bearer 且不附加未签名的 Agent-Delegation"
+      - "一次性 aat_ 令牌仅存 SHA-256 哈希与前缀、120 秒有效、只能签发一次与消费一次；拒绝/超时/取消/消费失败都不执行工具"
+      - "提案参数摘要脱敏（敏感键打码、截断），confirmation.required 事件 argumentsJson 为摘要；arguments_hash=SHA-256(原始参数)"
+      - "Token Exchange subject_token 必须同工作区 oat_，scope 取交集；actor_token/agent_token 仅在 agentIdentity.aauthCompat=true 时接受，AAuth 不是硬依赖"
+    specRefs:
+      - "spec/adr/ADR-0104-agent-identity-and-per-call-authorization.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/operations/audit-and-tracing.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/frontend/ux.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.open-platform"
     label: "开放平台（OAuth2 应用 / 应用级 API Key / 网页嵌入 / 应用包签名）"
     intentTerms: ["开放平台", "OAuth2", "client_credentials", "API Key", "embed", "网页嵌入", "应用包签名"]
     note: |
-      OAuthClientService 管 oauth_clients / oauth_access_tokens（secret 与 token 只存哈希，明文只返回一次），POST /api/v1/oauth/token 兑换 oat_ access token；
+      OAuthClientService 管 oauth_clients / oauth_access_tokens（secret 与 token 只存哈希，明文只返回一次），POST /api/v1/oauth/token 兑换 oat_ access token，并支持 RFC 8693 Token Exchange（delegation_json 记委托、可选 AAuth 兼容 agent_token，ADR-0104）；
       AppApiKeyService 管 app_api_keys（pak_ 前缀，可选绑定 agentProfileId，支持 X-API-Key 与 Authorization: Bearer）；
       EmbedPublicController 管 embed_apps / embed_conversations 的公开嵌入端点 config / widget.js / page / messages（Origin 白名单 + 同源校验 + 访客限流与隔离，AuthFilter 白名单与 CORS 单独放行）；
       AuthFilter 按 scope 做路径授权；AppPackageSigningService 对应用包规范化 JSON 做 HMAC-SHA256 签名/校验（PLUGENTO_APP_PACKAGE_SIGNING_KEY 可选）。
@@ -1480,16 +1567,21 @@ nodes:
       - to: "shared.audit"
         rank: "must-inspect"
         why: "OAuth 应用 / API Key / 嵌入应用写接口 @AuditAction，审计不含明文 secret/token/key"
+      - to: "domain.agent-identity"
+        rank: "should-inspect"
+        why: "Token Exchange 支持 actor_token=agent_token（需 agentIdentity.aauthCompat 开启）并写 delegation_json（ADR-0104）"
     invariants:
       - "clientSecret / access token / API Key 明文只在创建或兑换响应返回一次，库内仅存哈希与前缀；审计与日志不出现明文"
       - "OAuth scope 不可含 admin、未知路径拒绝、签发可收窄；停用/过期/吊销后 401"
       - "嵌入公开端点按 allowedOrigins（空=仅同源）校验 Origin/Referer，不通过 403；访客限流与会话隔离"
       - "应用包签名 HMAC-SHA256 覆盖规范化 JSON；包带签名而密钥未配置时 400，篡改拒绝；无新字段旧包兼容"
+      - "Token Exchange 仅接受同工作区 oat_ subject_token，scope 取客户端 ∩ subject ∩ 请求交集；actor_token 未开启 aauthCompat 时 400（ADR-0104）"
     specRefs:
       - "spec/adr/ADR-0085-open-platform-oauth-embed-and-signing.md"
+      - "spec/adr/ADR-0104-agent-identity-and-per-call-authorization.md"
       - "spec/api/api.md"
       - "spec/operations/security-and-config.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.channel-approval-push"
     label: "多渠道群聊、邮件推送、消息卡片与审批推送/渠道回调"

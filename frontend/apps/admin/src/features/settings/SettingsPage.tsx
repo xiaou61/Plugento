@@ -8,6 +8,7 @@ import {
   DeploymentUnitOutlined,
   Empty,
   FileTextOutlined,
+  KeyOutlined,
   LockOutlined,
   Flex,
   Input,
@@ -44,6 +45,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   disclosure: <SettingOutlined />,
   guardrails: <LockOutlined />,
   agenticSecurity: <LockOutlined />,
+  agentIdentity: <KeyOutlined />,
   capacity: <DeploymentUnitOutlined />,
 };
 
