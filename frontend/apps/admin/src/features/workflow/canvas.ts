@@ -176,6 +176,8 @@ export function stepTypeLabel(type: WorkflowStepType | 'end'): string {
   switch (type) {
     case 'agent':
       return 'Agent';
+    case 'a2a':
+      return 'A2A Agent';
     case 'approval':
       return '人工审批';
     case 'condition':
@@ -199,6 +201,8 @@ export function stepTypeColor(type: WorkflowStepType): string {
       return 'cyan';
     case 'subflow':
       return 'geekblue';
+    case 'a2a':
+      return 'magenta';
     default:
       return 'blue';
   }

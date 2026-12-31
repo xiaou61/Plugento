@@ -150,6 +150,7 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | 能力接入（条件显示） | `mcp-gateway` | MCP 网关（仅当能力清单含 `mcp-gateway` 时出现在导航中，与路由网关同级） |
 | 能力接入（条件显示） | `mcp-registry` | MCP 发现（仅当能力清单含 `mcp-gateway` 时出现在导航中；ADR-0102） |
 | 能力接入（条件显示） | `external` | 运行底座（仅当外部 Agent 模块开启时出现在导航中） |
+| 能力接入（条件显示） | `a2a` | A2A 互操作（仅当能力清单含 `a2a` 时显示：出站 Agent Card/暴露目标/任务、入站远程 A2A Agent 登记，ADR-0099） |
 
 顶部展示当前页面标题/说明、管理员身份与退出；未登录展示 `LoginShell`（左侧品牌与控制台能力介绍、右侧管理员登录表单）。顶栏内容与页面主体同宽居中（`max-width: 1480px`，左右 24px 内边距）；主体背景 `#f5f7fb`，页面统一采用白底面板/卡片。
 
@@ -202,6 +203,7 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 - **工作台知识库绑定显示（ADR-0062）**：工作台不设独立「问知识库」入口与 `/knowledge` 页面（`GET /api/v1/agents` 的 `AgentCatalogItem` 透出 `knowledgeBaseKeys`）；会话头部 Agent 信息行展示当前 Agent 绑定的知识库——`知识库：全部已启用` / `知识库：<名称 / 名称>`（名称来自 `GET /api/v1/knowledge/bases`，获取失败退化为显示 key）/ `知识库：未使用`，`knowledgeBaseKeys` 缺失时不显示；引用来源抽屉保留知识库名标签、「原文已更新」标记与来源链接。
 - **插件草稿生成**：插件管理页「生成插件草稿」按钮打开弹窗（插件 ID/名称/说明/版本/可信等级/只读开关、工具名/说明、入参 JSON Schema、返回模板），支持「预览」（展示 manifest + server.py）与「生成并安装」。
 - **系统设置**：功能开关新增「钉钉/飞书渠道」「组织治理与 SCIM」「Agent 评测中心」，触发与渠道分组新增「IM 渠道确认超时（秒）」。
+- **A2A 互操作（ADR-0099）**：能力接入分组新增「A2A 互操作」页（`features/a2a/A2aPage.tsx`，能力 `a2a`）：出站区展示 Agent Card（`/.well-known/agent-card.json`）与签名公钥 JWKS 地址（可复制）、暴露目标表（类型 Tag / 名称 / targetKey / Agent Card 地址 / 默认）；入站区「登记远程 A2A Agent」表格（名称、Agent Card URL、接口与 tenant、信任等级 Tag（verified 绿）、认证类型与是否已配置、卡片签名状态 Tag、启停开关、最近检查/错误、刷新卡片/编辑/删除）与登记/编辑弹窗（名称、Agent Card URL、信任等级、认证类型 NONE/BEARER/HEADER、自定义头名、凭据 Password 只写不回显、启用开关）；A2A 任务分页表（`PagedTable`：任务 ID、目标、状态 Tag、底层 Run/工作流运行、上下文、错误、更新时间）。工作流编排页步骤类型新增「A2A Agent」：选择已登记远程 Agent、提示词模板、超时秒数（默认 1800）与失败重试次数（0~5），画布/运行详情展示 `A2A #remoteAgentId` 与输出；企业接入页 OAuth 应用 scope 选项新增 `a2a · A2A 互操作协议端点`；系统设置页自动渲染 `features.a2a` 与 `a2a.*` 分组。
 - **权限治理（ADR-0069）**：组织管理分组新增「权限治理」页：ACL 条目分页（ID / 资源 `resourceType #resourceId` / 主体类型 Tag + 主体 ID / 权限 / 效果 ALLOW 绿 · DENY 红 / 创建时间 / 撤销），面板头部按资源类型、资源 ID、主体类型、主体 ID 筛选并可重置；「授予权限」弹窗（资源类型 agent / knowledge_base / knowledge_document、资源 ID、主体类型 USER / ROLE / ORG、主体 ID、权限默认 USE、效果 ALLOW / DENY）；「权限判定」弹窗（资源类型、资源 ID、用户 ID、权限默认 USE → 提交后展示「允许 / 拒绝」结论）；面板说明注明无条目默认允许、DENY 优先、ADMIN 恒放行与 ORG 继承口径 | `ListPanel` + `PagedTable` + `ModalForm` + `Alert` + `Popconfirm` |
 
 ### 5.3 统一版式规范（管理端）

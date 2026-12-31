@@ -36,6 +36,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     private static final String GROUP_AGENTIC_SECURITY = "agenticSecurity";
     private static final String GROUP_AGENT_IDENTITY = "agentIdentity";
     private static final String GROUP_CAPACITY = "capacity";
+    private static final String GROUP_A2A = "a2a";
 
     private enum Type {
         BOOL, INT
@@ -78,6 +79,9 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                 boolDef("features.intent", GROUP_FEATURES, "意图与澄清",
                         "启用意图与澄清：NATIVE Run 可调用内置只读工具 ask_user_question 与澄清指引（intent.clarify），或仅记录 LLM 影子信号（intent.shadow）；关闭时不调模型、不写 Trace、行为不变",
                         false),
+                boolDef("features.a2a", GROUP_FEATURES, "A2A 互操作",
+                        "启用 A2A v1.0 双向互操作：出站 Agent Card 与 SendMessage/Task/Artifact 协议服务端、入站远程 A2A Agent 登记与工作流 A2A 步骤；关闭后协议端点与管理接口返回 404",
+                        environment.getProperty("plugento.a2a.enabled", Boolean.class, false)),
                 intDef("knowledge.topK", GROUP_KNOWLEDGE, "检索 TopK",
                         "每次运行检索知识库时返回的候选片段数（1~20）", 5, 1, 20),
                 intDef("knowledge.maxContextHits", GROUP_KNOWLEDGE, "注入片段上限",
@@ -199,7 +203,13 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         20, 1, 500),
                 intDef("capacity.maxQueuedRunsPerWorkspace", GROUP_CAPACITY, "单工作区最大排队 Run 数",
                         "工作区内 QUEUED 状态 Run 总数上限（0~1000，0 表示不限；默认 100）；达到上限后新消息入队返回 429",
-                        100, 0, 1000));
+                        100, 0, 1000),
+                intDef("a2a.defaultAgentProfileId", GROUP_A2A, "默认 A2A Agent",
+                        "A2A Agent Card（/.well-known/agent-card.json 与未指定 tenant 的 SendMessage）默认暴露的 AgentProfile ID；0 表示使用工作区默认 Agent",
+                        0, 0, 999999),
+                intDef("a2a.requestTimeoutSeconds", GROUP_A2A, "SendMessage 等待上限（秒）",
+                        "SendMessage（非流式、非 returnImmediately）最多等待任务完成的时间（5~600，默认 60）；超时返回当前任务状态，客户端可继续 GetTask/SubscribeToTask",
+                        60, 5, 600));
         Map<String, Def> index = new LinkedHashMap<>();
         for (Def def : definitions) {
             index.put(def.key(), def);
@@ -496,6 +506,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_AGENTIC_SECURITY -> "Agentic 安全 2.0";
             case GROUP_AGENT_IDENTITY -> "Agent 身份与按次授权";
             case GROUP_CAPACITY -> "容量与背压";
+            case GROUP_A2A -> "A2A 互操作";
             default -> group;
         };
     }
@@ -511,6 +522,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_AGENTIC_SECURITY -> "OWASP Agentic Top 10 2026 防护：内容污点与指令层级、不可信源写操作强制确认、MCP/插件工具指纹 rug-pull 检测、记忆投毒防护与可选 LLM 注入分类器；默认关闭（关闭时行为不变）";
             case GROUP_AGENT_IDENTITY -> "Agent 工作负载身份（JWKS 发布、HTTP Message Signatures 出站签名、可选 AAuth 草案兼容）与按次授权（提案 → 确认 → 一次性令牌）；默认关闭（关闭时行为不变）";
             case GROUP_CAPACITY -> "单工作区并发/排队上限与背压降级：活跃 Run 与排队 Run 达到上限时拒绝新请求（429），保护实例与上游稳定性；默认关闭（关闭时行为不变）";
+            case GROUP_A2A -> "A2A 出站默认暴露的 Agent 与 SendMessage 阻塞等待上限；仅 features.a2a 开启时生效";
             default -> "";
         };
     }

@@ -266,6 +266,7 @@ nodes:
       AG-UI 兼容端点 POST /api/v1/ag-ui/run（ADR-0101）复用 ChatApi.startRun 与 RunEventHub 订阅，经 AgUiEventMapper 映射为 AG-UI 事件，不改内部事件模型。
       MCP App / A2UI 界面通过 updateModelContext 上报的上下文落 mcp_ui_contexts，由 McpAppContextAugmenter 以不可信标注注入后续 Run 系统提示词（ADR-0101）。
       ChatService.confirmRun 先经 AgentIdentityApi.decideByRunStep 落定按次授权提案再唤醒 ConfirmationGate（ADR-0104，IM 确认同入口）。
+      ChatApi.listRunArtifacts 按 (workspaceId, runId) 返回 Run 产物文件（kind=ARTIFACT），供 A2A Artifact 投影（ADR-0099）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -1283,6 +1284,7 @@ nodes:
       - "workflow_definition_versions 只追加不修改（version_no 单调）；回滚追加新版本；dry-run 不创建会话/Run、不调用模型"
       - "并行步骤子步骤 1~8 个、onError=fail|continue；子流程自引用/环/嵌套深度 >3 拒绝；parent_run_id 记录子 Run 归属（ADR-0084）"
       - "审批升级 escalateBeforeMinutes 需配合 timeoutMinutes 且提前分钟数 < 超时；通知失败不影响审批主流程（ADR-0086）"
+      - "a2a 步骤：要求 features.a2a 开启且远程 A2A Agent 存在并启用；输出取远程 artifacts/status.message 文本；超时/取消/失败重试前尽力 :cancel；工作流取消时轮询线程同步取消远程任务（ADR-0099）"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
@@ -1291,7 +1293,8 @@ nodes:
       - "spec/adr/ADR-0077-workflow-versions-and-dry-run.md"
       - "spec/adr/ADR-0084-workflow-parallel-subflow-and-canvas.md"
       - "spec/adr/ADR-0086-group-chat-email-cards-and-approval-push.md"
-    verifiedAt: "2026-12-30"
+      - "spec/adr/ADR-0099-a2a-v1-dual-interop.md"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.knowledge"
     label: "知识库与检索"
@@ -1436,6 +1439,72 @@ nodes:
       - "spec/adr/ADR-0070-outbound-webhooks.md"
     verifiedAt: "2026-12-30"
 
+  - id: "domain.a2a-interop"
+    label: "A2A v1.0 双向互操作（Agent Card / HTTP+JSON+SSE 服务端 / 远程 Agent 登记与工作流步骤）"
+    intentTerms: ["A2A", "Agent Card", "agent-card.json", "SendMessage", "SendStreamingMessage", "GetTask", "ListTasks", "CancelTask", "SubscribeToTask", "远程 Agent", "Task", "Artifact", "JWKS", "tenant"]
+    note: |
+      plugento-a2a 可选模块（features.a2a 默认关闭，ADR-0099）：A2aService 实现 A2aApi，A2aServerController（plugento-web）暴露公开发现
+      /.well-known/agent-card.json、/api/v1/a2a/agent-cards/{targetKey}、/api/v1/a2a/jwks.json 与需 scope=a2a 的协议端点
+      POST /api/v1/a2a/message:send、message:stream、GET /api/v1/a2a/tasks、tasks/{id}、POST tasks/{id}:cancel、tasks/{id}:subscribe（强制 A2A-Version: 1.0）。
+      Agent Card 用 tenant=agent-{id}/workflow-{id} 路由多目标，配置 PLUGENTO_A2A_AGENT_CARD_SIGNING_KEY 时生成 RS256 JWS signatures 并经 JWKS 发布公钥；
+      A2aService 将 Task 映射普通 Run（ChatApi.createSession/startRun，会话按 contextId 复用）或工作流运行（WorkflowApi.startRun），
+      status 为缓存 TaskState（读时按底层运行同步），Artifact 映射最终回答文本 + ChatApi.listRunArtifacts 产物（≤1MB inline raw，更大 url）。
+      入站：A2aRemoteAgentService 拉取/解析 Agent Card（仅 HTTP+JSON 1.0 接口；带 signatures 时按 jku 拉取 JWKS 验签 RS256/ES256；A2aHttpClient SSRF 校验默认拒绝内网），
+      凭据经 SecretCipher 加密保存；A2aClientService 实现 A2aClientApi 供工作流 a2a 步骤启动/轮询/取消远程任务（WorkflowService.executeA2aStep）。
+    codeSeeds:
+      - file: "backend/plugento-a2a/src/main/java/io/github/xiaou61/plugento/a2a/application/A2aService.java"
+        symbol: "sendMessage"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/A2aServerController.java"
+        symbol: "sendMessage"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/A2aAdminController.java"
+        symbol: "createRemoteAgent"
+      - file: "backend/plugento-a2a/src/main/java/io/github/xiaou61/plugento/a2a/application/A2aRemoteAgentService.java"
+        symbol: "fetchCard"
+      - file: "backend/plugento-a2a/src/main/java/io/github/xiaou61/plugento/a2a/application/A2aCardSignatureService.java"
+        symbol: "verifyOrThrow"
+      - file: "backend/plugento-a2a/src/main/java/io/github/xiaou61/plugento/a2a/application/A2aClientService.java"
+        symbol: "startTask"
+      - file: "backend/plugento-workflow/src/main/java/io/github/xiaou61/plugento/workflow/application/WorkflowService.java"
+        symbol: "executeA2aStep"
+    reaches:
+      - "公开 A2A 端点 /.well-known/agent-card.json、/api/v1/a2a/**（Agent Card/JWKS/协议）"
+      - "管理端 /api/v1/admin/a2a/** 与「A2A 互操作」页（出站目标、远程 Agent 登记、A2A 任务）"
+      - "工作流 a2a 步骤（WorkflowService 校验/执行/取消/重试）"
+      - "a2a_tasks / a2a_remote_agents 表与 workflow_run_steps.remote_agent_id"
+    edges:
+      - to: "domain.chat-run"
+        rank: "must-inspect"
+        why: "agent 任务经 ChatApi.createSession/startRun 发起普通 Run（配额/成本/Trace/审计沿用）；listRunArtifacts 提供产物文件；流式经 ChatApi.subscribeRun 映射 message.delta"
+      - to: "domain.workflow"
+        rank: "must-inspect"
+        why: "workflow 目标经 WorkflowApi.startRun/getRun/cancelRun 映射任务；工作流新增 a2a 步骤经 A2aClientApi 调用远程任务"
+      - to: "domain.open-platform"
+        rank: "must-inspect"
+        why: "协议端点复用 OAuth2 client_credentials 与 AuthFilter，新增 scope a2a；AuthFilter 对 /api/v1/a2a/** 输出 A2A 错误形状并豁免同源校验"
+      - to: "shared.secret-box"
+        rank: "must-inspect"
+        why: "远程 A2A Agent 凭据经 SecretCipher（SecretBox）加密保存，只回显 hasCredential；Agent Card 签名私钥只存环境变量"
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "协议与管理端写接口标注 @AuditAction（a2a.message.*/a2a.task.*/a2a.remote.*），authToken 经 WebAuditSupport 脱敏"
+    invariants:
+      - "features.a2a 默认关闭；关闭时 /.well-known/agent-card.json、/api/v1/a2a/** 与 /api/v1/admin/a2a/** 统一 404，能力清单不含 a2a"
+      - "协议请求必须带 A2A-Version: 1.0（缺失/空按 0.3 返回 400 VERSION_NOT_SUPPORTED）；错误为 google.rpc.Status 形状含 ErrorInfo reason"
+      - "任务仅创建者可见；Agent 目标经 AclApi agent/USE 判定（DENY 优先、ADMIN 恒放行）；OAuth scope a2a 不可分配 admin"
+      - "远程客户端默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA（PLUGENTO_A2A_ALLOW_PRIVATE=true 放行），不跟随重定向、响应 ≤2MB；仅接受 HTTP+JSON 1.0 接口；带 signatures 的卡片强制验签（RS256/ES256，jku JWKS）"
+      - "流式先发 {task}，message.delta→artifactUpdate（append:true），终态/中断态发 statusUpdate + 最终 {task} 后关闭；终态任务 SubscribeToTask 400 UNSUPPORTED_OPERATION"
+      - "仅首消息 messageId 幂等；工作流目标不支持多轮；raw/url 入站消息 400 CONTENT_TYPE_NOT_SUPPORTED"
+      - "公开卡片端点使用 PLUGENTO_A2A_WORKSPACE_ID 默认工作区（默认 1）"
+    specRefs:
+      - "spec/adr/ADR-0099-a2a-v1-dual-interop.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/architecture/overview.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/operations/testing-and-delivery.md"
+      - "spec/frontend/ux.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.frontend-shell"
     label: "前端壳与公共请求（@plugento/core）"
     intentTerms: ["前端", "页面", "apiRequest", "SSE", "streamSse", "工作台", "管理端"]
@@ -1543,7 +1612,7 @@ nodes:
       OAuthClientService 管 oauth_clients / oauth_access_tokens（secret 与 token 只存哈希，明文只返回一次），POST /api/v1/oauth/token 兑换 oat_ access token，并支持 RFC 8693 Token Exchange（delegation_json 记委托、可选 AAuth 兼容 agent_token，ADR-0104）；
       AppApiKeyService 管 app_api_keys（pak_ 前缀，可选绑定 agentProfileId，支持 X-API-Key 与 Authorization: Bearer）；
       EmbedPublicController 管 embed_apps / embed_conversations 的公开嵌入端点 config / widget.js / page / messages（Origin 白名单 + 同源校验 + 访客限流与隔离，AuthFilter 白名单与 CORS 单独放行）；
-      AuthFilter 按 scope 做路径授权；AppPackageSigningService 对应用包规范化 JSON 做 HMAC-SHA256 签名/校验（PLUGENTO_APP_PACKAGE_SIGNING_KEY 可选）。
+      AuthFilter 按 scope 做路径授权（rc.2 新增 a2a scope：/api/v1/a2a/** 仅 a2a，/api/v1/files/** 允许 chat 或 a2a；A2A 路径 401/403 输出 A2A 错误形状，ADR-0099）；AppPackageSigningService 对应用包规范化 JSON 做 HMAC-SHA256 签名/校验（PLUGENTO_APP_PACKAGE_SIGNING_KEY 可选）。
     codeSeeds:
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/OAuthClientService.java"
         symbol: "issueToken"
@@ -1579,6 +1648,7 @@ nodes:
     specRefs:
       - "spec/adr/ADR-0085-open-platform-oauth-embed-and-signing.md"
       - "spec/adr/ADR-0104-agent-identity-and-per-call-authorization.md"
+      - "spec/adr/ADR-0099-a2a-v1-dual-interop.md"
       - "spec/api/api.md"
       - "spec/operations/security-and-config.md"
     verifiedAt: "2026-12-31"

@@ -38,6 +38,7 @@
     <module>plugento-workflow</module>
     <module>plugento-org</module>
     <module>plugento-eval</module>
+    <module>plugento-a2a</module>
     <module>plugento-observability</module>
     <module>plugento-app</module>
   </modules>
@@ -145,6 +146,11 @@
       <dependency>
         <groupId>io.github.xiaou61</groupId>
         <artifactId>plugento-eval</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.xiaou61</groupId>
+        <artifactId>plugento-a2a</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

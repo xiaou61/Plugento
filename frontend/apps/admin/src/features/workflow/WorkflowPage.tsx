@@ -65,6 +65,7 @@ import type {
 import './workflow.css';
 
 type AgentOption = { id: number; name: string; enabled: boolean };
+type RemoteAgentOption = { id: number; name: string; enabled: boolean };
 type WorkflowOption = { id: number; name: string; enabled: boolean };
 
 const ACTIVE_RUN_STATUSES = new Set(['PENDING', 'RUNNING', 'WAITING_APPROVAL']);
@@ -115,6 +116,8 @@ function canvasSubtitle(step: DraftStep): string {
   switch (step.type) {
     case 'agent':
       return step.agentProfileId ? `Agent #${step.agentProfileId}` : '未选 Agent';
+    case 'a2a':
+      return step.remoteAgentId ? `A2A #${step.remoteAgentId}` : '未选远程 Agent';
     case 'approval':
       return step.approvalMode === 'ALL' ? '会签' : '或签';
     case 'condition':
@@ -134,6 +137,7 @@ function StepConfigFields({
   total,
   agents,
   workflows,
+  remoteAgents,
   excludeWorkflowId,
   promptOptions,
   insertSeed,
@@ -145,6 +149,7 @@ function StepConfigFields({
   total: number;
   agents: AgentOption[];
   workflows: WorkflowOption[];
+  remoteAgents: RemoteAgentOption[];
   excludeWorkflowId?: number | null;
   promptOptions: PromptTemplateSummary[];
   insertSeed: number;
@@ -187,6 +192,54 @@ function StepConfigFields({
         <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
           支持 {'{{input}}'} / {'{{previous}}'} 加 contains / notContains / equals / startsWith /
           endsWith；目标只能向后跳转
+        </Typography.Text>
+      </>
+    );
+  }
+
+  if (step.type === 'a2a') {
+    return (
+      <>
+        <Select
+          showSearch
+          optionFilterProp="label"
+          value={step.remoteAgentId ?? undefined}
+          placeholder="选择已登记的远程 A2A Agent"
+          aria-label={`第 ${index + 1} 步远程 A2A Agent`}
+          options={remoteAgents.map((agent) => ({
+            value: agent.id,
+            label: agent.enabled ? `${agent.name}（#${agent.id}）` : `${agent.name}（#${agent.id} · 已停用）`,
+          }))}
+          onChange={(value: number) => patch({ remoteAgentId: value })}
+        />
+        <Input.TextArea
+          rows={2}
+          placeholder="发送给远程 A2A Agent 的消息模板：{{input}} 为运行输入，{{previous}} 为上一步输出，{{> key}} 引用提示词库片段"
+          value={step.prompt}
+          aria-label={`第 ${index + 1} 步 A2A 提示词`}
+          onChange={(e) => patch({ prompt: e.target.value })}
+        />
+        <Flex gap="var(--pl-space-8)" wrap>
+          <InputNumber
+            style={{ width: 200 }}
+            min={1}
+            max={7200}
+            placeholder="任务超时秒数（默认 1800）"
+            value={step.timeoutSeconds ?? undefined}
+            onChange={(value) => patch({ timeoutSeconds: typeof value === 'number' ? value : null })}
+          />
+          <InputNumber
+            style={{ width: 180 }}
+            min={0}
+            max={5}
+            placeholder="失败重试次数（0~5）"
+            value={step.maxRetries ?? undefined}
+            onChange={(value) => patch({ maxRetries: typeof value === 'number' ? value : null })}
+          />
+        </Flex>
+        <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+          通过 A2A v1.0 HTTP+JSON 调用远程 Agent 并轮询任务至终态；远程输出作为本步骤输出，需先在「A2A
+          互操作」页登记远程 Agent
         </Typography.Text>
       </>
     );
@@ -427,6 +480,7 @@ function WorkflowEditorModal({
   template,
   agents,
   workflows,
+  remoteAgents,
   onCancel,
   onSaved,
 }: {
@@ -435,6 +489,7 @@ function WorkflowEditorModal({
   template: WorkflowTemplate | null;
   agents: AgentOption[];
   workflows: WorkflowOption[];
+  remoteAgents: RemoteAgentOption[];
   onCancel: () => void;
   onSaved: () => void;
 }) {
@@ -549,6 +604,10 @@ function WorkflowEditorModal({
       }
       if (step.type === 'agent' && !step.agentProfileId) {
         message.error(`第 ${i + 1} 个步骤需要选择 Agent`);
+        return;
+      }
+      if (step.type === 'a2a' && !step.remoteAgentId) {
+        message.error(`第 ${i + 1} 个步骤需要选择远程 A2A Agent`);
         return;
       }
       if (step.type === 'condition' && !step.condition.trim()) {
@@ -677,6 +736,7 @@ function WorkflowEditorModal({
                         aria-label={`第 ${index + 1} 步类型`}
                         options={[
                           { value: 'agent', label: 'Agent 步骤' },
+                          { value: 'a2a', label: 'A2A Agent' },
                           { value: 'approval', label: '人工审批' },
                           { value: 'condition', label: '条件分支' },
                           { value: 'parallel', label: '并行步骤' },
@@ -707,6 +767,7 @@ function WorkflowEditorModal({
                       total={steps.length}
                       agents={agents}
                       workflows={workflows}
+                      remoteAgents={remoteAgents}
                       excludeWorkflowId={initial?.id ?? null}
                       promptOptions={promptOptions}
                       insertSeed={insertSeed}
@@ -752,6 +813,7 @@ function WorkflowEditorModal({
                       aria-label="选中节点类型"
                       options={[
                         { value: 'agent', label: 'Agent 步骤' },
+                        { value: 'a2a', label: 'A2A Agent' },
                         { value: 'approval', label: '人工审批' },
                         { value: 'condition', label: '条件分支' },
                         { value: 'parallel', label: '并行步骤' },
@@ -780,6 +842,7 @@ function WorkflowEditorModal({
                     total={steps.length}
                     agents={agents}
                     workflows={workflows}
+                    remoteAgents={remoteAgents}
                     excludeWorkflowId={initial?.id ?? null}
                     promptOptions={promptOptions}
                     insertSeed={insertSeed}
@@ -1060,7 +1123,11 @@ function RunStepCard({
           <Tag>{step.index + 1}</Tag>
           <Typography.Text strong>{step.name}</Typography.Text>
           <Tag color={stepTypeColor(step.type)}>
-            {step.type === 'agent' ? `Agent #${step.agentProfileId ?? '—'}` : stepTypeLabel(step.type)}
+            {step.type === 'agent'
+              ? `Agent #${step.agentProfileId ?? '—'}`
+              : step.type === 'a2a'
+                ? `A2A #${step.remoteAgentId ?? '—'}`
+                : stepTypeLabel(step.type)}
           </Tag>
           <Tag color={statusColor(step.status)}>{step.status}</Tag>
         </Flex>
@@ -1069,11 +1136,12 @@ function RunStepCard({
             条件：{step.condition}
           </Typography.Text>
         )}
-        {(step.type === 'agent' || step.type === 'parallel') && (step.prompt || (step.subSteps ?? []).length > 0) && (
-          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-            {step.prompt && `提示词：${step.prompt}`}
-          </Typography.Text>
-        )}
+        {(step.type === 'agent' || step.type === 'parallel' || step.type === 'a2a') &&
+          (step.prompt || (step.subSteps ?? []).length > 0) && (
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+              {step.prompt && `提示词：${step.prompt}`}
+            </Typography.Text>
+          )}
         {step.type === 'subflow' && (
           <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             子流程工作流 #{step.subWorkflowId ?? '—'}
@@ -1430,6 +1498,7 @@ export default function WorkflowPage() {
   const { message } = AntApp.useApp();
   const refreshToken = useAdminRefreshToken();
   const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [remoteAgents, setRemoteAgents] = useState<RemoteAgentOption[]>([]);
   const [workflowOptions, setWorkflowOptions] = useState<WorkflowOption[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [workflowsReload, setWorkflowsReload] = useState(0);
@@ -1451,6 +1520,13 @@ export default function WorkflowPage() {
       .get<PageResult<AgentOption>>('/api/v1/agent-profiles?page=1&size=100')
       .then((page) => setAgents(page.items ?? []))
       .catch(() => setAgents([]));
+  }, [refreshToken]);
+
+  useEffect(() => {
+    api
+      .get<PageResult<RemoteAgentOption>>('/api/v1/admin/a2a/remote-agents?page=1&size=100')
+      .then((page) => setRemoteAgents(page.items ?? []))
+      .catch(() => setRemoteAgents([]));
   }, [refreshToken]);
 
   useEffect(() => {
@@ -1735,6 +1811,7 @@ export default function WorkflowPage() {
         template={templateSeed}
         agents={agents}
         workflows={workflowOptions}
+        remoteAgents={remoteAgents}
         onCancel={() => setEditorOpen(false)}
         onSaved={() => {
           setEditorOpen(false);

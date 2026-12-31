@@ -51,6 +51,9 @@ plugento:
       - http://localhost:5173
   push:
     retry-delay-ms: 50
+  a2a:
+    # A2A 集成测试使用本地 mock 对端（127.0.0.1）：仅测试 profile 放行私网地址
+    allow-private: true
   outbound-webhook:
     # 测试 profile 关闭出站 Webhook 后台轮询（首轮延迟 1 小时）：多 Spring 上下文共享测试库时，
     # 其他上下文的轮询线程不会抢先投递/失败本测试的投递记录；需要时由用例手动调用 deliverDue()

@@ -17,8 +17,10 @@ public final class OpenPlatformScopes {
     public static final String SESSIONS = "sessions";
     public static final String WORKFLOWS = "workflows";
     public static final String KNOWLEDGE = "knowledge";
+    /** A2A v1.0 协议端点（ADR-0099）：/api/v1/a2a/** 与产物文件下载。 */
+    public static final String A2A = "a2a";
     public static final String ADMIN = "admin";
-    public static final List<String> ALLOWED = List.of(CHAT, SESSIONS, WORKFLOWS, KNOWLEDGE);
+    public static final List<String> ALLOWED = List.of(CHAT, SESSIONS, WORKFLOWS, KNOWLEDGE, A2A);
 
     private OpenPlatformScopes() {}
 
@@ -32,7 +34,7 @@ public final class OpenPlatformScopes {
                     continue;
                 }
                 if (!ALLOWED.contains(value)) {
-                    throw new IllegalArgumentException("scope 仅支持 chat / sessions / workflows / knowledge，不允许 admin");
+                    throw new IllegalArgumentException("scope 仅支持 chat / sessions / workflows / knowledge / a2a，不允许 admin");
                 }
                 if (!out.contains(value)) {
                     out.add(value);
@@ -113,8 +115,15 @@ public final class OpenPlatformScopes {
         if (path.equals("/api/v1/agents") || path.startsWith("/api/v1/agents/")) {
             return List.of(CHAT);
         }
-        if (path.equals("/api/v1/skills") || path.startsWith("/api/v1/files/")) {
+        if (path.equals("/api/v1/skills")) {
             return List.of(CHAT);
+        }
+        if (path.startsWith("/api/v1/files/")) {
+            // a2a 凭证可下载 A2A 产物文件（PDF/图片等大产物以 url part 返回）
+            return List.of(CHAT, A2A);
+        }
+        if (path.equals("/api/v1/a2a") || path.startsWith("/api/v1/a2a/")) {
+            return List.of(A2A);
         }
         if (path.equals("/api/v1/admin/workflows") || path.startsWith("/api/v1/admin/workflows/")
                 || path.equals("/api/v1/admin/workflow-runs") || path.startsWith("/api/v1/admin/workflow-runs/")

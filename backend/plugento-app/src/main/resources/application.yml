@@ -218,6 +218,17 @@ plugento:
   open-platform:
     # 应用包 HMAC-SHA256 签名密钥（可选；配置后导出写入 signature/signatureAlg，导入校验签名；留空不签名）
     app-package-signing-key: ${PLUGENTO_APP_PACKAGE_SIGNING_KEY:}
+  a2a:
+    # A2A v1.0 双向互操作（ADR-0099）：enabled 为运行时开关 features.a2a 的默认值
+    enabled: ${PLUGENTO_A2A_ENABLED:false}
+    # 未认证的 /.well-known/agent-card.json 与公开卡片端点使用的工作区（多工作区部署可显式指定）
+    workspace-id: ${PLUGENTO_A2A_WORKSPACE_ID:1}
+    # 远程 A2A Agent 调用 SSRF 防护：默认拒绝回环/私网/链路本地地址（仅测试或可信内网可设 true）
+    allow-private: ${PLUGENTO_A2A_ALLOW_PRIVATE:false}
+    # Agent Card JWS（RS256）签名私钥（PKCS#8 PEM，可选；留空卡片不签名）；私钥只放环境变量
+    agent-card-signing-key: ${PLUGENTO_A2A_AGENT_CARD_SIGNING_KEY:}
+    # 远程 A2A HTTP 调用超时秒数（1~120，默认 15）
+    http-timeout-seconds: ${PLUGENTO_A2A_HTTP_TIMEOUT_SECONDS:15}
   web:
     allowed-origins:
       - http://localhost:5173

@@ -56,6 +56,9 @@ HTTP 请求
 
 ---
 
+
+**A2A 互操作（ADR-0099）**：`/api/v1/a2a/message:send|message:stream`、`/api/v1/a2a/tasks/{id}:cancel|:subscribe` 由 `A2aServerController` 标注 `@AuditAction`（`a2a.message.send` / `a2a.message.stream` / `a2a.task.cancel` / `a2a.task.subscribe`，targetType=`a2a_task`，targetId=taskId）；管理端远程 Agent 登记/修改/删除/刷新记 `a2a.remote.create/update/delete/refresh`，`authToken` 由 `WebAuditSupport` 脱敏。Agent 任务经 `ChatApi.startRun` 产出普通 Run（Trace/成本/配额沿用），工作流任务经 `WorkflowApi.startRun`。
+
 ## 第二部分：Agent 运行追踪（Run Tracing）
 
 ### 4. 设计目标与原则

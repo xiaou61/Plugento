@@ -54,6 +54,7 @@ class ModularityTest {
             "plugento-workflow",
             "plugento-org",
             "plugento-eval",
+            "plugento-a2a",
             "plugento-observability",
             "plugento-app");
 
@@ -77,6 +78,7 @@ class ModularityTest {
             Map.entry("plugento-workflow", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-org", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-eval", Set.of("plugento-common", "plugento-kernel-api")),
+            Map.entry("plugento-a2a", Set.of("plugento-common", "plugento-kernel-api")),
             Map.entry("plugento-observability", Set.of("plugento-common", "plugento-kernel-api", "plugento-account")),
             Map.entry("plugento-app", Set.of(
                     "plugento-common",
@@ -98,6 +100,7 @@ class ModularityTest {
                     "plugento-workflow",
                     "plugento-org",
                     "plugento-eval",
+                    "plugento-a2a",
                     "plugento-observability")));
 
     private static final Map<String, String> PACKAGE_ROOT_TO_MODULE = Map.ofEntries(
@@ -120,6 +123,7 @@ class ModularityTest {
             Map.entry("workflow", "plugento-workflow"),
             Map.entry("org", "plugento-org"),
             Map.entry("eval", "plugento-eval"),
+            Map.entry("a2a", "plugento-a2a"),
             Map.entry("observability", "plugento-observability"));
 
     private static final Pattern IMPORT = Pattern.compile(

@@ -30,17 +30,17 @@ public interface WorkflowApi {
             Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
             String onError, Long subWorkflowId, String inputTemplate,
             Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
-            Integer escalateBeforeMinutes) {
+            Integer escalateBeforeMinutes, Long remoteAgentId) {
         public StepInput(String name, String type, Long agentProfileId, String prompt) {
             this(name, type, agentProfileId, prompt, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
 
         public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
                 Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
                 Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries) {
             this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
-                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null, null, null, null, null);
+                    timeoutMinutes, timeoutSeconds, maxRetries, null, null, null, null, null, null, null, null, null);
         }
 
         /** 兼容 16 参构造：并行/子流程字段（工作流 2.0，ADR-0084）。 */
@@ -50,7 +50,18 @@ public interface WorkflowApi {
                 String onError, Long subWorkflowId, String inputTemplate) {
             this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
                     timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId, inputTemplate,
-                    null, null, null, null);
+                    null, null, null, null, null);
+        }
+
+        /** 兼容 20 参构造：不含 A2A 远程 Agent 字段（ADR-0099）。 */
+        public StepInput(String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+                String onError, Long subWorkflowId, String inputTemplate, Boolean notifyOnCreate,
+                String notifyChannel, List<Long> escalateUserIds, Integer escalateBeforeMinutes) {
+            this(name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode, approverUserIds,
+                    timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId, inputTemplate,
+                    notifyOnCreate, notifyChannel, escalateUserIds, escalateBeforeMinutes, null);
         }
     }
 
@@ -59,7 +70,7 @@ public interface WorkflowApi {
             Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
             String onError, Long subWorkflowId, String inputTemplate,
             Boolean notifyOnCreate, String notifyChannel, List<Long> escalateUserIds,
-            Integer escalateBeforeMinutes) {
+            Integer escalateBeforeMinutes, Long remoteAgentId) {
         /** 兼容 16 参构造：不含审批通知/升级字段。 */
         public StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
                 Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
@@ -67,7 +78,18 @@ public interface WorkflowApi {
                 String onError, Long subWorkflowId, String inputTemplate) {
             this(index, name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode,
                     approverUserIds, timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId,
-                    inputTemplate, null, null, null, null);
+                    inputTemplate, null, null, null, null, null);
+        }
+
+        /** 兼容 20 参构造：不含 A2A 远程 Agent 字段（ADR-0099）。 */
+        public StepView(int index, String name, String type, Long agentProfileId, String prompt, String condition,
+                Integer trueStep, Integer falseStep, String approvalMode, List<Long> approverUserIds,
+                Integer timeoutMinutes, Integer timeoutSeconds, Integer maxRetries, List<ParallelSubStep> subSteps,
+                String onError, Long subWorkflowId, String inputTemplate, Boolean notifyOnCreate,
+                String notifyChannel, List<Long> escalateUserIds, Integer escalateBeforeMinutes) {
+            this(index, name, type, agentProfileId, prompt, condition, trueStep, falseStep, approvalMode,
+                    approverUserIds, timeoutMinutes, timeoutSeconds, maxRetries, subSteps, onError, subWorkflowId,
+                    inputTemplate, notifyOnCreate, notifyChannel, escalateUserIds, escalateBeforeMinutes, null);
         }
     }
 
@@ -114,7 +136,18 @@ public interface WorkflowApi {
             Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
             Instant finishedAt, String condition, Integer trueStep, Integer falseStep, ApprovalStateView approval,
             Integer timeoutSeconds, Integer maxRetries, List<RunSubStepView> subSteps, Long subWorkflowId,
-            String inputTemplate) {}
+            String inputTemplate, Long remoteAgentId) {
+        /** 兼容 21 参构造：不含 A2A 远程 Agent 字段（ADR-0099）。 */
+        public RunStepView(int index, String name, String type, Long agentProfileId, String prompt, String status,
+                Long sessionId, Long childRunId, String output, String errorMessage, Instant startedAt,
+                Instant finishedAt, String condition, Integer trueStep, Integer falseStep, ApprovalStateView approval,
+                Integer timeoutSeconds, Integer maxRetries, List<RunSubStepView> subSteps, Long subWorkflowId,
+                String inputTemplate) {
+            this(index, name, type, agentProfileId, prompt, status, sessionId, childRunId, output, errorMessage,
+                    startedAt, finishedAt, condition, trueStep, falseStep, approval, timeoutSeconds, maxRetries,
+                    subSteps, subWorkflowId, inputTemplate, null);
+        }
+    }
 
     record WorkflowRunView(long id, long workflowId, String workflowName, long triggeredBy, String input,
             String status, int currentStepIndex, String errorMessage, Instant createdAt, Instant updatedAt,

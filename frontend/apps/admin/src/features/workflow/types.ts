@@ -1,4 +1,4 @@
-export type WorkflowStepType = 'agent' | 'approval' | 'condition' | 'parallel' | 'subflow';
+export type WorkflowStepType = 'agent' | 'a2a' | 'approval' | 'condition' | 'parallel' | 'subflow';
 
 export type OnErrorMode = 'fail' | 'continue';
 
@@ -26,6 +26,7 @@ export type WorkflowStep = {
   onError?: OnErrorMode | null;
   subWorkflowId?: number | null;
   inputTemplate?: string | null;
+  remoteAgentId?: number | null;
 };
 
 export type WorkflowFormStep = Omit<WorkflowStep, 'index'>;
@@ -116,6 +117,7 @@ export type WorkflowRunStep = {
   subSteps?: RunSubStep[] | null;
   subWorkflowId?: number | null;
   inputTemplate?: string | null;
+  remoteAgentId?: number | null;
 };
 
 export type WorkflowApprovalRecord = {

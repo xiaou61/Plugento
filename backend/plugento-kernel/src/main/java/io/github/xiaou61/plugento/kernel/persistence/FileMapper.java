@@ -70,6 +70,14 @@ public interface FileMapper {
             """)
     List<FileRow> listArtifactsBySession(@Param("workspaceId") long workspaceId, @Param("sessionId") long sessionId);
 
+    @Select("""
+            SELECT id, workspace_id, session_id, run_id, kind, name, mime_type, size,
+                   sha256, storage_key, created_at
+            FROM files WHERE workspace_id = #{workspaceId} AND run_id = #{runId} AND kind = 'ARTIFACT'
+            ORDER BY id ASC
+            """)
+    List<FileRow> listArtifactsByRun(@Param("runId") long runId, @Param("workspaceId") long workspaceId);
+
     /** 冲突策略 REPLACE：用分支产物内容覆盖主线同名产物登记（ADR-0055）。 */
     @Update("""
             UPDATE files SET run_id = #{runId}, size = #{size}, sha256 = #{sha256}, mime_type = #{mimeType},

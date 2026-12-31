@@ -46,6 +46,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | 网页嵌入 | `embed_apps` + `embed_conversations`（ADR-0085）：管理接口仅 ADMIN；公开端点 `/api/v1/public/embed/{publicKey}/**` 免登录，按 `Origin`/`Referer` 与 `allowedOrigins`（仅 http/https 源，空=仅同源）精确匹配校验，不通过 403、不存在/停用 404、超长/非法 400、每访客每分钟 30 条 429；`widget.js` 无外部依赖并在页面用 `textContent` 渲染，页面 CSP 限制；访客以 `(embed_app_id, visitor_id)` 映射独立会话，不写审计、不暴露会话 ID；请求体 ≤64KB、消息 ≤4000 字符 |
 | 应用包签名 | `PLUGENTO_APP_PACKAGE_SIGNING_KEY`（可选，默认空）：配置后导出写入 `signatureAlg:"HMAC-SHA256"` 与对规范化 JSON 的 HMAC-SHA256 十六进制 `signature`；导入带签名包须已配置密钥且常量时间校验通过（未配置或校验失败 400），未签名旧包兼容导入（ADR-0085） |
 | 出站 Webhook | `outbound_webhooks` + `outbound_webhook_deliveries`（ADR-0070）：签名密钥 `whsec_` 只创建时返回一次、库内存 SecretBox 密文与前缀；投递 POST 带 `X-Plugento-Timestamp` 与 `X-Plugento-Signature: sha256=hex(HMAC-SHA256(secret, timestamp + "." + body))`；URL 经 `OutboundUrlGuard` 校验（仅 http/https、禁止内嵌口令、默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA，`PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE=true` 放行）且每次投递前复核；不跟随重定向、不存响应体、错误文本截断 500 |
+| A2A 互操作（ADR-0099） | 出站：`/.well-known/agent-card.json` 与 `/api/v1/a2a/agent-cards/{targetKey}`、`/api/v1/a2a/jwks.json` 公开只读（不含凭据/内部配置）；协议端点 `/api/v1/a2a/**` 要求有效凭证且 OAuth/API Key scope 含 `a2a`（`/api/v1/files/**` 允许 `chat` 或 `a2a`），Agent 目标再经 ACL `agent/USE` 判定，任务按 `created_by` 用户隔离；`A2A-Version: 1.0` 强制，错误按 A2A google.rpc.Status 形状输出。 入站：远程 Agent 凭据经 `SecretCipher`（SecretBox）加密只写不回显；远程调用 URL 经 SSRF 校验（默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA，`PLUGENTO_A2A_ALLOW_PRIVATE=true` 放行；不跟随重定向、响应 ≤2MB、超时 `PLUGENTO_A2A_HTTP_TIMEOUT_SECONDS`）；带 `signatures` 的远程 Agent Card 强制按 `jku` 拉取 JWKS 验签（RS256/ES256，失败 400）；Agent Card 签名私钥 `PLUGENTO_A2A_AGENT_CARD_SIGNING_KEY` 只存环境变量；审计 `authToken` 经 `WebAuditSupport` 脱敏。生产 nginx 需将 `/.well-known/agent-card.json` 反代到后端 |
 | CSRF 防护 | Cookie `SameSite=Lax` + 非 GET/HEAD 的 `/api/v1/**` 校验 `Sec-Fetch-Site`（仅允许 `same-origin`/`none`）与 `Origin`/`Referer` 同源（或命中 `plugento.web.allowed-origins` 开发源），跨站返回 403；HTTPS 反代需设置 `Host`、`X-Forwarded-Proto`、`X-Forwarded-Host`，后端 `server.forward-headers-strategy=framework` 才能正确识别同源并避免 Spring CORS 误判 |
 | 角色 | `ADMIN` / `MEMBER`；`AuthFilter` 对管理员路径（`/api/v1/extensions/**`、`/slots/**`、`/llm-profiles/**`、`/agent-profiles/**`、`/members/**`、`/admin/**`）校验 `ADMIN`，否则 403；rc.3 的成员目录接口 `GET /api/v1/member-directory` 不在此列（登录即可），只回本工作区 `ACTIVE` 成员的 `{id, displayName}`（最多 20 条） |
 | 通用 ACL | `acl_entries`（ADR-0037 / ADR-0069）：主体 `USER` / `ROLE` / `ORG`（组织单元 ID，成员继承直属单元及全部上级单元）；资源无条目默认放行，有条目仅命中主体允许，`DENY` 优先，`ADMIN` 恒放行；按 `workspace_id` 隔离；管理接口 `/api/v1/acl/**` 仅 ADMIN（含统一查询 `/entries` 与权限判定 `/{resourceType}/{resourceId}/check`）；授予 ORG 校验组织单元属于当前工作区，删除组织单元同步清理其 ORG 条目 |
@@ -126,6 +127,11 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_WEBHOOK_RATE_LIMIT_PER_MINUTE` | `60` | Webhook 公开入口按触发器限流的默认值（次/分钟，0 关闭；单实例内存计数）；管理端「系统设置」`webhook.rateLimitPerMin` 可覆盖 |
 | `PLUGENTO_OUTBOUND_WEBHOOK_ALLOW_PRIVATE` | `false` | 出站 Webhook SSRF 防护：默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA 地址；设为 `true` 允许内网与本机（仅测试/可信环境，ADR-0070） |
 | `PLUGENTO_OUTBOUND_WEBHOOK_POLL_INTERVAL_MS` | `5000` | 出站 Webhook 到期投递轮询间隔（毫秒，≤0 回落 5000） |
+| `PLUGENTO_A2A_ENABLED` | `false` | A2A 互操作模块运行时开关 `features.a2a` 的默认值（模块 Bean 常驻，管理端「系统设置」可覆盖，ADR-0099） |
+| `PLUGENTO_A2A_WORKSPACE_ID` | `1` | 公开卡片端点（`/.well-known/agent-card.json`、`/api/v1/a2a/agent-cards/**`、`/api/v1/a2a/jwks.json`）使用的部署默认工作区 |
+| `PLUGENTO_A2A_ALLOW_PRIVATE` | `false` | 远程 A2A 调用 SSRF 防护：默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA；可信内网对端可设 `true`（仅测试/可信环境） |
+| `PLUGENTO_A2A_AGENT_CARD_SIGNING_KEY` 🔒 | 空 | 可选 Agent Card RS256 JWS 签名私钥（PKCS#8 PEM，支持 `\n` 转义）；配置后卡片带 `signatures` 且 `/api/v1/a2a/jwks.json` 发布公钥；留空不签名；私钥只放环境变量，不入库不写日志 |
+| `PLUGENTO_A2A_HTTP_TIMEOUT_SECONDS` | `15` | 远程 A2A HTTP 调用超时秒数（1~120；拉取 Agent Card/JWKS、SendMessage/GetTask/CancelTask 共用） |
 | `PLUGENTO_APP_PACKAGE_SIGNING_KEY` 🔒 | 空 | 可选：应用包 HMAC-SHA256 签名密钥（ADR-0085）；配置后导出带 `signature`/`signatureAlg`，导入带签名包必须校验通过；留空不签名且拒绝导入带签名包（错误提示配置该变量） |
 | `PLUGENTO_WECOM_CHANNEL_ENABLED` | `false` | 企业微信双向渠道运行时开关 `features.wecom-channel` 的默认值（模块 Bean 常驻）；管理端「系统设置」可覆盖 |
 | `PLUGENTO_WECOM_CHANNEL_CONFIRM_TIMEOUT_SECONDS` | `540` | 企业微信互动确认等待秒数默认值（超时按拒绝处理）；管理端「系统设置」`wecom.confirmTimeoutSeconds` 可覆盖 |
@@ -342,6 +348,7 @@ PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 | `features.org` | `org`（`plugento-org`） | `false` | 稳定（可选） | 组织单元、SCIM 2.0 入站同步与组织级策略模板 |
 | `features.eval` | `eval`（`plugento-eval`） | `false` | 稳定（可选） | Agent 评测集、用例回归与通过率统计 |
 | `features.intent` | `intent`（`plugento-intent`） | `false` | 实验性（可选） | 意图与澄清：`intent.clarify` 内联 `ask_user_question`、`intent.shadow` 影子信号、`intent.fastPath`/`intent.embeddingRoute` 提示；默认关闭零额外模型调用 |
+| `features.a2a` | `a2a`（`plugento-a2a`） | `false`（`PLUGENTO_A2A_ENABLED`） | 稳定（可选） | A2A v1.0 双向互操作：出站 Agent Card/HTTP+JSON+SSE 协议服务端、入站远程 Agent 登记与工作流 `a2a` 步骤；`a2a.defaultAgentProfileId`/`a2a.requestTimeoutSeconds` 为配套参数 |
 
 > 非 `features.*` 的运行参数（`knowledge.*`、`memory.*`、`webhook.*`、`wecom.*`/`channels.*`、`tools.*`/`skills.*`、`intent.*`）白名单、范围与默认值见 [api.md](../api/api.md) 平台运行设置一节与 `GET /api/v1/admin/settings`。
 
@@ -357,6 +364,7 @@ PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 | `workflow` | `plugento-workflow` | `features.workflow`（默认关） | `workflow` | `workflow` | 工作流编排 v1 |
 | `org` | `plugento-org` | `features.org`（默认关） | `org` | `org` | 组织治理/SCIM |
 | `eval` | `plugento-eval` | `features.eval`（默认关） | `eval` | `eval` | Agent 评测中心 |
+| `a2a` | `plugento-a2a` | `features.a2a`（默认关） | `a2a` | `a2a` | A2A v1.0 双向互操作（ADR-0099） |
 | `intent` | `plugento-intent` | `features.intent`（默认关） | `intent` | 无 | 意图与澄清（实验性） |
 | `external-agents` | `plugento-external-agent` | `PLUGENTO_EXTERNAL_AGENTS_ENABLED`（默认 false） | `external-agents` | `external` | 外部 Agent 运行底座（Docker 沙箱，ACP） |
 | `model-gateway` | 独立 Go 服务 `gateway/` | `PLUGENTO_GATEWAY_ENABLED`（默认 false） | `model-gateway` | `gateway` | 模型路由网关 |
