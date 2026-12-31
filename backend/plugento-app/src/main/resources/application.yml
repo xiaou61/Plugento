@@ -196,6 +196,16 @@ plugento:
     base-url: ${PLUGENTO_MCP_GATEWAY_URL:http://127.0.0.1:9100}
     token: ${PLUGENTO_MCP_GATEWAY_TOKEN:}
     max-artifact-mb: ${PLUGENTO_MCP_GATEWAY_MAX_ARTIFACT_MB:20}
+  mcp-registry:
+    # MCP Registry 发现（ADR-0102）：官方 Registry 只读查询（BFF 内做 SSRF 校验/超时/每用户限流/缓存降级）
+    enabled: ${PLUGENTO_MCP_REGISTRY_ENABLED:true}
+    base-url: ${PLUGENTO_MCP_REGISTRY_URL:https://registry.modelcontextprotocol.io}
+    public-base-url: ${PLUGENTO_PUBLIC_BASE_URL:}
+    timeout-ms: ${PLUGENTO_MCP_REGISTRY_TIMEOUT_MS:8000}
+    rate-limit-per-minute: ${PLUGENTO_MCP_REGISTRY_RATE_LIMIT_PER_MINUTE:30}
+    cache-seconds: ${PLUGENTO_MCP_REGISTRY_CACHE_SECONDS:120}
+    allow-private-host: ${PLUGENTO_MCP_REGISTRY_ALLOW_PRIVATE:false}
+    server-card-version: ${PLUGENTO_VERSION:0.0.2-rc.1}
   open-platform:
     # 应用包 HMAC-SHA256 签名密钥（可选；配置后导出写入 signature/signatureAlg，导入校验签名；留空不签名）
     app-package-signing-key: ${PLUGENTO_APP_PACKAGE_SIGNING_KEY:}

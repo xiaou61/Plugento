@@ -102,6 +102,7 @@
 | [ADR-0096](ADR-0096-agent-versioning-and-release-gate.md) | Agent 版本化与发布门禁：`agent_profile_versions` 不可变快照 + `agent_profiles` 发布/灰度字段、字段级 diff、评测门禁发布（最近一次评测全通过）、按会话稳定分桶灰度、回滚复制为新版本与管理端「版本与发布」抽屉 | Accepted | 2026-12-31 |
 | [ADR-0097](ADR-0097-execution-path-acceleration.md) | 执行链路加速：Harness 同轮只读工具并行（写操作/需确认仍串行）+ 前缀缓存命中率可观测 + 模型路由网关租户隔离响应缓存（精确/规范化）+ 知识检索短 TTL 结果缓存 | Accepted | 2026-12-31 |
 | [ADR-0098](ADR-0098-capacity-and-multi-instance-closeout.md) | 容量与多实例收口：`capacity.*` 背压开关与单工作区活跃/排队上限（超限 429、容量状态接口与管理端容量页）、`ClusterLock.tryLock` 定时/后台任务调度 Redis 命名锁（数据库原子 claim 兜底）、`k6-capacity.js` ramp/soak 与 `analyze-capacity.mjs` 拐点报告 | Accepted | 2026-12-31 |
+| [ADR-0102](ADR-0102-agent-skills-and-mcp-registry.md) | Agent Skills（SKILL.md）与 MCP Registry 发现：`skills` 来源/信任/内容指纹与 frontmatter 元数据、`POST /api/v1/admin/skills/import` 与 `GET /{id}/export`（单文件/目录/zip，纯文本技能）、管理端「MCP 发现」只读浏览官方 MCP Registry（SSRF/超时/限流/缓存降级）+ 预填登记 + 知识库 Server Card 生成、MCP 网关 Server 来源/信任字段 | Accepted | 2026-12-31 |
 
 ## 模板
 

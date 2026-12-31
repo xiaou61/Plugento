@@ -196,6 +196,10 @@ func (s *RedisStore) UpdateServer(server domain.Server) (domain.Server, error) {
 		stored.Env = server.Env
 		stored.TimeoutSeconds = server.TimeoutSeconds
 		stored.Enabled = server.Enabled
+		stored.Source = server.Source
+		stored.TrustLevel = server.TrustLevel
+		stored.SourceName = server.SourceName
+		stored.SourceVersion = server.SourceVersion
 		stored.SecretHeadersEnc = server.SecretHeadersEnc
 		stored.SecretEnvEnc = server.SecretEnvEnc
 		stored.UpdatedAt = time.Now().UTC()

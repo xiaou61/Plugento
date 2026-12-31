@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   secret_env_enc TEXT NOT NULL DEFAULT '',
   timeout_seconds INTEGER NOT NULL DEFAULT 60,
   enabled INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL DEFAULT '',
+  trust_level TEXT NOT NULL DEFAULT '',
+  source_name TEXT NOT NULL DEFAULT '',
+  source_version TEXT NOT NULL DEFAULT '',
   tools_json TEXT NOT NULL DEFAULT '[]',
   tools_fetched_at TEXT NULL,
   last_error TEXT NOT NULL DEFAULT '',
@@ -103,7 +107,28 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := migrateServerColumns(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
+}
+
+// migrateServerColumns 为旧库补齐来源/信任分级列（ADR-0102），新库建表已含同名列。
+func migrateServerColumns(db *sql.DB) error {
+	columns := []string{
+		"source TEXT NOT NULL DEFAULT ''",
+		"trust_level TEXT NOT NULL DEFAULT ''",
+		"source_name TEXT NOT NULL DEFAULT ''",
+		"source_version TEXT NOT NULL DEFAULT ''",
+	}
+	for _, column := range columns {
+		if _, err := db.Exec(`ALTER TABLE mcp_servers ADD COLUMN ` + column); err != nil &&
+			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error {
@@ -185,8 +210,8 @@ func decodeTools(text string) []domain.Tool {
 }
 
 const serverColumns = `id, ref, name, transport, url, headers_json, secret_headers_enc, command_json, cwd,
-	env_json, secret_env_enc, timeout_seconds, enabled, tools_json, tools_fetched_at, last_error, last_checked_at,
-	created_at, updated_at`
+	env_json, secret_env_enc, timeout_seconds, enabled, source, trust_level, source_name, source_version,
+	tools_json, tools_fetched_at, last_error, last_checked_at, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -201,6 +226,7 @@ func scanServer(row rowScanner) (domain.Server, error) {
 	if err := row.Scan(&server.ID, &server.Ref, &server.Name, &server.Transport, &server.URL,
 		&headersJSON, &server.SecretHeadersEnc, &commandJSON, &server.Cwd,
 		&envJSON, &server.SecretEnvEnc, &server.TimeoutSeconds, &enabled,
+		&server.Source, &server.TrustLevel, &server.SourceName, &server.SourceVersion,
 		&toolsJSON, &toolsFetchedAt, &server.LastError, &lastCheckedAt, &createdAt, &updatedAt); err != nil {
 		return domain.Server{}, err
 	}
@@ -258,13 +284,15 @@ func (s *Store) CreateServer(server domain.Server) (domain.Server, error) {
 	now := nowText()
 	res, err := s.db.Exec(`INSERT INTO mcp_servers
 		(ref, name, transport, url, headers_json, secret_headers_enc, command_json, cwd, env_json, secret_env_enc,
-		 timeout_seconds, enabled, tools_json, tools_fetched_at, last_error, last_checked_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 timeout_seconds, enabled, source, trust_level, source_name, source_version,
+		 tools_json, tools_fetched_at, last_error, last_checked_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		server.Ref, server.Name, server.Transport, server.URL,
 		mustJSON(server.Headers, "{}"), server.SecretHeadersEnc,
 		mustJSON(server.Command, "[]"), server.Cwd,
 		mustJSON(server.Env, "{}"), server.SecretEnvEnc,
 		server.TimeoutSeconds, boolInt(server.Enabled),
+		server.Source, server.TrustLevel, server.SourceName, server.SourceVersion,
 		mustJSON(server.Tools, "[]"), nullableTime(server.ToolsFetchedAt), server.LastError,
 		nullableTime(server.LastCheckedAt), now, now)
 	if err != nil {
@@ -281,11 +309,12 @@ func (s *Store) UpdateServer(server domain.Server) (domain.Server, error) {
 	now := nowText()
 	res, err := s.db.Exec(`UPDATE mcp_servers SET name = ?, transport = ?, url = ?, headers_json = ?,
 		secret_headers_enc = ?, command_json = ?, cwd = ?, env_json = ?, secret_env_enc = ?, timeout_seconds = ?,
-		enabled = ?, updated_at = ? WHERE ref = ?`,
+		enabled = ?, source = ?, trust_level = ?, source_name = ?, source_version = ?, updated_at = ? WHERE ref = ?`,
 		server.Name, server.Transport, server.URL, mustJSON(server.Headers, "{}"),
 		server.SecretHeadersEnc, mustJSON(server.Command, "[]"), server.Cwd,
 		mustJSON(server.Env, "{}"), server.SecretEnvEnc, server.TimeoutSeconds,
-		boolInt(server.Enabled), now, server.Ref)
+		boolInt(server.Enabled), server.Source, server.TrustLevel, server.SourceName, server.SourceVersion,
+		now, server.Ref)
 	if err != nil {
 		return domain.Server{}, err
 	}

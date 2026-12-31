@@ -28,6 +28,8 @@ import {
   Typography,
   type ProColumns,
 } from '@plugento/ui';
+import type { GatewayPrefill } from '../../shared/types';
+import { mcpTrustMeta } from '../skills/display';
 
 type McpToolView = {
   name: string;
@@ -83,6 +85,10 @@ type McpServerView = {
   circuitFailures?: number;
   oauthConfigured?: boolean;
   oauthFlow?: string;
+  source?: string;
+  trustLevel?: string;
+  sourceName?: string;
+  sourceVersion?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -211,13 +217,16 @@ function formatTime(value?: string | null): string {
 export function McpGatewayPanel({
   token,
   reloadKey,
+  prefill,
   onOpenRun,
 }: {
   token: string | null;
   reloadKey: number;
+  prefill?: GatewayPrefill | null;
   onOpenRun?: (runId: string) => void;
 }) {
   const { message } = AntApp.useApp();
+  const [prefillInfo, setPrefillInfo] = useState<GatewayPrefill | null>(null);
   const [form] = Form.useForm<ServerFormValues>();
   const [servers, setServers] = useState<McpServerView[] | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -386,6 +395,7 @@ export function McpGatewayPanel({
 
   function openCreate() {
     setEditing(null);
+    setPrefillInfo(null);
     setTransport('stdio');
     form.resetFields();
     form.setFieldsValue({ transport: 'stdio', timeoutSeconds: 60, enabled: true, cwd: '' });
@@ -394,6 +404,7 @@ export function McpGatewayPanel({
 
   function openEdit(server: McpServerView) {
     setEditing(server);
+    setPrefillInfo(null);
     setTransport(server.transport);
     form.resetFields();
     form.setFieldsValue({
@@ -413,6 +424,35 @@ export function McpGatewayPanel({
     });
     setModalOpen(true);
   }
+
+  function openPrefill(value: GatewayPrefill) {
+    setEditing(null);
+    setTransport(value.transport === 'http' ? 'http' : 'stdio');
+    form.resetFields();
+    form.setFieldsValue({
+      ref: value.ref,
+      name: value.name,
+      transport: value.transport,
+      url: value.url ?? '',
+      command: (value.command ?? []).join('\n'),
+      cwd: '',
+      headers: '{}',
+      env: '{}',
+      timeoutSeconds: 60,
+      enabled: true,
+      secretHeaders: '',
+      secretEnv: '',
+    });
+    setPrefillInfo(value);
+    setModalOpen(true);
+  }
+
+  useEffect(() => {
+    if (prefill) {
+      openPrefill(prefill);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill]);
 
   async function saveServer() {
     if (!token) return;
@@ -454,6 +494,10 @@ export function McpGatewayPanel({
         });
         message.success('MCP Server 已更新');
       } else {
+        payload.source = prefillInfo?.source || 'manual';
+        payload.trustLevel = prefillInfo?.trustLevel || 'local';
+        if (prefillInfo?.sourceName) payload.sourceName = prefillInfo.sourceName;
+        if (prefillInfo?.sourceVersion) payload.sourceVersion = prefillInfo.sourceVersion;
         await apiRequest('/api/v1/admin/mcp-gateway/servers', token, {
           method: 'POST',
           body: JSON.stringify(payload),
@@ -1062,7 +1106,12 @@ export function McpGatewayPanel({
                     </Space>
                   }
                   extra={
-                    <Space size={4}>
+                    <Space size={4} wrap>
+                      {server.trustLevel && (
+                        <Tag color={mcpTrustMeta(server.trustLevel)?.color}>
+                          {mcpTrustMeta(server.trustLevel)?.label}
+                        </Tag>
+                      )}
                       {server.oauthConfigured && <Tag color="blue">OAuth · {server.oauthFlow}</Tag>}
                       {server.circuitOpen && (
                         <Tag color="red" title={`连续失败 ${server.circuitFailures ?? 0} 次`}>
@@ -1089,6 +1138,15 @@ export function McpGatewayPanel({
                       <span className="plugento-market-label">超时</span>
                       <span>{server.timeoutSeconds}s</span>
                     </div>
+                    {server.sourceName && (
+                      <div className="plugento-market-meta">
+                        <span className="plugento-market-label">来源</span>
+                        <Typography.Text code title={server.sourceName}>
+                          {server.sourceName}
+                        </Typography.Text>
+                        {server.sourceVersion && <Tag>v{server.sourceVersion}</Tag>}
+                      </div>
+                    )}
                     <div className="plugento-market-meta">
                       <span className="plugento-market-label">工具</span>
                       {server.toolCount > 0 ? (
@@ -1349,7 +1407,13 @@ export function McpGatewayPanel({
 
       <Modal
         open={modalOpen}
-        title={editing ? `编辑 MCP Server：${editing.ref}` : '登记 MCP Server'}
+        title={
+          editing
+            ? `编辑 MCP Server：${editing.ref}`
+            : prefillInfo
+              ? '从 Registry / Server Card 预填登记 MCP Server'
+              : '登记 MCP Server'
+        }
         width={640}
         okText={editing ? '保存修改' : '登记'}
         cancelText="取消"
@@ -1363,6 +1427,15 @@ export function McpGatewayPanel({
         }}
         destroyOnHidden
       >
+        {prefillInfo && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 'var(--pl-space-12)' }}
+            message={`外部条目预填（${prefillInfo.sourceName ?? prefillInfo.name}${prefillInfo.sourceVersion ? ` · v${prefillInfo.sourceVersion}` : ''}）`}
+            description={`当前信任等级：${mcpTrustMeta(prefillInfo.trustLevel)?.label ?? prefillInfo.trustLevel}。请核对端点地址 / 启动命令与工具清单，补充凭据后由管理员确认登记；登记后卡片会显示来源与信任标签。`}
+          />
+        )}
         <Form<ServerFormValues>
           form={form}
           layout="vertical"

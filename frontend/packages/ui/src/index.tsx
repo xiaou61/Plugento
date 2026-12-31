@@ -58,6 +58,7 @@ export {
   EllipsisOutlined,
   ExclamationCircleOutlined,
   FileTextOutlined,
+  GlobalOutlined,
   HistoryOutlined,
   KeyOutlined,
   LikeOutlined,
