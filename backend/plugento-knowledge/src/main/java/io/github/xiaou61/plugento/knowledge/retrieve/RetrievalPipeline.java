@@ -113,11 +113,12 @@ public class RetrievalPipeline {
     private final PlatformSettingsApi settingsApi;
     private final KnowledgeRetrievalLogMapper logMapper;
     private final AclApi aclApi;
+    private final RetrievalCache cache;
 
     public RetrievalPipeline(KnowledgeBaseMapper baseMapper, KnowledgeChunkMapper chunkMapper,
             EmbeddingSupport embeddingSupport, VectorIndex vectorIndex, KnowledgeEnhancer enhancer,
             EvidenceJudge evidenceJudge, PlatformSettingsApi settingsApi, KnowledgeRetrievalLogMapper logMapper,
-            AclApi aclApi) {
+            AclApi aclApi, RetrievalCache cache) {
         this.baseMapper = baseMapper;
         this.chunkMapper = chunkMapper;
         this.embeddingSupport = embeddingSupport;
@@ -127,9 +128,33 @@ public class RetrievalPipeline {
         this.settingsApi = settingsApi;
         this.logMapper = logMapper;
         this.aclApi = aclApi;
+        this.cache = cache;
     }
 
+    /** 检索入口（ADR-0097）：普通请求走短 TTL 结果缓存；debug / 测试 / 评测请求直通不缓存。 */
     public Outcome retrieve(RetrieveRequest req) {
+        if (cache == null || req == null || req.debug()
+                || SOURCE_TEST.equals(req.source()) || SOURCE_EVAL.equals(req.source())) {
+            return retrieveUncached(req);
+        }
+        RetrievalCache.Key key = RetrievalCache.key(req);
+        Outcome cached = cache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        Outcome fresh = retrieveUncached(req);
+        cache.put(key, fresh);
+        return fresh;
+    }
+
+    /** 文档分块/配置变化时按工作区失效检索缓存（由 KnowledgeService / KnowledgeChunkStore 调用）。 */
+    public void invalidateWorkspace(long workspaceId) {
+        if (cache != null) {
+            cache.invalidate(workspaceId);
+        }
+    }
+
+    private Outcome retrieveUncached(RetrieveRequest req) {
         long started = System.currentTimeMillis();
         String query = req.query() == null ? "" : req.query().trim();
         if (query.isEmpty()) {

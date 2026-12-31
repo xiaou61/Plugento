@@ -113,6 +113,55 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cacheKey := ""
+	cacheEligible := false
+	if g.cache != nil && clientKey != nil {
+		cacheKey, cacheEligible = responseCacheKey(strconv.FormatInt(clientKey.ID, 10), r.URL.Path, payload,
+			g.cfg.ResponseCacheSemantic)
+	}
+	if cacheEligible {
+		if entry, ok := g.cache.Get(cacheKey); ok {
+			g.writeCachedResponse(w, reqID, entry)
+			usage := parseNonStreamUsage(entry.Body)
+			prompt, completion, cached := usage.finalize(breakdown.EstimatedPrompt)
+			breakdown.PromptTokens = prompt
+			breakdown.CompletionTokens = completion
+			breakdown.CachedTokens = cached
+			breakdown.ContextWindow = contextWindow
+			used := prompt
+			if used == 0 {
+				used = breakdown.EstimatedPrompt
+			}
+			breakdown.RemainingTokens = max(0, contextWindow-used)
+			if usage.Prompt <= 0 || usage.Completion <= 0 {
+				breakdown.Estimated = true
+			} else {
+				breakdown.Estimated = false
+			}
+			log := newLog("COMPLETED", http.StatusOK, "", nil, 0)
+			providerID := entry.ProviderID
+			keyID := entry.KeyID
+			log.ProviderID = &providerID
+			log.ProviderName = entry.ProviderName
+			log.KeyID = &keyID
+			log.KeyName = entry.KeyName
+			log.UpstreamModel = entry.UpstreamModel
+			log.PromptTokens = prompt
+			log.CompletionTokens = completion
+			log.CachedTokens = cached
+			log.DurationMs = time.Since(start).Milliseconds()
+			g.finishLog(log, map[string]any{
+				"id": log.ID, "status": log.Status, "httpStatus": log.HTTPStatus,
+				"clientName": clientName, "requestedModel": requestedModel,
+				"providerId": entry.ProviderID, "providerName": entry.ProviderName,
+				"keyId": entry.KeyID, "keyName": entry.KeyName, "upstreamModel": entry.UpstreamModel,
+				"promptTokens": prompt, "completionTokens": completion, "cachedTokens": cached,
+				"durationMs": log.DurationMs, "stream": false, "cacheHit": true,
+			})
+			return
+		}
+	}
+
 	trace := make([]domain.RouteAttempt, 0, 4)
 	attempts := 0
 	reroutes := 0
@@ -215,7 +264,11 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				g.markKeySuccess(key.ID)
-				ttft, usage, readErr := g.forwardSuccess(r.Context(), w, resp, reqID, provider, stream, start)
+				contentType := resp.Header.Get("Content-Type")
+				if cacheEligible {
+					w.Header().Set("X-Plugento-Cache", "MISS")
+				}
+				ttft, usage, respBody, readErr := g.forwardSuccess(r.Context(), w, resp, reqID, provider, stream, start)
 				cancel()
 				_ = resp.Body.Close()
 				trace = append(trace, domain.RouteAttempt{
@@ -263,6 +316,13 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 				log.DurationMs = time.Since(start).Milliseconds()
 				if completion > 0 && log.DurationMs > 0 {
 					log.SpeedTPS = float64(completion) / (float64(log.DurationMs) / 1000.0)
+				}
+				if cacheEligible && status == "COMPLETED" && readErr == nil && respBody != nil && g.cache != nil {
+					g.cache.Put(cacheKey, responseCacheEntry{
+						Body: respBody, ContentType: contentType, ProviderID: provider.ID,
+						ProviderName: provider.Name, KeyID: key.ID, KeyName: key.Name,
+						UpstreamModel: route.UpstreamModel,
+					})
 				}
 				g.finishLog(log, map[string]any{
 					"id": log.ID, "status": log.Status, "httpStatus": log.HTTPStatus, "error": log.Error,
@@ -350,7 +410,7 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) forwardSuccess(ctx context.Context, w http.ResponseWriter, resp *http.Response, reqID string,
-	provider domain.Provider, stream bool, requestStart time.Time) (ttftMs int64, usage tokenUsage, readErr error) {
+	provider domain.Provider, stream bool, requestStart time.Time) (ttftMs int64, usage tokenUsage, body []byte, readErr error) {
 	if resp.Header.Get("Content-Type") != "" {
 		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 	}
@@ -377,7 +437,7 @@ func (g *Gateway) forwardSuccess(ctx context.Context, w http.ResponseWriter, res
 				}
 				parser.Feed(buf[:n])
 				if _, werr := w.Write(buf[:n]); werr != nil {
-					return ttftMs, parser.Result(), werr
+					return ttftMs, parser.Result(), nil, werr
 				}
 				if flusher != nil {
 					flusher.Flush()
@@ -385,27 +445,27 @@ func (g *Gateway) forwardSuccess(ctx context.Context, w http.ResponseWriter, res
 			}
 			if rerr != nil {
 				if rerr == io.EOF {
-					return ttftMs, parser.Result(), nil
+					return ttftMs, parser.Result(), nil, nil
 				}
 				if ctx.Err() != nil && parser.done {
 					// 客户端在收到结束标记后断开：响应已完整送达，不算失败
-					return ttftMs, parser.Result(), nil
+					return ttftMs, parser.Result(), nil, nil
 				}
-				return ttftMs, parser.Result(), rerr
+				return ttftMs, parser.Result(), nil, rerr
 			}
 		}
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return ttftMs, usage, err
+		return ttftMs, usage, nil, err
 	}
 	ttftMs = time.Since(requestStart).Milliseconds()
 	g.hub.Publish("upstream.first_token", map[string]any{"id": reqID, "ttftMs": ttftMs})
 	if _, werr := w.Write(body); werr != nil {
-		return ttftMs, usage, werr
+		return ttftMs, usage, body, werr
 	}
 	usage = parseNonStreamUsage(body)
-	return ttftMs, usage, nil
+	return ttftMs, usage, body, nil
 }
 
 func (g *Gateway) finishLog(log domain.RequestLog, eventData map[string]any) {

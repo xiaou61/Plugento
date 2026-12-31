@@ -38,11 +38,11 @@ type RuntimeClientKey struct {
 }
 
 type Snapshot struct {
-	Providers     map[int64]domain.Provider
+	Providers      map[int64]domain.Provider
 	KeysByProvider map[int64][]RuntimeKey
-	Models        map[string]RuntimeModel
-	ModelList     []RuntimeModel
-	ClientKeys    map[string]RuntimeClientKey
+	Models         map[string]RuntimeModel
+	ModelList      []RuntimeModel
+	ClientKeys     map[string]RuntimeClientKey
 }
 
 type keyHealth struct {
@@ -62,7 +62,9 @@ type Gateway struct {
 	rrMu     sync.Mutex
 	rr       map[int64]uint64
 
-	logCh chan domain.RequestLog
+	cache *responseCache
+
+	logCh  chan domain.RequestLog
 	active atomic.Int64
 }
 
@@ -75,6 +77,10 @@ func New(cfg config.Config, st *store.Store, box *crypto.Box, h *hub.Hub) (*Gate
 		health: make(map[int64]*keyHealth),
 		rr:     make(map[int64]uint64),
 		logCh:  make(chan domain.RequestLog, 2048),
+	}
+	if cfg.ResponseCacheTTLSeconds > 0 {
+		g.cache = newResponseCache(cfg.ResponseCacheMaxEntries,
+			time.Duration(cfg.ResponseCacheTTLSeconds)*time.Second)
 	}
 	if err := g.Reload(); err != nil {
 		return nil, err
@@ -403,4 +409,3 @@ func truncate(s string, n int) string {
 	}
 	return s[:n]
 }
-

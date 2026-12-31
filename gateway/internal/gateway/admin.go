@@ -197,6 +197,7 @@ func (g *Gateway) adminOverview(w http.ResponseWriter, r *http.Request) {
 		"models":         len(snap.ModelList),
 		"clientKeys":     len(snap.ClientKeys),
 		"recentRequests": recent,
+		"responseCache":  g.cacheStats(),
 	})
 }
 

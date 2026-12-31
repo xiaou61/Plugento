@@ -87,6 +87,35 @@ public class ToolGatewayImpl implements ToolGateway {
     }
 
     @Override
+    public boolean canRunInParallel(String runIdText, String workspaceIdText, ToolCall call) {
+        if (call == null || call.name() == null || call.name().isBlank()) {
+            return false;
+        }
+        Long workspaceIdValue = Utils.parseLongOrNull(workspaceIdText);
+        if (workspaceIdValue == null) {
+            return false;
+        }
+        long workspaceId = workspaceIdValue;
+        try {
+            var resolvedOpt = toolRegistry.resolve(call.name(), workspaceId);
+            if (resolvedOpt.isEmpty()) {
+                return false;
+            }
+            ToolRegistry.Resolved resolved = resolvedOpt.get();
+            TrustLevel trustLevel = resolved.registration().trustLevel();
+            if (trustLevel == null || trustLevel == TrustLevel.COMMUNITY) {
+                return false;
+            }
+            if (resolved.descriptor() == null || !resolved.descriptor().readOnly()) {
+                return false;
+            }
+            return !policyRequiresConfirmation(workspaceId, trustLevel, resolved.descriptor());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
     public ToolResult invoke(String runIdText, String workspaceIdText, ToolCall call) {
         Long runIdValue = Utils.parseLongOrNull(runIdText);
         Long workspaceIdValue = Utils.parseLongOrNull(workspaceIdText);

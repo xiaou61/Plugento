@@ -530,6 +530,7 @@ public class KnowledgeService implements KnowledgeApi {
         revisionMapper.deleteByDocument(workspaceId, row.id);
         wikiService.deleteDocumentPage(workspaceId, row.kbId, row.id);
         chunkMapper.deleteByDocument(row.id, workspaceId);
+        pipeline.invalidateWorkspace(workspaceId);
         documentMapper.delete(row.id, workspaceId);
         vectorIndex.deleteDocument(workspaceId, row.id);
         deleteStoredFile(row.storedPath);
@@ -955,6 +956,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         AuditChanges.record(before, embeddingSnapshot(row));
         embeddingSupport.invalidate(workspaceId);
+        pipeline.invalidateWorkspace(workspaceId);
         return toEmbeddingView(row);
     }
 
@@ -1002,6 +1004,7 @@ public class KnowledgeService implements KnowledgeApi {
         }
         AuditChanges.record(before, embeddingSnapshot(row));
         embeddingSupport.invalidate(workspaceId);
+        pipeline.invalidateWorkspace(workspaceId);
         return toEmbeddingView(row);
     }
 
@@ -1021,6 +1024,7 @@ public class KnowledgeService implements KnowledgeApi {
             }
         }
         embeddingSupport.invalidate(workspaceId);
+        pipeline.invalidateWorkspace(workspaceId);
         AuditChanges.record(embeddingSnapshot(row), null);
     }
 
