@@ -168,7 +168,9 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             AuditChanges.record("version", before, after);
             return new ExtensionView(extensionId, plugin.manifest().name(), version,
                     plugin.manifest().kind(), plugin.manifest().description(), plugin.trustLevel(),
-                    true, "READY", false, plugin.mcp() == null ? null : plugin.mcp().serverRef(), true,
+                    true, "READY", false, plugin.mcp() == null ? null : plugin.mcp().serverRef(),
+                    plugin.mcp() == null ? List.of() : plugin.mcp().tools(),
+                    plugin.mcp() == null ? Map.of() : plugin.mcp().toolAliases(), true,
                     runtimeIsolationOf(extensionId));
         } catch (IOException e) {
             throw new IllegalStateException("安装插件失败：" + e.getMessage(), e);
@@ -239,7 +241,9 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         return new ExtensionView(extensionId, plugin.manifest().name(), plugin.manifest().version(),
                 plugin.manifest().kind(), plugin.manifest().description(), plugin.trustLevel(),
                 row.enabled == null || row.enabled, "READY", false,
-                plugin.mcp() == null ? null : plugin.mcp().serverRef(), true,
+                plugin.mcp() == null ? null : plugin.mcp().serverRef(),
+                plugin.mcp() == null ? List.of() : plugin.mcp().tools(),
+                plugin.mcp() == null ? Map.of() : plugin.mcp().toolAliases(), true,
                 runtimeIsolationOf(extensionId));
     }
 
@@ -386,7 +390,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             }
             toolRegistry.register(plugin.manifest().id(), plugin.trustLevel(),
                     new GatewayMcpToolProvider(client, plugin.manifest().id(),
-                            plugin.mcp().serverRef(), plugin.mcp().tools()));
+                            plugin.mcp().serverRef(), plugin.mcp().tools(), plugin.mcp().toolAliases()));
             return;
         }
         if (plugin.runtime() == null) {

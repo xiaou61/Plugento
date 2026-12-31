@@ -203,7 +203,7 @@ public class BuiltinExtensionsConfiguration {
                     }
                     toolRegistry.register(plugin.manifest().id(), plugin.trustLevel(),
                             new GatewayMcpToolProvider(gatewayClient, plugin.manifest().id(),
-                                    plugin.mcp().serverRef(), plugin.mcp().tools()));
+                                    plugin.mcp().serverRef(), plugin.mcp().tools(), plugin.mcp().toolAliases()));
                     log.info("已加载网关插件：{}（serverRef={}，{} 个技能，trust={}）",
                             plugin.manifest().id(), plugin.mcp().serverRef(), plugin.skills().size(),
                             plugin.trustLevel());

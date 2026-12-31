@@ -31,7 +31,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `pluginKeys` | 可用插件 id 列表（`plugin_keys_json`）；`null` 兼容旧行为（可见工作区全部已启用插件工具），`[]` 不授予任何插件工具，数组仅允许所列插件；缺省创建/模板安装为 `null` |
 | `isDefault` / `enabled` | 默认 Agent 只能一个；停用后不出现在工作台 `/agents` |
 
-**Agent 级工具范围**：自建 Agent 的模型工具列表按 `pluginKeys` 过滤（`ChatService`）；`ToolGateway` 调用前再次校验目标工具所属插件是否在范围内，越权返回 `TOOL_NOT_ALLOWED`（不进入确认卡）。技能 `skillKeys` 仍只影响系统提示词，不限制工具。**rc.3 渐进披露**：工作区开启 `tools.progressive` 时（ADR-0035），模型初始只看到常驻工具（模块内置工具 + 本次点名技能 `skills[].tools` 声明的工具 + `tool_search`/`tool_describe`），其余已授权工具按命名空间目录列出、按需 describe 后 pin 进本 Run 的工具集；`pluginKeys` 校验与 `ToolGateway` 权限规则不变。管理端 Agent 向导「能力配置」步骤提供「可用插件」多选（新建与旧数据默认全选当前已启用工具插件，显式清空即 `[]`），Agent 卡片展示可用插件标签；`null`（历史数据/模板安装）显示为「全部已启用插件」。
+**Agent 级工具范围**：自建 Agent 的模型工具列表按 `pluginKeys` 过滤（`ChatService`）；`ToolGateway` 调用前再次校验目标工具所属插件是否在范围内，越权返回 `TOOL_NOT_ALLOWED`（不进入确认卡）。技能 `skillKeys` 仍只影响系统提示词，不限制工具。**rc.3 渐进披露**：工作区开启 `tools.progressive` 时（ADR-0035），模型初始只看到常驻工具（模块内置工具 + 本次点名技能 `skills[].tools` 声明的工具 + `tool_search`/`tool_describe`），其余已授权工具按命名空间目录列出、按需 describe 后 pin 进本 Run 的工具集；`pluginKeys` 校验与 `ToolGateway` 权限规则不变。**工具治理补齐（rc.1，ADR-0090）**：`tool_search` 支持拆词与 `mcp.toolAliases` 别名、排序为整串/全名/短名/别名优先；`tool_describe` 未命中保留「工具不存在或未授权」并附 `hint`；调用前只做 JSON 对象与顶层 `required` 轻量校验，未知工具/未授权工具/非法参数/缺少必填参数返回可修正提示（不泄露未授权工具名），完整参数校验仍由工具自身负责。管理端 Agent 向导「能力配置」步骤提供「可用插件」多选（新建与旧数据默认全选当前已启用工具插件，显式清空即 `[]`），Agent 卡片展示可用插件标签；`null`（历史数据/模板安装）显示为「全部已启用插件」。
 
 ### 2.1 官方 Agent 模板（`AgentProfileService.TEMPLATES`）
 

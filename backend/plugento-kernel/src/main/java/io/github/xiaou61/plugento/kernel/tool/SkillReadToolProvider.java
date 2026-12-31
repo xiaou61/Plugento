@@ -44,7 +44,7 @@ public class SkillReadToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"skillKey":{"type":"string","description":"技能 key"},"section":{"type":"string","description":"Markdown 二级标题（## 标题），留空返回大纲与正文"}},"required":["skillKey"]}
                     """.trim(),
-            true, false, EXTENSION_ID);
+            true, false, EXTENSION_ID, List.of("读取技能", "查看技能"));
 
     private final PlatformSettingsApi settingsApi;
     private final ExtensionManager extensionManager;

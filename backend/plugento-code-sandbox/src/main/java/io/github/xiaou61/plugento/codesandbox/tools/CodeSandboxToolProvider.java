@@ -64,7 +64,7 @@ public class CodeSandboxToolProvider implements ModuleToolProvider {
                 TOOL_PYTHON_RUN,
                 "在隔离的 Python 容器中执行代码并返回 stdout/stderr 与异常信息（按 Run 复用环境，执行前需要用户确认，输出过长会截断）",
                 schema,
-                false, false, EXTENSION_ID));
+                false, false, EXTENSION_ID, List.of("运行代码", "Python 执行")));
     }
 
     @Override

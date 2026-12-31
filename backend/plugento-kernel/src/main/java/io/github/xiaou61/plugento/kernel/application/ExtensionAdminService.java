@@ -325,6 +325,10 @@ public class ExtensionAdminService implements ExtensionAdminApi {
         ExtensionManager.LoadedPlugin loaded = extensionManager.loadedPlugin(manifest.id()).orElse(null);
         TrustLevel trust = loaded == null ? TrustLevel.BUILTIN : loaded.trustLevel();
         String serverRef = loaded == null || loaded.mcp() == null ? null : loaded.mcp().serverRef();
+        java.util.List<String> mcpTools = loaded == null || loaded.mcp() == null
+                ? java.util.List.of() : loaded.mcp().tools();
+        java.util.Map<String, java.util.List<String>> toolAliases = loaded == null || loaded.mcp() == null
+                ? java.util.Map.of() : loaded.mcp().toolAliases();
         String runtimeIsolation = modes == null
                 ? runtimeIsolationOf(manifest.id())
                 : modes.getOrDefault(manifest.id(), ExtensionConfigResolver.ISOLATION_WORKSPACE);
@@ -339,6 +343,8 @@ public class ExtensionAdminService implements ExtensionAdminApi {
                 row.runtimeState == null ? "READY" : row.runtimeState,
                 extensionManager.isBuiltin(manifest.id()),
                 serverRef,
+                mcpTools,
+                toolAliases,
                 loaded != null && !extensionManager.isBuiltin(manifest.id())
                         && extensionManager.isInstalled(manifest.id()),
                 runtimeIsolation);

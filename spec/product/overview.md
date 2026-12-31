@@ -93,7 +93,7 @@
 ### 3.4 0.0.2-rc.1 开发中范围（10 个主题）
 
 1. **运行异常巡检（已落地，ADR-0089）**：规则版异常标记 `run_anomalies` + `RunInspectApi` 只读端口 + `FALSE_SUCCESS` / `MISSING_ENTITY_ARG` / `COST_DRIFT` 三条确定性规则；定时（默认 5 分钟）与手动扫描（`GET/POST /api/v1/admin/observability/anomalies[/scan]`）；运行记录异常徽标 /「仅看异常」/「扫描异常」、运行详情「异常」Tab、异常卡片「生成评测用例」与监控大盘按 Agent 分组 `byAgent`；不引 LLM、不改 Trace 采样、不新开模块。
-2. **工具治理补齐（开发中，ADR-0090）**：T1 可修正报错与顶层必填校验（含网关超时文案）；T2 `tool_search` 拆词检索与插件 `mcp.toolAliases` / `ToolDescriptor.aliases`；T3 返回值瘦身约定；T4 常驻工具只观察。
+2. **工具治理补齐（已落地，ADR-0090）**：T1 可修正报错（未知工具/未授权不泄露未授权名、参数必须为 JSON 对象与顶层 `required` 轻量校验、兜底异常附 inputSchema 提示、网关超时「结果未知」文案）；T2 `tool_search` 按空白/标点拆词并归一化 `_`/`-`、插件清单 `mcp.toolAliases` 与 `ToolDescriptor.aliases` 别名检索与排序；T3 返回值瘦身约定（`docs/plugin-development.md` 与 `plugins/_gateway-template`）；T4 常驻工具集维持现状只观察 `context.budget`。T5 用户令牌透传 / T6 长任务异步兜底按触发条件后续另立 ADR。
 3. **安全护栏与 DLP（开发中）**：输入/输出确定性规则（敏感词、正则、PII 脱敏）、知识/工具结果不可信内容边界、工具风险分级、命中审计与策略测试。
 4. **成本与配额治理（开发中）**：模型单价表、按工作区/Agent/用户/API Key 的成本归因、预算与硬停、预警、`cached_tokens` 口径与成本看板。
 5. **统一后台任务中心与投递可靠性（开发中）**：任务执行历史、退避重试、死信、手动重跑、幂等键，统一纳管定时任务/Webhook/推送/评测/工作流定时器等异步链路。

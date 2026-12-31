@@ -1,0 +1,266 @@
+package io.github.xiaou61.plugento.kernel.tool;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
+import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
+import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
+import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
+import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
+import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
+import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
+import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
+import io.github.xiaou61.plugento.kernel.event.RunEventHub;
+import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
+import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
+import io.github.xiaou61.plugento.kernel.persistence.RunRow;
+import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
+import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class ToolGatewayImplTest {
+
+    private final ToolRegistry toolRegistry = mock(ToolRegistry.class);
+    private final RunMapper runMapper = mock(RunMapper.class);
+    private final RunEventHub runEventHub = mock(RunEventHub.class);
+    private final ConfirmationGate confirmationGate = mock(ConfirmationGate.class);
+    private final ArtifactCollector artifactCollector = mock(ArtifactCollector.class);
+    private final SlotRegistry slotRegistry = mock(SlotRegistry.class);
+    private final TraceRecorder traceRecorder = mock(TraceRecorder.class);
+    private final AgentProfileMapper agentProfileMapper = mock(AgentProfileMapper.class);
+    private final SessionMapper sessionMapper = mock(SessionMapper.class);
+    private final ToolDisclosureRegistry disclosureRegistry = mock(ToolDisclosureRegistry.class);
+    private final PlatformSettingsApi settingsApi = mock(PlatformSettingsApi.class);
+    private ToolGatewayImpl gateway;
+
+    @BeforeEach
+    void setUp() {
+        RunRow run = new RunRow();
+        run.id = 1L;
+        run.sessionId = 2L;
+        run.status = "RUNNING";
+        when(runMapper.findById(1L)).thenReturn(Optional.of(run));
+        when(traceRecorder.nextSeq(1L)).thenReturn(1);
+        when(traceRecorder.newSpanId()).thenReturn("span-1");
+        gateway = new ToolGatewayImpl(toolRegistry, runMapper, runEventHub, confirmationGate,
+                artifactCollector, slotRegistry, traceRecorder, agentProfileMapper, sessionMapper,
+                disclosureRegistry, settingsApi);
+    }
+
+    private static ToolCall call(String name, String args) {
+        return new ToolCall("call-1", name, args);
+    }
+
+    private static ToolDescriptor descriptor(String name, String schema) {
+        return new ToolDescriptor(name, "desc", schema, true, false, "demo");
+    }
+
+    private ToolRegistry.Resolved resolved(ToolDescriptor descriptor, ToolProvider provider) {
+        ToolRegistry.Registration registration = new ToolRegistry.Registration("demo", TrustLevel.BUILTIN, provider);
+        return new ToolRegistry.Resolved(registration, descriptor);
+    }
+
+    @Test
+    @DisplayName("T1 未知工具：关闭渐进披露时附当前已授权相近工具，开启时提示 tool_search")
+    void unknownToolHints() {
+        when(toolRegistry.resolve("list_order", 1L)).thenReturn(Optional.empty());
+        when(settingsApi.getBoolean(1L, "tools.progressive")).thenReturn(false);
+        when(toolRegistry.listDescriptors(eq(1L), isNull())).thenReturn(List.of(
+                descriptor("crm__list_orders", "{}"),
+                descriptor("crm__create_order", "{}"),
+                descriptor("hr__ping", "{}")));
+        ToolResult result = gateway.invoke("1", "1", call("list_order", "{}"));
+        assertThat(result.error()).isTrue();
+        assertThat(result.content())
+                .contains("未知工具：list_order")
+                .contains("当前已授权的相近工具")
+                .contains("crm__list_orders");
+
+        when(settingsApi.getBoolean(1L, "tools.progressive")).thenReturn(true);
+        ToolResult progressive = gateway.invoke("1", "1", call("list_order", "{}"));
+        assertThat(progressive.error()).isTrue();
+        assertThat(progressive.content()).contains("tool_search").doesNotContain("当前已授权的相近工具");
+    }
+
+    @Test
+    @DisplayName("T1 未知工具：相近工具按包含关系与编辑距离排序（最多 3 个）")
+    void unknownToolSuggestionsAreRanked() {
+        when(toolRegistry.resolve("list_order", 1L)).thenReturn(Optional.empty());
+        when(settingsApi.getBoolean(1L, "tools.progressive")).thenReturn(false);
+        when(toolRegistry.listDescriptors(eq(1L), isNull())).thenReturn(List.of(
+                descriptor("hr__ping", "{}"),
+                descriptor("crm__get_order_status", "{}"),
+                descriptor("crm__list_orders", "{}"),
+                descriptor("crm__create_order", "{}"),
+                descriptor("crm__cancel_order", "{}")));
+        ToolResult result = gateway.invoke("1", "1", call("list_order", "{}"));
+        assertThat(result.error()).isTrue();
+        String content = result.content();
+        assertThat(content).contains("crm__list_orders");
+        long showed = List.of("hr__ping", "crm__get_order_status", "crm__list_orders", "crm__create_order",
+                        "crm__cancel_order").stream().filter(content::contains).count();
+        assertThat(showed).isLessThanOrEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("T1 参数校验：schema 损坏时容错（不阻断调用），空白参数按空对象处理")
+    void validateArgumentsToleratesMalformedSchema() {
+        assertThat(ToolGatewayImpl.validateArguments(descriptor("demo__run", "{broken"), "{}")).isNull();
+        assertThat(ToolGatewayImpl.validateArguments(descriptor("demo__run", null), "  ")).isNull();
+        assertThat(ToolGatewayImpl.validateArguments(
+                descriptor("demo__run", "{\"type\":\"object\",\"required\":\"q\"}"), "{}")).isNull();
+        assertThat(ToolGatewayImpl.validateArguments(
+                descriptor("demo__run", "{\"type\":\"object\",\"required\":[\"q\",\"id\"]}"), "{\"q\":\"1\"}"))
+                .contains("缺少必填参数：id");
+    }
+
+    @Test
+    @DisplayName("T1 未授权工具：不列未授权工具名，追加改用已授权工具提示")
+    void notAllowedDoesNotLeakNames() {
+        RunRow run = new RunRow();
+        run.id = 1L;
+        run.sessionId = 2L;
+        run.agentProfileId = 9L;
+        when(runMapper.findById(1L)).thenReturn(Optional.of(run));
+        AgentProfileRow agent = new AgentProfileRow();
+        agent.id = 9L;
+        agent.pluginKeysJson = "[\"hr\"]";
+        when(agentProfileMapper.findById(9L, 1L)).thenReturn(Optional.of(agent));
+        ToolProvider provider = new ToolProvider() {
+            @Override
+            public List<ToolDescriptor> listTools() {
+                return List.of();
+            }
+
+            @Override
+            public ToolResult invoke(String toolName, String argumentsJson) {
+                return new ToolResult(null, "ok", false, List.of());
+            }
+        };
+        when(toolRegistry.resolve("crm__list_orders", 1L))
+                .thenReturn(Optional.of(resolved(descriptor("crm__list_orders", "{}"), provider)));
+        when(toolRegistry.requiresPluginGrant(any())).thenReturn(true);
+
+        ToolResult result = gateway.invoke("1", "1", call("crm__list_orders", "{}"));
+        assertThat(result.error()).isTrue();
+        assertThat(result.content()).contains("TOOL_NOT_ALLOWED").contains("请改用当前已授权的工具")
+                .doesNotContain("hr__");
+    }
+
+    @Test
+    @DisplayName("T1 参数校验：非法 JSON / 非对象 / 缺少顶层必填字段直接返回可修正错误")
+    void validatesArgumentsBeforeProvider() {
+        ToolProvider provider = new ToolProvider() {
+            @Override
+            public List<ToolDescriptor> listTools() {
+                return List.of();
+            }
+
+            @Override
+            public ToolResult invoke(String toolName, String argumentsJson) {
+                return new ToolResult(null, "should-not-run", false, List.of());
+            }
+        };
+        ToolDescriptor search = descriptor("demo__search",
+                "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}");
+        when(toolRegistry.resolve("demo__search", 1L))
+                .thenReturn(Optional.of(resolved(search, provider)));
+
+        ToolResult badJson = gateway.invoke("1", "1", call("demo__search", "{not-json"));
+        assertThat(badJson.error()).isTrue();
+        assertThat(badJson.content()).contains("参数不是合法 JSON 对象");
+        ToolResult notObject = gateway.invoke("1", "1", call("demo__search", "[]"));
+        assertThat(notObject.error()).isTrue();
+        assertThat(notObject.content()).contains("必须传入 JSON 对象");
+        ToolResult missing = gateway.invoke("1", "1", call("demo__search", "{}"));
+        assertThat(missing.error()).isTrue();
+        assertThat(missing.content()).contains("缺少必填参数：query").contains("该工具必填：query");
+    }
+
+    @Test
+    @DisplayName("T1 未知工具：渐进披露开关读取异常时回退为相近工具建议；无候选时给出通用提示")
+    void unknownToolFallbacks() {
+        when(toolRegistry.resolve("ghost", 1L)).thenReturn(Optional.empty());
+        when(settingsApi.getBoolean(1L, "tools.progressive")).thenThrow(new IllegalStateException("settings down"));
+        when(toolRegistry.listDescriptors(eq(1L), isNull())).thenReturn(List.of());
+        ToolResult empty = gateway.invoke("1", "1", call("ghost", "{}"));
+        assertThat(empty.error()).isTrue();
+        assertThat(empty.content()).contains("未知工具：ghost").contains("没有可匹配的已授权工具");
+
+        when(toolRegistry.listDescriptors(eq(1L), isNull())).thenReturn(List.of(
+                descriptor("demo__alpha", "{}"), descriptor("demo__beta", "{}")));
+        ToolResult fallback = gateway.invoke("1", "1", call("ghost", "{}"));
+        assertThat(fallback.error()).isTrue();
+        assertThat(fallback.content()).contains("当前已授权的相近工具");
+    }
+
+    @Test
+    @DisplayName("T1 参数校验：必填字段值为 null 同样视为缺失；合法参数可通过校验")
+    void requiredNullValuesAreMissing() {
+        ToolDescriptor descriptor = descriptor("demo__search",
+                "{\"type\":\"object\",\"required\":[\"q\"]}");
+        assertThat(ToolGatewayImpl.validateArguments(descriptor, "{\"q\":null}"))
+                .contains("缺少必填参数：q");
+        assertThat(ToolGatewayImpl.validateArguments(descriptor, "{\"q\":\"ok\"}")).isNull();
+    }
+
+    @Test
+    @DisplayName("T1 合法参数：通过校验后进入 provider 并返回结果，未授权判断不受参数校验影响")
+    void validArgumentsReachProvider() {
+        ToolProvider provider = new ToolProvider() {
+            @Override
+            public List<ToolDescriptor> listTools() {
+                return List.of();
+            }
+
+            @Override
+            public ToolResult invoke(String toolName, String argumentsJson) {
+                return new ToolResult(null, "ok:" + argumentsJson, false, List.of());
+            }
+        };
+        when(toolRegistry.resolve("demo__echo", 1L)).thenReturn(Optional.of(
+                resolved(descriptor("demo__echo", "{\"type\":\"object\"}"), provider)));
+        when(slotRegistry.get(eq(SlotType.POLICY),
+                eq(io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider.class), anyLong()))
+                .thenReturn(null);
+        ToolResult result = gateway.invoke("1", "1", call("demo__echo", "{\"x\":1}"));
+        assertThat(result.error()).isFalse();
+        assertThat(result.content()).contains("ok:").contains("\"x\":1");
+    }
+
+    @Test
+    @DisplayName("T1 兜底异常：保留原异常并追加 inputSchema 检查提示")
+    void providerExceptionIncludesSchemaHint() {
+        ToolProvider exploding = new ToolProvider() {
+            @Override
+            public List<ToolDescriptor> listTools() {
+                return List.of();
+            }
+
+            @Override
+            public ToolResult invoke(String toolName, String argumentsJson) {
+                throw new IllegalStateException("boom");
+            }
+        };
+        when(toolRegistry.resolve("demo__run", 1L))
+                .thenReturn(Optional.of(resolved(descriptor("demo__run", "{\"type\":\"object\"}"), exploding)));
+        when(slotRegistry.get(eq(SlotType.POLICY), eq(io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider.class),
+                anyLong())).thenReturn(null);
+
+        ToolResult result = gateway.invoke("1", "1", call("demo__run", "{}"));
+        assertThat(result.error()).isTrue();
+        assertThat(result.content()).contains("工具执行失败：boom").contains("inputSchema");
+    }
+}

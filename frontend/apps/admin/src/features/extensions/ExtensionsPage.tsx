@@ -364,6 +364,33 @@ export default function ExtensionsPage() {
                         <span className="plugento-market-label">接入方式</span>
                         {ext.serverRef ? <Tag color="purple">网关接入 · {ext.serverRef}</Tag> : <Tag>本地进程</Tag>}
                       </div>
+                      {ext.serverRef && (
+                        <div className="plugento-market-meta">
+                          <span className="plugento-market-label">工具与别名</span>
+                          <Space size={4} wrap>
+                            {ext.mcpTools && ext.mcpTools.length > 0 ? (
+                              ext.mcpTools.slice(0, 4).map((tool) => (
+                                <Tag key={tool} color="geekblue">
+                                  {tool}
+                                </Tag>
+                              ))
+                            ) : (
+                              <Tag>全部工具</Tag>
+                            )}
+                            {ext.mcpTools && ext.mcpTools.length > 4 && (
+                              <Typography.Text type="secondary">等 {ext.mcpTools.length} 个</Typography.Text>
+                            )}
+                            {ext.toolAliases &&
+                              Object.entries(ext.toolAliases).map(([tool, aliases]) => (
+                                <Tooltip key={tool} title={`${tool}：${aliases.join('、')}`}>
+                                  <Tag color="cyan">
+                                    {tool} 别名 {aliases.length}
+                                  </Tag>
+                                </Tooltip>
+                              ))}
+                          </Space>
+                        </div>
+                      )}
                       <div className="plugento-market-meta">
                         <span className="plugento-market-label">运行隔离</span>
                         <Tag color={ext.runtimeIsolation === 'GLOBAL' ? 'orange' : 'blue'}>

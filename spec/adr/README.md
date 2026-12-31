@@ -93,6 +93,7 @@
 | [ADR-0087](ADR-0087-postgres-dialect-and-database-support-matrix.md) | 多数据库支持：`PLUGENTO_DB_DIALECT` 方言开关、PostgreSQL 等价迁移链与 MyBatis `databaseId` 分叉、CI PostgreSQL job 与信创支持矩阵（未在真实信创库烟测） | Accepted | 2026-12-30 |
 | [ADR-0088](ADR-0088-official-site-cinema-scroll.md) | 官网二轮改版：钉住视口的 3D 滚动电影剧场（相机关键帧 + 四套剧本 + 自动播放按钮）、14 槽位横向滚动卡片走廊、Bento 进场自动演示与 3D 倾斜、大幅文案减法 | Accepted | 2026-12-30 |
 | [ADR-0089](ADR-0089-run-anomaly-insight.md) | 运行异常巡检（规则版）：`run_anomalies` 表、`RunInspectApi` 只读端口、FALSE_SUCCESS / MISSING_ENTITY_ARG / COST_DRIFT 规则、定时与手动扫描、运行详情异常 Tab / 列表徽标 / 仅看异常、异常→评测用例与大盘 `byAgent` 分组 | Accepted | 2026-12-31 |
+| [ADR-0090](ADR-0090-tool-governance-meta-tool.md) | 工具治理补齐：T1 可修正报错与参数顶层校验（含网关超时文案）、T2 tool_search 拆词检索与插件 `mcp.toolAliases` / `ToolDescriptor.aliases`、T3 返回值瘦身约定、T4 常驻工具只观察 | Accepted | 2026-12-31 |
 
 ## 模板
 

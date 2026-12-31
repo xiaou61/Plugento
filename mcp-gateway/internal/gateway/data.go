@@ -168,7 +168,8 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 	}
 	g.callStarted(callID)
 	defer g.callEnded(callID)
-	timeoutCtx, cancel := context.WithTimeout(r.Context(), g.requestTimeout(server))
+	timeout := g.requestTimeout(server)
+	timeoutCtx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	callCtx := mcp.WithUserContext(timeoutCtx, mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken})
 	var result mcp.CallResult
@@ -185,6 +186,13 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 	}
 	if err != nil {
 		g.recordFailure(server.ID, err.Error())
+		if errors.Is(err, context.DeadlineExceeded) {
+			// ADR-0090 T1：超时明确告知结果未知，避免模型用同一参数重试造成重复副作用
+			message := "工具执行超过 " + strconv.Itoa(int(timeout.Seconds())) +
+				"s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式"
+			fail(http.StatusOK, message, "工具执行失败："+message)
+			return
+		}
 		fail(http.StatusOK, err.Error(), "工具执行失败："+err.Error())
 		return
 	}

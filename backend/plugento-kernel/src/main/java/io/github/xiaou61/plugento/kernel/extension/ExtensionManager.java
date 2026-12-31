@@ -10,9 +10,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -29,13 +32,32 @@ public class ExtensionManager {
 
     public record PluginRuntime(String type, List<String> command, String cwd, int timeoutSeconds) {}
 
-    /** 网关接入形态：tools 为空表示不限制（清单 tools="*" 或缺省），否则为工具白名单。 */
-    public record PluginMcp(String transport, String serverRef, List<String> tools, int timeoutSeconds) {
+    /**
+     * 网关接入形态：tools 为空表示不限制（清单 tools="*" 或缺省），否则为工具白名单；
+     * toolAliases 为可选的 工具短名 → 检索别名（ADR-0090，最多 8 条、每条 ≤40 字符）。
+     */
+    public record PluginMcp(String transport, String serverRef, List<String> tools, int timeoutSeconds,
+            Map<String, List<String>> toolAliases) {
         public PluginMcp {
             tools = tools == null ? List.of() : List.copyOf(tools);
             if (timeoutSeconds <= 0) {
                 timeoutSeconds = 60;
             }
+            Map<String, List<String>> copied = new LinkedHashMap<>();
+            if (toolAliases != null) {
+                for (Map.Entry<String, List<String>> entry : toolAliases.entrySet()) {
+                    if (entry.getKey() == null || entry.getKey().isBlank()) {
+                        continue;
+                    }
+                    copied.put(entry.getKey().trim(),
+                            entry.getValue() == null ? List.of() : List.copyOf(entry.getValue()));
+                }
+            }
+            toolAliases = java.util.Collections.unmodifiableMap(copied);
+        }
+
+        public PluginMcp(String transport, String serverRef, List<String> tools, int timeoutSeconds) {
+            this(transport, serverRef, tools, timeoutSeconds, Map.of());
         }
     }
 
@@ -278,7 +300,59 @@ public class ExtensionManager {
                     }
                 }
             }
-            mcp = new PluginMcp(transport, serverRef, List.copyOf(tools), timeout);
+            Map<String, List<String>> toolAliases = new LinkedHashMap<>();
+            JsonNode aliasesNode = mcpNode.get("toolAliases");
+            if (aliasesNode != null && !aliasesNode.isNull()) {
+                if (!aliasesNode.isObject()) {
+                    throw new IllegalStateException("插件 mcp.toolAliases 必须是对象：" + manifestFile);
+                }
+                Set<String> whitelist = tools.isEmpty() ? null : new LinkedHashSet<>(tools);
+                for (Map.Entry<String, JsonNode> entry : aliasesNode.properties()) {
+                    String toolName = entry.getKey() == null ? "" : entry.getKey().trim();
+                    if (toolName.isEmpty()) {
+                        throw new IllegalStateException("插件 mcp.toolAliases 的工具名不能为空：" + manifestFile);
+                    }
+                    if (whitelist != null && !whitelist.contains(toolName)) {
+                        throw new IllegalStateException("插件 mcp.toolAliases 的工具 " + toolName
+                                + " 不在 mcp.tools 白名单内：" + manifestFile);
+                    }
+                    JsonNode aliasArray = entry.getValue();
+                    if (aliasArray == null || !aliasArray.isArray()) {
+                        throw new IllegalStateException("插件 mcp.toolAliases." + toolName
+                                + " 必须是字符串数组：" + manifestFile);
+                    }
+                    List<String> aliases = new ArrayList<>();
+                    Set<String> seenAliases = new LinkedHashSet<>();
+                    for (JsonNode item : aliasArray) {
+                        if (item == null || !item.isTextual()) {
+                            throw new IllegalStateException("插件 mcp.toolAliases." + toolName
+                                    + " 别名必须是字符串：" + manifestFile);
+                        }
+                        String alias = item.asText("").trim();
+                        if (alias.isEmpty()) {
+                            throw new IllegalStateException("插件 mcp.toolAliases." + toolName
+                                    + " 别名不能为空：" + manifestFile);
+                        }
+                        if (alias.length() > 40) {
+                            throw new IllegalStateException("插件 mcp.toolAliases." + toolName
+                                    + " 别名过长（最多 40 字符）：" + manifestFile);
+                        }
+                        if (!seenAliases.add(alias)) {
+                            throw new IllegalStateException("插件 mcp.toolAliases." + toolName
+                                    + " 存在重复别名：" + alias);
+                        }
+                        aliases.add(alias);
+                    }
+                    if (aliases.size() > 8) {
+                        throw new IllegalStateException("插件 mcp.toolAliases." + toolName
+                                + " 最多 8 个别名：" + manifestFile);
+                    }
+                    if (!aliases.isEmpty()) {
+                        toolAliases.put(toolName, List.copyOf(aliases));
+                    }
+                }
+            }
+            mcp = new PluginMcp(transport, serverRef, List.copyOf(tools), timeout, toolAliases);
         }
         if (kind == ExtensionKind.TOOL_PLUGIN && runtime == null && mcp == null) {
             throw new IllegalStateException("tool-plugin 插件必须声明 runtime（stdio）或 mcp（网关接入）：" + manifestFile);

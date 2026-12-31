@@ -294,23 +294,30 @@ nodes:
     verifiedAt: "2026-12-30"
 
   - id: "domain.tool-execution"
-    label: "工具执行与确认（ToolGateway / ConfirmationGate）"
-    intentTerms: ["工具", "tool", "确认", "confirmation", "MCP", "policy"]
+    label: "工具执行、确认与工具治理（ToolGateway / ConfirmationGate / ToolDiscoveryToolProvider）"
+    intentTerms: ["工具", "tool", "确认", "confirmation", "MCP", "policy", "tool_search", "toolAliases", "别名"]
     note: |
       ToolGatewayImpl 负责工具发现与调用；是否需要确认由 PolicyProvider 判定，
       等待确认经 ConfirmationGate 与 SSE confirmation.required / POST confirm 完成。
+      ToolGatewayImpl 调用前做 JSON 对象与顶层 required 轻量校验；未知/未授权/异常返回可修正提示（ADR-0090）。
+      ToolDiscoveryToolProvider 提供 tool_search 拆词/别名检索与 tool_describe；别名来自插件 mcp.toolAliases → ToolDescriptor.aliases。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "disclosedTools"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
+        symbol: "validateArguments"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolDiscoveryToolProvider.java"
+        symbol: "search"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ConfirmationGate.java"
         symbol: "await"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ConfirmationGate.java"
         symbol: "decide"
     reaches:
       - "工作台工具调用、确认卡与工具披露"
-      - "插件工具（MCP stdio 子进程）执行"
+      - "插件工具（MCP stdio 子进程 / 网关接入）执行"
+      - "tool_search / tool_describe 检索与别名"
     edges:
       - to: "shared.tool-registry"
         rank: "must-inspect"
@@ -321,10 +328,14 @@ nodes:
     invariants:
       - "工具是否需确认由 PolicyProvider 判定；community 信任等级工具必须确认"
       - "等待键为 runId:stepId；取消 Run 时 rejectAllForRun 拒绝该 Run 所有等待中的确认"
+      - "调用前只做 JSON 对象与顶层 required 轻量校验；未知/未授权工具提示不泄露未授权工具名（ADR-0090）"
+      - "tool_search 返回项保持 name + inputSchemaJson + aliases 字段，披露登记依赖前两项（ADR-0035 / ADR-0090）"
     specRefs:
       - "spec/extensions/extensions-and-slots.md"
+      - "spec/extensions/mcp-gateway-plugin-spec.md"
       - "spec/operations/audit-and-tracing.md"
-    verifiedAt: "2026-12-30"
+      - "spec/adr/ADR-0090-tool-governance-meta-tool.md"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.extensions"
     label: "插件安装、回滚与草稿生成"

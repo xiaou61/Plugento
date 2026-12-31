@@ -41,6 +41,16 @@ class McpToolProviderTest {
         assertThat(specs.get(1).env()).containsEntry("PLUGENTO_CONFIG_maxTextLength", "900");
     }
 
+    @Test
+    void propagatesAliasesFromManifest() {
+        McpHost host = spec -> new FakeSession();
+        McpServerSpec base = new McpServerSpec("demo", "python", List.of("server.py"), ".",
+                Map.of(), 30);
+        McpToolProvider provider = new McpToolProvider(host, base, "demo", null, Map.of("ping", List.of("心跳")));
+        assertThat(provider.listTools()).singleElement()
+                .satisfies(tool -> assertThat(tool.aliases()).containsExactly("心跳"));
+    }
+
     private static final class FakeSession implements McpSession {
         @Override
         public List<McpToolDefinition> listTools() {

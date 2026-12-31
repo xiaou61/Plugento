@@ -1,4 +1,4 @@
-# Plugento 插件开发指南（0.0.1-rc.5）
+# Plugento 插件开发指南（0.0.2-rc.1）
 
 ## 1. 插件是什么
 
@@ -52,6 +52,46 @@ plugins/<id>/
 - 只读工具：`"annotations": {"readOnlyHint": true, "destructiveHint": false}`
 - 会写文件 / 改系统：`"annotations": {"readOnlyHint": false, "destructiveHint": true}` —— 一定会弹确认卡。
 - TS / Python SDK 的 `tool()` 默认 `readOnly=false`，只读工具需显式声明。
+
+### 3.1 工具返回设计（推荐，ADR-0090）
+
+工具返回值直接进入模型上下文，越瘦、越语义化，模型越稳定：
+
+- **字段白名单**：只返回任务需要的字段（宽表 50 列 → 5 列），不要把整份上游 JSON 或 HTML 原样透传；大列表做 Top-N 并提示翻页参数。
+- **状态码转语义文本**：`{code: 403}` 写成「权限不足：当前账号无报表读取权限」，让模型能据此修正或告知用户；不要在返回里堆后端堆栈。
+- **面向修正的报错**：`isError=true` 时写清「缺什么/哪个参数不对/下一步怎么做」，并可依赖内核在调用前返回的顶层 `required` 缺失提示。
+- **大文件走产物**：文件写入 `PLUGENTO_ARTIFACT_DIR` 并在 `structuredContent.artifacts` 声明（见上），不要把文件内容塞进 `content`。
+- **长任务拆分**：超过网关 `timeoutSeconds` 的工具拆成「提交任务 + 查询结果」两个工具；网关超时会明确提示「结果未知，不要重复调用同一参数」，写操作请尽量提供幂等键。
+- **安全**：错误与返回中不要出现密钥、令牌或内部地址；确认被拒时如实返回失败语义。
+
+示例：把上游宽表裁成模型需要的字段，并把状态码翻译成语义文本：
+
+```json
+// 不推荐：整份上游 JSON 直接进上下文（字段晦涩、含内部字段、模型难判断）
+{ "content": "[{...50 fields...}]", "isError": false }
+
+// 推荐：字段白名单 + 语义化状态 + top-N 提示
+{
+  "content": "查询到 3 条待处理工单（仅展示前 3 条，可用 status=done 查看已完成）：\n"
+           + "- #8421 财务报销 · 待审批 · 金额 1,280.00\n- #8422 设备报修 · 待处理 · 金额 0.00",
+  "structuredContent": { "total": 12, "shown": 3, "hasMore": true },
+  "isError": false
+}
+```
+
+失败时也给出可执行下一步：
+
+```json
+// 推荐：说明哪一步失败、下一步怎么改，不暴露堆栈/内部地址
+{
+  "content": "未找到工单 #8421：该编号不属于当前账号，请确认编号或改为按标题检索",
+  "structuredContent": { "code": "ORDER_NOT_FOUND", "retryable": false },
+  "isError": true
+}
+```
+
+- 参数侧同样保持 `inputSchema` 精简：`required` 只放真正必需的顶层字段（内核调用前会检查顶层 `required`，缺失时直接返回可修正错误，不进入插件）；枚举/格式说明写在字段 `description`。
+- 一次返回的 `content` 文本建议 ≤ 8KB；长列表用「top-N + 继续查询参数」，长文件走 `artifacts`。
 
 ### 产出文件约定
 
@@ -125,6 +165,10 @@ MCP 网关（`mcp-gateway/` Go 服务，`PLUGENTO_MCP_GATEWAY_ENABLED=true` 时�
     "transport": "gateway",
     "serverRef": "excel-mcp",
     "tools": ["read_table", "diff_tables", "write_result"],
+    "toolAliases": {
+      "read_table": ["读表", "读取表格"],
+      "diff_tables": ["表比对", "对账"]
+    },
     "timeoutSeconds": 60
   },
   "skills": [
@@ -135,6 +179,7 @@ MCP 网关（`mcp-gateway/` Go 服务，`PLUGENTO_MCP_GATEWAY_ENABLED=true` 时�
 ```
 
 - `mcp.transport` 只支持 `"gateway"`；`mcp.serverRef` 必须在网关中已登记；`mcp.tools` 为工具白名单数组或 `"*"`（缺省 `"*"`，表示不限制）；`mcp.timeoutSeconds` 默认 60。
+- `mcp.toolAliases`（可选）：工具短名 → 别名数组，供 `tool_search` 按中文/业务词检索（别名进入 `ToolDescriptor.aliases`，`tool_describe` 会回显）；键须在白名单内，每工具最多 8 条、每条去空白后 1~40 字符且不重复。
 - `mcp` 与 `runtime` 互斥；`mcp` 仅支持 `kind=tool-plugin`；网关模式禁止 `config[].type="secret"`（上游凭据由网关加密保管，不在插件清单中声明）。
 - 安装/回滚时 Plugento 会经网关校验 `serverRef` 存在且白名单工具齐全，失败不写入安装记录；工具对外仍命名为 `{pluginId}__{toolName}`。
 - 上线方式：
@@ -143,4 +188,17 @@ MCP 网关（`mcp-gateway/` Go 服务，`PLUGENTO_MCP_GATEWAY_ENABLED=true` 时�
   3. 到「Agent 市场」把该插件加入 Agent 的「可用插件」多选。
 - 模板：`plugins/_gateway-template/`（下划线开头不会被当作插件加载，可复制后修改）。
 - 网关托管 stdio 子进程使用独立工作目录与环境变量白名单；工具产物可用 `structuredContent.artifacts[{file|dataBase64,name,contentType}]` 返回，网关会调用 Plugento 内部回调 `POST /api/v1/internal/mcp-gateway/artifacts` 上传并登记为 `ARTIFACT`。
+- **别名配置示例（ADR-0090）**：`mcp.toolAliases` 只影响 `tool_search` 检索与 `tool_describe` 回显，不改变对外工具名 `{pluginId}__{toolName}`，也不会绕过 `mcp.tools` 白名单或 Agent `pluginKeys` 授权。建议按「业务动作 + 业务对象」各写 1~2 个中文别名，例如：
+
+```json
+"toolAliases": {
+  "get_order_status": ["查订单", "订单状态"],
+  "diff_tables": ["表比对", "对账", "核对两张表"],
+  "write_result": ["写结果", "导出差异表"]
+}
+```
+
+- 渐进披露开启时（`tools.progressive=true`），模型只能看到常驻工具与 `tool_search` / `tool_describe`：别名写得越贴近业务人员日常说法，越容易在一次检索中被搜到；`tool_describe` 会返回 `aliases` 字段，模型可据此确认工具用途。未声明的插件工具不会被检索到，未授权工具不会出现在结果里。
+- 调试建议：插件安装后在「Agent 市场」把插件加入 Agent 可用插件，开启 `tools.progressive`，在工作台让模型搜一个中文业务词，观察 Trace 中 `tool_search` 返回项与下一步工具清单（`context.budget.toolsPinnedCount` 应随披露增加）。
+
 - 配置参考：`mcp-gateway/README.md` 与 `spec/operations/security-and-config.md` §5.5（`PLUGENTO_MCP_GATEWAY_*` 环境变量、管理代理、SSE 实时事件与限流/熔断）。本地 stdio 插件继续兼容，不在本文改变范围。

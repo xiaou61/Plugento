@@ -51,6 +51,7 @@
 - 需要确认时 Run 进入 `WAITING_CONFIRMATION`，工作台出现确认卡，`POST /runs/{runId}/confirm {stepId, approve}` 后继续或拒绝（步骤状态 `DENIED`）。
 - 工具名对外统一 `{pluginId}__{toolName}`（模块内置工具与 rc.3 发现工具 `tool_search`/`tool_describe`/`skill_read` 无 `__` 前缀，由 `ModuleToolProvider` 提供、`requiresPluginGrant=false`）。
 - **工具命名空间与渐进披露（rc.3，ADR-0035）**：命名空间 = `ToolDescriptor.origin()`（为空回退所属 `extensionId`）；工作区开启 `tools.progressive`（默认关闭）后 NATIVE Run 只向模型下发常驻工具（模块内置工具 + 点名技能 `skills[].tools` 声明并匹配到授权工具集的项 + 发现工具），其余已授权工具以命名空间目录写进系统提示词，由 `tool_search`/`tool_describe` 按需返回完整 `ToolDescriptor` 并由 `ToolGateway.disclosedTools(runId, workspaceId)` 合并进后续模型步骤；**工具名与 `inputSchemaJson` 原样保留、不改名不截断**；`resolve` 启停、`pluginKeys`、`PolicyProvider`、`ConfirmationGate` 校验链不变。发现工具返回结果受当前工作区启停与 Agent `pluginKeys` 过滤，未授权与不存在统一提示。
+- **工具治理补齐（0.0.2-rc.1，ADR-0090）**：调用前轻量校验 `argumentsJson` 必须为 JSON 对象且包含 `inputSchemaJson.required` 顶层字段（缺少必填参数直接返回可修正错误，不进入确认卡/provider；不做完整 JSON Schema 校验、不引依赖）；未知工具在 `tools.progressive` 开启时提示 `tool_search`，关闭时附当前已授权工具中相近的 ≤3 个名字（不列未授权）；`TOOL_NOT_ALLOWED` 只提示改用当前已授权工具；兜底异常保留原文并追加 inputSchema 提示；`tool_search` 按空白/标点拆词并归一化 `_`/`-`、支持 `ToolDescriptor.aliases`，排序为整串/全名/短名/别名 > 描述词；`tool_describe` 保留「工具不存在或未授权」并附 `hint`；插件清单 `mcp.toolAliases` 解析为 `PluginMcp.toolAliases` 并透传到网关/stdio 工具提供者的 `ToolDescriptor.aliases`；网关工具调用超时返回「结果未知，不要重复调用同一参数」提示（T3 返回瘦身约定见 docs/plugin-development.md 与 `plugins/_gateway-template`）。
 - 仓库内两个示例插件：`plugins/excel`（`verified`，4 个工具 + 技能 `excel-reconcile`）、`plugins/text-tools`（`community`，带 config schema 示例含 secret 字段）；模板 `plugins/_template`。
 
 ## 4. 插件运行时

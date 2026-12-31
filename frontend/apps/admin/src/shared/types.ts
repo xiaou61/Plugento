@@ -52,6 +52,8 @@ export type ExtensionView = {
   runtimeState: string;
   builtin: boolean;
   serverRef?: string | null;
+  mcpTools?: string[];
+  toolAliases?: Record<string, string[]>;
   removable?: boolean;
   runtimeIsolation?: string;
 };

@@ -116,7 +116,8 @@ public class ToolRegistry {
                         descriptor.inputSchemaJson(),
                         descriptor.readOnly(),
                         descriptor.destructive(),
-                        descriptor.origin() == null ? registration.extensionId() : descriptor.origin()));
+                        descriptor.origin() == null ? registration.extensionId() : descriptor.origin(),
+                        descriptor.aliases()));
             }
         } catch (RuntimeException e) {
             log.warn("读取插件工具失败：extension={}，原因={}", registration.extensionId(), e.getMessage());
