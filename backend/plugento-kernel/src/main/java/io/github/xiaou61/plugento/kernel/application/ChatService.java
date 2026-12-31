@@ -192,6 +192,7 @@ public class ChatService implements ChatApi {
     private final CapacityService capacityService;
     private final AgenticSecurityService agenticSecurityService;
     private final AgentGovernanceApi agentGovernanceApi;
+    private final io.github.xiaou61.plugento.kernel.tool.ToolMockRegistry toolMockRegistry;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -236,7 +237,8 @@ public class ChatService implements ChatApi {
             CostService costService,
             CapacityService capacityService,
             AgenticSecurityService agenticSecurityService,
-            AgentGovernanceApi agentGovernanceApi) {
+            AgentGovernanceApi agentGovernanceApi,
+            io.github.xiaou61.plugento.kernel.tool.ToolMockRegistry toolMockRegistry) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -254,6 +256,7 @@ public class ChatService implements ChatApi {
         this.capacityService = capacityService;
         this.agenticSecurityService = agenticSecurityService;
         this.agentGovernanceApi = agentGovernanceApi;
+        this.toolMockRegistry = toolMockRegistry;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -1333,7 +1336,20 @@ public class ChatService implements ChatApi {
             List<String> allowedPlugins = agentProfile == null
                     ? null
                     : AgentProfileService.parsePluginKeys(agentProfile.pluginKeysJson);
-            List<ToolDescriptor> allTools = toolRegistry.listDescriptors(workspaceId, allowedPlugins);
+            List<ToolDescriptor> allTools = new ArrayList<>(toolRegistry.listDescriptors(workspaceId, allowedPlugins));
+            // 评测模拟环境（ADR-0106）：该会话注册的 mock 工具/HTTP 对本次 Run 的模型可见
+            List<ToolDescriptor> mockTools = toolMockRegistry.descriptors(sessionId);
+            if (!mockTools.isEmpty()) {
+                Set<String> existingToolNames = new java.util.HashSet<>();
+                for (ToolDescriptor tool : allTools) {
+                    existingToolNames.add(tool.name());
+                }
+                for (ToolDescriptor tool : mockTools) {
+                    if (existingToolNames.add(tool.name())) {
+                        allTools.add(tool);
+                    }
+                }
+            }
             boolean toolsProgressive = settingsApi.getBoolean(workspaceId, "tools.progressive");
             List<ToolDescriptor> tools = allTools;
             String toolsDisclosureMode = "full";

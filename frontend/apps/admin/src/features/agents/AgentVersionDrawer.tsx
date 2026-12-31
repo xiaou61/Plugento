@@ -80,6 +80,9 @@ export function AgentVersionDrawer({
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishVersion, setPublishVersion] = useState<number | null>(null);
   const [gateDatasetId, setGateDatasetId] = useState<number | null>(null);
+  const [minToolAccuracy, setMinToolAccuracy] = useState<number | null>(null);
+  const [maxInvalidToolRate, setMaxInvalidToolRate] = useState<number | null>(null);
+  const [maxAvgSteps, setMaxAvgSteps] = useState<number | null>(null);
   const [datasets, setDatasets] = useState<EvalDatasetOption[]>([]);
 
   const [canaryOpen, setCanaryOpen] = useState(false);
@@ -145,6 +148,9 @@ export function AgentVersionDrawer({
   const openPublish = (versionNo: number) => {
     setPublishVersion(versionNo);
     setGateDatasetId(null);
+    setMinToolAccuracy(null);
+    setMaxInvalidToolRate(null);
+    setMaxAvgSteps(null);
     setPublishOpen(true);
   };
 
@@ -155,6 +161,9 @@ export function AgentVersionDrawer({
       await agentsApi.publish(agentId, {
         versionNo: publishVersion,
         gateDatasetId: gateDatasetId ?? undefined,
+        minToolAccuracy: minToolAccuracy ?? undefined,
+        maxInvalidToolRate: maxInvalidToolRate ?? undefined,
+        maxAvgSteps: maxAvgSteps ?? undefined,
       });
       message.success(`已发布 v${publishVersion}`);
       setPublishOpen(false);
@@ -457,6 +466,43 @@ export function AgentVersionDrawer({
             options={agentDatasets.map((dataset) => ({ value: dataset.id, label: dataset.name }))}
             notFoundContent="暂无绑定当前 Agent 的评测集"
           />
+          <Flex gap={8} wrap>
+            <Space>
+              <span>最低工具准确率</span>
+              <InputNumber
+                min={0}
+                max={1}
+                step={0.05}
+                value={minToolAccuracy ?? undefined}
+                onChange={(value) => setMinToolAccuracy(value == null ? null : Number(value))}
+                placeholder="0~1，可选"
+              />
+            </Space>
+            <Space>
+              <span>最大无效工具率</span>
+              <InputNumber
+                min={0}
+                max={1}
+                step={0.05}
+                value={maxInvalidToolRate ?? undefined}
+                onChange={(value) => setMaxInvalidToolRate(value == null ? null : Number(value))}
+                placeholder="0~1，可选"
+              />
+            </Space>
+            <Space>
+              <span>最大平均步骤</span>
+              <InputNumber
+                min={0}
+                value={maxAvgSteps ?? undefined}
+                onChange={(value) => setMaxAvgSteps(value == null ? null : Number(value))}
+                placeholder="可选"
+              />
+            </Space>
+          </Flex>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            轨迹门禁阈值（可选，需同时选择评测集）：最近一次评测运行的工具选择准确率 / 无效工具错误率 /
+            平均步骤需达标（ADR-0106）。
+          </Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             最新版本 {publishedVersion ? `v${publishedVersion} 已发布` : '尚未发布'}，
             {latestVersion ? `v${latestVersion} 为最新` : ''}

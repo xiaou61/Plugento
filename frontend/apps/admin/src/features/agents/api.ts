@@ -68,7 +68,16 @@ export const agentsApi = {
   release(agentId: number): Promise<AgentReleaseView> {
     return api.get<AgentReleaseView>(`/api/v1/agent-profiles/${agentId}/release`);
   },
-  publish(agentId: number, input: { versionNo?: number; gateDatasetId?: number }): Promise<AgentReleaseView> {
+  publish(
+    agentId: number,
+    input: {
+      versionNo?: number;
+      gateDatasetId?: number;
+      minToolAccuracy?: number;
+      maxInvalidToolRate?: number;
+      maxAvgSteps?: number;
+    },
+  ): Promise<AgentReleaseView> {
     return api.post<AgentReleaseView>(`/api/v1/agent-profiles/${agentId}/publish`, input);
   },
   setCanary(agentId: number, input: { versionNo?: number; percent: number }): Promise<AgentReleaseView> {

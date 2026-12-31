@@ -106,6 +106,7 @@
 | [ADR-0102](ADR-0102-agent-skills-and-mcp-registry.md) | Agent Skills（SKILL.md）与 MCP Registry 发现：`skills` 来源/信任/内容指纹与 frontmatter 元数据、`POST /api/v1/admin/skills/import` 与 `GET /{id}/export`（单文件/目录/zip，纯文本技能）、管理端「MCP 发现」只读浏览官方 MCP Registry（SSRF/超时/限流/缓存降级）+ 预填登记 + 知识库 Server Card 生成、MCP 网关 Server 来源/信任字段 | Accepted | 2026-12-31 |
 | [ADR-0103](ADR-0103-agentic-security-owasp-asi.md) | Agentic 安全 2.0（OWASP Top 10 2026）：内容污点与指令层级（`<untrusted-content>` 包裹 + Run 污点强制写操作确认）、MCP/插件工具描述与 Schema 指纹 rug-pull 冻结与管理员复核、记忆投毒确定性/可选 LLM 扫描与共享记忆复核队列、`agentic_security_events` 事件中心（映射 ASI01–ASI10）与内置红队评测集 | Accepted | 2026-12-31 |
 | [ADR-0105](ADR-0105-agent-governance-center.md) | Agent 治理中心：`agent_governance_profiles`（owner/风险/自主等级/评审周期）与 `agent_governance_change_requests`（复用工作流审批）、治理检查项一键修复、自主等级映射 ToolGateway 策略与高危双人确认、管理端治理中心页与 R2-1/R2-6 共享治理卡片 | Accepted | 2026-12-31 |
+| [ADR-0106](ADR-0106-eval-center-v3-trajectory-simulation-online-sampling-and-ab.md) | 评测中心 3.0：轨迹指标（工具选择准确率/步骤/冗余调用/无效工具错误率/首次成功步数）、模拟用户与环境（脚本化多轮 + 会话级 mock 工具/HTTP）、在线抽样评测（确定性抽样 + PII 脱敏 + LLM Judge 低分入坏例标注）、A/B 实验（提示词/模型/Agent 版本胜率与成本差）与发布门禁轨迹阈值 | Accepted | 2026-12-31 |
 
 ## 模板
 

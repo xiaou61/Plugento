@@ -69,8 +69,12 @@ public interface AgentProfileApi {
 
     record AgentVersionDiffView(int fromVersionNo, int toVersionNo, List<AgentVersionDiffItem> changes) {}
 
-    /** 发布请求：versionNo 缺省为最新版本；gateDatasetId 非空时要求该评测集绑定本 Agent 且最近一次运行全部通过。 */
-    record AgentPublishInput(Integer versionNo, Long gateDatasetId) {}
+    /**
+     * 发布请求：versionNo 缺省为最新版本；gateDatasetId 非空时要求该评测集绑定本 Agent 且最近一次运行全部通过；
+     * minToolAccuracy / maxInvalidToolRate（0~1）与 maxAvgSteps 为可选轨迹门禁阈值（ADR-0106），非空时最近一次运行轨迹指标必须达标。
+     */
+    record AgentPublishInput(Integer versionNo, Long gateDatasetId, Double minToolAccuracy,
+            Double maxInvalidToolRate, Double maxAvgSteps) {}
 
     record AgentCanaryInput(Integer versionNo, Integer percent) {}
 

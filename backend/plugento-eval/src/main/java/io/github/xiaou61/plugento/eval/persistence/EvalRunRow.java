@@ -17,6 +17,11 @@ public class EvalRunRow {
     public Long p95LatencyMs;
     public Long avgTtftMs;
     public BigDecimal totalCost;
+    public Double toolAccuracy;
+    public Double avgSteps;
+    public Integer redundantCalls;
+    public Double invalidToolRate;
+    public Double avgFirstSuccessStep;
     public String errorMessage;
     public Instant createdAt;
     public Instant startedAt;

@@ -721,11 +721,12 @@ nodes:
         why: "agent_profile_versions 新表与 agent_profiles 发布列迁移需 MySQL / PostgreSQL 等价"
     invariants:
       - "版本快照只增不改；与最新版本快照相同则跳过记录；老数据首次访问补录 v1 基线"
-      - "评测门禁要求评测集 agentProfileId 等于当前 Agent，最近一次运行 COMPLETED 且 totalCases>0 且 passedCases==totalCases"
+      - "评测门禁要求评测集 agentProfileId 等于当前 Agent，最近一次运行 COMPLETED 且 totalCases>0 且 passedCases==totalCases；可选轨迹阈值（minToolAccuracy/maxInvalidToolRate 0~1、maxAvgSteps ≥0）需最近一次运行指标达标（null 视为不达标），未配 gateDatasetId 或越界 400（ADR-0106）"
       - "灰度按 session.id % 100 < canaryPercent 稳定分桶；percent=0 清空灰度版本；非法比例 400"
-      - "回滚复制旧快照为新版本且不改 published_version_no；删除 Agent 清理版本快照"
+      - "回滚复制旧快照为新版本且不改 published_version_no；删除 Agent 清理版本快照；A/B 实验临时克隆 Agent 结束后删除"
     specRefs:
       - "spec/adr/ADR-0096-agent-versioning-and-release-gate.md"
+      - "spec/adr/ADR-0106-eval-center-v3-trajectory-simulation-online-sampling-and-ab.md"
       - "spec/agents/agents-and-skills.md"
       - "spec/api/api.md"
       - "spec/architecture/data-model.md"
@@ -845,13 +846,19 @@ nodes:
     verifiedAt: "2026-12-31"
 
   - id: "domain.evaluation"
-    label: "Agent 评测中心 2.0（EvalService / LLM Judge / 性能基准 / 坏例标注队列）"
-    intentTerms: ["评测", "eval", "LLM Judge", "标注", "annotation", "回归", "用例", "benchmark"]
+    label: "Agent 评测中心 3.0（EvalService / 轨迹指标 / 模拟环境 / 在线抽样 / A/B 实验）"
+    intentTerms: ["评测", "eval", "LLM Judge", "标注", "annotation", "回归", "用例", "benchmark", "轨迹", "trajectory", "模拟", "mock", "在线抽样", "online sampling", "A/B", "experiment"]
     note: |
       EvalService（plugento-eval）管理评测集/用例/运行结果；0.0.2-rc.1 新增 NOT_CONTAINS 与 LLM_JUDGE（ModelGateway 调默认模型裁判）、
       p95LatencyMs/avgTtftMs/totalCost 性能基准（汇总子 Run 的 usage_records）、评测集导出导入与 eval_annotations 坏例标注队列（认领/解决/忽略）；
       接口位于 /api/v1/admin/eval/**，features.eval 关闭时 404；管理端 EvalPage 展示基准列、导出导入与标注面板。
       0.0.2-rc.2：importSecurityBaseline 幂等导入 7 条 OWASP Agentic 红队用例评测集（ADR-0103）。
+      0.0.2-rc.2（ADR-0106）新增：EvalTrajectoryRules 从 session_events 的 TOOL_CALL/TOOL_RESULT 计算步骤数/冗余调用/无效工具错误率/首次成功步数/工具选择准确率
+      并汇总到 eval_runs（toolAccuracy/avgSteps/redundantCalls/invalidToolRate/avgFirstSuccessStep）；用例 followUps 脚本化多轮与 mockResponses 模拟工具/HTTP
+      （EvalMocks 校验 + 内核 ToolMockApi/ToolMockRegistry 按 sessionId 注册，ChatService 暴露描述、ToolGatewayImpl 优先拦截）；
+      EvalOnlineScheduler / scanOnline 按 run_id % 100 < sample_rate 抽样 COMPLETED 生产 Run，GuardrailApi.redactPii 脱敏后 LLM Judge，FAIL 写 ONLINE_SAMPLE 标注；
+      eval_experiments 对同一评测集跑 A/B 变体（临时克隆 Agent 覆盖提示词/模型并清理），输出胜率与 costDiff；接口位于 /api/v1/admin/eval/**，features.eval 关闭时 404；
+      管理端 EvalPage 展示轨迹列、在线抽样与 A/B 实验面板，AgentVersionDrawer 发布弹窗支持轨迹门禁阈值。
     codeSeeds:
       - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
         symbol: "judgeCase"
@@ -859,36 +866,67 @@ nodes:
         symbol: "importCases"
       - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
         symbol: "createAnnotation"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
+        symbol: "scanOnlineWindow"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
+        symbol: "executeExperimentSafely"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalTrajectoryRules.java"
+        symbol: "evaluate"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalMocks.java"
+        symbol: "parse"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolMockRegistry.java"
+        symbol: "ToolMockRegistry"
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/EvalController.java"
         symbol: "importCases"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/EvalController.java"
+        symbol: "scanOnline"
       - file: "frontend/apps/admin/src/features/eval/EvalPage.tsx"
         symbol: "EvalPage"
+      - file: "frontend/apps/admin/src/features/eval/OnlineSamplingPanel.tsx"
+        symbol: "OnlineSamplingPanel"
+      - file: "frontend/apps/admin/src/features/eval/AbExperimentPanel.tsx"
+        symbol: "AbExperimentPanel"
     reaches:
-      - "管理端评测中心（评测集/用例/运行/标注队列）"
-      - "LLM Judge 判定与性能基准（P95 / TTFT / 成本）"
-      - "坏例标注队列 eval_annotations"
+      - "管理端评测中心（评测集/用例/运行/标注队列/轨迹列/在线抽样面板/A-B 实验面板）"
+      - "LLM Judge 判定与性能基准（P95 / TTFT / 成本）与轨迹指标"
+      - "坏例标注队列 eval_annotations（含 ONLINE_SAMPLE 低分样本）"
+      - "在线抽样评测（eval_online_configs/eval_online_samples）与 A/B 实验（eval_experiments）"
+      - "Agent 发布门禁轨迹阈值（minToolAccuracy/maxInvalidToolRate/maxAvgSteps）"
     edges:
       - to: "domain.model-gateway"
         rank: "should-inspect"
-        why: "LLM_JUDGE 通过 ModelGateway 调用默认模型裁判（无 runId，不记 usage）"
+        why: "LLM_JUDGE 与在线抽样裁判通过 ModelGateway 调用默认模型裁判（无 runId，不记 usage）"
       - to: "shared.audit"
         rank: "must-inspect"
-        why: "导出导入与标注接口写审计 eval.dataset.import / eval.annotation.*"
+        why: "导出导入、标注、在线抽样配置/扫描与 A/B 实验接口写审计 eval.*"
       - to: "domain.db-dialect"
         rank: "conditional"
-        why: "eval_runs 扩展列与 eval_annotations 迁移/聚合 SQL 需 MySQL/PostgreSQL 兼容"
+        why: "eval_runs/eval_cases/eval_results 扩展列与 eval_online_configs/eval_online_samples/eval_experiments 迁移需 MySQL/PostgreSQL 等价"
+      - to: "domain.agent-versioning"
+        rank: "should-inspect"
+        why: "AgentProfileService.publish 读取 EvalApi.RunSummary 的轨迹指标校验可选门禁阈值；A/B 临时 Agent 通过 AgentProfileApi 创建/删除并生成版本快照"
+      - to: "domain.guardrails"
+        rank: "conditional"
+        why: "在线抽样通过 GuardrailApi.redactPii 复用内置 PII 脱敏，脱敏后再送 LLM Judge"
     invariants:
-      - "features.eval=false 时所有评测接口（含标注/导出导入）404"
+      - "features.eval=false 时所有评测接口（含标注/导出导入/在线抽样/A-B 实验）404"
       - "LLM_JUDGE 仅在裁判回复以 PASS 开头（或行首 PASS）时通过；裁判调用异常记录用例 errorMessage 并判失败，不中断整批"
       - "导入用例 1~500 条，任一条非法整批回滚；标注 tag 最多 10 个每个 ≤32 字符，状态限 OPEN/CLAIMED/RESOLVED/IGNORED"
       - "性能基准只统计有 usage_records 的子 Run：avgTtftMs 为有样本用例均值，totalCost 为 SUM(cost_amount)"
+      - "轨迹指标：配置 expectedTools 的用例要求实际工具集合与期望完全一致（Jaccard=1）才通过；TOOL_RESULT 缺失按失败计"
+      - "mock 工具/HTTP 仅对注册 sessionId 的临时评测会话生效并按调用次数轮转响应；用例结束（含异常）必须 clearSession"
+      - "在线抽样按 run_id % 100 < sample_rate 确定性抽样且同一 Run 仅评一次（run_id 唯一键）；输入输出先经 redactPii 脱敏再落库与送裁判；FAIL 样本按来源幂等创建 ONLINE_SAMPLE 标注"
+      - "A/B 临时克隆 Agent 在实验结束（含失败）后必须删除；winRate = 胜场 / totalCases，costDiff = costA - costB"
+      - "发布门禁轨迹阈值为可选：未传 gateDatasetId 或阈值越界 400；指标为 null 视为不达标"
     specRefs:
       - "spec/adr/ADR-0095-eval-center-v2-feedback-and-benchmark.md"
       - "spec/adr/ADR-0103-agentic-security-owasp-asi.md"
+      - "spec/adr/ADR-0106-eval-center-v3-trajectory-simulation-online-sampling-and-ab.md"
       - "spec/api/api.md"
       - "spec/architecture/data-model.md"
       - "spec/frontend/ux.md"
       - "spec/agents/agents-and-skills.md"
+      - "spec/architecture/overview.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.performance-observability"
@@ -996,6 +1034,7 @@ nodes:
       工具输出（ToolGatewayImpl）三个关口做确定性 KEYWORD/REGEX 的 BLOCK/REDACT；可选内置 PII 脱敏与工具输出不可信边界包裹；
       命中只记录 guardrail.hit 审计（阶段/策略名/是否拦截，不含原文）；工作区块快照 3 秒 TTL，策略 CRUD 立即失效。
       0.0.2-rc.2 起 recordHit 在 agenticSecurity.enabled 开启时同步写 GUARDRAIL_HIT 安全事件（ASI01，ADR-0103）。
+      GuardrailApi.redactPii 暴露内置 PII 脱敏（不受护栏开关影响），供评测中心在线抽样评测脱敏后送 LLM Judge（ADR-0106）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/GuardrailService.java"
         symbol: "inspectInput"
@@ -1003,6 +1042,8 @@ nodes:
         symbol: "sanitize"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/GuardrailService.java"
         symbol: "recordHit"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/GuardrailService.java"
+        symbol: "redactPii"
       - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/GuardrailController.java"
         symbol: "createPolicy"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
@@ -1033,6 +1074,7 @@ nodes:
     specRefs:
       - "spec/adr/ADR-0092-security-guardrails-and-dlp.md"
       - "spec/adr/ADR-0103-agentic-security-owasp-asi.md"
+      - "spec/adr/ADR-0106-eval-center-v3-trajectory-simulation-online-sampling-and-ab.md"
       - "spec/api/api.md"
       - "spec/architecture/data-model.md"
       - "spec/operations/security-and-config.md"

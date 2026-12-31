@@ -10,7 +10,7 @@ export const evalRoute: AdminFeatureRoute = {
   group: '运行治理',
   icon: <CheckOutlined />,
   title: 'Agent 评测中心',
-  subtitle: '评测集与用例管理、逐用例发起真实 Run 回归并统计通过率与平均耗时',
+  subtitle: '评测集与用例管理、轨迹指标、模拟用户/环境、在线抽样评测与 A/B 实验',
   capability: 'eval',
   component: EvalPage,
 };

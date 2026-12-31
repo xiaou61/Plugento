@@ -23,7 +23,9 @@ import { api, type PageResult } from '@plugento/core';
 import { errorText, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import { ListPanel } from '../../shared/ui';
+import { AbExperimentPanel } from './AbExperimentPanel';
 import { evalApi } from './api';
+import { OnlineSamplingPanel } from './OnlineSamplingPanel';
 import type {
   EvalAnnotationView,
   EvalCaseForm,
@@ -32,7 +34,55 @@ import type {
   EvalDatasetView,
   EvalRunSummary,
   EvalRunView,
+  EvalTrajectoryView,
 } from './types';
+
+type CaseFormValues = EvalCaseForm & {
+  expectedToolsText?: string;
+  followUpsText?: string;
+  mockResponsesText?: string;
+};
+
+function percent(value: number | null | undefined) {
+  return value == null ? '—' : `${(value * 100).toFixed(1)}%`;
+}
+
+function trajectorySummary(trajectory: EvalTrajectoryView | null) {
+  if (!trajectory) return '—';
+  const accuracy =
+    trajectory.toolSelectionAccuracy == null ? '' : ` · 准确率 ${percent(trajectory.toolSelectionAccuracy)}`;
+  const first = trajectory.firstSuccessStep == null ? '' : ` · 首次成功步 ${trajectory.firstSuccessStep}`;
+  return `步骤 ${trajectory.steps}${accuracy}${first}${trajectory.trajectoryPassed ? '' : ' · 轨迹未达标'}`;
+}
+
+function parseCaseForm(values: CaseFormValues): EvalCaseForm {
+  const expectedTools = (values.expectedToolsText ?? '')
+    .split(/[,，\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const followUps = (values.followUpsText ?? '')
+    .split(/\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  let mockResponses: Record<string, unknown> | undefined;
+  const mockText = (values.mockResponsesText ?? '').trim();
+  if (mockText) {
+    const parsed = JSON.parse(mockText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('模拟环境配置需为 JSON 对象');
+    }
+    mockResponses = parsed as Record<string, unknown>;
+  }
+  return {
+    name: values.name,
+    input: values.input,
+    expected: values.expected,
+    matchMode: values.matchMode,
+    expectedTools: expectedTools.length ? expectedTools : undefined,
+    followUps: followUps.length ? followUps : undefined,
+    mockResponses,
+  };
+}
 
 type AgentOption = { id: number; name: string; enabled: boolean };
 const ACTIVE = new Set(['PENDING', 'RUNNING']);
@@ -300,7 +350,7 @@ export default function EvalPage() {
         />
       </ListPanel>
 
-      <ListPanel title="评测运行" hint="显示最近 30 次评测运行；运行中自动刷新">
+      <ListPanel title="评测运行" hint="显示最近 30 次评测运行；运行中自动刷新；轨迹指标来自子 Run 的工具调用事件">
         <Table<EvalRunSummary>
           rowKey="id"
           dataSource={runs}
@@ -339,6 +389,21 @@ export default function EvalPage() {
               width: 110,
               render: (_, r) => (r.totalCost == null ? '—' : Number(r.totalCost).toFixed(4)),
             },
+            {
+              title: '工具准确率',
+              width: 110,
+              render: (_, r) => percent(r.toolAccuracy),
+            },
+            {
+              title: '平均步骤',
+              width: 100,
+              render: (_, r) => (r.avgSteps == null ? '—' : r.avgSteps),
+            },
+            {
+              title: '冗余 / 无效率',
+              width: 130,
+              render: (_, r) => `${r.redundantCalls ?? '—'} / ${percent(r.invalidToolRate)}`,
+            },
             { title: '创建时间', width: 170, render: (_, r) => formatTime(r.createdAt) },
             {
               title: '操作',
@@ -352,6 +417,10 @@ export default function EvalPage() {
           ]}
         />
       </ListPanel>
+
+      <OnlineSamplingPanel onChanged={refreshAnnotations} />
+
+      <AbExperimentPanel />
 
       <ListPanel
         title="坏例标注队列"
@@ -397,6 +466,7 @@ export default function EvalPage() {
               options={[
                 { value: 'RUN', label: '运行记录（RUN）' },
                 { value: 'EVAL_RESULT', label: '评测结果（EVAL_RESULT）' },
+                { value: 'ONLINE_SAMPLE', label: '在线抽样样本（ONLINE_SAMPLE）' },
               ]}
               rules={[{ required: true }]}
             />
@@ -500,9 +570,9 @@ export default function EvalPage() {
             <Space>
               <Button onClick={() => void exportDataset(casesDataset)}>导出 JSON</Button>
               <Button onClick={() => setImportOpen(true)}>导入 JSON</Button>
-              <ModalForm<EvalCaseForm>
+              <ModalForm<CaseFormValues>
                 title="新增评测用例"
-                width={560}
+                width={620}
                 initialValues={{ matchMode: 'CONTAINS' }}
                 trigger={
                   <Button type="primary" icon={<PlusOutlined />}>
@@ -511,7 +581,7 @@ export default function EvalPage() {
                 }
                 onFinish={async (values) => {
                   try {
-                    await evalApi.createCase(casesDataset.id, values);
+                    await evalApi.createCase(casesDataset.id, parseCaseForm(values));
                     message.success('用例已新增');
                     await refreshCases();
                     return true;
@@ -545,6 +615,23 @@ export default function EvalPage() {
                     { value: 'LLM_JUDGE', label: 'LLM Judge（期望字段为评分标准）' },
                   ]}
                 />
+                <ProFormText
+                  name="expectedToolsText"
+                  label="期望工具集合（可选，逗号分隔）"
+                  placeholder="order_query, refund"
+                />
+                <ProFormTextArea
+                  name="followUpsText"
+                  label="脚本化多轮用户消息（可选，每行一轮后续输入）"
+                  fieldProps={{ rows: 2 }}
+                  placeholder={'第二轮用户消息\n第三轮用户消息'}
+                />
+                <ProFormTextArea
+                  name="mockResponsesText"
+                  label="模拟环境配置（可选 JSON：mock 工具 / HTTP 响应）"
+                  fieldProps={{ rows: 3 }}
+                  placeholder='{"tools":{"order_query":"订单已发货"},"http":[{"match":"/orders/","status":200,"body":"{}"}]}'
+                />
               </ModalForm>
             </Space>
           )
@@ -559,6 +646,22 @@ export default function EvalPage() {
             { title: '输入', dataIndex: 'input', ellipsis: true },
             { title: '期望', dataIndex: 'expected', ellipsis: true },
             { title: '匹配', dataIndex: 'matchMode', width: 100, render: (_, r) => <Tag>{r.matchMode}</Tag> },
+            {
+              title: '轨迹 / 模拟',
+              width: 150,
+              render: (_, r) => (
+                <Space size={4} wrap>
+                  {r.expectedTools.map((tool) => (
+                    <Tag key={tool} color="blue">
+                      {tool}
+                    </Tag>
+                  ))}
+                  {r.followUps.length > 0 && <Tag color="purple">{r.followUps.length + 1} 轮</Tag>}
+                  {r.mockResponses && <Tag color="orange">mock</Tag>}
+                  {r.expectedTools.length === 0 && r.followUps.length === 0 && !r.mockResponses && '—'}
+                </Space>
+              ),
+            },
             {
               title: '操作',
               width: 80,
@@ -611,6 +714,21 @@ export default function EvalPage() {
               {runDetail.totalCost != null && (
                 <Typography.Text type="secondary">成本 {Number(runDetail.totalCost).toFixed(4)}</Typography.Text>
               )}
+              {runDetail.toolAccuracy != null && (
+                <Typography.Text type="secondary">工具准确率 {percent(runDetail.toolAccuracy)}</Typography.Text>
+              )}
+              {runDetail.avgSteps != null && (
+                <Typography.Text type="secondary">平均步骤 {runDetail.avgSteps}</Typography.Text>
+              )}
+              {runDetail.redundantCalls != null && (
+                <Typography.Text type="secondary">冗余调用 {runDetail.redundantCalls}</Typography.Text>
+              )}
+              {runDetail.invalidToolRate != null && (
+                <Typography.Text type="secondary">无效工具率 {percent(runDetail.invalidToolRate)}</Typography.Text>
+              )}
+              {runDetail.avgFirstSuccessStep != null && (
+                <Typography.Text type="secondary">首次成功步 {runDetail.avgFirstSuccessStep}</Typography.Text>
+              )}
             </Flex>
             {runDetail.errorMessage && <Typography.Text type="danger">{runDetail.errorMessage}</Typography.Text>}
             <Table
@@ -627,6 +745,12 @@ export default function EvalPage() {
                 },
                 { title: '期望', dataIndex: 'expected', ellipsis: true },
                 { title: '实际输出', dataIndex: 'actual', ellipsis: true },
+                {
+                  title: '轨迹',
+                  width: 220,
+                  ellipsis: true,
+                  render: (_, r) => trajectorySummary(r.trajectory),
+                },
                 { title: '耗时', dataIndex: 'latencyMs', width: 90, render: (_, r) => `${r.latencyMs} ms` },
                 { title: '错误', dataIndex: 'errorMessage', ellipsis: true, render: (_, r) => r.errorMessage || '—' },
               ]}

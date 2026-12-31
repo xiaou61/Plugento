@@ -231,6 +231,82 @@ public class EvalController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/online/config")
+    public EvalApi.OnlineConfigView getOnlineConfig(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user) {
+        return api(user.workspaceId()).getOnlineConfig(user.workspaceId());
+    }
+
+    @AuditAction(action = "eval.online.config", description = "保存在线抽样评测配置", targetType = "eval-online-config")
+    @PutMapping("/online/config")
+    public EvalApi.OnlineConfigView saveOnlineConfig(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody EvalApi.OnlineConfigInput input,
+            HttpServletRequest http) {
+        EvalApi.OnlineConfigView view = api(user.workspaceId()).saveOnlineConfig(
+                user.workspaceId(), user.userId(), input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(user.workspaceId()));
+        return view;
+    }
+
+    @GetMapping("/online/samples")
+    public PageResult<EvalApi.OnlineSampleView> listOnlineSamples(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return api(user.workspaceId()).listOnlineSamples(user.workspaceId(), status, new PageQuery(page, size));
+    }
+
+    @AuditAction(action = "eval.online.scan", description = "手动执行在线抽样评测", targetType = "eval-online-config")
+    @PostMapping("/online/scan")
+    public EvalApi.OnlineScanResult scanOnline(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(defaultValue = "60") int sinceMinutes,
+            HttpServletRequest http) {
+        EvalApi.OnlineScanResult result = api(user.workspaceId()).scanOnline(user.workspaceId(), sinceMinutes);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(user.workspaceId()));
+        return result;
+    }
+
+    @AuditAction(action = "eval.experiment.create", description = "创建 A/B 实验", targetType = "eval-experiment")
+    @PostMapping("/experiments")
+    public EvalApi.ExperimentView startExperiment(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody EvalApi.ExperimentInput input,
+            HttpServletRequest http) {
+        EvalApi.ExperimentView view = api(user.workspaceId()).startExperiment(
+                user.workspaceId(), user.userId(), input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
+    }
+
+    @GetMapping("/experiments")
+    public PageResult<EvalApi.ExperimentView> listExperiments(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return api(user.workspaceId()).listExperiments(user.workspaceId(), new PageQuery(page, size));
+    }
+
+    @GetMapping("/experiments/{id}")
+    public EvalApi.ExperimentView getExperiment(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        return api(user.workspaceId()).getExperiment(user.workspaceId(), id);
+    }
+
+    @AuditAction(action = "eval.experiment.delete", description = "删除 A/B 实验", targetType = "eval-experiment")
+    @DeleteMapping("/experiments/{id}")
+    public ResponseEntity<Void> deleteExperiment(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            HttpServletRequest http) {
+        api(user.workspaceId()).deleteExperiment(user.workspaceId(), id);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return ResponseEntity.noContent().build();
+    }
+
     private EvalApi api(long workspaceId) {
         if (!settingsApi.isFeatureEnabled(workspaceId, "eval")) {
             throw new NotFoundException("评测中心模块未启用");

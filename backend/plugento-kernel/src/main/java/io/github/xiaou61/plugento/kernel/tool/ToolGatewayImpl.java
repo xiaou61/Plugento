@@ -65,6 +65,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final GuardrailService guardrailService;
     private final AgenticSecurityService agenticSecurityService;
     private final AgentGovernanceApi agentGovernanceApi;
+    private final ToolMockRegistry toolMockRegistry;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -79,7 +80,8 @@ public class ToolGatewayImpl implements ToolGateway {
             PlatformSettingsApi settingsApi,
             GuardrailService guardrailService,
             AgenticSecurityService agenticSecurityService,
-            AgentGovernanceApi agentGovernanceApi) {
+            AgentGovernanceApi agentGovernanceApi,
+            ToolMockRegistry toolMockRegistry) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -94,6 +96,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.guardrailService = guardrailService;
         this.agenticSecurityService = agenticSecurityService;
         this.agentGovernanceApi = agentGovernanceApi;
+        this.toolMockRegistry = toolMockRegistry;
     }
 
     @Override
@@ -137,6 +140,13 @@ public class ToolGatewayImpl implements ToolGateway {
         RunRow run = runMapper.findById(runId).orElse(null);
         if (run == null) {
             return new ToolResult(call.id(), "Run 不存在", true, List.of());
+        }
+        // 评测模拟环境（ADR-0106）：该会话注册的 mock 工具/HTTP 优先于真实工具解析
+        if (run.sessionId != null && call != null) {
+            ToolResult mocked = toolMockRegistry.tryInvoke(run.sessionId, call);
+            if (mocked != null) {
+                return mocked;
+            }
         }
         AgentProfileRow agentProfile = run.agentProfileId == null ? null
                 : agentProfileMapper.findById(run.agentProfileId, workspaceId).orElse(null);

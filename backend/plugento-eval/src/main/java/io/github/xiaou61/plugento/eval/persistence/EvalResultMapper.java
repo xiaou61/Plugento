@@ -12,13 +12,13 @@ import org.apache.ibatis.annotations.Select;
 public interface EvalResultMapper {
 
     String COLS = "id, run_id, case_id, case_name, input_text, expected_text, actual_text, passed, latency_ms, "
-            + "error_message, created_at";
+            + "error_message, trajectory_json, created_at";
 
     @Insert("""
             INSERT INTO eval_results (run_id, case_id, case_name, input_text, expected_text, actual_text,
-                                      passed, latency_ms, error_message, created_at)
+                                      passed, latency_ms, error_message, trajectory_json, created_at)
             VALUES (#{runId}, #{caseId}, #{caseName}, #{inputText}, #{expectedText}, #{actualText},
-                    #{passed}, #{latencyMs}, #{errorMessage}, #{createdAt})
+                    #{passed}, #{latencyMs}, #{errorMessage}, #{trajectoryJson}, #{createdAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(EvalResultRow row);

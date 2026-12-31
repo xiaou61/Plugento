@@ -24,6 +24,11 @@ public interface EvalAnnotationMapper {
     @Select("SELECT " + COLS + " FROM eval_annotations WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<EvalAnnotationRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
+    @Select("SELECT " + COLS + " FROM eval_annotations WHERE workspace_id = #{workspaceId} "
+            + "AND source_type = #{sourceType} AND source_id = #{sourceId} ORDER BY id ASC LIMIT 1")
+    EvalAnnotationRow findBySource(@Param("workspaceId") long workspaceId, @Param("sourceType") String sourceType,
+            @Param("sourceId") long sourceId);
+
     @Insert("""
             INSERT INTO eval_annotations (workspace_id, source_type, source_id, run_id, title, input_text,
                                           actual_text, note, tags_json, status, assignee_id, created_by,

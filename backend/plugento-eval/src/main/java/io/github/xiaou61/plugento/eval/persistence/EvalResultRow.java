@@ -13,5 +13,6 @@ public class EvalResultRow {
     public Boolean passed;
     public Long latencyMs;
     public String errorMessage;
+    public String trajectoryJson;
     public Instant createdAt;
 }

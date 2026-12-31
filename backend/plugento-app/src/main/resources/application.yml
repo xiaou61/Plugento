@@ -89,6 +89,10 @@ plugento:
       run-failure-rate-percent: ${PLUGENTO_SLO_RUN_FAILURE_RATE_PERCENT:1.0}
       run-p95-ttft-ms: ${PLUGENTO_SLO_RUN_P95_TTFT_MS:5000}
       model-p95-latency-ms: ${PLUGENTO_SLO_MODEL_P95_LATENCY_MS:20000}
+  eval:
+    # 评测中心 3.0 在线抽样评测（ADR-0106）：定时扫描周期与单轮最多扫描的 Run 数；工作区配置未启用时零行为
+    online-scan-interval: ${PLUGENTO_EVAL_ONLINE_SCAN_INTERVAL:PT5M}
+    online-scan-batch: ${PLUGENTO_EVAL_ONLINE_SCAN_BATCH:100}
   extensions:
     dir: ${PLUGENTO_EXTENSIONS_DIR:plugins}
     install-dir: ${PLUGENTO_EXTENSIONS_INSTALL_DIR:data/extensions}

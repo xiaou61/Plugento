@@ -204,6 +204,11 @@ public class GuardrailService implements GuardrailApi {
         }
     }
 
+    @Override
+    public String redactPii(String text) {
+        return text == null ? "" : maskPii(text);
+    }
+
     private GuardResult sanitize(long workspaceId, String stage, String text) {
         if (text == null || text.isEmpty()) {
             return new GuardResult(false, text == null ? "" : text, List.of());
@@ -215,7 +220,7 @@ public class GuardrailService implements GuardrailApi {
         String current = text;
         List<String> hits = new ArrayList<>();
         if (snapshot.piiRedaction) {
-            String redacted = redactPii(current);
+            String redacted = maskPii(current);
             if (!redacted.equals(current)) {
                 current = redacted;
                 hits.add("PII");
@@ -243,7 +248,7 @@ public class GuardrailService implements GuardrailApi {
         return new GuardResult(false, current, hits);
     }
 
-    private static String redactPii(String text) {
+    private static String maskPii(String text) {
         String out = PII_EMAIL.matcher(text).replaceAll(MASK);
         out = PII_ID_CARD.matcher(out).replaceAll(MASK);
         out = PII_BANK_CARD.matcher(out).replaceAll(MASK);
