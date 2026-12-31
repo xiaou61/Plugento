@@ -108,7 +108,8 @@ public class GatewayMcpToolProvider implements ToolProvider {
                 context == null ? 0L : context.runId(),
                 context == null ? "" : context.toolCallId(),
                 context == null ? null : context.userId(),
-                context == null ? null : context.userToken());
+                context == null ? null : context.userToken(),
+                context == null ? null : context.agentProfileId());
         McpCallResult result = gatewayClient.callTool(request);
         return new ToolResult(null, result.content(), result.error(), result.artifacts());
     }

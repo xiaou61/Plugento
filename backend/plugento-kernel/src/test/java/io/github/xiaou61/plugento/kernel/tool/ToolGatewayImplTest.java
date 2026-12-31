@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
@@ -26,7 +27,9 @@ import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +48,8 @@ class ToolGatewayImplTest {
     private final ToolDisclosureRegistry disclosureRegistry = mock(ToolDisclosureRegistry.class);
     private final PlatformSettingsApi settingsApi = mock(PlatformSettingsApi.class);
     private final GuardrailService guardrailService = mock(GuardrailService.class);
+    private final io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi agentIdentityApi =
+            mock(io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.class);
     private ToolGatewayImpl gateway;
 
     @BeforeEach
@@ -61,7 +66,7 @@ class ToolGatewayImplTest {
                         false, invocation.getArgument(2), java.util.List.of()));
         gateway = new ToolGatewayImpl(toolRegistry, runMapper, runEventHub, confirmationGate,
                 artifactCollector, slotRegistry, traceRecorder, agentProfileMapper, sessionMapper,
-                disclosureRegistry, settingsApi, guardrailService);
+                disclosureRegistry, settingsApi, guardrailService, agentIdentityApi);
     }
 
     private static ToolCall call(String name, String args) {
@@ -298,5 +303,92 @@ class ToolGatewayImplTest {
 
         assertThat(gateway.canRunInParallel("1", "1", call("unknown_tool", "{}"))).isFalse();
         assertThat(gateway.canRunInParallel("x", "1", call("read_tool", "{}"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("ADR-0104 按次授权：命中策略时生成提案 → 批准 → 签发并消费一次性令牌 → 执行工具")
+    void perCallAuthorizationApprovedIssuesAndConsumesOneTimeToken() {
+        ToolProvider provider = mock(ToolProvider.class);
+        when(provider.invoke(eq("demo__write"), any(), any())).thenReturn(new ToolResult(null, "written ok", false, List.of()));
+        when(toolRegistry.resolve("demo__write", 1L))
+                .thenReturn(Optional.of(resolved(new ToolDescriptor("demo__write", "写文件", "{}", false, false, "demo"), provider)));
+        when(agentIdentityApi.requiresPerCall(eq(1L), isNull(), eq("demo__write"))).thenReturn(true);
+        when(agentIdentityApi.proposalTimeoutSeconds(1L)).thenReturn(60L);
+        java.time.Instant now = java.time.Instant.now();
+        java.util.concurrent.atomic.AtomicReference<io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView> state =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(agentIdentityApi.createProposal(any())).thenAnswer(invocation -> {
+            io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalCreate create =
+                    invocation.getArgument(0);
+            io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView view =
+                    new io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView(55L, 1L,
+                            create.runId(), create.sessionId(), create.stepId(), create.agentProfileId(),
+                            create.userId(), create.toolName(), create.operationSummary(), "args-hash",
+                            "{\"path\":\"a.txt\"}", "PENDING", create.delegationJson(), null, null, null, null,
+                            null, now.plusSeconds(300), now);
+            state.set(view);
+            return view;
+        });
+        when(confirmationGate.await(eq(1L), eq(1L), eq("demo__write"), any()))
+                .thenReturn(CompletableFuture.completedFuture(true));
+        when(agentIdentityApi.issueOneTimeToken(1L, 55L)).thenReturn("aat_0123456789abcdef");
+        when(agentIdentityApi.consumeToken(1L, 55L, "aat_0123456789abcdef")).thenReturn(true);
+        when(agentIdentityApi.getProposal(1L, 55L)).thenAnswer(invocation -> {
+            io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView view = state.get();
+            return new io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView(view.id(),
+                    view.workspaceId(), view.runId(), view.sessionId(), view.stepId(), view.agentProfileId(),
+                    view.userId(), view.toolName(), view.operationSummary(), view.argumentsHash(),
+                    view.argumentsSummary(), "APPROVED", view.delegationJson(), "aat_01234567", null, 42L, now,
+                    null, view.expiresAt(), view.createdAt());
+        });
+
+        ToolResult result = gateway.invoke("1", "1", call("demo__write", "{\"path\":\"a.txt\",\"token\":\"s3cret\"}"));
+        assertThat(result.error()).isFalse();
+        assertThat(result.content()).isEqualTo("written ok");
+        verify(provider).invoke(eq("demo__write"), any(), any());
+        verify(agentIdentityApi).issueOneTimeToken(1L, 55L);
+        verify(agentIdentityApi).consumeToken(1L, 55L, "aat_0123456789abcdef");
+
+        org.mockito.ArgumentCaptor<Map<String, Object>> payloadCaptor = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(runEventHub).publish(eq(1L), eq("confirmation.required"), payloadCaptor.capture());
+        Map<String, Object> payload = payloadCaptor.getValue();
+        assertThat(payload).containsEntry("authorizationRequired", true).containsEntry("proposalId", 55L)
+                .containsEntry("operationSummary", "调用工具 demo__write：写文件");
+        assertThat(String.valueOf(payload.get("argumentsJson"))).doesNotContain("s3cret")
+                .isEqualTo("{\"path\":\"a.txt\"}");
+
+        org.mockito.ArgumentCaptor<TraceRecorder.Event> events = org.mockito.ArgumentCaptor.forClass(TraceRecorder.Event.class);
+        verify(traceRecorder, org.mockito.Mockito.atLeastOnce()).recordEvent(events.capture());
+        List<String> types = events.getAllValues().stream().map(TraceRecorder.Event::type).toList();
+        assertThat(types).contains("authorization.required", "authorization.token.issued",
+                "authorization.token.consumed", "authorization.decided");
+    }
+
+    @Test
+    @DisplayName("ADR-0104 按次授权：拒绝时不签发/消费令牌、不执行工具，返回可读错误")
+    void perCallAuthorizationDeniedSkipsTool() {
+        ToolProvider provider = mock(ToolProvider.class);
+        when(toolRegistry.resolve("demo__write", 1L))
+                .thenReturn(Optional.of(resolved(new ToolDescriptor("demo__write", "写文件", "{}", false, false, "demo"), provider)));
+        when(agentIdentityApi.requiresPerCall(eq(1L), isNull(), eq("demo__write"))).thenReturn(true);
+        when(agentIdentityApi.proposalTimeoutSeconds(1L)).thenReturn(60L);
+        java.time.Instant now = java.time.Instant.now();
+        when(agentIdentityApi.createProposal(any())).thenReturn(
+                new io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView(56L, 1L, 1L, 2L,
+                        1L, null, 7L, "demo__write", "调用工具 demo__write", "args-hash", "{}", "PENDING", "{}",
+                        null, null, null, null, null, now.plusSeconds(300), now));
+        when(confirmationGate.await(eq(1L), eq(1L), eq("demo__write"), any()))
+                .thenReturn(CompletableFuture.completedFuture(false));
+        when(agentIdentityApi.getProposal(1L, 56L)).thenReturn(
+                new io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi.ProposalView(56L, 1L, 1L, 2L,
+                        1L, null, 7L, "demo__write", "调用工具 demo__write", "args-hash", "{}", "DENIED", "{}",
+                        null, null, 7L, now, null, now.plusSeconds(300), now));
+
+        ToolResult result = gateway.invoke("1", "1", call("demo__write", "{}"));
+        assertThat(result.error()).isTrue();
+        assertThat(result.content()).contains("按次授权未通过").contains("DENIED");
+        verify(provider, org.mockito.Mockito.never()).invoke(any(), any(), any());
+        verify(agentIdentityApi, org.mockito.Mockito.never()).issueOneTimeToken(anyLong(), anyLong());
+        verify(agentIdentityApi, org.mockito.Mockito.never()).consumeToken(anyLong(), anyLong(), any());
     }
 }

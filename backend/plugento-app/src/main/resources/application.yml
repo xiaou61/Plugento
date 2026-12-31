@@ -42,6 +42,11 @@ plugento:
     secret-key: ${PLUGENTO_SECRET_KEY:}
     # 仅本地开发可放行空密钥；生产默认启动即校验 PLUGENTO_SECRET_KEY（ADR-0066）
     allow-empty-secret-key: ${PLUGENTO_ALLOW_EMPTY_SECRET_KEY:false}
+  agent-identity:
+    # Agent 身份与按次授权（ADR-0104）：签发方（留空则元数据按请求 Host 推导、agent_token iss=plugento）
+    issuer: ${PLUGENTO_AGENT_IDENTITY_ISSUER:}
+    # 轮换后的旧公钥在 JWKS 中保留天数（1~90），供外部资源完成验签切换
+    key-retention-days: ${PLUGENTO_AGENT_IDENTITY_KEY_RETENTION_DAYS:30}
   cluster:
     # 多实例部署（rc.3）：非空启用会话事件 Redis Pub/Sub 跨实例广播与分布式会话锁；留空为单实例模式
     redis-url: ${PLUGENTO_CLUSTER_REDIS_URL:}

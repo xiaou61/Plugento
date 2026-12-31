@@ -189,6 +189,7 @@ public class ChatService implements ChatApi {
     private final GuardrailService guardrailService;
     private final CostService costService;
     private final CapacityService capacityService;
+    private final io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi agentIdentityApi;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -231,7 +232,8 @@ public class ChatService implements ChatApi {
             EventBus eventBus,
             GuardrailService guardrailService,
             CostService costService,
-            CapacityService capacityService) {
+            CapacityService capacityService,
+            io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi agentIdentityApi) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -247,6 +249,7 @@ public class ChatService implements ChatApi {
         this.guardrailService = guardrailService;
         this.costService = costService;
         this.capacityService = capacityService;
+        this.agentIdentityApi = agentIdentityApi;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -1762,7 +1765,15 @@ public class ChatService implements ChatApi {
     @Override
     public void confirmRun(long workspaceId, long userId, long runId, long stepId, boolean approve) {
         requireRun(workspaceId, userId, runId, RunOperation.CONFIRM);
-        confirmationGate.decide(runId, stepId, approve);
+        boolean proposalHandled = false;
+        try {
+            proposalHandled = agentIdentityApi.decideByRunStep(workspaceId, userId, runId, stepId, approve);
+        } catch (RuntimeException ignored) {
+            // 提案落定失败时仍走原确认通道；网关会按提案最终状态决定是否签发令牌
+        }
+        if (!proposalHandled) {
+            confirmationGate.decide(runId, stepId, approve);
+        }
     }
 
     @Override

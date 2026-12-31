@@ -4,6 +4,8 @@ import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.RunFeedbackView;
+import io.github.xiaou61.plugento.kernel.api.chat.RunOperation;
+import io.github.xiaou61.plugento.kernel.api.identity.AgentIdentityApi;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
@@ -31,9 +33,11 @@ public class RunController {
     public record FeedbackRequest(String rating) {}
 
     private final ChatApi chatApi;
+    private final AgentIdentityApi agentIdentityApi;
 
-    public RunController(ChatApi chatApi) {
+    public RunController(ChatApi chatApi, AgentIdentityApi agentIdentityApi) {
         this.chatApi = chatApi;
+        this.agentIdentityApi = agentIdentityApi;
     }
 
     @AuditAction(action = "run.confirm", description = "确认工具执行", targetType = "run")
@@ -52,6 +56,15 @@ public class RunController {
     public RunView get(@RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable long runId) {
         return chatApi.getRun(user.workspaceId(), user.userId(), runId);
+    }
+
+    /** 委托链（人 → 会话 → Agent → 工具）与按次授权提案（ADR-0104）；仅 Run 可见成员可读。 */
+    @GetMapping("/{runId}/delegation")
+    public AgentIdentityApi.DelegationChainView delegation(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long runId) {
+        chatApi.requireRunAccess(user.workspaceId(), user.userId(), runId, RunOperation.VIEW);
+        return agentIdentityApi.delegationChain(user.workspaceId(), runId);
     }
 
     @GetMapping("/{runId}/feedback")

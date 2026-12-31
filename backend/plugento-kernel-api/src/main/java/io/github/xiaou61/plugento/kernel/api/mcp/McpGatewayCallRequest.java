@@ -10,11 +10,17 @@ public record McpGatewayCallRequest(
         long runId,
         String toolCallId,
         Long userId,
-        String userToken) {
+        String userToken,
+        Long agentProfileId) {
 
     public McpGatewayCallRequest(String serverRef, String tool, String argumentsJson, long workspaceId,
             Long sessionId, long runId, String toolCallId) {
-        this(serverRef, tool, argumentsJson, workspaceId, sessionId, runId, toolCallId, null, null);
+        this(serverRef, tool, argumentsJson, workspaceId, sessionId, runId, toolCallId, null, null, null);
+    }
+
+    public McpGatewayCallRequest(String serverRef, String tool, String argumentsJson, long workspaceId,
+            Long sessionId, long runId, String toolCallId, Long userId, String userToken) {
+        this(serverRef, tool, argumentsJson, workspaceId, sessionId, runId, toolCallId, userId, userToken, null);
     }
 
     public McpGatewayCallRequest {

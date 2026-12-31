@@ -25,6 +25,14 @@ export type PendingConfirmation = {
   stepId: number;
   toolName: string;
   argumentsJson: string;
+  /** 按次授权（ADR-0104）：敏感工具调用需确认提案后签发一次性授权令牌。 */
+  authorizationRequired?: boolean;
+  proposalId?: number;
+  operationSummary?: string;
+  argumentsSummary?: string;
+  argumentsHash?: string;
+  expiresAt?: string;
+  delegationJson?: string;
 };
 
 export type Artifact = { fileId: number; name: string; mimeType?: string; size?: number };
