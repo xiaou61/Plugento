@@ -164,4 +164,22 @@ public interface RunMapper {
     List<RunInspectRow> listFinishedForInspect(@Param("workspaceId") Long workspaceId,
             @Param("status") String status, @Param("since") Instant since, @Param("until") Instant until,
             @Param("afterId") long afterId, @Param("limit") int limit);
+
+    /** 在线抽样评测（ADR-0106）：按完成时间窗口与 id 倒序读取最新 Run。 */
+    @Select("""
+            <script>
+            SELECT r.id, s.workspace_id, r.session_id, r.agent_profile_id, r.status, r.prompt_tokens,
+                   r.completion_tokens, r.started_at, r.finished_at
+            FROM runs r JOIN sessions s ON s.id = r.session_id
+            WHERE r.status = #{status}
+              AND r.finished_at IS NOT NULL
+              AND r.finished_at &gt;= #{since} AND r.finished_at &lt; #{until}
+              AND r.id &lt; #{beforeId}
+            <if test="workspaceId != null">AND s.workspace_id = #{workspaceId}</if>
+            ORDER BY r.id DESC LIMIT #{limit}
+            </script>
+            """)
+    List<RunInspectRow> listFinishedForInspectDesc(@Param("workspaceId") Long workspaceId,
+            @Param("status") String status, @Param("since") Instant since, @Param("until") Instant until,
+            @Param("beforeId") long beforeId, @Param("limit") int limit);
 }

@@ -583,8 +583,15 @@ public class AgentProfileService implements AgentProfileApi {
                 : versionMapper.maxVersionNo(agentId);
         requireVersion(workspaceId, agentId, target);
         Long gateDatasetId = input == null ? null : input.gateDatasetId();
+        Double minToolAccuracy = input == null ? null : input.minToolAccuracy();
+        Double maxInvalidToolRate = input == null ? null : input.maxInvalidToolRate();
+        Double maxAvgSteps = input == null ? null : input.maxAvgSteps();
+        boolean hasTrajectoryGate = minToolAccuracy != null || maxInvalidToolRate != null || maxAvgSteps != null;
+        if (gateDatasetId == null && hasTrajectoryGate) {
+            throw new IllegalArgumentException("轨迹门禁阈值需同时指定 gateDatasetId");
+        }
         if (gateDatasetId != null) {
-            checkEvalGate(workspaceId, agentId, gateDatasetId);
+            checkEvalGate(workspaceId, agentId, gateDatasetId, minToolAccuracy, maxInvalidToolRate, maxAvgSteps);
         }
         agent.publishedVersionNo = target;
         agent.updatedAt = Instant.now();
@@ -698,7 +705,8 @@ public class AgentProfileService implements AgentProfileApi {
                 .orElseThrow(() -> new NotFoundException("Agent 版本不存在：v" + versionNo));
     }
 
-    private void checkEvalGate(long workspaceId, long agentId, long datasetId) {
+    private void checkEvalGate(long workspaceId, long agentId, long datasetId, Double minToolAccuracy,
+            Double maxInvalidToolRate, Double maxAvgSteps) {
         EvalApi evalApi = evalApiProvider.getIfAvailable();
         if (evalApi == null) {
             throw new IllegalArgumentException("评测中心模块未启用，无法执行发布门禁");
@@ -724,6 +732,40 @@ public class AgentProfileService implements AgentProfileApi {
             throw new IllegalArgumentException("最近一次评测未全部通过（" + latest.passedCases() + "/"
                     + latest.totalCases() + "）");
         }
+        // 轨迹门禁（ADR-0106）：可选阈值，要求最近一次运行的轨迹指标达标
+        if (minToolAccuracy != null) {
+            requireRate(minToolAccuracy, "minToolAccuracy");
+            if (latest.toolAccuracy() == null || latest.toolAccuracy() + 1e-9 < minToolAccuracy) {
+                throw new IllegalArgumentException("最近一次评测工具选择准确率未达标（实际 "
+                        + formatRate(latest.toolAccuracy()) + "，要求 ≥ " + minToolAccuracy + "）");
+            }
+        }
+        if (maxInvalidToolRate != null) {
+            requireRate(maxInvalidToolRate, "maxInvalidToolRate");
+            if (latest.invalidToolRate() == null || latest.invalidToolRate() - 1e-9 > maxInvalidToolRate) {
+                throw new IllegalArgumentException("最近一次评测无效工具错误率未达标（实际 "
+                        + formatRate(latest.invalidToolRate()) + "，要求 ≤ " + maxInvalidToolRate + "）");
+            }
+        }
+        if (maxAvgSteps != null) {
+            if (maxAvgSteps < 0) {
+                throw new IllegalArgumentException("maxAvgSteps 不能为负数");
+            }
+            if (latest.avgSteps() == null || latest.avgSteps() - 1e-9 > maxAvgSteps) {
+                throw new IllegalArgumentException("最近一次评测平均步骤数未达标（实际 "
+                        + (latest.avgSteps() == null ? "无" : latest.avgSteps()) + "，要求 ≤ " + maxAvgSteps + "）");
+            }
+        }
+    }
+
+    private static void requireRate(double value, String field) {
+        if (value < 0 || value > 1) {
+            throw new IllegalArgumentException(field + " 需在 0~1 之间");
+        }
+    }
+
+    private static String formatRate(Double value) {
+        return value == null ? "无" : String.format(Locale.ROOT, "%.4f", value);
     }
 
     private AgentReleaseView releaseView(AgentProfileRow agent) {

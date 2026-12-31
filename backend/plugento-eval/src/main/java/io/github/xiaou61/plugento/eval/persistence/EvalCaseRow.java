@@ -10,5 +10,8 @@ public class EvalCaseRow {
     public String inputText;
     public String expectedText;
     public String matchMode;
+    public String expectedToolsJson;
+    public String followUpsJson;
+    public String mockResponsesJson;
     public Instant createdAt;
 }

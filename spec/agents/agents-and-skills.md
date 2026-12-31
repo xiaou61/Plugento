@@ -147,3 +147,11 @@ Agent 只有一种实体——`AgentProfile`；每个 Agent 通过 `runtime_kind
 - 外部运行底座暂不写回工作区生成的产物文件到工作台 Artifacts 列表；多轮记忆通过 `external_agent_sessions` 映射 + `session/load` 恢复底座自身会话实现（见 [ADR-0028](../adr/ADR-0028-external-agent-acp-session-resume.md)），底座不支持或会话缺失时回退为事件流重建的降级 prompt；清空/压缩/回退/删除会话会清理 ACP 绑定，删除会话同时清理工作区与状态目录。
 - 技能只影响提示词，不授予工具权限；工具权限仍由插件信任等级 + PolicyProvider 决定（`skills[].tools` 在 `tools.progressive` 开启时仅作为常驻下发提示，不改变 `pluginKeys` 与白名单）。
 - 渐进披露发现工具（`tool_search`/`tool_describe`/`skill_read`）仅返回工具描述与技能文本，不执行任何业务操作；所有业务工具调用仍经 `ToolGateway` 完整校验链。
+
+## 8. Agent 评测中心（可选模块 `plugento-eval`，ADR-0049 / ADR-0095 / ADR-0106）
+
+- **评测集与用例**：`eval_datasets` 绑定被测 Agent；用例支持 `CONTAINS / EXACT / REGEX / NOT_CONTAINS / LLM_JUDGE` 匹配，并可配置期望工具集合 `expectedTools`、脚本化多轮用户消息 `followUps`（最多 10 轮）与模拟环境 `mockResponses`（mock 工具响应与 HTTP 响应；`http` 自动暴露模拟工具 `http_request`）。
+- **执行与轨迹指标**：`EvalService` 对每条用例创建临时会话逐轮发起真实 Run（单轮 120 秒超时自动取消，多轮共用同一会话，结束后删除临时会话）；子 Run 完成后从 `session_events` 的 `TOOL_CALL/TOOL_RESULT` 计算步骤数、冗余调用、无效工具错误率、首次成功步数与工具选择准确率（期望集合 vs 实际集合 Jaccard），配置了期望工具的用例要求工具集合完全一致才通过；结果按 P95/TTFT/成本与轨迹指标汇总。
+- **模拟环境**：内核 `ToolMockApi` / `ToolMockRegistry` 按会话保存 mock 配置；`ChatService` 把 mock 工具描述追加到该会话原生 Run 的可见工具列表（同名真实工具优先），`ToolGatewayImpl` 在解析真实工具前按会话拦截返回，不影响其他会话与生产流量。
+- **在线抽样评测与 A/B 实验**：工作区配置 `eval_online_configs`（开关/采样比例/评分标准）驱动定时与手动扫描已完成 Run，输入输出经 `GuardrailApi.redactPii` 脱敏后由默认模型 LLM Judge 判定，低分写入 `ONLINE_SAMPLE` 坏例标注；`eval_experiments` 对同一评测集运行 A/B 变体（可覆盖提示词/模型，通过临时克隆 Agent 并在结束后删除），输出 `winsA/winsB/ties`、胜率与成本差 `costA - costB`。
+- **发布门禁**：`AgentProfileService.publish` 除评测集最近一次全部通过外，可选校验 `minToolAccuracy / maxInvalidToolRate / maxAvgSteps` 轨迹阈值（ADR-0106 扩展 ADR-0096）；管理端评测中心页展示轨迹列、在线抽样面板、A/B 实验面板与模拟配置表单，发布弹窗支持轨迹阈值输入。详见 [ADR-0106](../adr/ADR-0106-eval-center-v3-trajectory-simulation-online-sampling-and-ab.md)。

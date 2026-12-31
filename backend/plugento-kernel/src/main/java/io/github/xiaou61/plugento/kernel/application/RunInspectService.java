@@ -37,6 +37,15 @@ public class RunInspectService implements RunInspectApi {
                 .toList();
     }
 
+    @Override
+    public List<FinishedRun> listFinishedDesc(Long workspaceId, String status, Instant since, Instant until,
+            long beforeId, int limit) {
+        int size = Math.max(1, Math.min(limit, 1000));
+        return runMapper.listFinishedForInspectDesc(workspaceId, status, since, until, beforeId, size).stream()
+                .map(RunInspectService::toFinishedRun)
+                .toList();
+    }
+
     private static FinishedRun toFinishedRun(RunInspectRow row) {
         return new FinishedRun(
                 row.id == null ? 0 : row.id,

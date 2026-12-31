@@ -61,7 +61,7 @@ class ToolGatewayImplTest {
                         false, invocation.getArgument(2), java.util.List.of()));
         gateway = new ToolGatewayImpl(toolRegistry, runMapper, runEventHub, confirmationGate,
                 artifactCollector, slotRegistry, traceRecorder, agentProfileMapper, sessionMapper,
-                disclosureRegistry, settingsApi, guardrailService);
+                disclosureRegistry, settingsApi, guardrailService, new ToolMockRegistry());
     }
 
     private static ToolCall call(String name, String args) {

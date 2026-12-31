@@ -1,6 +1,5 @@
 package io.github.xiaou61.plugento.eval.persistence;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Delete;
@@ -16,7 +15,8 @@ public interface EvalRunMapper {
 
     String COLS = "r.id, r.workspace_id, r.dataset_id, d.name AS dataset_name, r.agent_profile_id, r.triggered_by, "
             + "r.status, r.total_cases, r.passed_cases, r.avg_latency_ms, r.p95_latency_ms, r.avg_ttft_ms, "
-            + "r.total_cost, r.error_message, r.created_at, r.started_at, r.finished_at";
+            + "r.total_cost, r.tool_accuracy, r.avg_steps, r.redundant_calls, r.invalid_tool_rate, "
+            + "r.avg_first_success_step, r.error_message, r.created_at, r.started_at, r.finished_at";
 
     @Insert("""
             INSERT INTO eval_runs (workspace_id, dataset_id, agent_profile_id, triggered_by, status,
@@ -30,7 +30,9 @@ public interface EvalRunMapper {
     @Update("""
             UPDATE eval_runs SET status = #{status}, total_cases = #{totalCases}, passed_cases = #{passedCases},
                    avg_latency_ms = #{avgLatencyMs}, p95_latency_ms = #{p95LatencyMs}, avg_ttft_ms = #{avgTtftMs},
-                   total_cost = #{totalCost}, error_message = #{errorMessage},
+                   total_cost = #{totalCost}, tool_accuracy = #{toolAccuracy}, avg_steps = #{avgSteps},
+                   redundant_calls = #{redundantCalls}, invalid_tool_rate = #{invalidToolRate},
+                   avg_first_success_step = #{avgFirstSuccessStep}, error_message = #{errorMessage},
                    started_at = #{startedAt}, finished_at = #{finishedAt}
             WHERE id = #{id}
             """)

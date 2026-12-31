@@ -21,6 +21,10 @@ public interface RunInspectApi {
     List<FinishedRun> listFinished(Long workspaceId, String status, Instant since, Instant until,
             long afterId, int limit);
 
+    /** 同窗口按 id 倒序取最新 Run（beforeId 为上一页最小 id，首页传 Long.MAX_VALUE），供在线抽样优先覆盖最新生产流量（ADR-0106）。 */
+    List<FinishedRun> listFinishedDesc(Long workspaceId, String status, Instant since, Instant until,
+            long beforeId, int limit);
+
     /** 该 Run 的触发用户消息全文；重新生成生成的无 USER_MESSAGE 事件回退会话最近一条用户消息。 */
     String userMessageOfRun(long runId, long sessionId);
 

@@ -178,6 +178,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_TRACE_QUEUE_CAPACITY` | `10000` | 有界队列容量 |
 | `PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_INTERVAL` | `PT5M` | 运行异常巡检定时扫描周期（ISO-8601，默认 5 分钟；`features.observability` 关闭时跳过，ADR-0089） |
 | `PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_BATCH` | `200` | 运行异常单轮扫描上限（1~1000；超出留到下一轮，手动扫描单次最多 2000 条） |
+| `PLUGENTO_EVAL_ONLINE_SCAN_INTERVAL` | `PT5M` | 在线抽样评测定时扫描周期（ISO-8601，默认 5 分钟；`features.eval` 或工作区在线抽样配置关闭时零行为，ADR-0106） |
+| `PLUGENTO_EVAL_ONLINE_SCAN_BATCH` | `100` | 在线抽样单轮最多扫描的已完成 Run 数（1~1000；超出留到下一轮，手动扫描单次最多 500 条） |
 | `PLUGENTO_SLO_RUN_P95_DURATION_MS` | `30000` | 性能面板 SLO：Run 端到端耗时 P95 阈值（ms，ADR-0094） |
 | `PLUGENTO_SLO_RUN_FAILURE_RATE_PERCENT` | `1.0` | 性能面板 SLO：Run 失败率阈值（%） |
 | `PLUGENTO_SLO_RUN_P95_TTFT_MS` | `5000` | 性能面板 SLO：首 Token 延迟（TTFT）P95 阈值（ms） |

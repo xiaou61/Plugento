@@ -42,4 +42,7 @@ public interface GuardrailApi {
 
     /** 记录一次护栏命中审计（仅记录策略名与阶段，不落原文）。 */
     void recordHit(long workspaceId, String stage, GuardResult result, Long runId, Long sessionId);
+
+    /** 内置 PII 脱敏（邮箱/身份证/银行卡/手机号 → ***），不受护栏开关影响；供在线抽样评测等场景先脱敏再评测（ADR-0106）。 */
+    String redactPii(String text);
 }
