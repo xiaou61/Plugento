@@ -58,6 +58,8 @@ import io.github.xiaou61.plugento.kernel.cluster.ClusterLock;
 import io.github.xiaou61.plugento.kernel.event.SessionEventHub;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentVersionMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentVersionRow;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaRow;
@@ -168,6 +170,7 @@ public class ChatService implements ChatApi {
     private final ExtensionManager extensionManager;
     private final SkillMapper skillMapper;
     private final AgentProfileMapper agentProfileMapper;
+    private final AgentVersionMapper agentVersionMapper;
     private final LlmProfileMapper llmProfileMapper;
     private final AgentTokenQuotaMapper agentTokenQuotaMapper;
     private final UsageRecordMapper usageRecordMapper;
@@ -205,6 +208,7 @@ public class ChatService implements ChatApi {
             ExtensionManager extensionManager,
             SkillMapper skillMapper,
             AgentProfileMapper agentProfileMapper,
+            AgentVersionMapper agentVersionMapper,
             LlmProfileMapper llmProfileMapper,
             AgentTokenQuotaMapper agentTokenQuotaMapper,
             UsageRecordMapper usageRecordMapper,
@@ -254,6 +258,7 @@ public class ChatService implements ChatApi {
         this.extensionManager = extensionManager;
         this.skillMapper = skillMapper;
         this.agentProfileMapper = agentProfileMapper;
+        this.agentVersionMapper = agentVersionMapper;
         this.llmProfileMapper = llmProfileMapper;
         this.agentTokenQuotaMapper = agentTokenQuotaMapper;
         this.usageRecordMapper = usageRecordMapper;
@@ -2317,9 +2322,28 @@ public class ChatService implements ChatApi {
         AgentProfileRow agent = session.agentProfileId == null ? null
                 : agentProfileMapper.findById(session.agentProfileId, workspaceId).orElse(null);
         if (agent != null && (agent.enabled == null || agent.enabled)) {
+            return applyCanaryOverlay(workspaceId, session, agent);
+        }
+        AgentProfileRow fallback = agentProfileMapper.findDefaultByWorkspace(workspaceId).orElse(null);
+        return fallback == null ? null : applyCanaryOverlay(workspaceId, session, fallback);
+    }
+
+    /** 灰度发布（ADR-0096）：按会话 ID 稳定分桶，命中灰度比例时用灰度版本快照覆盖当前草稿配置。 */
+    private AgentProfileRow applyCanaryOverlay(long workspaceId, SessionRow session, AgentProfileRow agent) {
+        if (agent.id == null || agent.canaryVersionNo == null || agent.canaryPercent == null
+                || agent.canaryPercent <= 0) {
             return agent;
         }
-        return agentProfileMapper.findDefaultByWorkspace(workspaceId).orElse(null);
+        long bucketSource = session != null && session.id != null ? session.id : 0L;
+        if (Math.floorMod(bucketSource, 100) >= agent.canaryPercent) {
+            return agent;
+        }
+        AgentVersionRow version = agentVersionMapper
+                .find(workspaceId, agent.id, agent.canaryVersionNo).orElse(null);
+        if (version == null || !AgentVersionSnapshots.apply(agent, version.snapshotJson)) {
+            return agent;
+        }
+        return agent;
     }
 
     /**

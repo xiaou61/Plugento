@@ -3,6 +3,7 @@ package io.github.xiaou61.plugento.kernel.api.admin;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 public interface AgentProfileApi {
@@ -57,6 +58,25 @@ public interface AgentProfileApi {
         }
     }
 
+    /** Agent 配置版本摘要（ADR-0096）。 */
+    record AgentVersionView(int versionNo, String changeNote, Long createdBy, Instant createdAt,
+            boolean published, boolean canary) {}
+
+    record AgentVersionDetailView(int versionNo, String snapshotJson, String changeNote, Long createdBy,
+            Instant createdAt) {}
+
+    record AgentVersionDiffItem(String field, String fromValue, String toValue) {}
+
+    record AgentVersionDiffView(int fromVersionNo, int toVersionNo, List<AgentVersionDiffItem> changes) {}
+
+    /** 发布请求：versionNo 缺省为最新版本；gateDatasetId 非空时要求该评测集绑定本 Agent 且最近一次运行全部通过。 */
+    record AgentPublishInput(Integer versionNo, Long gateDatasetId) {}
+
+    record AgentCanaryInput(Integer versionNo, Integer percent) {}
+
+    record AgentReleaseView(long agentId, Integer publishedVersionNo, int latestVersionNo,
+            Integer canaryVersionNo, int canaryPercent) {}
+
     /** 单用户配额覆盖（scope=USER, user_id>0），覆盖默认用户额度；未设置的窗口回退到用户默认额度。 */
     record UserQuotaView(long userId, BigDecimal fiveHourM, BigDecimal weeklyM, BigDecimal monthlyM) {}
 
@@ -83,4 +103,20 @@ public interface AgentProfileApi {
     UserQuotaView saveUserQuota(long workspaceId, long agentId, long userId, UserQuotaInput input);
 
     void deleteUserQuota(long workspaceId, long agentId, long userId);
+
+    // ---------- 版本化与发布（ADR-0096） ----------
+
+    PageResult<AgentVersionView> listVersions(long workspaceId, long agentId, PageQuery query);
+
+    AgentVersionDetailView getVersion(long workspaceId, long agentId, int versionNo);
+
+    AgentVersionDiffView diffVersions(long workspaceId, long agentId, int fromVersionNo, int toVersionNo);
+
+    AgentReleaseView release(long workspaceId, long agentId);
+
+    AgentReleaseView publish(long workspaceId, long actorId, long agentId, AgentPublishInput input);
+
+    AgentReleaseView setCanary(long workspaceId, long actorId, long agentId, AgentCanaryInput input);
+
+    AgentProfileView rollback(long workspaceId, long actorId, long agentId, int versionNo);
 }

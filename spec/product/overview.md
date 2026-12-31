@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0 已落地） · 更新：2026-12-31
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁已落地） · 更新：2026-12-31
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0 已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
+- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP、成本与配额治理、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
 
 ## 2. 目标用户与角色
 
@@ -99,7 +99,7 @@
 5. **统一后台任务中心与投递可靠性（已落地，ADR-0091）**：`background_jobs` 通用台账（幂等键 `(workspace_id, idempotency_key)`、`BackgroundJobHandler` SPI、到期认领、指数退避、死信与手动重试）+ `BackgroundJobApi` 聚合定时任务、出站 Webhook、推送投递、评测运行、工作流运行最近 200 条执行历史；管理端「任务中心」页（汇总卡/来源与状态筛选/自动刷新/重试与重跑）与 `/api/v1/admin/jobs` 接口（重试写 `job.retry` 审计）。
 6. **性能可观测与 SLO 门禁（已落地，ADR-0094）**：`usage_records` 新增 `ttft_ms` 并在 `ModelGatewayImpl` 首内容 chunk 计时；`PerformanceService` 从 `runs/usage_records` 窗口样本（上限 2000）计算 Run/模型/Agent 的 p50/p95/p99、成功率、TTFT、Prompt/Completion/Cached 均值，并从 `trace_spans` 聚合 LLM/工具耗时分解；`plugento.observability.slo.*` 4 项阈值与 `GET /api/v1/admin/observability/performance` 返回 `sloBreached`；管理端「性能与 SLO」页（汇总卡/SLO 判定/按模型/按 Agent/5s 自动刷新）；`scripts/loadtest/check-slo.mjs` 读取 k6 summary 作为发版门禁。按 REST 接口服务端分位数与检索阶段单独分解留后续。
 7. **评测中心 2.0（已落地，ADR-0095）**：匹配模式新增 `NOT_CONTAINS` 与 `LLM_JUDGE`（`expected` 作为评分标准，经 `ModelGateway` 调默认模型裁判，回复以 PASS/FAIL 开头判定通过）；`eval_runs` 新增 `p95_latency_ms/avg_ttft_ms/total_cost` 性能基准并按子 Run 的 usage 聚合；评测集 JSON 导出/批量导入（1~500 条、整批事务校验、审计 `eval.dataset.import`）；`eval_annotations` 坏例标注队列（标签/备注/认领/解决/忽略，来源 RUN/EVAL_RESULT）及 `/api/v1/admin/eval/annotations` 系列接口；管理端评测中心页新增基准列、导出导入与标注面板。在线抽样评测与「坏例一键转评测用例」留后续。
-8. **Agent 版本化与发布门禁（开发中）**：Agent 配置快照、diff、发布/回滚、灰度或 A/B 分流、发布前自动跑评测集、变更记录。
+8. **Agent 版本化与发布门禁（已落地，ADR-0096）**：新建/更新/回滚自动生成不可变版本快照 `agent_profile_versions`（JSON 覆盖提示词、模型、技能/插件/知识库组合等可发布配置），老数据首次操作自动补录 v1；`GET /api/v1/agent-profiles/{id}/versions[/{versionNo}|/diff|/release]` 版本列表/快照/字段级 diff；`POST /{id}/publish` 发布指定/最新版本，可选 `gateDatasetId` 评测门禁（评测集须绑定当前 Agent 且最近一次运行 COMPLETED 且全部通过，否则 400）；`POST /{id}/canary` 0~100% 按会话 ID 稳定分桶用灰度版本快照覆盖运行时配置；`POST /{id}/versions/{versionNo}/rollback` 复制旧快照为新版本并恢复配置（写 `AuditChanges`），审计 `agent.publish/agent.canary.update/agent.rollback`；管理端 Agent 市场卡片「版本」按钮打开「版本与发布」抽屉（状态栏/版本历史/对比/快照 JSON/发布门禁选择/灰度比例/回滚）。
 9. **执行链路加速（开发中）**：同轮只读工具并行、提示词前缀缓存（稳定工具段顺序、解析 `cached_tokens`）、模型路由网关租户隔离的精确/语义响应缓存、上下文压缩与检索缓存调优。
 10. **容量与多实例收口（开发中）**：隔离环境真多人 ramp/soak 压测与拐点报告、单工作区并发/队列上限与背压降级、分布式定时调度/锁。
 

@@ -83,3 +83,16 @@
   border-radius: var(--pl-radius);
   background: var(--pl-surface);
 }
+
+/* Agent 版本与发布抽屉（ADR-0096） */
+.plugento-agent-version-panel {
+  padding: var(--pl-space-16);
+  border: 1px solid var(--pl-border-soft);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface-subtle);
+}
+
+.plugento-agent-version-diff-value {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
