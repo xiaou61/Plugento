@@ -26,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -419,6 +420,7 @@ public class AgenticSecurityService implements AgenticSecurityApi {
     // ---------- 安全事件中心 ----------
 
     @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordEvent(long workspaceId, EventInput input) {
         if (input == null) {
             return;

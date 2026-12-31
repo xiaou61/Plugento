@@ -281,9 +281,14 @@ public class MemoryService implements MemoryApi, DisposableBean {
         detail.put("title", Utils.truncate(title, 120));
         detail.put("source", source);
         detail.put("hits", hits);
-        agenticSecurityApi.recordEvent(workspaceId, new AgenticSecurityApi.EventInput("MEMORY_BLOCKED", "ASI06",
-                "HIGH", "长期记忆写入触发投毒防护：" + Utils.truncate(title, 120),
-                Utils.stringifyOrFallback(detail, "{}"), null, sessionId, agentProfileId));
+        try {
+            // 独立事务写入（REQUIRES_NEW），避免本次写入抛 400 回滚时连同安全事件一起回滚
+            agenticSecurityApi.recordEvent(workspaceId, new AgenticSecurityApi.EventInput("MEMORY_BLOCKED", "ASI06",
+                    "HIGH", "长期记忆写入触发投毒防护：" + Utils.truncate(title, 120),
+                    Utils.stringifyOrFallback(detail, "{}"), null, sessionId, agentProfileId));
+        } catch (RuntimeException e) {
+            log.warn("记录记忆投毒安全事件失败：{}", e.getMessage());
+        }
         throw new IllegalArgumentException("记忆内容触发记忆投毒防护规则：「" + String.join("、", hits) + "」，已拒绝写入");
     }
 
@@ -337,10 +342,14 @@ public class MemoryService implements MemoryApi, DisposableBean {
         detail.put("changeType", review.changeType);
         detail.put("title", Utils.truncate(review.title, 120));
         detail.put("source", review.source);
-        agenticSecurityApi.recordEvent(workspaceId, new AgenticSecurityApi.EventInput("MEMORY_REVIEW_REQUESTED",
-                "ASI06", "MEDIUM", "共享记忆" + ("CREATE".equals(review.changeType) ? "写入" : "更新")
-                        + "等待管理员复核：" + Utils.truncate(review.title, 120),
-                Utils.stringifyOrFallback(detail, "{}"), null, review.sourceSessionId, agentProfileId));
+        try {
+            agenticSecurityApi.recordEvent(workspaceId, new AgenticSecurityApi.EventInput("MEMORY_REVIEW_REQUESTED",
+                    "ASI06", "MEDIUM", "共享记忆" + ("CREATE".equals(review.changeType) ? "写入" : "更新")
+                            + "等待管理员复核：" + Utils.truncate(review.title, 120),
+                    Utils.stringifyOrFallback(detail, "{}"), null, review.sourceSessionId, agentProfileId));
+        } catch (RuntimeException e) {
+            log.warn("记录共享记忆复核安全事件失败：{}", e.getMessage());
+        }
     }
 
     public List<MemoryRow> listForContext(long workspaceId, long userId, Long agentProfileId) {
