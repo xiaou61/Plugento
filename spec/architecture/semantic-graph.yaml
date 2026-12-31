@@ -452,6 +452,8 @@ nodes:
       绑定校验与运行时渲染走 PromptTemplateApi，systemPrompt 与模板二选一；
       工作台 /api/v1/agents 的 AgentCatalogItem 透出 knowledgeBaseKeys，会话头部据此展示绑定的知识库（ADR-0062）。
       0.0.2-rc.1 起 create/update/installTemplate 同步记录 agent_profile_versions 版本快照（ADR-0096，详见 domain.agent-versioning）。
+      0.0.2-rc.2 起技能市场兼容 Agent Skills（SKILL.md，ADR-0102）：SkillMarkdown 解析校验 frontmatter、SkillPackage 处理单文件/目录/zip，
+      SkillAdminService importSkill / exportSkillPackage 落库 source=import、trust_level=community 与 content_hash；插件技能视图标 source=plugin、trustLevel=official。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java"
         symbol: "create"
@@ -459,8 +461,15 @@ nodes:
         symbol: "update"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java"
         symbol: "installTemplate"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/SkillAdminService.java"
+        symbol: "importSkill"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/SkillMarkdown.java"
+        symbol: "parse"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/SkillPackage.java"
+        symbol: "fromZip"
     reaches:
       - "管理端 Agent 管理页"
+      - "管理端技能市场（技能卡片来源/信任标签、导入 SKILL.md、导出 SKILL.md 包）"
       - "工作台 Agent 选择、技能组合与知识库绑定展示"
     edges:
       - to: "shared.pagination"
@@ -473,8 +482,48 @@ nodes:
       - "AgentProfile 的技能 / 插件 / 知识库键以 JSON 存储，统一由 parseSkillKeys / parsePluginKeys / parseKnowledgeBaseKeys 解析"
       - "头像外观白名单校验（非法 400）并落 avatar_style_json，读取时缺失/非法字段回退默认外观（ADR-0056）"
       - "引用提示词模板时 systemPrompt 可为空；promptTemplateId=0 表示清除引用改回自定义提示词；绑定校验模板/版本存在与必填变量（ADR-0060）"
+      - "SKILL.md 导入校验 frontmatter：name（≤64，小写字母数字连字符、无首尾/连续连字符、与一级子目录同名）、description（≤1024）、license（≤128）、compatibility（≤500）、metadata（string→string）、allowed-tools（空格分隔或列表）；正文 ≤60000 字节（ADR-0102）"
+      - "zip 导入防路径穿越/绝对路径，限制条目 ≤200 与解压总量 ≤1MB；首版只保存纯文本 SKILL.md，其余文件列入 ignoredFiles；导入技能 source=import、trustLevel=community 并记录 content_hash（供 R2-7 篡改检测），allowed-tools 不授予工具权限"
     specRefs:
       - "spec/agents/agents-and-skills.md"
+      - "spec/adr/ADR-0102-agent-skills-and-mcp-registry.md"
+    verifiedAt: "2026-12-31"
+
+  - id: "domain.mcp-registry"
+    label: "MCP Registry 发现与 Server Card"
+    intentTerms: ["MCP Registry", "MCP 发现", "Server Card", "registry", "mcp-registry"]
+    note: |
+      McpRegistryService（plugento-web）实现官方 MCP Registry 只读查询 BFF（GET /api/v1/admin/mcp-registry/search）与
+      知识库 MCP 端点 Server Card 生成（GET /api/v1/admin/mcp-registry/server-card，ADR-0102）；
+      外部内容不可信：查询前经 OutboundUrlPolicy（OutboundUrlGuard 同源策略）做 SSRF 校验、不跟随重定向、超时/响应上限、每管理员限流、短缓存 + 失败陈旧降级/熔断；
+      信任分级 official/community 与管理端「MCP 发现」页只预填 MCP 网关登记表单，不自动登记；
+      MCP 网关 Server 记录 source/trustLevel/sourceName/sourceVersion，为 R2-7 工具投毒检测留钩子。
+    codeSeeds:
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/McpRegistryService.java"
+        symbol: "search"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/McpRegistryService.java"
+        symbol: "parseRegistryPayload"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/McpRegistryController.java"
+        symbol: "search"
+      - file: "frontend/apps/admin/src/features/mcp-registry/McpRegistryPage.tsx"
+        symbol: "McpRegistryPage"
+    reaches:
+      - "管理端 MCP 发现页（只读浏览官方 MCP Registry、导入 Server Card JSON、生成知识库 Server Card）"
+      - "MCP 网关登记表单预填（管理员补凭据并确认登记，记录来源/信任等级）"
+    edges:
+      - to: "shared.ui-theme"
+        rank: "conditional"
+        why: "@plugento/ui 新增导出 GlobalOutlined 图标供管理端 MCP 发现页使用"
+    invariants:
+      - "只读 BFF：查询前复用 kernel-api OutboundUrlPolicy 校验目标 URL（默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA，不跟随重定向，响应 ≤2MB，超时默认 8s），每管理员用户限流默认 30/min，失败返回陈旧缓存或 available=false 提示，连续 3 次失败熔断 30s"
+      - "外部 Registry 与 Server Card 内容不可信：宽容解析、字段缺失跳过、只读展示并仅预填登记表单，不自动登记、不保存凭据"
+      - "Server Card 生成不含任何凭据/令牌（pkb_ 仅作 tokenPrefix 说明）；公开基地址优先 plugento.mcp-registry.public-base-url"
+      - "网关 Server 的 source/trustLevel/sourceName/sourceVersion 缺省 manual/local，trustLevel 仅 official/community/local；Server Card 导入按 local 未验证预填"
+    specRefs:
+      - "spec/extensions/mcp-gateway-plugin-spec.md"
+      - "spec/api/api.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/adr/ADR-0102-agent-skills-and-mcp-registry.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.prompt-templates"

@@ -68,6 +68,28 @@ export type SkillAdminView = {
   enabled: boolean;
   builtin: boolean;
   createdAt: string | null;
+  /** 来源：plugin / local / template / import（ADR-0102）。 */
+  source?: string;
+  /** 信任等级：official / local / community。 */
+  trustLevel?: string;
+  license?: string | null;
+  compatibility?: string | null;
+  metadata?: Record<string, string>;
+  allowedTools?: string[];
+  contentHash?: string | null;
+};
+
+/** MCP 网关登记表单预填数据（MCP Registry 发现 / Server Card 导入 → 网关登记）。 */
+export type GatewayPrefill = {
+  ref: string;
+  name: string;
+  transport: 'http' | 'stdio' | 'openapi';
+  url?: string;
+  command?: string[];
+  trustLevel: 'official' | 'community' | 'local';
+  source: string;
+  sourceName?: string;
+  sourceVersion?: string;
 };
 
 /** 知识库视图（knowledge 与 agents 知识库选择共用）。 */

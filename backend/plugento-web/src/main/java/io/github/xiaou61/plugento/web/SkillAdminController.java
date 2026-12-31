@@ -5,6 +5,8 @@ import io.github.xiaou61.plugento.kernel.api.admin.SkillAdminApi;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +49,25 @@ public class SkillAdminController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @PathVariable String key) {
         return skillAdminApi.installTemplate(user.workspaceId(), key);
+    }
+
+    @AuditAction(action = "skill.import", description = "导入 SKILL.md 技能", targetType = "skill")
+    @PostMapping("/import")
+    public SkillAdminApi.SkillImportResult importSkill(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody SkillAdminApi.SkillImportInput input) {
+        return skillAdminApi.importSkill(user.workspaceId(), input);
+    }
+
+    @GetMapping("/{id}/export")
+    public ResponseEntity<byte[]> exportSkill(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        SkillAdminApi.SkillExport exported = skillAdminApi.exportSkillPackage(user.workspaceId(), id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + exported.fileName() + "\"")
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .body(exported.content());
     }
 
     @AuditAction(action = "skill.create", description = "新增技能", targetType = "skill")

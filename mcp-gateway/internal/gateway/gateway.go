@@ -786,6 +786,10 @@ type ServerView struct {
 	CircuitFailures   int                       `json:"circuitFailures"`
 	OAuthConfigured   bool                      `json:"oauthConfigured"`
 	OAuthFlow         string                    `json:"oauthFlow,omitempty"`
+	Source            string                    `json:"source,omitempty"`
+	TrustLevel        string                    `json:"trustLevel,omitempty"`
+	SourceName        string                    `json:"sourceName,omitempty"`
+	SourceVersion     string                    `json:"sourceVersion,omitempty"`
 	CreatedAt         time.Time                 `json:"createdAt"`
 	UpdatedAt         time.Time                 `json:"updatedAt"`
 }
@@ -844,6 +848,8 @@ func (g *Gateway) viewOf(server domain.Server) ServerView {
 		LastError: server.LastError, LastCheckedAt: server.LastCheckedAt,
 		CircuitOpen: circuitOpen, CircuitFailures: circuitFailures,
 		OAuthConfigured: oauthFlow != "", OAuthFlow: oauthFlow,
+		Source: server.Source, TrustLevel: server.TrustLevel,
+		SourceName: server.SourceName, SourceVersion: server.SourceVersion,
 		CreatedAt: server.CreatedAt, UpdatedAt: server.UpdatedAt,
 	}
 }
@@ -864,6 +870,9 @@ func validateServerInput(input *domain.ServerInput, creating bool, ref string) e
 	}
 	if input.TimeoutSeconds != nil && (*input.TimeoutSeconds < 1 || *input.TimeoutSeconds > 3600) {
 		return fmt.Errorf("timeoutSeconds 需在 1~3600 之间")
+	}
+	if err := validateSourceMeta(input.Source, input.TrustLevel, input.SourceName, input.SourceVersion); err != nil {
+		return err
 	}
 	if transport == domain.TransportHTTP || transport == domain.TransportOpenAPI {
 		url := strings.TrimSpace(input.URL)
@@ -888,6 +897,34 @@ func validateServerInput(input *domain.ServerInput, creating bool, ref string) e
 		}
 	}
 	return nil
+}
+
+// validateSourceMeta 校验登记来源与信任分级（ADR-0102）：trustLevel 仅允许 official/community/local，空值默认本地。
+func validateSourceMeta(source, trustLevel, sourceName, sourceVersion string) error {
+	if len(strings.TrimSpace(source)) > 32 || len(strings.TrimSpace(sourceName)) > 200 || len(strings.TrimSpace(sourceVersion)) > 64 {
+		return fmt.Errorf("来源信息过长（source ≤32，sourceName ≤200，sourceVersion ≤64）")
+	}
+	trust := strings.ToLower(strings.TrimSpace(trustLevel))
+	if trust != "" && trust != "official" && trust != "community" && trust != "local" {
+		return fmt.Errorf("trustLevel 只支持 official、community 或 local")
+	}
+	return nil
+}
+
+func normalizeSource(value string) string {
+	source := strings.ToLower(strings.TrimSpace(value))
+	if source == "" {
+		return "manual"
+	}
+	return source
+}
+
+func normalizeTrustLevel(value string) string {
+	trust := strings.ToLower(strings.TrimSpace(value))
+	if trust == "" {
+		return "local"
+	}
+	return trust
 }
 
 func validateMapKeys(values map[string]string, field string) error {
@@ -933,6 +970,10 @@ func (g *Gateway) createServer(input domain.ServerInput) (domain.Server, error) 
 		Cwd:              strings.TrimSpace(input.Cwd),
 		TimeoutSeconds:   timeout,
 		Enabled:          enabled,
+		Source:           normalizeSource(input.Source),
+		TrustLevel:       normalizeTrustLevel(input.TrustLevel),
+		SourceName:       strings.TrimSpace(input.SourceName),
+		SourceVersion:    strings.TrimSpace(input.SourceVersion),
 	}
 	if transport == domain.TransportStdio {
 		server.URL = ""
@@ -1023,10 +1064,24 @@ func (g *Gateway) updateServer(ref string, input domain.ServerInput) (domain.Ser
 	if input.Enabled != nil {
 		server.Enabled = *input.Enabled
 	}
+	if strings.TrimSpace(input.Source) != "" {
+		server.Source = normalizeSource(input.Source)
+	}
+	if strings.TrimSpace(input.TrustLevel) != "" {
+		server.TrustLevel = normalizeTrustLevel(input.TrustLevel)
+	}
+	if input.SourceName != "" {
+		server.SourceName = strings.TrimSpace(input.SourceName)
+	}
+	if input.SourceVersion != "" {
+		server.SourceVersion = strings.TrimSpace(input.SourceVersion)
+	}
 	if err := validateServerInput(&domain.ServerInput{
 		Ref: ref, Name: server.Name, Transport: server.Transport, URL: server.URL,
 		Headers: server.Headers, Command: server.Command, Env: server.Env,
 		TimeoutSeconds: &server.TimeoutSeconds,
+		Source: server.Source, TrustLevel: server.TrustLevel,
+		SourceName: server.SourceName, SourceVersion: server.SourceVersion,
 	}, false, ref); err != nil {
 		return domain.Server{}, err
 	}

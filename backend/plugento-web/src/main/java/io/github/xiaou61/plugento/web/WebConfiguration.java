@@ -7,7 +7,7 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({WebProperties.class, OpenPlatformProperties.class})
+@EnableConfigurationProperties({WebProperties.class, OpenPlatformProperties.class, McpRegistryProperties.class})
 public class WebConfiguration implements WebMvcConfigurer {
 
     private final WebProperties properties;

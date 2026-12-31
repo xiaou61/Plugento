@@ -38,12 +38,17 @@ type Server struct {
 	ProtocolVersion  string            `json:"protocolVersion"`
 	CacheTTLMs       *int64            `json:"cacheTtlMs,omitempty"`
 	CacheScope       string            `json:"cacheScope,omitempty"`
-	Tools            []Tool            `json:"tools"`
-	ToolsFetchedAt   *time.Time        `json:"toolsFetchedAt"`
-	LastError        string            `json:"lastError"`
-	LastCheckedAt    *time.Time        `json:"lastCheckedAt"`
-	CreatedAt        time.Time         `json:"createdAt"`
-	UpdatedAt        time.Time         `json:"updatedAt"`
+	// 来源与信任分级（ADR-0102，R2-7 工具投毒检测钩子）：source=manual/registry/server-card；trustLevel=official/community/local
+	Source         string     `json:"source,omitempty"`
+	TrustLevel     string     `json:"trustLevel,omitempty"`
+	SourceName     string     `json:"sourceName,omitempty"`
+	SourceVersion  string     `json:"sourceVersion,omitempty"`
+	Tools          []Tool     `json:"tools"`
+	ToolsFetchedAt *time.Time `json:"toolsFetchedAt"`
+	LastError      string     `json:"lastError"`
+	LastCheckedAt  *time.Time `json:"lastCheckedAt"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 // ServerInput 是管理端创建/更新 MCP Server 的请求。
@@ -62,6 +67,10 @@ type ServerInput struct {
 	TimeoutSeconds *int              `json:"timeoutSeconds"`
 	Enabled        *bool             `json:"enabled"`
 	BaseURL        *string           `json:"baseUrl"`
+	Source         string            `json:"source"`
+	TrustLevel     string            `json:"trustLevel"`
+	SourceName     string            `json:"sourceName"`
+	SourceVersion  string            `json:"sourceVersion"`
 }
 
 // OAuthConfig 是 MCP Server 的上游 OAuth/OBO 令牌配置（clientSecret 单独加密存储）。

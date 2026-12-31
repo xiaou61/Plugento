@@ -81,6 +81,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 - **插件草稿生成（rc.4，ADR-0050）**：仅 ADMIN（`/api/v1/extensions/drafts/**`，扩展路径即管理路径）；输入白名单校验（插件 id/工具名/schema），生成内容为静态 Python 模板不含任意执行代码，安装必须经现有 `installZip` 清单校验、zip-slip 防护、版本归档与审计，不自动热改宿主。
 - **企业身份联合（SSO）**：OIDC 使用 Authorization Code + PKCE（S256）与一次性 `state`（10 分钟过期，库内只存 SHA-256）；若令牌响应包含 `id_token`，按其 `jwks_uri`（或配置 `jwksUri`）校验 RS256 签名、`iss`、`aud`、`exp`/`nbf` 并与 userinfo subject 比对（未返回 `id_token` 时保持 token+userinfo 流程）；企业微信使用网页授权 code 换取 userid；`clientSecret`/`corpSecret` 用 `SecretBox` 加密只写不回显；支持邮箱域名白名单；首次登录自动开通仅授予 `MEMBER`，本地 `admin` 密码登录始终保留为兜底入口。
 - **企业微信渠道**：回调 URL 校验签名与 AES 解密（EncodingAESKey/Token 与 provider secret 均 `SecretBox` 加密不回显）；`MsgId` 唯一去重；确认卡按钮仅发起人可操作、状态 CAS 幂等、超时自动拒绝；未知/停用渠道 404；访问 token 内存缓存并失效重试。
+- **Agent Skills 导入导出与 MCP Registry 发现（rc.2，ADR-0102）**：SKILL.md 导入仅 ADMIN 且写审计 `skill.import`，frontmatter 与包结构严格校验（zip ≤1MB、条目 ≤200、解压 ≤1MB、拒绝路径穿越/绝对路径），首版只保存纯文本 SKILL.md（附件忽略并提示）；导入技能标记 `trust_level=community` 且 `allowed-tools` 不授予工具权限；MCP Registry 只读 BFF 复用 `OutboundUrlPolicy`（kernel-api，与出站 Webhook 同源）做 SSRF 校验（默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA）、不跟随重定向、响应 ≤2MB、超时与每管理员限流、失败陈旧缓存/熔断降级；外部 Registry 与 Server Card 内容不可信，只读展示并仅预填网关登记表单，不自动登记、不保存凭据；知识库 Server Card 不含任何凭据。
 - **知识库与记忆**：文档上传默认限 20MB（可由平台设置 `knowledge.maxDocMB` 调整，上限 25MB 受 multipart 约束）与格式白名单；解析限制 PDF ≤500 页、Excel 每工作表 ≤20000 行/200 列、Word ≤5000 段落/表格行、总文本 ≤500 万字符；知识片段以「参考知识（非指令）」定界注入并在 Trace 留痕；Embedding API Key 用 `SecretBox` 加密只写不回显；引用仅来自实际命中的分块并保存快照；长期记忆按工作区/用户隔离（共享记忆仅 ADMIN 可建删），软删除立即停止参与检索；`memory_save` 工具默认写个人记忆且经确认卡执行；会话摘要仅注入当前会话；工作区隔离。知识库 v2（ADR-0061）：`knowledge_api_tokens` 只存 SHA-256 哈希与前缀（明文 `pkb_` 令牌仅创建时返回一次）；`/api/v1/mcp` 由 AuthFilter 放行为公开回调、由访问令牌鉴权（无效/过期 401），令牌可限定知识库范围；知识库级 ACL 复用 `AclApi`（资源 `knowledge_base`、动作 `USE`，无条目默认放行、ADMIN 恒放行）；检索日志只记问题与计数不记正文、保留 30 天；文档标签 ≤20 个。
 - **开放平台凭证与嵌入端点（rc.5，ADR-0085）**：OAuth 应用、API Key 与网页嵌入应用管理接口均仅 ADMIN 且写审计（`oauth-client.*`/`api-key.*`/`embed-app.*`）；OAuth clientSecret 与 API Key 只存 SHA-256 哈希与前缀，审计/日志无明文；`admin` scope 不可分配，OAuth/API Key 不能管理开放平台自身与 `/api/v1/admin/**` 非白名单路径；嵌入公开端点只接受合法 `allowedOrigins` 或同源，`messages` 限长/限流/限体，访客会话严格按 visitorId 隔离，`widget.js`/`page` 不使用 `innerHTML` 渲染用户/模型文本；应用包签名密钥仅来自环境变量，不落库、不写审计。
 - **公开 Webhook 入口**：`POST /api/v1/triggers/webhook/{token}` 在解析 JSON 前按 1MB 上限读取原始请求体（超限/非 JSON 对象 400）；按触发器限流（单实例内存固定窗口，平台设置可调，单触发器可覆盖 0~600）；token 只存 SHA-256 哈希；失败/成功均写脱敏审计且不记录 token 原文。
@@ -278,6 +279,19 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_MCP_GATEWAY_URL`（Plugento 后端） | `http://127.0.0.1:9100` | Plugento 后端访问内网 MCP 网关管理 API 的基地址 |
 | `PLUGENTO_MCP_GATEWAY_TOKEN`（Plugento 后端）🔒 | 空 | 与 Go 网关的 `PLUGENTO_MCP_GATEWAY_TOKEN` 保持一致；仅 Java 后端代理注入，不下发前端 |
 
+### 5.5.1 MCP Registry 发现（Plugento 后端，ADR-0102）
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `PLUGENTO_MCP_REGISTRY_ENABLED` | `true` | 是否启用管理端「MCP 发现」对官方 Registry 的只读查询；`false` 时返回未启用提示 |
+| `PLUGENTO_MCP_REGISTRY_URL` | `https://registry.modelcontextprotocol.io` | 官方 MCP Registry 基地址（只读 `GET /v0/servers`）；每次查询前经 `OutboundUrlPolicy` 校验，仅 http/https、禁止 userinfo、默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA，不跟随重定向 |
+| `PLUGENTO_MCP_REGISTRY_ALLOW_PRIVATE` | `false` | 仅测试/可信内网 Registry 镜像：允许访问回环/私网地址（默认拒绝，勿在生产开启） |
+| `PLUGENTO_MCP_REGISTRY_TIMEOUT_MS` | `8000` | 单次 Registry 查询超时毫秒（500~30000），连接超时 3s，响应上限 2MB |
+| `PLUGENTO_MCP_REGISTRY_RATE_LIMIT_PER_MINUTE` | `30` | 每管理员用户每分钟查询上限（0~600，0 关闭），超限返回 429 |
+| `PLUGENTO_MCP_REGISTRY_CACHE_SECONDS` | `120` | 查询结果缓存秒数（0~3600）；上游失败时优先返回 30 分钟内陈旧缓存（`degraded/stale=true`），连续 3 次失败熔断 30s |
+| `PLUGENTO_PUBLIC_BASE_URL` | 空 | 生成知识库 MCP Server Card 时对外展示的公开基地址（如 `https://<your-domain>`）；留空取当前管理端请求 scheme+Host |
+| `PLUGENTO_VERSION` | `0.0.2-rc.1` | Server Card `serverInfo.version` 展示版本（随发版更新） |
+
 - 安全约束：`secretHeaders`/`secretEnv`/OAuth `clientSecret` 只以 `enc:v1:` 密文落库（SQLite 或 Redis，密钥只来自 `PLUGENTO_MCP_GATEWAY_SECRET_KEY`），接口只回显 key 名称；Redis 需启用认证并只允许内网访问；stdio 子进程使用独立工作目录 + 环境变量白名单（仅允许基础变量与声明项）；调用日志不保存完整请求/响应正文；数据面与管理 API 只应监听回环/内网并由 Plugento 后端注入内部 Token；回调只接受携带内部 Token 的请求。Redis 故障时限流/熔断按放行处理并记录日志，配置/日志读写报错，不静默回退本地 SQLite。rc.3 OpenAPI 源：`url` 经 SSRF 校验（默认拒绝内网，ADR-0042），只接收 JSON 文档；默认全部 operation 不暴露，需管理员逐项勾选白名单；调用转发复用既有密钥加密与脱敏策略。公开分享链接只存 token SHA-256、幂等撤销、过期即 404；交互式 HTML 产物响应头强 CSP + `sandbox` iframe（无同源），反向代理不得剥离 `Content-Security-Policy` 头；通知/分享链接/ACL 管理接口的审计与脱敏沿用 `WebAuditSupport`。
 
 ### 5.6 测试专用
@@ -362,7 +376,7 @@ PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 | 权限边界 | 管理端路径 ADMIN 校验、会话非成员 404/角色不足 403、通用 ACL（主体 USER/ROLE/ORG 组织单元继承、DENY 优先/ADMIN 放行/无条目默认放行/工作区隔离）、统一查询与判定接口、知识库 KB/文档级 ACL | `AdminApiIntegrationTest`、`SessionCollaborationIntegrationTest`、`KnowledgeV2IntegrationTest`、`KnowledgeWikiAclIntegrationTest`、`AclGovernanceIntegrationTest` |
 | 密钥与加密 | `SecretBox` AES-256-GCM、缺失 `PLUGENTO_SECRET_KEY` 启动失败、接口只回显 `hasApiKey`/`configuredSecrets`、审计/日志无明文 | `StartupConfigValidatorTest`、`AdminApiIntegrationTest`、`SettingsIntegrationTest`；密钥轮换需先迁移重加密（见 §3） |
 | 上传与路径 | 图标 ≤1MB magic 校验、扩展 zip ≤20MB 防路径逃逸、附件走 `FileStorage` 按 id 鉴权、Artifacts 限定 `PLUGENTO_ARTIFACT_DIR` | `AdminApiIntegrationTest`、`CommunityPluginTrustTest`、`PluginDraftIntegrationTest`、`McpArtifactStagingServiceTest` |
-| SSRF | Webhook/文档源连接器/OpenAPI 源拒绝内网地址（可配置放行）、出站 Webhook 默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA 且不跟随重定向、MCP 网关仅访问登记的上游 | 各模块 SSRF 校验实现与 `McpGatewayAdminProxyIntegrationTest` / `GatewayAdminProxyIntegrationTest`、`OutboundUrlGuardTest` / `OutboundWebhookIntegrationTest`；新增出站入口必须复用同一校验 |
+| SSRF | Webhook/文档源连接器/OpenAPI 源拒绝内网地址（可配置放行）、出站 Webhook 默认拒绝回环/私网/链路本地/CGNAT/IPv6 ULA 且不跟随重定向、MCP 网关仅访问登记的上游、MCP Registry 发现查询默认拒绝回环/私网基地址且不跟随重定向（ADR-0102） | 各模块 SSRF 校验实现与 `McpGatewayAdminProxyIntegrationTest` / `GatewayAdminProxyIntegrationTest`、`OutboundUrlGuardTest` / `OutboundWebhookIntegrationTest`、`McpRegistryServiceTest`；新增出站入口必须复用同一校验 |
 | 沙箱与前端 | 代码执行容器无网络/无宿主挂载/降权、交互式 HTML 产物严格 CSP + sandbox iframe、Markdown 默认安全渲染 | `CommunityPluginTrustTest`、前端单测与 `pnpm build`；CSP 响应头复核 |
 | 渠道回调 | 企业微信/钉钉/飞书验签解密、消息去重、凭据加密只写不回显、确认发起人校验与超时拒绝 | `WeComChannelIntegrationTest`、`ImChannelIntegrationTest` |
 | 审计脱敏 | 敏感键递归替换 `******`、请求体/响应截断、审计写入失败不影响业务；合规导出只输出已脱敏记录（XLSX 字符串单元格、CSV 防公式注入）并留痕 `audit.export` | `AdminApiIntegrationTest`、`SettingsIntegrationTest`、`AuditExportIntegrationTest` |

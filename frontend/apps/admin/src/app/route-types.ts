@@ -13,6 +13,7 @@ export const ADMIN_TABS = [
   'extensions',
   'gateway',
   'mcp-gateway',
+  'mcp-registry',
   'external',
   'observability',
   'runs',

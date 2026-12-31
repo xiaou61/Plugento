@@ -892,3 +892,55 @@ func TestOAuthClientCredentialsAndOBO(t *testing.T) {
 		t.Fatalf("after delete oauth expected upstream unauthorized error, got %+v", resp)
 	}
 }
+
+func TestServerSourceAndTrustMetadata(t *testing.T) {
+	env := newTestGateway(t, "")
+	input := map[string]any{
+		"ref": "pdf-reader", "name": "PDF Reader", "transport": "http", "url": "https://mcp.example.com/pdf",
+		"source": "registry", "trustLevel": "community", "sourceName": "io.github.someone/pdf-reader", "sourceVersion": "0.3.0",
+	}
+	status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", input)
+	if status != http.StatusOK {
+		t.Fatalf("create with source metadata failed: %d %s", status, raw)
+	}
+	var view ServerView
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatalf("decode view: %v", err)
+	}
+	if view.Source != "registry" || view.TrustLevel != "community" || view.SourceName != "io.github.someone/pdf-reader" || view.SourceVersion != "0.3.0" {
+		t.Fatalf("unexpected source/trust metadata: %+v", view)
+	}
+	// PATCH 仅改名称时保留来源与信任等级
+	status, raw = env.request(t, http.MethodPatch, "/admin/api/servers/pdf-reader", "svc-token", map[string]any{"name": "PDF Reader 2"})
+	if status != http.StatusOK {
+		t.Fatalf("patch failed: %d %s", status, raw)
+	}
+	_ = json.Unmarshal(raw, &view)
+	if view.Name != "PDF Reader 2" || view.Source != "registry" || view.TrustLevel != "community" {
+		t.Fatalf("source metadata lost after patch: %+v", view)
+	}
+	// PATCH 可人工复核提升信任等级
+	status, raw = env.request(t, http.MethodPatch, "/admin/api/servers/pdf-reader", "svc-token", map[string]any{"trustLevel": "official"})
+	if status != http.StatusOK {
+		t.Fatalf("patch trust failed: %d %s", status, raw)
+	}
+	_ = json.Unmarshal(raw, &view)
+	if view.TrustLevel != "official" {
+		t.Fatalf("trust level not updated: %+v", view)
+	}
+	// 非法 trustLevel 拒绝
+	bad := map[string]any{"ref": "bad-trust", "name": "Bad", "transport": "http", "url": "https://mcp.example.com/x", "trustLevel": "rogue"}
+	if status, raw = env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", bad); status != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid trustLevel, got %d %s", status, raw)
+	}
+	// 缺省手工登记：source=manual、trustLevel=local
+	manual := map[string]any{"ref": "manual-one", "name": "Manual", "transport": "http", "url": "https://mcp.example.com/manual"}
+	status, raw = env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", manual)
+	if status != http.StatusOK {
+		t.Fatalf("create manual failed: %d %s", status, raw)
+	}
+	_ = json.Unmarshal(raw, &view)
+	if view.Source != "manual" || view.TrustLevel != "local" {
+		t.Fatalf("default source/trust expected manual/local, got %+v", view)
+	}
+}

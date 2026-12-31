@@ -82,8 +82,9 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 | `email-polish` | 商务邮件润色 | 保留事实、不新增承诺；主题/正文/结尾 |
 | `contract-review` | 合同要点审阅 | 提取主体/金额/期限/违约责任/付款方式等，列风险与待法务确认事项 |
 
-- 模板安装写为自定义技能记录；`GET /admin/skills/templates` 返回已安装标记；重复安装报冲突。
-- 技能 CRUD：管理端 `/api/v1/admin/skills`（POST 默认 `enabled=true`，可自定义 key 或自动生成）；审计 `skill.create/update/delete`。
+- 模板安装写为自定义技能记录（`source=template`、`trust_level=local`）；`GET /admin/skills/templates` 返回已安装标记；重复安装报冲突。
+- 技能 CRUD：管理端 `/api/v1/admin/skills`（POST 默认 `enabled=true`，可自定义 key 或自动生成；管理端新增 `source=local`、`trust_level=local`）；审计 `skill.create/update/delete`。
+- 技能记录附带来源与信任分级（0.0.2-rc.2，ADR-0102）：`source`（`plugin` 插件视图层 / `local` 本地 / `template` 模板 / `import` 导入）、`trust_level`（`official` 插件内置 / `local` 本地与模板 / `community` 导入未验证）、`content_hash`（正文 SHA-256，供 R2-7 篡改检测）；管理端卡片展示来源与信任标签。
 
 ### 3.2 提示词模板库（ADR-0060）
 
@@ -103,6 +104,15 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 - **内置模板**（5 个，一键导入）：`general-assistant`（通用办公助手）、`customer-service`（客服回复助手）、`meeting-minutes`（会议纪要整理）、`code-reviewer`（代码审查助手）、`excel-reconciler`（Excel 对账专员）。
 - **管理端页面**：模板卡片（线上/草稿版本标签、Key、标签、变量、内容预览、编辑/版本/引用/删除）+ 关键词与分类筛选 + 分页 + 内置模板区；编辑抽屉含变量定义（含「从内容识别变量」）、片段插入、示例值实时试渲染；版本抽屉支持查看、行级 diff、发布、恢复为草稿；引用弹窗展示五类引用。
 
+### 3.3 Agent Skills（SKILL.md）导入导出（0.0.2-rc.2，ADR-0102）
+
+技能市场兼容 Agent Skills 开放标准（`agentskills.io`）：`skill-name/SKILL.md`（YAML frontmatter + Markdown 正文）。首版仅支持**纯文本技能**（`scripts/`、`references/`、`assets/` 等附件不保存，仅在导入结果 `ignoredFiles` 中提示忽略）。
+
+- **frontmatter 校验**（`SkillMarkdown`，自研 YAML 子集解析，未知字段忽略）：`name` 必填（`^[a-z0-9]+(?:-[a-z0-9]+)*$`，≤64，无首尾/连续连字符；位于一级子目录时须与目录同名）；`description` 必填（≤1024）；`license`（≤128）、`compatibility`（≤500）、`metadata`（string→string，≤32 项）、`allowed-tools`（空格分隔工具名或字符串列表，≤50 个，≤1024）；正文必填且 UTF-8 ≤60000 字节。`allowed-tools` 仅声明与展示，**不授予工具权限**（仍由插件信任等级与 PolicyProvider 决定）。
+- **导入**：`POST /api/v1/admin/skills/import`（ADMIN，审计 `skill.import`），请求三选一 `{content}`（单文件）/ `{files:[{path,content?}]}`（目录，读 `webkitRelativePath`）/ `{zipBase64}`（zip 包，≤1MB）；`SkillPackage` 校验恰好一个 `SKILL.md`（包根或一级子目录）、拒绝路径穿越与绝对路径、zip 条目 ≤200 且解压总量 ≤1MB；同名（含插件技能）已存在 400；落库 `source=import`、`trust_level=community`、`enabled=true`，保存 license/compatibility/metadata/allowedTools 与 `content_hash`；响应 `{skill, ignoredFiles, warnings}`（`allowed-tools` 不授权提示、正文 >500 行提示）。
+- **导出**：`GET /api/v1/admin/skills/{id}/export`（ADMIN，只读）返回 `application/zip`，内含 `<name>/SKILL.md`（规范 frontmatter + 正文；旧 key 自动规范化为合法 name），`Content-Disposition: attachment; filename="<name>.zip"`；仅本工作区自定义技能可导出。
+- **管理端技能市场**：新增「导入 SKILL.md」弹窗（单文件 / 目录 / zip）、自定义技能「导出 SKILL.md 包」按钮；卡片展示来源（插件/本地/模板/导入）、信任标签（官方信任/本地信任/社区导入 · 未验证）、license、compatibility、allowed-tools。
+
 ## 4. 运行时组合逻辑（`ChatService`）
 
 1. **创建会话**：`POST /sessions {title?, agentProfileId?}`；未传则取工作区默认启用 Agent；`sessions.agent_profile_id` 落库。
@@ -118,7 +128,7 @@ Run ──► AgentProfile（会话绑定）+ 本次临时 skillKey
 ## 5. API 摘要
 
 - 工作台：`GET /api/v1/agents`、`GET /api/v1/skills`、`POST /api/v1/sessions`。
-- 管理端：`/api/v1/agent-profiles`（CRUD、`GET /templates`、`POST /templates/{key}/install`、`POST /icon`）、`/api/v1/agent-icons/{fileName}`、`/api/v1/admin/skills`（CRUD、`GET /templates`、`POST /templates/{key}/install`）、`/api/v1/admin/prompts`（CRUD、`/options`、`/builtin`、`/builtin/{key}/install`、`/{id}/versions`、发布/恢复、`/{id}/references`、`/preview`）。
+- 管理端：`/api/v1/agent-profiles`（CRUD、`GET /templates`、`POST /templates/{key}/install`、`POST /icon`）、`/api/v1/agent-icons/{fileName}`、`/api/v1/admin/skills`（CRUD、`GET /templates`、`POST /templates/{key}/install`、`POST /import` 导入 SKILL.md、`GET /{id}/export` 导出 SKILL.md 包）、`/api/v1/admin/prompts`（CRUD、`/options`、`/builtin`、`/builtin/{key}/install`、`/{id}/versions`、发布/恢复、`/{id}/references`、`/preview`）。
 - 详细字段/状态码见 [api/api.md](../api/api.md) 与 [architecture/data-model.md](../architecture/data-model.md)。
 
 ## 6. 运行底座：自建与外部 Agent（可选模块，默认关闭）
