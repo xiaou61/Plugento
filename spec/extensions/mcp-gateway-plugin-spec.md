@@ -117,7 +117,7 @@
 | `mcp.transport` | 是 | 仅 `"gateway"`（本地调试请直接使用 `runtime`） |
 | `mcp.serverRef` | 是 | 网关中登记的 MCP Server 标识，`^[a-z0-9][a-z0-9-]*$`；引用不存在的 server 时安装/启用失败，不得静默通过 |
 | `mcp.tools` | 否 | 工具白名单：字符串数组，或 `"*"`（全部工具），缺省 `"*"`；不能混用。安装/启用时校验白名单内工具均存在于网关 `tools/list`，未知工具名报错（防笔误） |
-| `mcp.timeoutSeconds` | 否 | 默认 `60`；实际以网关上限为准，超出时取较小值；超时返回「工具执行超过 <timeoutSeconds>s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式」（ADR-0090） |
+| `mcp.timeoutSeconds` | 否 | 默认 `60`；实际以网关上限为准，超出时取较小值；超时返回「工具执行超过 `<timeoutSeconds>`s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式」（ADR-0090） |
 | `mcp.toolAliases` | 否 | 工具短名 → 别名数组（如 `{"get_order_status":["查订单","订单状态"]}`）；键须在 `mcp.tools` 白名单内（`"*"`/缺省时按实际工具短名），每工具最多 8 条、每条去空白后 1~40 字符且不重复；检索时并入 `ToolDescriptor.aliases`（ADR-0090） |
 | `skills[]` | 否 | 沿用 `key/name/description/file`（`file` 必须在包内且不逃逸）；新增可选 `tools: string[]`，声明该技能建议使用的工具（写插件内工具短名，如 `read_table`），用于管理端展示与 Agent 配置提示，不替代 `mcp.tools` 白名单；rc.3 起工作区开启 `tools.progressive` 时，本次点名技能声明的工具同时作为该 Run 的常驻工具下发（ADR-0035，短名按 `{pluginId}__<声明项>` 匹配） |
 | `config[]` | 否 | 沿用现有结构（`key/label/type/required/default/description/options`），网关模式下用于**非敏感参数**；网关模式出现 `type: "secret"` 时校验拒绝（上游密钥归网关） |

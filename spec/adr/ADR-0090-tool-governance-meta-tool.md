@@ -27,7 +27,7 @@ rc.3 的 ADR-0035 渐进披露已按同一方向落地：`tools.progressive` 开
    - 兜底异常（L188）：保留原异常文本并追加「请检查参数是否符合该工具的 inputSchema（JSON 对象）」；`argumentsJson` 非合法 JSON 时明确说明「参数不是合法 JSON 对象」。
    - 调用前轻量顶层必填校验：解析 `descriptor.inputSchemaJson()` 的 `required`，仅检查顶层 key 缺失，缺失时直接返回「缺少必填参数：xxx」（不进入 provider）；不做完整 JSON Schema 校验、不引依赖。
    - `tool_describe` 未命中（L227–230）：保持「工具不存在或未授权」统一话术（不区分不存在/未授权），追加「可用 `tool_search` 按关键词检索，或传 `namespace` 列出索引」。
-   - 网关超时文案（`mcp-gateway` `data.go` L187–189）：区分 `context.DeadlineExceeded`，返回「工具执行超过 <timeoutSeconds>s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式」；上游 `isError` 内容原样透传，不改写。
+   - 网关超时文案（`mcp-gateway` `data.go` L187–189）：区分 `context.DeadlineExceeded`，返回「工具执行超过 `<timeoutSeconds>`s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式」；上游 `isError` 内容原样透传，不改写。
 3. **检索增强（T2）**——`ToolDiscoveryToolProvider` 与插件清单别名契约：
    - 拆词匹配：`tool_search` 按空白与常见标点拆词，每个词都要求命中工具全名归一化形式（`_` `-` 视作空格）或 `description` 子串（大小写不敏感）；排序为整串命中 > 全名/短名命中 > 描述词命中（扩展现有 `matchRank` L238–248）；`namespace` 索引模式与返回结构 `{total, tools:[ToolDescriptor...]}` 不变——`ToolGatewayImpl.registerDisclosedTools`（L213–239）依赖返回项含 `name` + `inputSchemaJson` 字段，不得改动。
    - 插件别名：插件清单 `mcp` 新增可选 `toolAliases`（映射工具短名 → 别名数组，如 `{"get_order_status": ["查订单", "订单状态"]}`）；现有 `mcp.tools` 白名单写法（字符串数组 / `"*"` / 缺省）保持不变；`ExtensionManager.PluginMcp` 解析并校验（键必须为该插件工具短名，每条别名去空白后非空且 ≤40 字符，每工具 ≤8 条，上限实现时可微调）。
@@ -60,7 +60,7 @@ rc.3 的 ADR-0035 渐进披露已按同一方向落地：`tools.progressive` 开
 
 ## 实现记录（0.0.2-rc.1）
 
-- **T1 可修正报错**：`ToolGatewayImpl` 未知工具按 `tools.progressive` 提示 `tool_search` 或附当前已授权相近工具（≤3 个，不列未授权）；`TOOL_NOT_ALLOWED` 追加改用已授权工具提示；调用前 `validateArguments` 校验 `argumentsJson` 必须为 JSON 对象并检查 `inputSchemaJson.required` 顶层必填字段（不引依赖、不做完整 Schema 校验，不进入确认卡与 provider）；兜底异常保留原异常并追加 inputSchema 提示；`tool_describe` 未命中保留 `工具不存在或未授权` 并附 `hint`。`mcp-gateway` `data.go` 超时返回「工具执行超过 <timeoutSeconds>s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式」。
+- **T1 可修正报错**：`ToolGatewayImpl` 未知工具按 `tools.progressive` 提示 `tool_search` 或附当前已授权相近工具（≤3 个，不列未授权）；`TOOL_NOT_ALLOWED` 追加改用已授权工具提示；调用前 `validateArguments` 校验 `argumentsJson` 必须为 JSON 对象并检查 `inputSchemaJson.required` 顶层必填字段（不引依赖、不做完整 Schema 校验，不进入确认卡与 provider）；兜底异常保留原异常并追加 inputSchema 提示；`tool_describe` 未命中保留 `工具不存在或未授权` 并附 `hint`。`mcp-gateway` `data.go` 超时返回「工具执行超过 `<timeoutSeconds>`s 超时，结果未知，不要重复调用同一参数；请先向用户说明或更换查询方式」。
 - **T2 检索增强与别名**：`ToolDiscoveryToolProvider.search` 按空白/标点拆词并归一化 `_`/`-` 为空格，每个词需命中全名归一化、短名、别名或描述（大小写不敏感）；排序为整串/全名/短名/别名命中 > 描述词命中；`tool_describe` 返回 `aliases` 字段。`ToolDescriptor`（kernel-api）新增 `List<String> aliases` 分量并保留旧 6 参构造器；`ExtensionManager.PluginMcp` 新增 `toolAliases`（`Map<String, List<String>>`，校验键在白名单内、每条 1~40 字符、每工具 ≤8 条、去重）；`GatewayMcpToolProvider` / `McpToolProvider` 带入别名；`ToolRegistry` 与 `ToolGatewayImpl.registerDisclosedTools` 透传别名。
 - **T3 返回瘦身约定**：`docs/plugin-development.md` 新增「工具返回设计」小节与 `plugins/_gateway-template/plugin.json` 别名示例；`spec/extensions/extensions-and-slots.md` / `mcp-gateway-plugin-spec.md` 同步约定与清单字段；内核截断公式不变，不改网关层 JSON 裁剪。
 - **T4 常驻工具集**：维持 ADR-0035 现状（最多 8 个模块工具常驻），只观察 `context.budget` 的 `toolsSchemaTokens` / `toolsPinnedCount` / `toolsDisclosureMode`。
