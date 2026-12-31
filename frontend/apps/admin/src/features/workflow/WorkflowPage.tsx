@@ -238,7 +238,8 @@ function StepConfigFields({
           />
         </Flex>
         <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-          通过 A2A v1.0 HTTP+JSON 调用远程 Agent 并轮询任务至终态；远程输出作为本步骤输出，需先在「A2A 互操作」页登记远程 Agent
+          通过 A2A v1.0 HTTP+JSON 调用远程 Agent 并轮询任务至终态；远程输出作为本步骤输出，需先在「A2A
+          互操作」页登记远程 Agent
         </Typography.Text>
       </>
     );
@@ -1137,10 +1138,10 @@ function RunStepCard({
         )}
         {(step.type === 'agent' || step.type === 'parallel' || step.type === 'a2a') &&
           (step.prompt || (step.subSteps ?? []).length > 0) && (
-          <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-            {step.prompt && `提示词：${step.prompt}`}
-          </Typography.Text>
-        )}
+            <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+              {step.prompt && `提示词：${step.prompt}`}
+            </Typography.Text>
+          )}
         {step.type === 'subflow' && (
           <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
             子流程工作流 #{step.subWorkflowId ?? '—'}

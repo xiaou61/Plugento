@@ -191,7 +191,9 @@ export default function A2aPage() {
       title: '目标',
       dataIndex: 'targetKey',
       width: 140,
-      render: (_, record) => <Tag color={record.targetType === 'WORKFLOW' ? 'geekblue' : 'blue'}>{record.targetKey}</Tag>,
+      render: (_, record) => (
+        <Tag color={record.targetType === 'WORKFLOW' ? 'geekblue' : 'blue'}>{record.targetKey}</Tag>
+      ),
     },
     {
       title: '状态',
@@ -321,7 +323,11 @@ export default function A2aPage() {
               width: 240,
               ellipsis: true,
               render: (_, record) => (
-                <Typography.Text code copyable={{ text: record.agentCardUrl }} style={{ fontSize: 'var(--pl-font-sm)' }}>
+                <Typography.Text
+                  code
+                  copyable={{ text: record.agentCardUrl }}
+                  style={{ fontSize: 'var(--pl-font-sm)' }}
+                >
                   {record.agentCardUrl}
                 </Typography.Text>
               ),
@@ -429,14 +435,19 @@ export default function A2aPage() {
         />
       </ListPanel>
 
-      <ListPanel title="A2A 任务" hint="出站 A2A 任务映射：agent-{id} → 普通 Run，workflow-{id} → 工作流运行；任务状态与 Run/工作流运行同源">
+      <ListPanel
+        title="A2A 任务"
+        hint="出站 A2A 任务映射：agent-{id} → 普通 Run，workflow-{id} → 工作流运行；任务状态与 Run/工作流运行同源"
+      >
         <PagedTable<A2aTaskSummaryView>
           rowKey="taskId"
           columns={taskColumns}
           search={false}
           options={false}
           params={{ refreshToken, reload: reloadKey }}
-          request={(params) => fetchPaged<A2aTaskSummaryView>('/api/v1/admin/a2a/tasks', params, [], (msg) => message.error(msg))}
+          request={(params) =>
+            fetchPaged<A2aTaskSummaryView>('/api/v1/admin/a2a/tasks', params, [], (msg) => message.error(msg))
+          }
           scroll={{ x: 1150 }}
         />
       </ListPanel>

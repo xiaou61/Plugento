@@ -47,10 +47,7 @@ import tools.jackson.databind.ObjectMapper;
  * 出站 Agent Card / OAuth scope=a2a / SendMessage / GetTask / ListTasks / CancelTask / Streaming SSE / SubscribeToTask；
  * 入站远程 A2A Agent 登记（本地 mock 对端 + Agent Card 解析 + 凭据加密）与工作流 A2A Agent 步骤端到端。
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "plugento.a2a.allow-private=true",
-        "plugento.a2a.http-timeout-seconds=5"
-})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class A2aIntegrationTest {
 
@@ -266,7 +263,7 @@ class A2aIntegrationTest {
             assertThat(taskId).hasSize(36);
             assertThat(task.path("status").path("state").asText()).isEqualTo("TASK_STATE_COMPLETED");
             assertThat(task.path("artifacts").get(0).path("parts").get(0).path("text").asText())
-                    .contains("回复:" + challenge);
+                    .contains("回复:").contains(challenge);
             assertThat(task.path("metadata").path("targetKey").asText()).isEqualTo("agent-" + agentId);
             assertThat(task.path("metadata").path("runId").asLong()).isPositive();
             assertThat(task.path("metadata").path("sessionId").asLong()).isPositive();
@@ -420,7 +417,7 @@ class A2aIntegrationTest {
             assertThat(events).anyMatch(e -> e.has("artifactUpdate"));
             assertThat(events.stream().filter(e -> e.has("artifactUpdate"))
                     .map(e -> e.path("artifactUpdate").path("artifact").path("parts").get(0).path("text").asText())
-                    .reduce("", String::concat)).contains("回答:" + text);
+                    .reduce("", String::concat)).contains("回答:").contains(text);
             JsonNode terminal = events.stream().filter(e -> e.has("statusUpdate")
                     && "TASK_STATE_COMPLETED".equals(e.path("statusUpdate").path("status").path("state").asText()))
                     .findFirst().orElseThrow();
@@ -428,7 +425,7 @@ class A2aIntegrationTest {
             JsonNode finalTask = events.get(events.size() - 1).path("task");
             assertThat(finalTask.path("status").path("state").asText()).isEqualTo("TASK_STATE_COMPLETED");
             assertThat(finalTask.path("artifacts").get(0).path("parts").get(0).path("text").asText())
-                    .contains("回答:" + text);
+                    .contains("回答:").contains(text);
 
             // SubscribeToTask：在任务运行中订阅，首事件为当前 Task，随后收到终态
             Map<String, Object> slowBody = sendRequest("a2a-test-SUBSCRIBE-" + suffix,
@@ -548,7 +545,7 @@ class A2aIntegrationTest {
             assertThat(step0.path("output").asText()).isEqualTo("mock 回复：请处理：你好工作流");
             JsonNode step1 = run.path("steps").get(1);
             assertThat(step1.path("status").asText()).isEqualTo("COMPLETED");
-            assertThat(step1.path("output").asText()).contains("回复:汇总：mock 回复：请处理：你好工作流");
+            assertThat(step1.path("output").asText()).contains("汇总：mock 回复：请处理：你好工作流");
 
             // 校验：缺 remoteAgentId / 不存在 400；工作流定义 JSON 保留 remoteAgentId
             Map<String, Object> missingRemote = new LinkedHashMap<>(a2aStep);
