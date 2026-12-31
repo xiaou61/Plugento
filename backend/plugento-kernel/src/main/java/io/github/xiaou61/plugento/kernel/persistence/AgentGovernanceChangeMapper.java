@@ -21,28 +21,18 @@ public interface AgentGovernanceChangeMapper {
             + "WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<AgentGovernanceChangeRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
-    @Select("""
-            <script>
-            SELECT
-            """ + COLS + """
-            FROM agent_governance_change_requests
-            WHERE workspace_id = #{workspaceId}
-            <if test="agentId != null">AND agent_profile_id = #{agentId}</if>
-            <if test="status != null and status != ''">AND status = #{status}</if>
-            ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
-            </script>
-            """)
+    @Select("<script>SELECT " + COLS + " FROM agent_governance_change_requests "
+            + "WHERE workspace_id = #{workspaceId} "
+            + "<if test='agentId != null'>AND agent_profile_id = #{agentId} </if>"
+            + "<if test='status != null and status.length() > 0'>AND status = #{status} </if>"
+            + "ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}</script>")
     List<AgentGovernanceChangeRow> list(@Param("workspaceId") long workspaceId, @Param("agentId") Long agentId,
             @Param("status") String status, @Param("limit") int limit, @Param("offset") long offset);
 
-    @Select("""
-            <script>
-            SELECT COUNT(*) FROM agent_governance_change_requests
-            WHERE workspace_id = #{workspaceId}
-            <if test="agentId != null">AND agent_profile_id = #{agentId}</if>
-            <if test="status != null and status != ''">AND status = #{status}</if>
-            </script>
-            """)
+    @Select("<script>SELECT COUNT(*) FROM agent_governance_change_requests "
+            + "WHERE workspace_id = #{workspaceId} "
+            + "<if test='agentId != null'>AND agent_profile_id = #{agentId} </if>"
+            + "<if test='status != null and status.length() > 0'>AND status = #{status} </if></script>")
     long count(@Param("workspaceId") long workspaceId, @Param("agentId") Long agentId,
             @Param("status") String status);
 
