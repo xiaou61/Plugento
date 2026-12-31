@@ -19,6 +19,7 @@ export const ADMIN_TABS = [
   'guardrails',
   'scheduled',
   'jobs',
+  'cost',
   'webhooks',
   'usage',
   'logs',

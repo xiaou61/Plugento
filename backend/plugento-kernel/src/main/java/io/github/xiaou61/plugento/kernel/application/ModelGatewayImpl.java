@@ -33,6 +33,7 @@ public class ModelGatewayImpl implements ModelGateway {
     private final UsageRecordMapper usageRecordMapper;
     private final SecretBox secretBox;
     private final GuardrailService guardrailService;
+    private final CostService costService;
     private final String fallbackBaseUrl;
     private final String fallbackModel;
     private final String fallbackApiKey;
@@ -42,6 +43,7 @@ public class ModelGatewayImpl implements ModelGateway {
             UsageRecordMapper usageRecordMapper,
             SecretBox secretBox,
             GuardrailService guardrailService,
+            CostService costService,
             @Value("${plugento.llm.default.base-url:}") String fallbackBaseUrl,
             @Value("${plugento.llm.default.model:}") String fallbackModel,
             @Value("${plugento.llm.default.api-key:}") String fallbackApiKey) {
@@ -50,6 +52,7 @@ public class ModelGatewayImpl implements ModelGateway {
         this.usageRecordMapper = usageRecordMapper;
         this.secretBox = secretBox;
         this.guardrailService = guardrailService;
+        this.costService = costService;
         this.fallbackBaseUrl = fallbackBaseUrl;
         this.fallbackModel = fallbackModel;
         this.fallbackApiKey = fallbackApiKey;
@@ -61,8 +64,12 @@ public class ModelGatewayImpl implements ModelGateway {
         Long workspaceId = Utils.parseLongOrNull(request.workspaceId());
         Long runId = Utils.parseLongOrNull(request.runId());
         ModelProvider provider = slotRegistry.get(SlotType.MODEL_PROVIDER, ModelProvider.class, workspaceId);
+        if (workspaceId != null) {
+            costService.assertWorkspaceBudget(workspaceId);
+        }
         AtomicInteger promptTokens = new AtomicInteger();
         AtomicInteger completionTokens = new AtomicInteger();
+        AtomicInteger cachedTokens = new AtomicInteger();
         long started = System.currentTimeMillis();
         java.util.Set<String> guardHits = new java.util.LinkedHashSet<>();
         boolean[] blocked = {false};
@@ -75,6 +82,9 @@ public class ModelGatewayImpl implements ModelGateway {
                     if (chunk.completionTokens() != null) {
                         completionTokens.set(chunk.completionTokens());
                     }
+                    if (chunk.cachedTokens() != null && chunk.cachedTokens() > 0) {
+                        cachedTokens.set(chunk.cachedTokens());
+                    }
                     ModelChunk next = chunk;
                     if (workspaceId != null && chunk.textDelta() != null && !chunk.textDelta().isEmpty()) {
                         GuardrailApi.GuardResult guard = guardrailService.inspectOutput(workspaceId,
@@ -85,7 +95,7 @@ public class ModelGatewayImpl implements ModelGateway {
                                 blocked[0] = true;
                             } else if (!guard.text().equals(chunk.textDelta())) {
                                 next = new ModelChunk(guard.text(), chunk.toolCalls(), chunk.done(),
-                                        chunk.promptTokens(), chunk.completionTokens());
+                                        chunk.promptTokens(), chunk.completionTokens(), chunk.cachedTokens());
                             }
                         }
                     }
@@ -102,8 +112,11 @@ public class ModelGatewayImpl implements ModelGateway {
             throw new IllegalStateException("输出触发安全护栏策略：「" + String.join("、", guardHits) + "」，已中止");
         }
         if (workspaceId != null && runId != null) {
+            CostService.Quote quote = costService.quote(workspaceId, profile.model(), promptTokens.get(),
+                    completionTokens.get(), cachedTokens.get());
             usageRecordMapper.insert(workspaceId, runId, profile.model(), promptTokens.get(),
-                    completionTokens.get(), latencyMs, Instant.now());
+                    completionTokens.get(), cachedTokens.get(), quote == null ? null : quote.amount(),
+                    quote == null ? null : quote.currency(), latencyMs, Instant.now());
         }
     }
 

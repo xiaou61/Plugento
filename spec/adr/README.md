@@ -96,6 +96,7 @@
 | [ADR-0090](ADR-0090-tool-governance-meta-tool.md) | 工具治理补齐：T1 可修正报错与参数顶层校验（含网关超时文案）、T2 tool_search 拆词检索与插件 `mcp.toolAliases` / `ToolDescriptor.aliases`、T3 返回值瘦身约定、T4 常驻工具只观察 | Accepted | 2026-12-31 |
 | [ADR-0091](ADR-0091-unified-background-job-center.md) | 统一后台任务中心与投递可靠性：`background_jobs` 通用台账 + `BackgroundJobHandler` 调度重试/死信/幂等键 + 聚合定时任务/出站 Webhook/推送/评测/工作流执行历史与管理端任务中心页 | Accepted | 2026-12-31 |
 | [ADR-0092](ADR-0092-security-guardrails-and-dlp.md) | 安全护栏与 DLP：`guardrail_policies` 关键词/正则策略（BLOCK/REDACT，INPUT/OUTPUT/TOOL）、PII 自动脱敏、工具结果不可信边界、命中审计 `guardrail.hit` 与管理端策略页 | Accepted | 2026-12-31 |
+| [ADR-0093](ADR-0093-cost-guard-pricing-and-budgets.md) | 成本与配额治理（Cost Guard）：`model_prices` 模型单价（cached token 计价）、`usage_records` 扩展 cached/cost、`cost_budgets` 工作区/Agent/用户日/月预算与 429 硬停、成本归因报表与管理端成本页 | Accepted | 2026-12-31 |
 
 ## 模板
 

@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Insert;
@@ -12,15 +13,18 @@ public interface UsageRecordMapper {
 
     @Insert("""
             INSERT INTO usage_records (workspace_id, run_id, model, prompt_tokens, completion_tokens,
-                                       latency_ms, created_at)
+                                       cached_tokens, cost_amount, currency, latency_ms, created_at)
             VALUES (#{workspaceId}, #{runId}, #{model}, #{promptTokens}, #{completionTokens},
-                    #{latencyMs}, #{createdAt})
+                    #{cachedTokens}, #{costAmount}, #{currency}, #{latencyMs}, #{createdAt})
             """)
     int insert(@Param("workspaceId") long workspaceId,
             @Param("runId") long runId,
             @Param("model") String model,
             @Param("promptTokens") int promptTokens,
             @Param("completionTokens") int completionTokens,
+            @Param("cachedTokens") int cachedTokens,
+            @Param("costAmount") BigDecimal costAmount,
+            @Param("currency") String currency,
             @Param("latencyMs") long latencyMs,
             @Param("createdAt") Instant createdAt);
 
@@ -69,7 +73,8 @@ public interface UsageRecordMapper {
     long countByWorkspace(@Param("workspaceId") long workspaceId);
 
     @Select("""
-            SELECT id, workspace_id, run_id, model, prompt_tokens, completion_tokens, latency_ms, created_at
+            SELECT id, workspace_id, run_id, model, prompt_tokens, completion_tokens, cached_tokens,
+                   cost_amount, currency, latency_ms, created_at
             FROM usage_records WHERE workspace_id = #{workspaceId}
             ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
             """)
@@ -80,6 +85,8 @@ public interface UsageRecordMapper {
             SELECT COUNT(*) AS requests,
                    COALESCE(SUM(prompt_tokens), 0) AS promptTokens,
                    COALESCE(SUM(completion_tokens), 0) AS completionTokens,
+                   COALESCE(SUM(cached_tokens), 0) AS cachedTokens,
+                   COALESCE(SUM(cost_amount), 0) AS totalCost,
                    COALESCE(AVG(latency_ms), 0) AS avgLatencyMs
             FROM usage_records WHERE workspace_id = #{workspaceId}
             """)
@@ -107,7 +114,8 @@ public interface UsageRecordMapper {
 
     /** 指定 Run 的每次模型调用用量（异常巡检证据）。 */
     @Select("""
-            SELECT id, workspace_id, run_id, model, prompt_tokens, completion_tokens, latency_ms, created_at
+            SELECT id, workspace_id, run_id, model, prompt_tokens, completion_tokens, cached_tokens,
+                   cost_amount, currency, latency_ms, created_at
             FROM usage_records WHERE run_id = #{runId} ORDER BY id ASC
             """)
     List<UsageRecordRow> listByRun(@Param("runId") long runId);

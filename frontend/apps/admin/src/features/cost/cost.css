@@ -1,0 +1,42 @@
+.plugento-cost-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--pl-space-16);
+}
+
+.plugento-cost-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-4);
+  min-height: 84px;
+  padding: var(--pl-space-16) var(--pl-space-20);
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-lg);
+  box-shadow: var(--pl-shadow-card);
+}
+
+.plugento-cost-stat-label {
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-cost-stat-value {
+  font-size: var(--pl-font-2xl);
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--pl-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.plugento-cost-stat-hint {
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-cost-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-8);
+}

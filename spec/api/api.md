@@ -240,6 +240,16 @@
 | POST | `/api/v1/admin/guardrails/policies` | 新建策略 `{name,kind,pattern,action,scope,enabled?}`；`kind ∈ KEYWORD/REGEX`、`action ∈ BLOCK/REDACT`、`scope ∈ INPUT/OUTPUT/TOOL/ALL`；非法正则/取值返回 400；审计 `guardrail.policy.create`（targetType=`guardrail-policy`） |
 | PUT | `/api/v1/admin/guardrails/policies/{id}` | 修改策略（字段可空=保持原值），返回更新后的 `PolicyView`；审计 `guardrail.policy.update` |
 | DELETE | `/api/v1/admin/guardrails/policies/{id}` | 删除策略；审计 `guardrail.policy.delete` |
+| GET | `/api/v1/admin/cost/report?days=30` | 成本归因报表 `CostReportView{days,from,to,totalCost,currency,requests,promptTokens,completionTokens,cachedTokens,byModel,byAgent,byUser}`；`days` 1~365，默认 30（ADR-0093） |
+| GET | `/api/v1/admin/cost/budgets/status` | 预算状态列表 `BudgetStatusView{id,scope,targetId,targetName,period,limitAmount,usedAmount,usedPercent,exceeded,periodStart,periodEnd}`（按服务器默认时区自然日/自然月） |
+| GET | `/api/v1/admin/cost/prices?page=&size=` | 模型单价分页 `ModelPriceView{id,modelPattern,inputPricePerM,outputPricePerM,cachedInputPricePerM,currency,enabled,createdAt,updatedAt}` |
+| POST | `/api/v1/admin/cost/prices` | 新建单价 `{modelPattern,inputPricePerM,outputPricePerM,cachedInputPricePerM?,currency?,enabled?}`；模式支持精确或末尾单个 `*`；价格非负、币种 3~8 位大写；重复模式 400；审计 `model-price.create` |
+| PUT | `/api/v1/admin/cost/prices/{id}` | 修改单价（字段可空=保持原值）；审计 `model-price.update` |
+| DELETE | `/api/v1/admin/cost/prices/{id}` | 删除单价；审计 `model-price.delete` |
+| GET | `/api/v1/admin/cost/budgets?page=&size=` | 成本预算分页 `BudgetView{id,scope,targetId,period,limitAmount,enabled,createdBy,createdAt,updatedAt}` |
+| POST | `/api/v1/admin/cost/budgets` | 新建预算 `{scope: WORKSPACE\|AGENT\|USER, targetId?, period: DAILY\|MONTHLY, limitAmount, enabled?}`；AGENT/USER 需 targetId>0；重复范围/对象/周期 400；审计 `cost-budget.create` |
+| PUT | `/api/v1/admin/cost/budgets/{id}` | 修改预算（字段可空=保持原值）；审计 `cost-budget.update` |
+| DELETE | `/api/v1/admin/cost/budgets/{id}` | 删除预算；审计 `cost-budget.delete` |
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
