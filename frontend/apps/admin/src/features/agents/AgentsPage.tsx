@@ -448,7 +448,6 @@ export default function AgentsPage() {
         onClose={() => setVersionAgent(null)}
         onChanged={() => setReloadKey((key) => key + 1)}
       />
-
     </Flex>
   );
 }

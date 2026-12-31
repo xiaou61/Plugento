@@ -458,7 +458,8 @@ export function AgentVersionDrawer({
             notFoundContent="暂无绑定当前 Agent 的评测集"
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            最新版本 {publishedVersion ? `v${publishedVersion} 已发布` : '尚未发布'}，{latestVersion ? `v${latestVersion} 为最新` : ''}
+            最新版本 {publishedVersion ? `v${publishedVersion} 已发布` : '尚未发布'}，
+            {latestVersion ? `v${latestVersion} 为最新` : ''}
           </Typography.Text>
         </Flex>
       </Modal>
