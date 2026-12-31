@@ -1694,6 +1694,16 @@ public class ChatService implements ChatApi {
     }
 
     @Override
+    public List<io.github.xiaou61.plugento.kernel.api.files.FileView> listRunArtifacts(long workspaceId,
+            long userId, long runId) {
+        requireRun(workspaceId, userId, runId, RunOperation.VIEW);
+        return fileMapper.listArtifactsByRun(runId, workspaceId).stream()
+                .map(row -> new io.github.xiaou61.plugento.kernel.api.files.FileView(row.id, row.name, row.mimeType,
+                        row.size == null ? 0L : row.size))
+                .toList();
+    }
+
+    @Override
     public RunFeedbackView setRunFeedback(long workspaceId, long userId, long runId, String rating) {
         requireRun(workspaceId, userId, runId, RunOperation.VIEW);
         String normalized = rating == null ? "" : rating.trim().toUpperCase(Locale.ROOT);

@@ -30,6 +30,7 @@ const SCOPE_OPTIONS = [
   { value: 'sessions', label: 'sessions · 会话管理' },
   { value: 'workflows', label: 'workflows · 工作流管理' },
   { value: 'knowledge', label: 'knowledge · 知识库 / 记忆' },
+  { value: 'a2a', label: 'a2a · A2A 互操作协议端点' },
 ];
 
 type CredentialModal = {
@@ -141,7 +142,7 @@ export default function OpenPlatformSection() {
     <>
       <ListPanel
         title="OAuth 应用（client_credentials）"
-        hint="外部系统以客户端凭证换取 Bearer 访问令牌（oat_），按 scope（chat / sessions / workflows / knowledge）最小权限授权；clientSecret 只在创建时显示一次"
+        hint="外部系统以客户端凭证换取 Bearer 访问令牌（oat_），按 scope（chat / sessions / workflows / knowledge / a2a）最小权限授权；clientSecret 只在创建时显示一次"
         extra={
           <Button
             type="primary"

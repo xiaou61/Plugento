@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.kernel.api.chat;
 
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.files.FileView;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -91,6 +92,9 @@ public interface ChatApi {
     RunView regenerateLast(long workspaceId, long userId, long sessionId);
 
     RunView getRun(long workspaceId, long userId, long runId);
+
+    /** 某次 Run 产出的产物文件（会话成员可见；用于 A2A Artifact 等外部投影，ADR-0099）。 */
+    List<FileView> listRunArtifacts(long workspaceId, long userId, long runId);
 
     /** 设置当前用户对 Run 的反馈（UP / DOWN，幂等覆盖）。 */
     RunFeedbackView setRunFeedback(long workspaceId, long userId, long runId, String rating);

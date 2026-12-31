@@ -27,6 +27,7 @@ export type DraftStep = {
   onError: OnErrorMode;
   subWorkflowId: number | null;
   inputTemplate: string;
+  remoteAgentId: number | null;
 };
 
 let keySeq = 0;
@@ -61,6 +62,7 @@ export function createDraftStep(patch: Partial<DraftStep> = {}): DraftStep {
     onError: 'fail',
     subWorkflowId: null,
     inputTemplate: '',
+    remoteAgentId: null,
     ...patch,
   };
 }
@@ -96,6 +98,7 @@ export function draftFromWorkflowStep(step: WorkflowStep): DraftStep {
     onError: step.onError === 'continue' ? 'continue' : 'fail',
     subWorkflowId: step.subWorkflowId ?? null,
     inputTemplate: step.inputTemplate ?? '',
+    remoteAgentId: step.remoteAgentId ?? null,
   });
 }
 
@@ -115,7 +118,7 @@ export function draftToPayload(steps: DraftStep[]): WorkflowFormStep[] {
       name: step.name.trim(),
       type: step.type,
       agentProfileId: step.type === 'agent' ? step.agentProfileId : null,
-      prompt: step.type === 'agent' ? step.prompt : '',
+      prompt: step.type === 'agent' || step.type === 'a2a' ? step.prompt : '',
       condition: step.type === 'condition' ? step.condition.trim() : null,
       trueStep: step.type === 'condition' ? step.trueStep : null,
       falseStep: step.type === 'condition' ? step.falseStep : null,
@@ -123,8 +126,10 @@ export function draftToPayload(steps: DraftStep[]): WorkflowFormStep[] {
       approverUserIds: step.type === 'approval' ? step.approverUserIds : null,
       timeoutMinutes: step.type === 'approval' ? step.timeoutMinutes : null,
       timeoutSeconds:
-        step.type === 'agent' || step.type === 'parallel' || step.type === 'subflow' ? step.timeoutSeconds : null,
-      maxRetries: step.type === 'agent' ? step.maxRetries : null,
+        step.type === 'agent' || step.type === 'a2a' || step.type === 'parallel' || step.type === 'subflow'
+          ? step.timeoutSeconds
+          : null,
+      maxRetries: step.type === 'agent' || step.type === 'a2a' ? step.maxRetries : null,
       subSteps:
         step.type === 'parallel'
           ? step.subSteps.map((sub) => ({
@@ -136,6 +141,7 @@ export function draftToPayload(steps: DraftStep[]): WorkflowFormStep[] {
       onError: step.type === 'parallel' ? step.onError : null,
       subWorkflowId: step.type === 'subflow' ? step.subWorkflowId : null,
       inputTemplate: step.type === 'subflow' ? step.inputTemplate.trim() : null,
+      remoteAgentId: step.type === 'a2a' ? step.remoteAgentId : null,
     };
     return base;
   });

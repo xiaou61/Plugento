@@ -14,16 +14,18 @@ public interface WorkflowRunStepMapper {
 
     String COLUMNS = "id, run_id, step_index, step_name, step_type, agent_profile_id, prompt_text, condition_text, "
             + "true_step, false_step, status, session_id, child_run_id, output_text, error_message, approval_json, "
-            + "timeout_seconds, max_retries, sub_steps_json, sub_workflow_id, input_template, started_at, finished_at";
+            + "timeout_seconds, max_retries, sub_steps_json, sub_workflow_id, input_template, remote_agent_id, "
+            + "started_at, finished_at";
 
     @Insert("""
             INSERT INTO workflow_run_steps (run_id, step_index, step_name, step_type, agent_profile_id, prompt_text,
                                             condition_text, true_step, false_step, status, approval_json,
                                             timeout_seconds, max_retries, sub_steps_json, sub_workflow_id,
-                                            input_template)
+                                            input_template, remote_agent_id)
             VALUES (#{runId}, #{stepIndex}, #{stepName}, #{stepType}, #{agentProfileId}, #{promptText},
                     #{conditionText}, #{trueStep}, #{falseStep}, #{status}, #{approvalJson},
-                    #{timeoutSeconds}, #{maxRetries}, #{subStepsJson}, #{subWorkflowId}, #{inputTemplate})
+                    #{timeoutSeconds}, #{maxRetries}, #{subStepsJson}, #{subWorkflowId}, #{inputTemplate},
+                    #{remoteAgentId})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(WorkflowRunStepRow row);

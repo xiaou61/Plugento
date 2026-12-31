@@ -14,6 +14,7 @@ export const ADMIN_TABS = [
   'gateway',
   'mcp-gateway',
   'external',
+  'a2a',
   'observability',
   'runs',
   'guardrails',

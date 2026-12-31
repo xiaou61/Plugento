@@ -81,6 +81,7 @@ describe('draftToPayload', () => {
         subSteps: [{ key: 's1', name: '甲', agentProfileId: 7, prompt: '甲' }],
       }),
       make('subflow', { type: 'subflow', subWorkflowId: 9, inputTemplate: ' 输入 {{previous}} ' }),
+      make('a2a', { type: 'a2a', remoteAgentId: 5, prompt: '远程处理 {{input}}', timeoutSeconds: 120, maxRetries: 1 }),
     ];
     const payload = draftToPayload(steps);
     expect(payload[0]).toMatchObject({
@@ -111,5 +112,22 @@ describe('draftToPayload', () => {
       inputTemplate: '输入 {{previous}}',
     });
     expect(payload[3].subSteps).toBeNull();
+    expect(payload[4]).toMatchObject({
+      type: 'a2a',
+      remoteAgentId: 5,
+      prompt: '远程处理 {{input}}',
+      agentProfileId: null,
+      timeoutSeconds: 120,
+      maxRetries: 1,
+    });
+    expect(payload[0].remoteAgentId).toBeNull();
+  });
+
+  it('draftFromWorkflowStep keeps remoteAgentId for a2a steps', () => {
+    const drafts = draftFromTemplateSteps([
+      { name: '远程', type: 'a2a', agentProfileId: null, prompt: 'P {{input}}', remoteAgentId: 11 },
+    ]);
+    expect(drafts[0].remoteAgentId).toBe(11);
+    expect(drafts[0].type).toBe('a2a');
   });
 });

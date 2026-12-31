@@ -235,7 +235,7 @@
 <text class="mod-s" x="1270" y="1084">Trace 队列 / 批量落库 / 保留清理</text>
 <text class="mod-s" x="1270" y="1104">实时指标分钟桶 · 监控大盘 API</text>
 
-<text class="band-note" x="62" y="1138">装配层（plugento-app）：PromptTemplate 提示词模板库（版本 / 变量 / 片段引用，ADR-0060）· 插件草稿生成（preview / install 走现有 zip 校验安装链路）· 平台运行设置 /api/v1/admin/settings</text>
+<text class="band-note" x="62" y="1138">装配层（plugento-app）：PromptTemplate 提示词模板库（版本 / 变量 / 片段引用，ADR-0060）· 插件草稿生成（preview / install 走现有 zip 校验安装链路）· 平台运行设置 /api/v1/admin/settings · A2A 互操作模块 plugento-a2a（ADR-0099，features.a2a）</text>
 
 <line class="conn" x1="800" y1="1170" x2="800" y2="1148" marker-end="url(#arrow)"/>
 <text class="band-note" x="812" y="1163">扩展 / SDK 实现槽位与扩展点</text>

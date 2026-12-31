@@ -4,6 +4,7 @@ import { agentsRoute } from '../features/agents';
 import { costRoute } from '../features/cost';
 import { evalRoute } from '../features/eval';
 import { externalRoute } from '../features/external';
+import { a2aRoute } from '../features/a2a';
 import { extensionsRoute } from '../features/extensions';
 import { gatewayRoute } from '../features/gateway';
 import { guardrailsRoute } from '../features/guardrails';
@@ -41,6 +42,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   gatewayRoute,
   mcpGatewayRoute,
   externalRoute,
+  a2aRoute,
   observabilityRoute,
   runsRoute,
   guardrailsRoute,

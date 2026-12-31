@@ -55,7 +55,7 @@ public class AuthFilter extends OncePerRequestFilter {
         try {
             path = java.net.URLDecoder.decode(path, java.nio.charset.StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
-            writeError(response, HttpServletResponse.SC_BAD_REQUEST, "请求路径非法");
+            writeError(response, path, HttpServletResponse.SC_BAD_REQUEST, "请求路径非法");
             return;
         }
         if (!path.startsWith("/api/v1/") || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
@@ -63,7 +63,7 @@ public class AuthFilter extends OncePerRequestFilter {
             return;
         }
         if (!isSafeMethod(request.getMethod()) && !isServerCallback(path) && !isSameOrigin(request)) {
-            writeError(response, HttpServletResponse.SC_FORBIDDEN, "跨站请求被拒绝");
+            writeError(response, path, HttpServletResponse.SC_FORBIDDEN, "跨站请求被拒绝");
             return;
         }
         if (isPublic(request.getMethod(), path)) {
@@ -73,7 +73,7 @@ public class AuthFilter extends OncePerRequestFilter {
         String apiKeyHeader = trim(request.getHeader("X-API-Key"));
         String token = apiKeyHeader.isEmpty() ? readSessionToken(request) : null;
         if (apiKeyHeader.isEmpty() && token == null) {
-            writeUnauthorized(response, "未登录");
+            writeUnauthorized(response, path, "未登录");
             return;
         }
         try {
@@ -120,13 +120,13 @@ public class AuthFilter extends OncePerRequestFilter {
                 user = accountApi.authenticate(token);
             }
             if (isAdminPath(path) && !"ADMIN".equals(user.role())) {
-                writeError(response, HttpServletResponse.SC_FORBIDDEN, "需要管理员权限");
+                writeError(response, path, HttpServletResponse.SC_FORBIDDEN, "需要管理员权限");
                 return;
             }
             request.setAttribute(PRINCIPAL_ATTRIBUTE, user);
             chain.doFilter(request, response);
         } catch (UnauthenticatedException e) {
-            writeUnauthorized(response, e.getMessage());
+            writeUnauthorized(response, path, e.getMessage());
         }
     }
 
@@ -218,7 +218,8 @@ public class AuthFilter extends OncePerRequestFilter {
                 || "/api/v1/internal/mcp-gateway/artifacts".equals(path)
                 || "/api/v1/mcp".equals(path)
                 || "/api/v1/oauth/token".equals(path)
-                || path.startsWith("/api/v1/public/embed/");
+                || path.startsWith("/api/v1/public/embed/")
+                || path.startsWith("/api/v1/a2a/");
     }
 
     private static boolean isPublic(String method, String path) {
@@ -237,7 +238,9 @@ public class AuthFilter extends OncePerRequestFilter {
                 || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/public/shares/"))
                 || ("POST".equalsIgnoreCase(method) && "/api/v1/oauth/token".equals(path))
                 || (("GET".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method))
-                        && path.startsWith("/api/v1/public/embed/"));
+                        && path.startsWith("/api/v1/public/embed/"))
+                || ("GET".equalsIgnoreCase(method) && "/api/v1/a2a/jwks.json".equals(path))
+                || ("GET".equalsIgnoreCase(method) && path.startsWith("/api/v1/a2a/agent-cards/"));
     }
 
     private static boolean enforceOpenPlatformScopes(HttpServletResponse response, List<String> scopes, String path)
@@ -245,7 +248,7 @@ public class AuthFilter extends OncePerRequestFilter {
         if (OpenPlatformScopes.allows(scopes, path)) {
             return true;
         }
-        writeError(response, HttpServletResponse.SC_FORBIDDEN,
+        writeError(response, path, HttpServletResponse.SC_FORBIDDEN,
                 "访问凭证缺少所需权限范围：" + OpenPlatformScopes.requiredLabel(path));
         return false;
     }
@@ -260,12 +263,36 @@ public class AuthFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/v1/admin/");
     }
 
-    private static void writeUnauthorized(HttpServletResponse response, String message) throws IOException {
-        writeError(response, HttpServletResponse.SC_UNAUTHORIZED, message == null || message.isBlank() ? "未登录" : message);
+    private static void writeUnauthorized(HttpServletResponse response, String path, String message)
+            throws IOException {
+        writeError(response, path, HttpServletResponse.SC_UNAUTHORIZED,
+                message == null || message.isBlank() ? "未登录" : message);
     }
 
     private static void writeError(HttpServletResponse response, int status, String message) throws IOException {
+        writeError(response, "", status, message);
+    }
+
+    /** A2A 协议端点（/api/v1/a2a/**）使用 google.rpc.Status 形状的 A2A 错误；其余路径保持既有 {error: message}。 */
+    private static void writeError(HttpServletResponse response, String path, int status, String message)
+            throws IOException {
         response.setStatus(status);
+        if (path != null && path.startsWith("/api/v1/a2a/")) {
+            response.setContentType("application/a2a+json;charset=UTF-8");
+            String rpcStatus = switch (status) {
+                case 401 -> "UNAUTHENTICATED";
+                case 403 -> "PERMISSION_DENIED";
+                case 404 -> "NOT_FOUND";
+                case 429 -> "RESOURCE_EXHAUSTED";
+                default -> status >= 500 ? "INTERNAL" : "INVALID_ARGUMENT";
+            };
+            Map<String, Object> error = new java.util.LinkedHashMap<>();
+            error.put("code", status);
+            error.put("status", rpcStatus);
+            error.put("message", message);
+            response.getWriter().write(Utils.stringify(Map.of("error", error)));
+            return;
+        }
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write(Utils.stringify(Map.of("error", message)));
     }

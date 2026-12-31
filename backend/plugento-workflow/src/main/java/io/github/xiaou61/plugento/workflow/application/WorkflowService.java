@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi;
 import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
+import io.github.xiaou61.plugento.kernel.api.a2a.A2aClientApi;
 import io.github.xiaou61.plugento.kernel.api.chat.AccessDeniedException;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
@@ -14,6 +15,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.RunView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionView;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.workflow.WorkflowApi;
 import io.github.xiaou61.plugento.workflow.persistence.WorkflowDefinitionMapper;
 import io.github.xiaou61.plugento.workflow.persistence.WorkflowDefinitionRow;
@@ -41,6 +43,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -70,6 +73,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private static final long STALE_RUNNING_SECONDS = MAX_STEP_TIMEOUT_SECONDS + 300L;
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{(input|previous)\\}\\}");
     private static final String TYPE_AGENT = "agent";
+    private static final String TYPE_A2A = "a2a";
     private static final String TYPE_APPROVAL = "approval";
     private static final String TYPE_CONDITION = "condition";
     private static final String TYPE_PARALLEL = "parallel";
@@ -97,6 +101,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     private final AccountApi accountApi;
     private final AuditLogApi auditLogApi;
     private final WorkflowApprovalNotifier approvalNotifier;
+    private final PlatformSettingsApi settingsApi;
+    private final ObjectProvider<A2aClientApi> a2aClientApiProvider;
     private final TransactionTemplate transactionTemplate;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService staleReaper;
@@ -104,8 +110,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
     public WorkflowService(WorkflowDefinitionMapper definitionMapper, WorkflowRunMapper runMapper,
             WorkflowRunStepMapper stepMapper, WorkflowVersionMapper versionMapper, ChatApi chatApi,
             AgentProfileApi agentProfileApi, PromptTemplateApi promptTemplateApi, AccountApi accountApi,
-            AuditLogApi auditLogApi, WorkflowApprovalNotifier approvalNotifier,
-            TransactionTemplate transactionTemplate) {
+            AuditLogApi auditLogApi, WorkflowApprovalNotifier approvalNotifier, PlatformSettingsApi settingsApi,
+            ObjectProvider<A2aClientApi> a2aClientApiProvider, TransactionTemplate transactionTemplate) {
         this.definitionMapper = definitionMapper;
         this.runMapper = runMapper;
         this.stepMapper = stepMapper;
@@ -116,6 +122,8 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
         this.accountApi = accountApi;
         this.auditLogApi = auditLogApi;
         this.approvalNotifier = approvalNotifier;
+        this.settingsApi = settingsApi;
+        this.a2aClientApiProvider = a2aClientApiProvider;
         this.transactionTemplate = transactionTemplate;
         this.staleReaper = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "workflow-stale-reaper");
@@ -274,6 +282,20 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 context.put("agent_name", agentName);
                 String rendered = promptTemplateApi.renderText(workspaceId, step.prompt(), Map.of(), context);
                 String prompt = renderPrompt(rendered, text, "");
+                out.add(new DryRunStepView(step.index(), step.name(), step.type(), prompt, null, note));
+            } else if (TYPE_A2A.equals(step.type())) {
+                Map<String, String> context = new java.util.HashMap<>();
+                context.put("date", java.time.LocalDate.now().toString());
+                context.put("datetime", Utils.nowDateTimeText());
+                context.put("input", text);
+                context.put("previous", "");
+                context.put("agent_name", "");
+                String rendered = promptTemplateApi.renderText(workspaceId,
+                        step.prompt() == null ? "" : step.prompt(), Map.of(), context);
+                String prompt = renderPrompt(rendered, text, "");
+                int timeout = step.timeoutSeconds() == null ? DEFAULT_STEP_TIMEOUT_SECONDS : step.timeoutSeconds();
+                String note = "A2A Agent：调用远程 A2A Agent #" + step.remoteAgentId() + "，轮询任务至终态，超时 "
+                        + timeout + " 秒；试运行不调用远程服务";
                 out.add(new DryRunStepView(step.index(), step.name(), step.type(), prompt, null, note));
             } else if (TYPE_APPROVAL.equals(step.type())) {
                 String mode = step.approvalMode() == null ? APPROVAL_ANY : step.approvalMode();
@@ -449,6 +471,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             if (TYPE_SUBFLOW.equals(step.type())) {
                 row.subWorkflowId = step.subWorkflowId();
                 row.inputTemplate = step.inputTemplate();
+            }
+            if (TYPE_A2A.equals(step.type())) {
+                row.remoteAgentId = step.remoteAgentId();
             }
             stepMapper.insert(row);
         }
@@ -971,6 +996,10 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 executeSubflowStep(run, step, steps);
                 continue;
             }
+            if (TYPE_A2A.equals(step.stepType)) {
+                executeA2aStep(run, step, steps);
+                continue;
+            }
             executeAgentStep(run, step, steps);
         }
     }
@@ -1156,6 +1185,169 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                     Instant.now(), Instant.now());
             return;
         }
+    }
+
+    /** A2A Agent 步骤（ADR-0099）：调用已登记的远程 A2A Agent，轮询任务至终态；超时/取消时尽力取消远程任务。 */
+    private void executeA2aStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
+        Instant now = Instant.now();
+        if (runMapper.transition(run.id, run.status, "RUNNING", step.stepIndex, null, now, null) == 0) {
+            return;
+        }
+        step.status = "RUNNING";
+        step.startedAt = now;
+        step.errorMessage = null;
+        if (stepMapper.updateIfStatus(step, "PENDING") == 0) {
+            return;
+        }
+        if (!settingsApi.isFeatureEnabled(run.workspaceId, "a2a")) {
+            throw new IllegalStateException("A2A 模块未启用");
+        }
+        A2aClientApi a2aClient = a2aClientApiProvider.getIfAvailable();
+        if (a2aClient == null) {
+            throw new IllegalStateException("A2A 模块未启用");
+        }
+        Long remoteAgentId = step.remoteAgentId;
+        if (remoteAgentId == null) {
+            throw new IllegalStateException("A2A 步骤缺少 remoteAgentId");
+        }
+        a2aClient.requireEnabledRemoteAgent(run.workspaceId, remoteAgentId, "");
+        String previousOutput = previousOutput(steps, step.stepIndex);
+        Map<String, String> promptContext = new java.util.HashMap<>();
+        promptContext.put("date", java.time.LocalDate.now().toString());
+        promptContext.put("datetime", Utils.nowDateTimeText());
+        promptContext.put("input", run.inputText == null ? "" : run.inputText);
+        promptContext.put("previous", previousOutput == null ? "" : previousOutput);
+        promptContext.put("agent_name", "");
+        String renderedStepPrompt = promptTemplateApi.renderText(run.workspaceId, step.promptText, Map.of(),
+                promptContext);
+        String prompt = renderPrompt(renderedStepPrompt, run.inputText, previousOutput);
+        int timeoutSeconds = step.timeoutSeconds == null ? DEFAULT_STEP_TIMEOUT_SECONDS : step.timeoutSeconds;
+        int maxRetries = step.maxRetries == null ? 0 : step.maxRetries;
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            WorkflowRunRow before = runMapper.find(run.id, run.workspaceId).orElse(null);
+            if (before == null || !"RUNNING".equals(before.status)) {
+                return;
+            }
+            A2aClientApi.RemoteTaskHandle handle;
+            try {
+                handle = a2aClient.startTask(run.workspaceId, run.triggeredBy, remoteAgentId, prompt);
+            } catch (RuntimeException e) {
+                String failure = Utils.errorMessage(e, 900);
+                if (attempt < maxRetries) {
+                    log.info("工作流 A2A 步骤启动失败，准备重试（run={}, step={}, attempt={}/{}）：{}", run.id,
+                            step.stepIndex, attempt + 1, maxRetries, Utils.truncate(failure, 200));
+                    continue;
+                }
+                String message = attempt > 0 ? "重试 " + attempt + " 次后仍失败：" + failure : failure;
+                failA2aStep(run, step, message);
+                return;
+            }
+            String remoteTaskId = handle.taskId();
+            long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+            String failure = null;
+            boolean retryable = false;
+            boolean remoteCancelled = false;
+            String output = null;
+            if (remoteTaskId == null) {
+                String state = handle.state() == null ? "" : handle.state();
+                if ("COMPLETED".equals(state)) {
+                    output = handle.outputText() == null ? "" : handle.outputText();
+                } else {
+                    failure = handle.errorMessage() == null || handle.errorMessage().isBlank()
+                            ? "远程 A2A Agent 返回状态：" + state : handle.errorMessage();
+                    retryable = "FAILED".equals(state);
+                }
+            } else {
+                while (true) {
+                    if (System.currentTimeMillis() > deadline) {
+                        a2aClient.cancelTask(run.workspaceId, run.triggeredBy, remoteAgentId, remoteTaskId);
+                        failure = "远程 A2A 任务超时（" + timeoutSeconds + " 秒）";
+                        retryable = true;
+                        break;
+                    }
+                    sleepQuietly();
+                    WorkflowRunRow latest = runMapper.find(run.id, run.workspaceId).orElse(null);
+                    if (latest == null) {
+                        a2aClient.cancelTask(run.workspaceId, run.triggeredBy, remoteAgentId, remoteTaskId);
+                        return;
+                    }
+                    if ("CANCELLED".equals(latest.status)) {
+                        a2aClient.cancelTask(run.workspaceId, run.triggeredBy, remoteAgentId, remoteTaskId);
+                        step.status = "CANCELLED";
+                        step.finishedAt = Instant.now();
+                        stepMapper.updateIfStatus(step, "RUNNING");
+                        return;
+                    }
+                    A2aClientApi.RemoteTaskState state;
+                    try {
+                        state = a2aClient.getTask(run.workspaceId, run.triggeredBy, remoteAgentId, remoteTaskId);
+                    } catch (RuntimeException e) {
+                        failure = "查询远程 A2A 任务失败：" + Utils.errorMessage(e, 500);
+                        retryable = true;
+                        break;
+                    }
+                    String current = state.state() == null ? "" : state.state();
+                    if ("COMPLETED".equals(current)) {
+                        output = state.outputText() == null ? "" : state.outputText();
+                        break;
+                    }
+                    if ("FAILED".equals(current) || "REJECTED".equals(current) || "CANCELED".equals(current)) {
+                        remoteCancelled = "CANCELED".equals(current);
+                        failure = state.errorMessage() == null || state.errorMessage().isBlank()
+                                ? "远程任务状态：" + current : state.errorMessage();
+                        retryable = !remoteCancelled;
+                        break;
+                    }
+                    if ("INPUT_REQUIRED".equals(current) || "AUTH_REQUIRED".equals(current)) {
+                        failure = state.errorMessage() == null || state.errorMessage().isBlank()
+                                ? "远程 A2A 任务需要人工输入/授权（" + current + "），工作流无法自动继续"
+                                : state.errorMessage();
+                        a2aClient.cancelTask(run.workspaceId, run.triggeredBy, remoteAgentId, remoteTaskId);
+                        break;
+                    }
+                }
+            }
+            if (failure == null) {
+                step.status = "COMPLETED";
+                step.outputText = output == null ? "" : output;
+                step.errorMessage = null;
+                step.finishedAt = Instant.now();
+                if (stepMapper.updateIfStatus(step, "RUNNING") == 0) {
+                    return;
+                }
+                runMapper.transition(run.id, "RUNNING", "RUNNING", step.stepIndex + 1, null, Instant.now(), null);
+                return;
+            }
+            if (remoteCancelled) {
+                step.status = "CANCELLED";
+                step.errorMessage = Utils.truncate(failure, 900);
+                step.finishedAt = Instant.now();
+                stepMapper.updateIfStatus(step, "RUNNING");
+                runMapper.transition(run.id, "RUNNING", "CANCELLED", step.stepIndex, step.errorMessage,
+                        Instant.now(), Instant.now());
+                return;
+            }
+            if (remoteTaskId != null) {
+                a2aClient.cancelTask(run.workspaceId, run.triggeredBy, remoteAgentId, remoteTaskId);
+            }
+            if (retryable && attempt < maxRetries) {
+                log.info("工作流 A2A 步骤失败，准备重试（run={}, step={}, attempt={}/{}）：{}", run.id,
+                        step.stepIndex, attempt + 1, maxRetries, Utils.truncate(failure, 200));
+                continue;
+            }
+            String message = attempt > 0 ? "重试 " + attempt + " 次后仍失败：" + failure : failure;
+            failA2aStep(run, step, message);
+            return;
+        }
+    }
+
+    private void failA2aStep(WorkflowRunRow run, WorkflowRunStepRow step, String message) {
+        step.status = "FAILED";
+        step.errorMessage = Utils.truncate(message, 900);
+        step.finishedAt = Instant.now();
+        stepMapper.updateIfStatus(step, "RUNNING");
+        runMapper.transition(run.id, "RUNNING", "FAILED", step.stepIndex, step.errorMessage, Instant.now(),
+                Instant.now());
     }
 
     private void executeParallelStep(WorkflowRunRow run, WorkflowRunStepRow step, List<WorkflowRunStepRow> steps) {
@@ -1730,11 +1922,12 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 throw new IllegalArgumentException(prefix + "名称过长（最多 " + MAX_NAME_CHARS + " 字符）");
             }
             String type = step.type() == null ? "" : step.type().trim().toLowerCase(java.util.Locale.ROOT);
-            if (!TYPE_AGENT.equals(type) && !TYPE_APPROVAL.equals(type) && !TYPE_CONDITION.equals(type)
-                    && !TYPE_PARALLEL.equals(type) && !TYPE_SUBFLOW.equals(type)) {
-                throw new IllegalArgumentException(prefix + "类型只支持 agent、approval、condition、parallel 或 subflow");
+            if (!TYPE_AGENT.equals(type) && !TYPE_A2A.equals(type) && !TYPE_APPROVAL.equals(type)
+                    && !TYPE_CONDITION.equals(type) && !TYPE_PARALLEL.equals(type) && !TYPE_SUBFLOW.equals(type)) {
+                throw new IllegalArgumentException(prefix + "类型只支持 agent、a2a、approval、condition、parallel 或 subflow");
             }
             Long agentProfileId = step.agentProfileId();
+            Long remoteAgentId = null;
             String prompt = step.prompt() == null ? "" : step.prompt().trim();
             String conditionText = null;
             Integer trueStep = null;
@@ -1768,6 +1961,32 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 if (!agent.enabled()) {
                     throw new IllegalArgumentException(prefix + "的 Agent 已停用：" + agentProfileId);
                 }
+                if (prompt.length() > MAX_PROMPT_CHARS) {
+                    throw new IllegalArgumentException(prefix + "提示词过长（最多 " + MAX_PROMPT_CHARS + " 字符）");
+                }
+                timeoutSeconds = step.timeoutSeconds();
+                if (timeoutSeconds != null && (timeoutSeconds < MIN_STEP_TIMEOUT_SECONDS
+                        || timeoutSeconds > MAX_STEP_TIMEOUT_SECONDS)) {
+                    throw new IllegalArgumentException(prefix + "超时需在 1~" + MAX_STEP_TIMEOUT_SECONDS + " 秒之间");
+                }
+                maxRetries = step.maxRetries();
+                if (maxRetries != null && (maxRetries < 0 || maxRetries > MAX_STEP_RETRIES)) {
+                    throw new IllegalArgumentException(prefix + "重试次数需在 0~" + MAX_STEP_RETRIES + " 之间");
+                }
+            } else if (TYPE_A2A.equals(type)) {
+                agentProfileId = null;
+                remoteAgentId = step.remoteAgentId();
+                if (remoteAgentId == null || remoteAgentId <= 0) {
+                    throw new IllegalArgumentException(prefix + "需要选择远程 A2A Agent");
+                }
+                if (!settingsApi.isFeatureEnabled(workspaceId, "a2a")) {
+                    throw new IllegalArgumentException(prefix + "的 A2A 模块未启用（features.a2a）");
+                }
+                A2aClientApi a2aClient = a2aClientApiProvider.getIfAvailable();
+                if (a2aClient == null) {
+                    throw new IllegalArgumentException(prefix + "的 A2A 模块未启用");
+                }
+                a2aClient.requireEnabledRemoteAgent(workspaceId, remoteAgentId, prefix + "的");
                 if (prompt.length() > MAX_PROMPT_CHARS) {
                     throw new IllegalArgumentException(prefix + "提示词过长（最多 " + MAX_PROMPT_CHARS + " 字符）");
                 }
@@ -1874,16 +2093,18 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             boolean approval = TYPE_APPROVAL.equals(type);
             boolean agent = TYPE_AGENT.equals(type);
-            boolean timed = agent || TYPE_PARALLEL.equals(type) || TYPE_SUBFLOW.equals(type);
+            boolean a2a = TYPE_A2A.equals(type);
+            boolean timed = agent || a2a || TYPE_PARALLEL.equals(type) || TYPE_SUBFLOW.equals(type);
             cleaned.add(new StepInput(stepName, type, agentProfileId, prompt, conditionText, trueStep, falseStep,
                     approval ? approvalMode : null, approval ? approverIds : null, approval ? timeoutMinutes : null,
-                    timed ? timeoutSeconds : null, agent ? maxRetries : null,
+                    timed ? timeoutSeconds : null, agent || a2a ? maxRetries : null,
                     TYPE_PARALLEL.equals(type) ? subSteps : null,
                     TYPE_PARALLEL.equals(type) ? onError : null,
                     TYPE_SUBFLOW.equals(type) ? subWorkflowId : null,
                     TYPE_SUBFLOW.equals(type) ? inputTemplate : null,
                     approval ? notifyOnCreate : null, approval ? notifyChannel : null,
-                    approval ? escalateUserIds : null, approval ? escalateBeforeMinutes : null));
+                    approval ? escalateUserIds : null, approval ? escalateBeforeMinutes : null,
+                    a2a ? remoteAgentId : null));
         }
         // 子流程目标存在性、防环与嵌套深度（保存时校验；运行时会再次按运行父子链复核）
         LinkedHashSet<Long> path = new LinkedHashSet<>();
@@ -1975,7 +2196,7 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                 TYPE_APPROVAL.equals(step.stepType) ? toApprovalView(parseApproval(step)) : null,
                 step.timeoutSeconds, step.maxRetries,
                 TYPE_PARALLEL.equals(step.stepType) ? toRunSubStepViews(step.subStepsJson) : List.of(),
-                step.subWorkflowId, step.inputTemplate)).toList();
+                step.subWorkflowId, step.inputTemplate, step.remoteAgentId)).toList();
         return new WorkflowRunView(run.id, run.workflowId, run.workflowName, run.triggeredBy, run.inputText,
                 run.status, run.currentStepIndex == null ? 0 : run.currentStepIndex, run.errorMessage,
                 run.createdAt, run.updatedAt, run.finishedAt, views, run.sourceSessionId, run.parentRunId);
@@ -2068,6 +2289,9 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
             }
             if (step.inputTemplate() != null) {
                 item.put("inputTemplate", step.inputTemplate());
+            }
+            if (step.remoteAgentId() != null) {
+                item.put("remoteAgentId", step.remoteAgentId());
             }
             out.add(item);
         }
@@ -2169,11 +2393,14 @@ public class WorkflowService implements WorkflowApi, DisposableBean {
                         ? item.get("subWorkflowId").asLong() : null;
                 String inputTemplate = item.has("inputTemplate") && item.get("inputTemplate").isString()
                         ? item.get("inputTemplate").asText("") : null;
+                Long remoteAgentId = item.has("remoteAgentId") && item.get("remoteAgentId").isNumber()
+                        ? item.get("remoteAgentId").asLong() : null;
                 out.add(new StepView(index++, item.path("name").asText(""), item.path("type").asText(""),
                         agentId, item.path("prompt").asText(""), condition, trueStep, falseStep,
                         approvalMode, List.copyOf(approverIds), timeoutMinutes, timeoutSeconds, maxRetries,
                         List.copyOf(subSteps), onError, subWorkflowId, inputTemplate,
-                        notifyOnCreate, notifyChannel, List.copyOf(escalateUserIds), escalateBeforeMinutes));
+                        notifyOnCreate, notifyChannel, List.copyOf(escalateUserIds), escalateBeforeMinutes,
+                        remoteAgentId));
             }
         } catch (Exception e) {
             throw new IllegalStateException("工作流步骤配置损坏", e);
