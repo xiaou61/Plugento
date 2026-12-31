@@ -85,6 +85,9 @@ plugento:
     install-dir: ${PLUGENTO_EXTENSIONS_INSTALL_DIR:data/extensions}
   plugins:
     env-passthrough: ${PLUGENTO_PLUGIN_ENV_PASSTHROUGH:}
+  background-jobs:
+    # 统一后台任务中心（ADR-0091）：轮询到期 PENDING 通用任务；<=0 关闭调度（测试/手动调用）
+    poll-interval-ms: ${PLUGENTO_BACKGROUND_JOBS_POLL_INTERVAL_MS:15000}
   scheduled-tasks:
     poll-interval-ms: ${PLUGENTO_SCHEDULED_TASKS_POLL_INTERVAL_MS:15000}
   push:

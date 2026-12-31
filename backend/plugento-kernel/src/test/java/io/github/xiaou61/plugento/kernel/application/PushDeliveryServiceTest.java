@@ -41,6 +41,11 @@ class PushDeliveryServiceTest {
         }
 
         @Override
+        public List<PushDeliveryRow> listRecent(long workspaceId, int limit) {
+            return new ArrayList<>(rows.values());
+        }
+
+        @Override
         public long count(long workspaceId, String status, String sourceType, Long sourceId) {
             return rows.size();
         }

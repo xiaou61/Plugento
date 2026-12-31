@@ -602,6 +602,50 @@ nodes:
       - "spec/adr/ADR-0089-run-anomaly-insight.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.job-center"
+    label: "统一后台任务中心（BackgroundJobService / BackgroundJobScheduler / JobCenterPage）"
+    intentTerms: ["任务中心", "后台任务", "死信", "重试", "background_jobs", "调度", "job"]
+    note: |
+      BackgroundJobService 聚合 background_jobs 通用台账与定时任务、出站 Webhook、推送、评测、工作流运行最近 200 条执行历史；
+      BackgroundJobScheduler 定时认领到期 PENDING 并调用注册的 BackgroundJobHandler，失败按指数退避重试、耗尽置 DEAD；
+      管理端「任务中心」页统一展示并可手动重试/重跑（job/outbound 重置，push/eval/workflow 新建执行，scheduled 立即触发）。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/BackgroundJobService.java"
+        symbol: "executeDue"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/BackgroundJobService.java"
+        symbol: "retry"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/BackgroundJobScheduler.java"
+        symbol: "run"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ScheduledTaskScheduler.java"
+        symbol: "fireNow"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/BackgroundJobController.java"
+        symbol: "list"
+      - file: "frontend/apps/admin/src/features/jobs/JobCenterPage.tsx"
+        symbol: "JobCenterPage"
+    reaches:
+      - "管理端任务中心（任务历史 / 死信 / 手动重试）"
+      - "定时任务、出站 Webhook、推送投递、评测运行、工作流运行"
+      - "通用后台任务处理器 BackgroundJobHandler"
+    edges:
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "手动重试接口标注 @AuditAction(job.retry)，审计 targetType=background-job"
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "background_jobs 迁移与聚合 SQL 需保持 MySQL / PostgreSQL 双兼容（ADR-0091）"
+    invariants:
+      - "background_jobs 幂等键 (workspace_id, idempotency_key) 同工作区重复入队返回已有任务"
+      - "到期任务通过 claim 原子认领（PENDING→RUNNING、attempts+1）；失败指数退避，耗尽置 DEAD，手动重试重置为 PENDING"
+      - "聚合来源只读最近 200 条，不修改既有各模块调度逻辑与表结构；retry 仅作用于当前工作区且写审计"
+      - "features.eval / features.workflow 关闭或对应 API 不存在时，评测/工作流来源返回空列表"
+    specRefs:
+      - "spec/adr/ADR-0091-unified-background-job-center.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/frontend/ux.md"
+      - "spec/operations/security-and-config.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.workflow"
     label: "多 Agent 工作流编排"
     intentTerms: ["工作流", "workflow", "编排", "步骤", "条件分支", "approval"]

@@ -17,6 +17,7 @@ export const ADMIN_TABS = [
   'observability',
   'runs',
   'scheduled',
+  'jobs',
   'webhooks',
   'usage',
   'logs',
