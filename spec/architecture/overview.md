@@ -93,10 +93,10 @@ Codex、Claude Code、Pi 等外部 Agent 自带完整执行循环、模型与工
 高级模型路由按 [ADR-0014](../adr/ADR-0014-model-config-context-window-and-routing-plugin.md) 作为插件化能力独立交付，不侵入 Java 内核（架构图见 [diagrams/model-routing-gateway.svg](diagrams/model-routing-gateway.svg)）：
 
 - **形态**：`gateway/` 独立 Go 模块（Go 1.26 + `modernc.org/sqlite`，纯 Go 单二进制），提供数据面 `/v1/*` 与控制面 `/admin/api/*`（仅内网）；管理页面放在共享包 `frontend/packages/gateway-admin`，由 Plugento 管理端「路由网关」菜单（能力 `model-gateway`）承载，经 Java `GatewayAdminProxyController` `/api/v1/admin/gateway/**` 代理并复用系统 Cookie 会话与 ADMIN 校验（后端注入内部 Token，SSE 透传）；`apps/gateway` 仅作独立开发/可选入口，生产 nginx 8042 只暴露 `/v1/*` 与 `/healthz`。Plugento 把模型配置或外部底座的 Base URL 指向网关即可接入。
-- **数据面**：`GET /v1/models`、`POST /v1/chat/completions`、`POST /v1/responses`；按模型别名查内存路由快照（`atomic.Pointer`，配置变更热更新），按优先级尝试 Provider 路由、按权重轮询 Provider 下多 Key；首字节返回前遇到 `401/403/404/408/429/5xx`/超时/网络错误自动切换 Key 或下一条路由，失败 Key 进入冷却（401/403 10 分钟、429 按 Retry-After 或 30 秒、其他 15 秒），成功即清除；SSE 原样透传并解析 usage（chat 与 responses 字段均兼容，缺省时用上下文/文本估算）。
+- **数据面**：`GET /v1/models`、`POST /v1/chat/completions`、`POST /v1/responses`；按模型别名查内存路由快照（`atomic.Pointer`，配置变更热更新），按优先级尝试 Provider 路由、按权重轮询 Provider 下多 Key；首字节返回前遇到 `401/403/404/408/429/5xx`/超时/网络错误自动切换 Key 或下一条路由，失败 Key 进入冷却（401/403 10 分钟、429 按 Retry-After 或 30 秒、其他 15 秒），成功即清除；SSE 原样透传并解析 usage（chat 与 responses 字段均兼容，缺省时用上下文/文本估算）。非流式确定性纯文本补全（需携带租户客户端 Key，排除 stream/tools/functions/n>1/temperature≠0/top_p≠1）可命中进程内 TTL+LRU 响应缓存（默认 60s、512 条，键含客户端 Key ID 实现租户隔离，`PLUGENTO_GATEWAY_RESPONSE_CACHE_*` 配置，semantic 模式对消息文本空白归一化），响应头 `X-Plugento-Cache: HIT/MISS`，命中直接回放不调用上游（ADR-0097）。
 - **控制面与存储**：SQLite 表 `providers / provider_keys / models / model_routes / client_keys / request_logs`；上游 Key 用加密盒（`PLUGENTO_GATEWAY_SECRET_KEY` 派生 AES-256-GCM）存储，只回显脱敏前缀；客户端虚拟 Key（`sk-plg-...`）只存 SHA-256 哈希、明文仅创建时返回一次；请求日志异步入队写入，记录路由轨迹、TTFT、耗时、速度、prompt/completion/cached tokens 与上下文分块。
 - **实时流转图**：网关通过 `/admin/api/stream` SSE 推送 `request.started` / `route.decided` / `upstream.first_token` / `request.completed` / `request.cancelled` / `request.failed`，经 Plugento 后端代理透传到管理端；管理 UI 用 SVG + `animateMotion` 实时绘制客户端 → 网关 → Provider 的流转动画、最近请求解释与上下文窗口分块。请求日志状态 `COMPLETED / FAILED / CANCELLED`：客户端在流式结束标记后断开记完成，中途断开或首字节前取消记 `CANCELLED`，不计入失败。
-- **边界**：MVP 不含 Anthropic `/v1/messages`、嵌入接口、语义缓存、多实例共享状态；暂不支持按 Agent 限额/路由规则（后续插件增强）。
+- **边界**：MVP 不含 Anthropic `/v1/messages`、嵌入接口、向量语义缓存（仅提供空白规范化等价缓存键）、多实例共享状态（响应缓存为进程内，各实例独立）；暂不支持按 Agent 限额/路由规则（后续插件增强）。
 
 ### 3.3 MCP 网关（独立 Go 服务 `mcp-gateway/`，P0 / P1 / P2 与 Redis 多实例共享状态已实现）
 

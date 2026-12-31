@@ -268,4 +268,35 @@ class ToolGatewayImplTest {
         assertThat(result.error()).isTrue();
         assertThat(result.content()).contains("工具执行失败：boom").contains("inputSchema");
     }
+
+    @Test
+    @DisplayName("ADR-0097：仅只读、非 COMMUNITY 且策略不要求确认的工具允许同轮并行；写操作与需确认调用保持串行")
+    void canRunInParallelOnlyForReadOnlyWithoutConfirmation() {
+        ToolProvider provider = mock(ToolProvider.class);
+        ToolRegistry.Resolved read = resolved(new ToolDescriptor("read_tool", "d", "{}", true, false, "demo"), provider);
+        when(toolRegistry.resolve("read_tool", 1L)).thenReturn(Optional.of(read));
+        when(slotRegistry.get(eq(SlotType.POLICY),
+                eq(io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider.class), eq(1L)))
+                .thenReturn((trust, descriptor) -> false);
+        assertThat(gateway.canRunInParallel("1", "1", call("read_tool", "{}"))).isTrue();
+
+        ToolRegistry.Resolved write = resolved(
+                new ToolDescriptor("write_tool", "d", "{}", false, false, "demo"), provider);
+        when(toolRegistry.resolve("write_tool", 1L)).thenReturn(Optional.of(write));
+        assertThat(gateway.canRunInParallel("1", "1", call("write_tool", "{}"))).isFalse();
+
+        ToolRegistry.Registration community = new ToolRegistry.Registration("demo", TrustLevel.COMMUNITY, provider);
+        ToolRegistry.Resolved communityRead = new ToolRegistry.Resolved(community,
+                new ToolDescriptor("community_read", "d", "{}", true, false, "demo"));
+        when(toolRegistry.resolve("community_read", 1L)).thenReturn(Optional.of(communityRead));
+        assertThat(gateway.canRunInParallel("1", "1", call("community_read", "{}"))).isFalse();
+
+        when(slotRegistry.get(eq(SlotType.POLICY),
+                eq(io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider.class), eq(1L)))
+                .thenReturn((trust, descriptor) -> true);
+        assertThat(gateway.canRunInParallel("1", "1", call("read_tool", "{}"))).isFalse();
+
+        assertThat(gateway.canRunInParallel("1", "1", call("unknown_tool", "{}"))).isFalse();
+        assertThat(gateway.canRunInParallel("x", "1", call("read_tool", "{}"))).isFalse();
+    }
 }

@@ -34,7 +34,7 @@
 3. **有取舍就写 ADR**：架构、数据模型、技术选型、协议、UI 方向、安全边界、保留/采样策略等决策，在 `spec/adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [spec/adr/README.md](spec/adr/README.md)）并更新索引；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **图随架构更新**：架构、数据流、追踪流程变化时同步更新 `spec/architecture/diagrams/` 下对应 SVG。
 5. **公开仓库脱敏（红线）**：任何被 Git 跟踪的文件（源码、配置、文档、`spec/`、`.agent/`、提交信息、PR/Issue 正文、截图）一律不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串。只允许写**环境变量名**与占位符/示例值；真实值只放服务器本机或被 `.gitignore` 忽略的本地文件（`.env.local`、`application-local.yml`、`.secrets/`、`backend/config/test-db.local.env` 等）。提交前扫描 `git diff --cached`。
-6. **版本口径**：当前版本 `0.0.2-rc.1`（开发中：10 个主题——运行异常巡检 ADR-0089、工具治理补齐 ADR-0090、统一后台任务中心 ADR-0091、安全护栏与 DLP ADR-0092、成本与配额治理 ADR-0093、性能可观测与 SLO 门禁 ADR-0094、评测中心 2.0 ADR-0095、Agent 版本化与发布门禁 ADR-0096 已落地，其余执行链路加速、容量与多实例收口开发中）；最新已发布 Release 为 `0.0.1-rc.5`；按 `0.0.2-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
+6. **版本口径**：当前版本 `0.0.2-rc.1`（开发中：10 个主题——运行异常巡检 ADR-0089、工具治理补齐 ADR-0090、统一后台任务中心 ADR-0091、安全护栏与 DLP ADR-0092、成本与配额治理 ADR-0093、性能可观测与 SLO 门禁 ADR-0094、评测中心 2.0 ADR-0095、Agent 版本化与发布门禁 ADR-0096、执行链路加速 ADR-0097 已落地，其余容量与多实例收口开发中）；最新已发布 Release 为 `0.0.1-rc.5`；按 `0.0.2-rc.N` 迭代；`spec/README.md`、文档头与根 `README.md` 保持同步。
 7. **语义图同步**：[spec/architecture/semantic-graph.yaml](spec/architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核其 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核），再跑 `python scripts/render-graph.py` 重新生成离线视图 [spec/architecture/semantic-graph.html](spec/architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
 
 ### 1.2 工作流

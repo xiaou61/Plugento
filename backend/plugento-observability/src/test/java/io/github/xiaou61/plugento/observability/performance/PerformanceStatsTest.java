@@ -49,4 +49,14 @@ class PerformanceStatsTest {
         assertThat(unsorted.p95()).isEqualTo(30.0);
         assertThat(unsorted.p99()).isEqualTo(30.0);
     }
+
+    @Test
+    @DisplayName("前缀缓存命中率：cached/prompt 百分比，prompt 为 0 或 cached 为 0 返回 0，上限 100")
+    void cacheHitRate() {
+        assertThat(PerformanceService.cacheHitRate(1000, 250)).isEqualTo(25.0);
+        assertThat(PerformanceService.cacheHitRate(3, 1)).isEqualTo(33.3);
+        assertThat(PerformanceService.cacheHitRate(0, 100)).isZero();
+        assertThat(PerformanceService.cacheHitRate(1000, 0)).isZero();
+        assertThat(PerformanceService.cacheHitRate(100, 200)).isEqualTo(100.0);
+    }
 }

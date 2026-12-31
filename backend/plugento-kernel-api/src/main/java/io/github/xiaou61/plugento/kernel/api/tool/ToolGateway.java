@@ -17,4 +17,13 @@ public interface ToolGateway {
     default List<ToolDescriptor> disclosedTools(String runId, String workspaceId) {
         return List.of();
     }
+
+    /**
+     * 执行链路加速（ADR-0097）：该工具调用是否可与同轮其他只读工具并行执行。
+     * 默认 false（一律串行）；内核实现仅对「只读、非 community 信任等级、无需人工确认」的工具返回 true，
+     * 写操作与需要确认的调用始终串行，避免并发修改或确认卡乱序。
+     */
+    default boolean canRunInParallel(String runId, String workspaceId, ToolCall call) {
+        return false;
+    }
 }

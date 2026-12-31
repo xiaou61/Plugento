@@ -27,6 +27,9 @@ gateway/
 | `PLUGENTO_GATEWAY_DEV_MODE` | 空 | 本地调试设为 `1`：允许使用开发默认密钥与无鉴权管理 API，禁止用于生产 |
 | `PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY` | `false` | 是否要求 `/v1/*` 携带有效的虚拟客户端 Key（`sk-plg-...`） |
 | `PLUGENTO_GATEWAY_WEB_DIR` | 空（使用内嵌 UI） | 可选：外置管理 UI 静态目录 |
+| `PLUGENTO_GATEWAY_RESPONSE_CACHE_TTL_SECONDS` | `60` | 非流式确定性响应缓存 TTL（秒，`0` 关闭）；仅缓存携带租户客户端 Key 且无 tools/functions、`n<=1`、`temperature=0`、`top_p=1` 的请求 |
+| `PLUGENTO_GATEWAY_RESPONSE_CACHE_MAX_ENTRIES` | `512` | 响应缓存 LRU 最大条目数 |
+| `PLUGENTO_GATEWAY_RESPONSE_CACHE_SEMANTIC` | `false` | `true` 时按空白归一化的规范化键缓存（等价请求复用），不是向量语义缓存 |
 
 ## 构建与运行
 
@@ -60,6 +63,7 @@ GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/plugento-gat
 - 同一 Provider 下多个 Key 按权重轮询；遇到 `401/403/404/408/429/5xx`、超时或网络错误时，在**首字节返回前**自动切换下一个 Key / 下一条路由；失败 Key 进入冷却（401/403 10 分钟，429 按 Retry-After 或 30 秒，其他 15 秒）。
 - 非重试的 4xx（如请求参数错误）原样透传给客户端。
 - 客户端虚拟 Key 可限制可用模型（`allowedModels` 为空表示全部）。
+- 响应缓存（ADR-0097）：非流式确定性纯文本补全在携带客户端 Key 时按「客户端 Key ID + 路径 + 规范化请求体」缓存（默认 TTL 60s、LRU 512 条），响应头 `X-Plugento-Cache: HIT/MISS`；`stream=true`、带 `tools`/`functions`/`tool_choice`、`n>1`、`temperature≠0`、`top_p≠1` 或匿名请求直接透传不缓存；命中时回放响应体、记录请求日志（`cacheHit=true`）且不调用上游；`GET /admin/api/overview` 返回 `responseCache` 统计。
 - 请求日志状态：`COMPLETED` 成功；`FAILED` 真实失败；`CANCELLED` 客户端主动取消（首字节前取消 HTTP 499，流中取消 HTTP 200 且 `error` 为「客户端已断开：…」）。流式上游已下发结束标记（`[DONE]` / `response.completed`）后客户端断开记 `COMPLETED`；`CANCELLED` 不计入失败数。
 
 ## 管理 API（`/admin/api`，需 `Authorization: Bearer <ADMIN_TOKEN>`）

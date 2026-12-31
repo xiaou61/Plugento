@@ -34,10 +34,12 @@ public interface ObservabilityApi {
     record LatencyPercentiles(long samples, double p50, double p95, double p99, double avg) {}
 
     record RunPerf(int samples, int successRate, LatencyPercentiles durationMs, LatencyPercentiles ttftMs,
-            double avgPromptTokens, double avgCompletionTokens, double avgCachedTokens, double failureRatePercent) {}
+            double avgPromptTokens, double avgCompletionTokens, double avgCachedTokens, double failureRatePercent,
+            double cacheHitRatePercent) {}
 
     record ModelPerf(String model, long requests, LatencyPercentiles latencyMs, double avgTtftMs,
-            double avgPromptTokens, double avgCompletionTokens, double avgCachedTokens) {}
+            double avgPromptTokens, double avgCompletionTokens, double avgCachedTokens,
+            double cacheHitRatePercent) {}
 
     record AgentPerf(Long agentProfileId, String name, int runs, int successRate,
             LatencyPercentiles durationMs, double avgTtftMs, double avgPromptTokens, double avgCachedTokens) {}

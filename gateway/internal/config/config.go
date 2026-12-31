@@ -8,13 +8,16 @@ import (
 )
 
 type Config struct {
-	Addr             string
-	DataDir          string
-	DBPath           string
-	SecretKey        string
-	AdminToken       string
-	RequireClientKey bool
-	WebDir           string
+	Addr                    string
+	DataDir                 string
+	DBPath                  string
+	SecretKey               string
+	AdminToken              string
+	RequireClientKey        bool
+	WebDir                  string
+	ResponseCacheTTLSeconds int
+	ResponseCacheMaxEntries int
+	ResponseCacheSemantic   bool
 }
 
 func Load() Config {
@@ -32,13 +35,29 @@ func Load() Config {
 		addr = ":9000"
 	}
 	requireClient, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY")))
+	cacheTTL := 60
+	if raw, ok := os.LookupEnv("PLUGENTO_GATEWAY_RESPONSE_CACHE_TTL_SECONDS"); ok {
+		if parsed, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+			cacheTTL = parsed
+		}
+	}
+	cacheMax := 512
+	if raw := strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_RESPONSE_CACHE_MAX_ENTRIES")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			cacheMax = parsed
+		}
+	}
+	cacheSemantic, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_RESPONSE_CACHE_SEMANTIC")))
 	return Config{
-		Addr:             addr,
-		DataDir:          dataDir,
-		DBPath:           filepath.Join(dataDir, "gateway.db"),
-		SecretKey:        secret,
-		AdminToken:       strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_ADMIN_TOKEN")),
-		RequireClientKey: requireClient,
-		WebDir:           strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_WEB_DIR")),
+		Addr:                    addr,
+		DataDir:                 dataDir,
+		DBPath:                  filepath.Join(dataDir, "gateway.db"),
+		SecretKey:               secret,
+		AdminToken:              strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_ADMIN_TOKEN")),
+		RequireClientKey:        requireClient,
+		WebDir:                  strings.TrimSpace(os.Getenv("PLUGENTO_GATEWAY_WEB_DIR")),
+		ResponseCacheTTLSeconds: cacheTTL,
+		ResponseCacheMaxEntries: cacheMax,
+		ResponseCacheSemantic:   cacheSemantic,
 	}
 }

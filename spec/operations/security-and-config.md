@@ -138,6 +138,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_KNOWLEDGE_RERANK_API_KEY` 🔒 | 空 | 外部 Rerank 服务 API Key |
 | `PLUGENTO_KNOWLEDGE_ASR_URL` | 空 | 知识库 v2 音频转写（ASR）服务地址；留空时上传音频解析失败（ADR-0061） |
 | `PLUGENTO_KNOWLEDGE_ASR_API_KEY` 🔒 | 空 | 音频转写服务 API Key |
+| `PLUGENTO_KNOWLEDGE_RETRIEVAL_CACHE_TTL_SECONDS` | `30` | 知识检索结果短缓存 TTL（秒，0 关闭；最多 500 条 LRU；分块替换/文档删除/Embedding 变更按工作区失效，ADR-0097） |
 | `PLUGENTO_TOOLS_PROGRESSIVE` | `false` | rc.3 工具渐进披露 `tools.progressive` 的默认值（仅 NATIVE Run）；管理端「系统设置」可覆盖 |
 | `PLUGENTO_SKILLS_PROGRESSIVE` | `false` | rc.3 技能渐进披露 `skills.progressive` 的默认值（仅 NATIVE Run）；管理端「系统设置」可覆盖 |
 | `PLUGENTO_KNOWLEDGE_DIR` | `data/knowledge` | 知识文档原文件存储目录（部署级） |
@@ -242,6 +243,9 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_GATEWAY_DEV_MODE` | 空 | 本地调试设为 `1` 时允许使用开发默认加密密钥与无鉴权管理 API；禁止用于生产 |
 | `PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY` | `false` | `true` 时 `/v1/*` 必须携带有效虚拟客户端 Key（`sk-plg-...`）；生产建议 `true` |
 | `PLUGENTO_GATEWAY_WEB_DIR` | 空（内嵌 UI） | 可选：使用外置管理 UI 静态目录 |
+| `PLUGENTO_GATEWAY_RESPONSE_CACHE_TTL_SECONDS` | `60` | 响应缓存 TTL（秒，0 关闭，ADR-0097）；仅缓存带租户客户端 Key 的非流式确定性纯文本补全 |
+| `PLUGENTO_GATEWAY_RESPONSE_CACHE_MAX_ENTRIES` | `512` | 响应缓存 LRU 最大条目数 |
+| `PLUGENTO_GATEWAY_RESPONSE_CACHE_SEMANTIC` | `false` | `true` 时缓存键对消息文本做空白归一化（等价规范化缓存，非向量语义） |
 | `PLUGENTO_GATEWAY_ENABLED`（Plugento 后端） | `false` | 为 `true` 时注册 `GatewayAdminProxyController` 与 `model-gateway` 能力，管理端显示「路由网关」菜单 |
 | `PLUGENTO_GATEWAY_URL`（Plugento 后端） | `http://127.0.0.1:9000` | Plugento 后端访问内网 Go 网关管理 API 的基地址 |
 | `PLUGENTO_GATEWAY_ADMIN_TOKEN`（Plugento 后端）🔒 | 空 | 与 Go 网关的 `PLUGENTO_GATEWAY_ADMIN_TOKEN` 保持一致；仅 Java 后端代理注入，不下发前端；浏览器只使用现有 Plugento Cookie 会话 |

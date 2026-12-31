@@ -250,6 +250,7 @@ nodes:
       ContextAugmenter.ContextRequest 携带最近 1~2 轮对话文本（recentTurns）供多轮指代消解，
       知识/记忆上下文块同时注入 NATIVE 与外部运行底座并落引用快照（ADR-0061）。
       Run 到达终态时经 EventBus 发布 RunTerminalEvent（出站 Webhook 订阅入队，ADR-0070）。
+      DefaultHarnessEngine 同轮只读工具并行执行（写操作/需确认仍串行，事件与 tool 消息按原顺序回填，ADR-0097）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -291,7 +292,7 @@ nodes:
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
       - "spec/adr/ADR-0072-deployment-topology-single-instance.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.tool-execution"
     label: "工具执行、确认与工具治理（ToolGateway / ConfirmationGate / ToolDiscoveryToolProvider）"
@@ -301,6 +302,7 @@ nodes:
       等待确认经 ConfirmationGate 与 SSE confirmation.required / POST confirm 完成。
       ToolGatewayImpl 调用前做 JSON 对象与顶层 required 轻量校验；未知/未授权/异常返回可修正提示（ADR-0090）。
       ToolDiscoveryToolProvider 提供 tool_search 拆词/别名检索与 tool_describe；别名来自插件 mcp.toolAliases → ToolDescriptor.aliases。
+      ToolGateway.canRunInParallel 仅对只读、非 COMMUNITY、策略无需确认的工具返回 true（ADR-0097），供 Harness 并行分组。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
@@ -654,6 +656,62 @@ nodes:
       - "spec/frontend/ux.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.execution-acceleration"
+    label: "执行链路加速（Harness 只读工具并行 / 网关响应缓存 / 检索缓存 / 前缀缓存命中率）"
+    intentTerms: ["执行加速", "并行工具", "响应缓存", "prefix cache", "cached_tokens", "检索缓存", "缓存命中率"]
+    note: |
+      DefaultHarnessEngine.runToolCalls 将同轮连续可并行（ToolGateway.canRunInParallel=true：只读、非 COMMUNITY、无需确认）的
+      工具用虚拟线程并发调用，ToolRequested/ToolFinished 与 tool 消息仍按模型原顺序发出与回填；写操作与需确认调用保持串行并截断并行组（ADR-0097）。
+      Go 模型路由网关 cache.go 提供进程内 TTL+LRU 响应缓存：租户=客户端 API Key ID 隔离，仅缓存非流式确定性纯文本补全，
+      semantic 模式对消息文本空白归一化；响应头 X-Plugento-Cache: HIT/MISS，/admin/api/overview 返回 responseCache 统计。
+      plugento-knowledge RetrievalCache 缓存 RetrievalPipeline.Outcome（TTL 默认 30s、LRU 500，按工作区/查询/知识库/用户/标签/模式隔离），
+      分块替换/文档删除/Embedding 变更按工作区失效；PerformanceService 计算 RunPerf/ModelPerf.cacheHitRatePercent。
+    codeSeeds:
+      - file: "backend/plugento-builtin-harness/src/main/java/io/github/xiaou61/plugento/builtin/harness/DefaultHarnessEngine.java"
+        symbol: "runToolCalls"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
+        symbol: "canRunInParallel"
+      - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/retrieve/RetrievalCache.java"
+        symbol: "key"
+      - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/retrieve/RetrievalPipeline.java"
+        symbol: "retrieve"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/performance/PerformanceService.java"
+        symbol: "cacheHitRate"
+      - file: "gateway/internal/gateway/cache.go"
+        symbol: "responseCacheKey"
+      - file: "frontend/apps/admin/src/features/performance/PerformancePage.tsx"
+        symbol: "PerformancePage"
+    reaches:
+      - "同轮只读工具并发执行延迟与事件顺序"
+      - "模型路由网关响应缓存（租户隔离、X-Plugento-Cache、overview.responseCache）"
+      - "知识检索结果缓存与按工作区失效"
+      - "性能与 SLO 页前缀缓存命中率"
+    edges:
+      - to: "domain.chat-run"
+        rank: "must-inspect"
+        why: "DefaultHarnessEngine 在 Run 循环中并行执行连续只读工具并保持 tool 消息顺序"
+      - to: "domain.tool-execution"
+        rank: "must-inspect"
+        why: "ToolGateway.canRunInParallel 判定只读/非 COMMUNITY/无需确认，写操作与确认工具保持串行"
+      - to: "domain.knowledge"
+        rank: "should-inspect"
+        why: "RetrievalPipeline 接入 RetrievalCache，KnowledgeChunkStore/KnowledgeService 在分块与配置变更时失效"
+      - to: "domain.performance-observability"
+        rank: "should-inspect"
+        why: "PerformanceService 计算 cacheHitRatePercent 并在性能页展示"
+    invariants:
+      - "只有只读、非 COMMUNITY 信任等级且策略无需确认的工具才允许并行；写操作与需确认调用始终串行"
+      - "并行批次先发全部 ToolRequested，完成后按原顺序发 ToolFinished 并按原顺序回填 tool 消息"
+      - "网关响应缓存键包含客户端 API Key ID（租户隔离）；匿名/stream/tools/functions/n>1/temperature!=0/top_p!=1 不缓存"
+      - "检索缓存仅缓存非 debug、非 TEST/EVAL 请求；分块替换/文档删除/Embedding 变更按工作区失效；缓存键携带 AclApi.aclVersion，ACL 变更后立即失效"
+    specRefs:
+      - "spec/adr/ADR-0097-execution-path-acceleration.md"
+      - "spec/architecture/overview.md"
+      - "spec/api/api.md"
+      - "spec/frontend/ux.md"
+      - "spec/operations/security-and-config.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.evaluation"
     label: "Agent 评测中心 2.0（EvalService / LLM Judge / 性能基准 / 坏例标注队列）"
     intentTerms: ["评测", "eval", "LLM Judge", "标注", "annotation", "回归", "用例", "benchmark"]
@@ -707,6 +765,7 @@ nodes:
       PerformanceService（plugento-observability）基于 runs/usage_records 窗口样本（2000 上限）计算 Run/模型/Agent p50/p95/p99 与平均 TTFT/Cached，
       并从 Trace 库 trace_spans 聚合 LLM/工具耗时分解；PerformanceSloProperties 4 项阈值判定 sloBreached，管理端「性能与 SLO」页展示；
       scripts/loadtest/check-slo.mjs 读取 k6 summary 按 SLO v1 阈值作为发版门禁。
+      RunPerf/ModelPerf 增加 cacheHitRatePercent（cached/prompt 百分比，ADR-0097），性能页展示前缀缓存命中率。
     codeSeeds:
       - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/performance/PerformanceService.java"
         symbol: "performance"
@@ -965,6 +1024,7 @@ nodes:
       知识组织层 P0（ADR-0064）：index_text 上下文索引文本、标签过滤、分块编辑/修订/回滚、文档摘要与章节目录、MCP 工具范围与令牌限流。
       Wiki 知识编译与文档级 ACL（ADR-0065）：确定性生成互链 Wiki 页面与修订回滚，knowledge_document ACL 在召回阶段过滤。
       模块由运行时开关 features.knowledge 控制（默认关闭）。
+      RetrievalPipeline 入口接入 RetrievalCache 短 TTL 结果缓存（默认 30s/500 条 LRU，按工作区隔离，分块替换/文档删除/Embedding 变更按工作区失效，debug/测试/评测直通，ADR-0097）。
     codeSeeds:
       - file: "backend/plugento-knowledge/src/main/java/io/github/xiaou61/plugento/knowledge/KnowledgeService.java"
         symbol: "uploadDocument"
@@ -1010,7 +1070,7 @@ nodes:
       - "spec/adr/ADR-0064-knowledge-organization-p0.md"
       - "spec/adr/ADR-0065-knowledge-wiki-and-document-acl.md"
       - "spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md"
-    verifiedAt: "2026-12-30"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.acl-governance"
     label: "通用 ACL 权限治理（AclService / AclController / 组织单元主体）"

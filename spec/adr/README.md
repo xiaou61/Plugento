@@ -100,6 +100,7 @@
 | [ADR-0094](ADR-0094-performance-observability-and-slo-gate.md) | 性能可观测与 SLO 门禁：`usage_records.ttft_ms`、窗口 p50/p95/p99（Run/模型/Agent）、LLM/工具耗时分解、`plugento.observability.slo.*` 阈值判定与管理端性能页、`check-slo.mjs` 发版门禁 | Accepted | 2026-12-31 |
 | [ADR-0095](ADR-0095-eval-center-v2-feedback-and-benchmark.md) | 评测中心 2.0：LLM Judge / NOT_CONTAINS 匹配、P95/TTFT/成本性能基准、评测集 JSON 导出导入与坏例标注队列 `eval_annotations`（认领/解决/忽略） | Accepted | 2026-12-31 |
 | [ADR-0096](ADR-0096-agent-versioning-and-release-gate.md) | Agent 版本化与发布门禁：`agent_profile_versions` 不可变快照 + `agent_profiles` 发布/灰度字段、字段级 diff、评测门禁发布（最近一次评测全通过）、按会话稳定分桶灰度、回滚复制为新版本与管理端「版本与发布」抽屉 | Accepted | 2026-12-31 |
+| [ADR-0097](ADR-0097-execution-path-acceleration.md) | 执行链路加速：Harness 同轮只读工具并行（写操作/需确认仍串行）+ 前缀缓存命中率可观测 + 模型路由网关租户隔离响应缓存（精确/规范化）+ 知识检索短 TTL 结果缓存 | Accepted | 2026-12-31 |
 
 ## 模板
 

@@ -75,7 +75,7 @@ public class PerformanceService {
         int usageCount = Math.max(1, usageRows.size());
         RunPerf runs = new RunPerf(runCount, successRate, durationStats, ttftStats,
                 round1((double) promptSum / usageCount), round1((double) completionSum / usageCount),
-                round1((double) cachedSum / usageCount), failureRate);
+                round1((double) cachedSum / usageCount), failureRate, cacheHitRate(promptSum, cachedSum));
 
         List<ModelPerf> models = buildModels(usageRows);
         List<AgentPerf> agents = buildAgents(workspaceId, runRows, usageRows);
@@ -113,7 +113,8 @@ public class PerformanceService {
             int count = Math.max(1, rows.size());
             out.add(new ModelPerf(entry.getKey(), rows.size(), percentiles(latencies),
                     round1(average(modelTtfts)), round1((double) prompt / count),
-                    round1((double) completion / count), round1((double) cached / count)));
+                    round1((double) completion / count), round1((double) cached / count),
+                    cacheHitRate(prompt, cached)));
         }
         out.sort(Comparator.comparingLong(ModelPerf::requests).reversed()
                 .thenComparing(ModelPerf::model));
@@ -271,6 +272,14 @@ public class PerformanceService {
 
     private static double round1(double value) {
         return Math.round(value * 10.0) / 10.0;
+    }
+
+    /** 前缀缓存命中率：cached_tokens 占 prompt_tokens 的百分比（0~100，1 位小数）。 */
+    static double cacheHitRate(long promptTokens, long cachedTokens) {
+        if (promptTokens <= 0 || cachedTokens <= 0) {
+            return 0;
+        }
+        return round1(Math.min(100.0, cachedTokens * 100.0 / promptTokens));
     }
 
     private static double round2(double value) {

@@ -238,7 +238,7 @@
 | GET | `/api/v1/admin/runs/{runId}/trace` | `RunTraceView{traceId,run,steps,events,auditLogs,anomalies}`（同上，可观测模块提供；`anomalies` 为 ADR-0089 异常列表，无异常为空数组） |
 | GET | `/api/v1/admin/observability/overview?window=5\|15\|60` | 实时监控大盘窗口聚合 `OverviewView{windowMinutes,generatedAt,summary,series,topTools,recentRuns,pipeline,byAgent}`（`byAgent` 为按 Agent 分组统计：单次 Prompt Token 均值、平均耗时、异常数与占比，ADR-0089）；默认 15 分钟，范围 1~60；`features.observability` 关闭时 404 |
 | GET | `/api/v1/admin/observability/anomalies?windowHours=&rule=&severity=&runIds=&page=&size=` | 异常分页列表 `PageResult<RunAnomalyView{id,runId,sessionId,agentProfileId,rule,severity,summary,evidenceJson,detectedAt,runStatus,promptTokens,completionTokens,startedAt,finishedAt}>`；`windowHours` 默认 24、范围 1~720；`rule` ∈ FALSE_SUCCESS/MISSING_ENTITY_ARG/COST_DRIFT；`severity` ∈ HIGH/WARN/INFO；`runIds` 最多 100 个供运行列表当页批量取徽标；`features.observability` 关闭时 404（ADR-0089） |
-| GET | `/api/v1/admin/observability/performance?window=60` | 性能可观测（ADR-0094，`features.observability` 关闭时 404）：`PerformanceOverviewView{windowMinutes,generatedAt,runs,models,agents,breakdown,slos,sloBreached}`；`window` 1~1440 分钟；`runs` 含 samples/successRate/failureRatePercent/durationMs/ttftMs 分位数与平均 tokens，`models`/`agents` 按模型/Agent 分位数与平均 TTFT/Cached，`breakdown` 含 avgLlmMs/avgToolMs/份额/traceAvailable，`slos` 为 4 项 SLO 阈值判定 |
+| GET | `/api/v1/admin/observability/performance?window=60` | 性能可观测（ADR-0094，`features.observability` 关闭时 404）：`PerformanceOverviewView{windowMinutes,generatedAt,runs,models,agents,breakdown,slos,sloBreached}`；`window` 1~1440 分钟；`runs` 含 samples/successRate/failureRatePercent/durationMs/ttftMs 分位数与平均 tokens 与 `cacheHitRatePercent`（cached/prompt 百分比，ADR-0097），`models` 含 `cacheHitRatePercent`，`models`/`agents` 按模型/Agent 分位数与平均 TTFT/Cached，`breakdown` 含 avgLlmMs/avgToolMs/份额/traceAvailable，`slos` 为 4 项 SLO 阈值判定 |
 | POST | `/api/v1/admin/observability/anomalies/scan?sinceMinutes=60` | 手动回填扫描 `COMPLETED` Run（`sinceMinutes` 1~10080，默认 60），返回 `{scanned,flagged}`；ADMIN；审计 `observability.anomaly.scan`；`features.observability` 关闭时 404（ADR-0089） |
 | GET | `/api/v1/admin/jobs?source=&status=&page=&size=` | 统一后台任务列表 `PageResult<JobView{key,source,sourceId,jobType,name,status,attempts,maxAttempts,idempotencyKey,lastError,nextRetryAt,startedAt,finishedAt,createdAt,updatedAt,retryable}>`；`source` ∈ job/scheduled/outbound/push/eval/workflow（空=全部）；`status` 支持 PENDING/RUNNING/SUCCEEDED/FAILED/DEAD/CANCELLED/WAITING/SCHEDULED/DISABLED；各来源最近 200 条合并排序分页（ADR-0091） |
 | GET | `/api/v1/admin/jobs/summary` | 任务汇总 `{total,pending,running,failed,dead,succeeded,scheduled}`（ADR-0091） |
@@ -414,7 +414,7 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 | --- | --- | --- |
 | GET | `/healthz` | `{status:"ok", time}` |
 | GET | `/v1/models` | `{object:"list", data:[{id: 模型别名, object:"model", created, owned_by:"plugento-gateway"}]}`；`PLUGENTO_GATEWAY_REQUIRE_CLIENT_KEY=true` 时需 `Authorization: Bearer sk-plg-...` |
-| POST | `/v1/chat/completions` | 请求体透传并把 `model` 替换为选中的上游模型；流式 SSE 原样透传并解析 usage（兼容 `prompt_tokens/completion_tokens/prompt_cache_hit_tokens/prompt_tokens_details.cached_tokens`）；响应头附 `X-Plugento-Request-Id`、`X-Plugento-Provider` |
+| POST | `/v1/chat/completions` | 请求体透传并把 `model` 替换为选中的上游模型；流式 SSE 原样透传并解析 usage（兼容 `prompt_tokens/completion_tokens/prompt_cache_hit_tokens/prompt_tokens_details.cached_tokens`）；响应头附 `X-Plugento-Request-Id`、`X-Plugento-Provider`；非流式确定性纯文本补全且携带租户客户端 Key 时可命中响应缓存（ADR-0097）：响应头 `X-Plugento-Cache: HIT/MISS`（HIT 不调用上游），`stream=true`/带 tools/functions/n>1/temperature≠0/top_p≠1/匿名请求不缓存 |
 | POST | `/v1/responses` | 同上，转发到上游 `{baseUrl}/responses`，解析 `input_tokens/output_tokens/input_tokens_details.cached_tokens` 与 `response.output_text.delta` |
 
 - 错误统一 `{"error":{"message":"...","type":"..."}}`；模型未配置 404 `model_not_found`；客户端 Key 不允许该模型 403 `permission_error`；全部上游失败 502/503 `gateway_error`。
@@ -426,7 +426,7 @@ Go 网关数据面 `/v1/*` 对外提供模型调用；管理 API `/admin/api/*` 
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/admin/api/overview` | `{stats, active, providers, models, clientKeys, recentRequests}`；`stats` 含 `total/completed/failed/cancelled/reroutes/promptTokens/completionTokens/cachedTokens/avgDurationMs` |
+| GET | `/admin/api/overview` | `{stats, active, providers, models, clientKeys, recentRequests, responseCache}`；`stats` 含 `total/completed/failed/cancelled/reroutes/promptTokens/completionTokens/cachedTokens/avgDurationMs`；`responseCache`（ADR-0097）含 `enabled/entries/maxEntries/ttlSeconds/hits/misses/stores/evictions/expired` |
 | GET | `/admin/api/stream` | SSE 实时事件流（`data:` 为 `{type, ts, data}`）：`request.started`、`route.decided`、`upstream.first_token`、`request.completed`、`request.cancelled`、`request.failed`；附带最近 80 条环形缓冲与 15s 心跳 |
 | GET/POST | `/admin/api/providers` | Provider 列表（含 keys）/ 新增 `{name,kind,baseUrl,timeoutSeconds,enabled}`（baseUrl 需 http/https） |
 | PATCH/DELETE | `/admin/api/providers/{id}` | 修改 / 删除 Provider（级联删除 Key 与路由） |

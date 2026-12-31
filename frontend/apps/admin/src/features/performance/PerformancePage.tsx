@@ -102,7 +102,9 @@ export default function PerformancePage() {
           <span className="plugento-perf-value">
             {num(runs?.avgPromptTokens)} <span className="plugento-perf-hint">/ {num(runs?.avgCachedTokens)}</span>
           </span>
-          <span className="plugento-perf-hint">Completion 平均 {num(runs?.avgCompletionTokens)}</span>
+          <span className="plugento-perf-hint">
+            Completion 平均 {num(runs?.avgCompletionTokens)} · 前缀缓存命中率 {runs?.cacheHitRatePercent ?? 0}%
+          </span>
         </div>
         <div className="plugento-perf-card">
           <span className="plugento-perf-label">LLM / 工具耗时分解（每次 Run 平均）</span>
@@ -155,6 +157,12 @@ export default function PerformancePage() {
             { title: '平均 TTFT', width: 110, align: 'right', render: (_, r) => ms(r.avgTtftMs) },
             { title: 'Prompt', width: 100, align: 'right', render: (_, r) => num(r.avgPromptTokens) },
             { title: 'Cached', width: 100, align: 'right', render: (_, r) => num(r.avgCachedTokens) },
+            {
+              title: '缓存命中率',
+              width: 110,
+              align: 'right',
+              render: (_, r) => `${r.cacheHitRatePercent ?? 0}%`,
+            },
           ]}
         />
       </ListPanel>

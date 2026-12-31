@@ -17,6 +17,7 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -114,33 +115,131 @@ public class DefaultHarnessEngine implements HarnessEngine {
                 return;
             }
             loopMessages.add(new ChatMessage("assistant", stepText.toString(), toolCalls, null));
-            for (ToolCall call : toolCalls) {
-                if (cancelled.get()) {
-                    return;
-                }
-                sink.emit(new HarnessEvent.ToolRequested(call.id(), call.name(), call.argumentsJson()));
-                ToolResult result;
-                try {
-                    result = request.toolGateway().invoke(request.runId(), request.workspaceId(), call);
-                } catch (RuntimeException e) {
-                    sink.emit(new HarnessEvent.ToolFinished(call.id(), true, e.getMessage()));
-                    throw e;
-                }
-                if (cancelled.get()) {
-                    sink.emit(new HarnessEvent.ToolFinished(call.id(), true, "已取消"));
-                    return;
-                }
-                String content = result == null ? "" : result.content();
-                boolean error = result != null && result.error();
-                if (request.contextWindow() > 0) {
-                    int maxToolTokens = Math.max(200, (int) (request.contextWindow() * 0.8 / 4));
-                    content = Utils.truncateToTokens(content, maxToolTokens);
-                }
-                sink.emit(new HarnessEvent.ToolFinished(call.id(), error, content));
-                loopMessages.add(new ChatMessage("tool", content, List.of(), call.id()));
+            if (!runToolCalls(request, toolCalls, sink, cancelled, loopMessages)) {
+                return;
             }
         }
         sink.emit(new HarnessEvent.RunFailed("超过最大步数 " + MAX_STEPS));
+    }
+
+    private record ToolInvocation(ToolResult result, RuntimeException error) {}
+
+    /**
+     * 同轮工具执行（ADR-0097）：连续的只读且无需确认的调用并行执行（虚拟线程），
+     * 结果仍按模型给出的原始顺序回填与发事件；写操作/需确认调用保持串行执行。
+     *
+     * @return false 表示已取消，调用方应终止 Run
+     */
+    private boolean runToolCalls(HarnessRequest request, List<ToolCall> toolCalls, HarnessEventSink sink,
+            AtomicBoolean cancelled, List<ChatMessage> loopMessages) {
+        io.github.xiaou61.plugento.kernel.api.tool.ToolGateway gateway = request.toolGateway();
+        int index = 0;
+        while (index < toolCalls.size()) {
+            if (cancelled.get()) {
+                return false;
+            }
+            ToolCall first = toolCalls.get(index);
+            if (gateway == null || !canRunInParallel(request, gateway, first)) {
+                if (!executeSerialToolCall(request, gateway, first, sink, cancelled, loopMessages)) {
+                    return false;
+                }
+                index++;
+                continue;
+            }
+            int end = index + 1;
+            while (end < toolCalls.size() && canRunInParallel(request, gateway, toolCalls.get(end))) {
+                end++;
+            }
+            List<ToolCall> batch = toolCalls.subList(index, end);
+            if (batch.size() == 1) {
+                if (!executeSerialToolCall(request, gateway, first, sink, cancelled, loopMessages)) {
+                    return false;
+                }
+                index = end;
+                continue;
+            }
+            for (ToolCall call : batch) {
+                sink.emit(new HarnessEvent.ToolRequested(call.id(), call.name(), call.argumentsJson()));
+            }
+            List<CompletableFuture<ToolInvocation>> futures = new ArrayList<>(batch.size());
+            for (ToolCall call : batch) {
+                futures.add(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return new ToolInvocation(
+                                gateway.invoke(request.runId(), request.workspaceId(), call), null);
+                    } catch (RuntimeException e) {
+                        return new ToolInvocation(null, e);
+                    }
+                }, runnable -> Thread.ofVirtual()
+                        .name("plugento-tool-" + request.runId() + "-" + call.id()).start(runnable)));
+            }
+            List<ToolInvocation> outcomes = futures.stream().map(CompletableFuture::join).toList();
+            if (cancelled.get()) {
+                for (ToolCall call : batch) {
+                    sink.emit(new HarnessEvent.ToolFinished(call.id(), true, "已取消"));
+                }
+                return false;
+            }
+            RuntimeException failure = null;
+            for (int i = 0; i < batch.size(); i++) {
+                ToolCall call = batch.get(i);
+                ToolInvocation outcome = outcomes.get(i);
+                if (outcome.error() != null) {
+                    String message = outcome.error().getMessage();
+                    sink.emit(new HarnessEvent.ToolFinished(call.id(), true, message));
+                    if (failure == null) {
+                        failure = outcome.error();
+                    }
+                    continue;
+                }
+                emitToolResult(request, call, outcome.result(), sink, loopMessages);
+            }
+            if (failure != null) {
+                throw failure;
+            }
+            index = end;
+        }
+        return !cancelled.get();
+    }
+
+    private static boolean canRunInParallel(HarnessRequest request,
+            io.github.xiaou61.plugento.kernel.api.tool.ToolGateway gateway, ToolCall call) {
+        try {
+            return gateway.canRunInParallel(request.runId(), request.workspaceId(), call);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean executeSerialToolCall(HarnessRequest request,
+            io.github.xiaou61.plugento.kernel.api.tool.ToolGateway gateway, ToolCall call, HarnessEventSink sink,
+            AtomicBoolean cancelled, List<ChatMessage> loopMessages) {
+        sink.emit(new HarnessEvent.ToolRequested(call.id(), call.name(), call.argumentsJson()));
+        ToolResult result;
+        try {
+            result = gateway.invoke(request.runId(), request.workspaceId(), call);
+        } catch (RuntimeException e) {
+            sink.emit(new HarnessEvent.ToolFinished(call.id(), true, e.getMessage()));
+            throw e;
+        }
+        if (cancelled.get()) {
+            sink.emit(new HarnessEvent.ToolFinished(call.id(), true, "已取消"));
+            return false;
+        }
+        emitToolResult(request, call, result, sink, loopMessages);
+        return true;
+    }
+
+    private static void emitToolResult(HarnessRequest request, ToolCall call, ToolResult result,
+            HarnessEventSink sink, List<ChatMessage> loopMessages) {
+        String content = result == null ? "" : result.content();
+        boolean error = result != null && result.error();
+        if (request.contextWindow() > 0) {
+            int maxToolTokens = Math.max(200, (int) (request.contextWindow() * 0.8 / 4));
+            content = Utils.truncateToTokens(content, maxToolTokens);
+        }
+        sink.emit(new HarnessEvent.ToolFinished(call.id(), error, content));
+        loopMessages.add(new ChatMessage("tool", content, List.of(), call.id()));
     }
 
     private static List<ToolDescriptor> mergeTools(List<ToolDescriptor> base, List<ToolDescriptor> disclosed) {

@@ -15,6 +15,7 @@ export type RunPerf = {
   avgCompletionTokens: number;
   avgCachedTokens: number;
   failureRatePercent: number;
+  cacheHitRatePercent: number;
 };
 
 export type ModelPerf = {
@@ -25,6 +26,7 @@ export type ModelPerf = {
   avgPromptTokens: number;
   avgCompletionTokens: number;
   avgCachedTokens: number;
+  cacheHitRatePercent: number;
 };
 
 export type AgentPerf = {

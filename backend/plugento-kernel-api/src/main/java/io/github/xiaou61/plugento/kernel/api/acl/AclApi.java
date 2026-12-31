@@ -31,4 +31,12 @@ public interface AclApi {
      */
     boolean isAllowed(long workspaceId, String resourceType, long resourceId, Long userId, String userRole,
             String permission);
+
+    /**
+     * 工作区 ACL 变更版本（ADR-0097/0098）：本实例内每次 grant/revoke/removeSubject 递增，
+     * 供检索缓存键携带以在授权变更后立即失效；默认 0（无版本实现时不参与缓存隔离）。
+     */
+    default long aclVersion(long workspaceId) {
+        return 0L;
+    }
 }
