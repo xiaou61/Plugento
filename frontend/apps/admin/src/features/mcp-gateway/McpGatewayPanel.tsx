@@ -74,6 +74,9 @@ type McpServerView = {
   secretEnvKeys: string[];
   timeoutSeconds: number;
   enabled: boolean;
+  protocolVersion?: string;
+  cacheTtlMs?: number;
+  cacheScope?: string;
   tools: McpToolView[];
   toolCount: number;
   toolsFetchedAt: string | null;
@@ -773,9 +776,12 @@ export function McpGatewayPanel({
       title: '状态',
       dataIndex: 'status',
       width: 100,
-      render: (_, record) => (
-        <Badge status={record.status === 'SUCCESS' ? 'success' : 'error'} text={record.status === 'SUCCESS' ? '成功' : '失败'} />
-      ),
+      render: (_, record) => {
+        if (record.status === 'SUCCESS') return <Badge status="success" text="成功" />;
+        if (record.status === 'INPUT_REQUIRED') return <Badge status="warning" text="待补充输入" />;
+        if (record.status === 'TASK') return <Badge status="processing" text="后台任务" />;
+        return <Badge status="error" text="失败" />;
+      },
     },
     { title: '耗时', dataIndex: 'durationMs', width: 90, align: 'right', render: (_, record) => `${record.durationMs} ms` },
     {
@@ -1059,6 +1065,13 @@ export function McpGatewayPanel({
                         {server.name}
                       </span>
                       <Tag>{server.transport}</Tag>
+                      {server.protocolVersion ? (
+                        <Tag color="geekblue" title="MCP 协商协议版本">
+                          MCP {server.protocolVersion}
+                        </Tag>
+                      ) : server.transport !== 'openapi' ? (
+                        <Tag title="尚未完成协议协商，请刷新工具">协议未协商</Tag>
+                      ) : null}
                     </Space>
                   }
                   extra={
@@ -1089,6 +1102,21 @@ export function McpGatewayPanel({
                       <span className="plugento-market-label">超时</span>
                       <span>{server.timeoutSeconds}s</span>
                     </div>
+                    {server.transport !== 'openapi' && (
+                      <div className="plugento-market-meta">
+                        <span className="plugento-market-label">协议</span>
+                        <span>{server.protocolVersion || '未协商'}</span>
+                        {server.cacheTtlMs !== undefined && (
+                          <>
+                            <span className="plugento-market-label">缓存</span>
+                            <span>
+                              ttlMs {server.cacheTtlMs}
+                              {server.cacheScope ? ` · ${server.cacheScope}` : ''}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
                     <div className="plugento-market-meta">
                       <span className="plugento-market-label">工具</span>
                       {server.toolCount > 0 ? (
@@ -1537,7 +1565,9 @@ export function McpGatewayPanel({
         ) : toolsServer && (
           <>
             <Typography.Paragraph type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
-              共 {toolsServer.toolCount} 个工具 · 最近刷新：{formatTime(toolsServer.toolsFetchedAt)}。点击「试调用」会走与 Agent 相同的网关链路（限流 / 熔断 / 凭据 / OAuth），并写入调用日志与实时流转图。
+              共 {toolsServer.toolCount} 个工具 · 协议版本：{toolsServer.protocolVersion || '未协商'}
+              {toolsServer.cacheTtlMs !== undefined ? ` · 缓存 ttlMs ${toolsServer.cacheTtlMs}${toolsServer.cacheScope ? `（${toolsServer.cacheScope}）` : ''}` : ''} · 最近刷新：
+              {formatTime(toolsServer.toolsFetchedAt)}。点击「试调用」会走与 Agent 相同的网关链路（限流 / 熔断 / 凭据 / OAuth），并写入调用日志与实时流转图。
             </Typography.Paragraph>
             {toolsServer.tools.length === 0 ? (
               <Empty description="尚未拉取工具清单，请点击右上角「刷新工具」" />

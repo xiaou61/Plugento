@@ -612,14 +612,18 @@ export default function ExtensionsPage() {
             name="serverRef"
             label="MCP Server"
             rules={[{ required: true, message: '请选择已在网关登记的 MCP Server' }]}
-            extra="先到「MCP 网关」页登记并刷新工具清单；此处仅生成插件接入清单，不复制凭据"
+            extra={
+              gatewayPluginChosenServer
+                ? `该 Server 协商到的 MCP 协议版本：${gatewayPluginChosenServer.protocolVersion || '未协商'}；先到「MCP 网关」页登记并刷新工具清单，此处仅生成插件接入清单，不复制凭据`
+                : '先到「MCP 网关」页登记并刷新工具清单；此处仅生成插件接入清单，不复制凭据'
+            }
           >
             <Select
               loading={gatewayPluginServers === null}
               placeholder="选择网关中的 MCP Server"
               options={(gatewayPluginServers ?? []).map((server) => ({
                 value: server.ref,
-                label: `${server.name}（${server.ref}）${server.enabled ? '' : '（已停用）'}`,
+                label: `${server.name}（${server.ref}）${server.protocolVersion ? ` · MCP ${server.protocolVersion}` : ''}${server.enabled ? '' : '（已停用）'}`,
                 disabled: !server.enabled,
               }))}
             />

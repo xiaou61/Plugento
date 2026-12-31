@@ -261,6 +261,15 @@ func (s *RedisStore) SetServerTools(id int64, tools []domain.Tool, lastError str
 	})
 }
 
+func (s *RedisStore) SetServerProtocol(id int64, protocolVersion string, cacheTTLMs *int64, cacheScope string) error {
+	return s.updateServer(id, func(server *domain.Server) {
+		server.ProtocolVersion = protocolVersion
+		server.CacheTTLMs = cacheTTLMs
+		server.CacheScope = cacheScope
+		server.UpdatedAt = time.Now().UTC()
+	})
+}
+
 func (s *RedisStore) RecordServerError(id int64, message string, checkedAt *time.Time) error {
 	return s.updateServer(id, func(server *domain.Server) {
 		server.LastError = message

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   timeout_seconds INTEGER NOT NULL DEFAULT 60,
   enabled INTEGER NOT NULL DEFAULT 1,
   tools_json TEXT NOT NULL DEFAULT '[]',
+  protocol_version TEXT NOT NULL DEFAULT '',
+  cache_ttl_ms INTEGER NULL,
+  cache_scope TEXT NOT NULL DEFAULT '',
   tools_fetched_at TEXT NULL,
   last_error TEXT NOT NULL DEFAULT '',
   last_checked_at TEXT NULL,
@@ -103,7 +106,43 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	// 已存在的本地库补列：协议协商结果与 CacheableResult 元数据。
+	for _, column := range []struct{ name, ddl string }{
+		{"protocol_version", "TEXT NOT NULL DEFAULT ''"},
+		{"cache_ttl_ms", "INTEGER NULL"},
+		{"cache_scope", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := ensureColumn(db, "mcp_servers", column.name, column.ddl); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	return &Store{db: db}, nil
+}
+
+func ensureColumn(db *sql.DB, table, column, ddl string) error {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, columnType string
+		var notNull, pk int
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + ddl)
+	return err
 }
 
 func (s *Store) Close() error {
@@ -185,8 +224,8 @@ func decodeTools(text string) []domain.Tool {
 }
 
 const serverColumns = `id, ref, name, transport, url, headers_json, secret_headers_enc, command_json, cwd,
-	env_json, secret_env_enc, timeout_seconds, enabled, tools_json, tools_fetched_at, last_error, last_checked_at,
-	created_at, updated_at`
+	env_json, secret_env_enc, timeout_seconds, enabled, tools_json, protocol_version, cache_ttl_ms, cache_scope,
+	tools_fetched_at, last_error, last_checked_at, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -194,14 +233,16 @@ type rowScanner interface {
 
 func scanServer(row rowScanner) (domain.Server, error) {
 	var server domain.Server
-	var headersJSON, commandJSON, envJSON, toolsJSON string
+	var headersJSON, commandJSON, envJSON, toolsJSON, cacheScope string
 	var enabled int
+	var cacheTTL sql.NullInt64
 	var toolsFetchedAt, lastCheckedAt sql.NullString
 	var createdAt, updatedAt string
 	if err := row.Scan(&server.ID, &server.Ref, &server.Name, &server.Transport, &server.URL,
 		&headersJSON, &server.SecretHeadersEnc, &commandJSON, &server.Cwd,
 		&envJSON, &server.SecretEnvEnc, &server.TimeoutSeconds, &enabled,
-		&toolsJSON, &toolsFetchedAt, &server.LastError, &lastCheckedAt, &createdAt, &updatedAt); err != nil {
+		&toolsJSON, &server.ProtocolVersion, &cacheTTL, &cacheScope,
+		&toolsFetchedAt, &server.LastError, &lastCheckedAt, &createdAt, &updatedAt); err != nil {
 		return domain.Server{}, err
 	}
 	server.Headers = decodeMap(headersJSON)
@@ -212,6 +253,11 @@ func scanServer(row rowScanner) (domain.Server, error) {
 		server.Tools = []domain.Tool{}
 	}
 	server.Enabled = enabled == 1
+	if cacheTTL.Valid {
+		value := cacheTTL.Int64
+		server.CacheTTLMs = &value
+	}
+	server.CacheScope = cacheScope
 	server.ToolsFetchedAt = parseTimePtr(toolsFetchedAt)
 	server.LastCheckedAt = parseTimePtr(lastCheckedAt)
 	server.CreatedAt = parseTime(createdAt)
@@ -303,6 +349,16 @@ func (s *Store) SetServerTools(id int64, tools []domain.Tool, lastError string, 
 	_, err := s.db.Exec(`UPDATE mcp_servers SET tools_json = ?, tools_fetched_at = ?, last_error = ?,
 		last_checked_at = ?, updated_at = ? WHERE id = ?`,
 		mustJSON(tools, "[]"), nullableTime(checkedAt), lastError, nullableTime(checkedAt), nowText(), id)
+	return err
+}
+
+func (s *Store) SetServerProtocol(id int64, protocolVersion string, cacheTTLMs *int64, cacheScope string) error {
+	var ttl any
+	if cacheTTLMs != nil {
+		ttl = *cacheTTLMs
+	}
+	_, err := s.db.Exec(`UPDATE mcp_servers SET protocol_version = ?, cache_ttl_ms = ?, cache_scope = ?, updated_at = ?
+		WHERE id = ?`, protocolVersion, ttl, cacheScope, nowText(), id)
 	return err
 }
 

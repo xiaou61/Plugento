@@ -586,7 +586,7 @@ func TestCircuitBreaker(t *testing.T) {
 	env := newTestGatewayWithConfig(t, "", func(cfg *config.Config) {
 		cfg.RateLimitPerMinute = 0
 		cfg.CircuitFailureThreshold = 2
-		cfg.CircuitCooldown = 80 * time.Millisecond
+		cfg.CircuitCooldown = 300 * time.Millisecond
 		cfg.HealthInterval = 0
 	})
 	if status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", fakeStdioInput("fake")); status != http.StatusOK {
@@ -612,7 +612,7 @@ func TestCircuitBreaker(t *testing.T) {
 	if !strings.Contains(string(raw), `"circuitOpen":true`) {
 		t.Fatalf("server view should expose circuitOpen: %s", raw)
 	}
-	time.Sleep(120 * time.Millisecond)
+	time.Sleep(350 * time.Millisecond)
 	status, raw = env.request(t, http.MethodPost, "/v1/mcp/tools/call", "svc-token", map[string]any{
 		"serverRef": "fake", "tool": "echo", "arguments": map[string]any{"text": "hi"},
 	})

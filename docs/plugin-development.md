@@ -1,4 +1,4 @@
-# Plugento 插件开发指南（0.0.2-rc.1）
+# Plugento 插件开发指南（0.0.2-rc.2）
 
 ## 1. 插件是什么
 
@@ -202,3 +202,18 @@ MCP 网关（`mcp-gateway/` Go 服务，`PLUGENTO_MCP_GATEWAY_ENABLED=true` 时�
 - 调试建议：插件安装后在「Agent 市场」把插件加入 Agent 可用插件，开启 `tools.progressive`，在工作台让模型搜一个中文业务词，观察 Trace 中 `tool_search` 返回项与下一步工具清单（`context.budget.toolsPinnedCount` 应随披露增加）。
 
 - 配置参考：`mcp-gateway/README.md` 与 `spec/operations/security-and-config.md` §5.5（`PLUGENTO_MCP_GATEWAY_*` 环境变量、管理代理、SSE 实时事件与限流/熔断）。本地 stdio 插件继续兼容，不在本文改变范围。
+
+## 8. MCP 2026-07-28 协议要点（网关双栈，0.0.2-rc.2）
+
+MCP 网关（`mcp-gateway/`）已升级为 **双栈客户端**：连接每个 MCP Server 时优先用 `2026-07-28` 无状态协议探测 `server/discover`，旧版 Server 自动回退 `2025-06-18` 的 `initialize` 握手；协商到的协议版本会显示在管理端「MCP 网关」卡片（`MCP 2026-07-28` / `MCP 2025-06-18`）与「插件管理 → 从 MCP 网关接入」的下拉中。新写 MCP Server 建议直接实现 `2026-07-28` 或双栈。
+
+- **无状态核心**：不再有 `initialize` / `Mcp-Session-Id`；每个请求在 `params._meta` 携带 `io.modelcontextprotocol/protocolVersion`、`clientInfo`、`clientCapabilities`（网关声明 `elicitation.form`、`sampling` 与扩展 `io.modelcontextprotocol/tasks`）；HTTP 头必须带 `MCP-Protocol-Version`、`Mcp-Method`，`tools/call` 还需 `Mcp-Name`（与 body 不一致时服务端应返回 400 + `-32020`；版本不支持返回 400 + `-32022` 并列出 `supported`）。所有结果带 `resultType`（`complete` / `input_required` / `task`）。
+- **`server/discover`**：现代 Server 必须实现，返回 `supportedVersions`、`capabilities`、`_meta["io.modelcontextprotocol/serverInfo"]`、`instructions`、`ttlMs`、`cacheScope`。网关把它缓存并用于协商。
+- **MRTR（多轮请求）**：工具需要用户确认/澄清或模型补全时，返回 `resultType: "input_required"` + `inputRequests`（如 `elicitation/create`、`sampling/createMessage`）+ 可选不透明 `requestState`；客户端带 `inputResponses`（和原样 `requestState`）重试同一工具。Plugento 网关在数据面透传 `resultType/inputRequests/requestState/task`；`GatewayMcpToolProvider` 把 `input_required` 转成面向模型的确认/澄清说明（elicitation）或采样请求摘要（sampling）。**当前边界**：尚未自动弹工作台确认卡并自动重试原工具，请优先把敏感写操作的确认放在工具自身标注（`annotations`）与平台确认策略上。
+- **Tasks 官方扩展（`io.modelcontextprotocol/tasks`）**：长工具可返回 `resultType: "task"` + `taskId` / `status` / `ttlMs` / `pollIntervalMs`（`CreateTaskResult`）；客户端用 `tasks/get` 轮询（状态 `working / input_required / completed / failed / cancelled`，终态带 `result` 或 `error`）、`tasks/update` 回填 `inputRequests`、`tasks/cancel` 取消。Plugento 收工具 `task` 句柄时自动登记后台任务 `MCP_TASK_POLL` 轮询（幂等键 `mcp-task:<serverRef>:<taskId>`）；任务处于 `input_required` 时轮询结束，不自动回填。
+- **`subscriptions/listen`**：Server 声明 `capabilities.tools.listChanged=true` 时，网关在工具刷新后后台打开 `subscriptions/listen`（仅订阅 `toolsListChanged`），收到 `notifications/tools/list_changed` 后刷新工具缓存并发布实时事件 `tools.changed`。
+- **`CacheableResult`**：`tools/list`（以及 `server/discover`）返回 `ttlMs` 与 `cacheScope`（`public` / `private`）；网关在 `ttlMs` 内复用工具清单缓存，避免频繁刷新。
+- **`x-mcp-header`**：工具 `inputSchema` 的原始类型属性（string/integer/boolean，位于根 `properties` 链）可标注 `"x-mcp-header": "Name"`，网关调用时把参数值镜像到 `Mcp-Param-Name` 请求头；非法注解的工具会被排除出工具清单。
+- **OTel trace 透传**：网关把数据面传入的 `traceparent` / `tracestate` / `baggage` 放入上游 `_meta` 同名字段并同时以 W3C HTTP 头转发；Plugento 调用网关时按 Run 派生 `traceparent`（未显式传入时），工具里可用 `whoami` 观察。
+- **本地联调**：`mcp-gateway/cmd/plugento-mock-mcp` 已支持双栈与以下新工具：`ask_confirm`（MRTR elicitation 确认表单）、`ask_sampling`（MRTR sampling）、`start_task`（Tasks 句柄，`needs_input`/`seconds`/`fail`）、`trigger_tools_changed`（广播 `notifications/tools/list_changed`）；`whoami` 回显 `_meta` 与协议头。旧版 `initialize` 路径保持兼容。
+- **插件模板**：`plugins/_gateway-template/`（见其 `README.md`）不变地使用 `mcp.transport=gateway` + `serverRef` + 工具白名单；协议版本由网关注册的 Server 自动协商，插件清单无需声明，也不会因为 Server 升级到 `2026-07-28` 而改写。授权与确认策略仍由 `PolicyProvider` 判定：网关不得因 MRTR 或 Tasks 绕过确认卡。

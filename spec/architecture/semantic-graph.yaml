@@ -307,6 +307,7 @@ nodes:
       ToolGatewayImpl 调用前做 JSON 对象与顶层 required 轻量校验；未知/未授权/异常返回可修正提示（ADR-0090）。
       ToolDiscoveryToolProvider 提供 tool_search 拆词/别名检索与 tool_describe；别名来自插件 mcp.toolAliases → ToolDescriptor.aliases。
       ToolGateway.canRunInParallel 仅对只读、非 COMMUNITY、策略无需确认的工具返回 true（ADR-0097），供 Harness 并行分组。
+      网关型工具经 GatewayMcpToolProvider 走 McpGatewayClient：MCP 2026-07-28 的 MRTR input_required 转确认/澄清说明、Tasks 扩展 task 句柄转后台任务中心轮询（ADR-0100），不得绕过 PolicyProvider 确认策略。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
@@ -341,6 +342,7 @@ nodes:
       - "spec/extensions/mcp-gateway-plugin-spec.md"
       - "spec/operations/audit-and-tracing.md"
       - "spec/adr/ADR-0090-tool-governance-meta-tool.md"
+      - "spec/adr/ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.extensions"

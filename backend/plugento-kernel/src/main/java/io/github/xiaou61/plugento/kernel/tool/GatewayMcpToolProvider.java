@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.tool;
 
+import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpCallResult;
@@ -13,10 +14,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 把网关登记的 MCP Server 包装成 ToolProvider：工具名加 {@code {extensionId}__} 前缀，
  * 按插件清单 mcp.tools 白名单过滤，调用经 McpGatewayClient 透传到网关数据面。
+ * 2026-07-28：input_required（MRTR）与 task（Tasks 扩展）结果转为可读的工具结果，由后续确认/后台任务中心承接。
  */
 public class GatewayMcpToolProvider implements ToolProvider {
 
@@ -110,6 +113,72 @@ public class GatewayMcpToolProvider implements ToolProvider {
                 context == null ? null : context.userId(),
                 context == null ? null : context.userToken());
         McpCallResult result = gatewayClient.callTool(request);
+        if (result.inputRequired()) {
+            return new ToolResult(null, describeInputRequired(localName, result.inputRequestsJson()), false, List.of());
+        }
+        if (result.task()) {
+            return new ToolResult(null, describeTask(localName, result.taskJson()), false, List.of());
+        }
         return new ToolResult(null, result.content(), result.error(), result.artifacts());
+    }
+
+    /**
+     * 把 MRTR InputRequiredResult 的 inputRequests 转成面向模型的确认/澄清说明：
+     * elicitation/create → 工作台确认或澄清表单文字；sampling/createMessage → 模型网关采样请求摘要。
+     */
+    private String describeInputRequired(String localName, String inputRequestsJson) {
+        StringBuilder summary = new StringBuilder();
+        try {
+            JsonNode root = Utils.jsonMapper().readTree(inputRequestsJson);
+            if (root != null && root.isObject()) {
+                for (Map.Entry<String, JsonNode> entry : root.properties()) {
+                    JsonNode request = entry.getValue();
+                    String method = request.path("method").asText("");
+                    JsonNode params = request.path("params");
+                    if (summary.length() > 0) {
+                        summary.append("；");
+                    }
+                    if ("elicitation/create".equals(method)) {
+                        String message = params.path("message").asText("请确认或补充信息");
+                        summary.append("用户确认/澄清[").append(entry.getKey()).append("]：").append(message);
+                    } else if ("sampling/createMessage".equals(method)) {
+                        String prompt = "";
+                        JsonNode messages = params.path("messages");
+                        if (messages.isArray() && messages.size() > 0) {
+                            prompt = messages.get(0).path("content").path("text").asText("");
+                        }
+                        summary.append("模型采样[").append(entry.getKey()).append("]：")
+                                .append(prompt.isBlank() ? "上游请求一次模型补全" : Utils.truncate(prompt, 120));
+                    } else {
+                        summary.append("上游请求[").append(entry.getKey()).append("](").append(method).append(")");
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 输入请求不是合法 JSON 时保留原始片段
+        }
+        if (summary.length() == 0) {
+            summary.append(Utils.truncate(inputRequestsJson == null ? "" : inputRequestsJson, 300));
+        }
+        return "工具 " + localName + " 需要用户确认或补充信息（MCP MRTR input_required），请先向用户确认后重试：" + summary;
+    }
+
+    private String describeTask(String localName, String taskJson) {
+        String taskId = "";
+        String status = "";
+        try {
+            JsonNode task = Utils.jsonMapper().readTree(taskJson);
+            if (task != null) {
+                taskId = task.path("taskId").asText("");
+                status = task.path("status").asText("");
+            }
+        } catch (RuntimeException ignored) {
+            // 非预期任务 JSON 时降级为原始片段
+        }
+        if (taskId.isBlank()) {
+            return "工具 " + localName + " 已转为后台任务（MCP Tasks 扩展）：" + Utils.truncate(taskJson, 300);
+        }
+        return "工具 " + localName + " 已转为后台任务（MCP Tasks 扩展）：taskId=" + taskId
+                + (status.isBlank() ? "" : "，状态=" + status) + "；已登记到后台任务中心轮询 tasks/get。";
     }
 }

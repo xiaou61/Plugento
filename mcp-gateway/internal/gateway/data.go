@@ -20,18 +20,35 @@ type listRequest struct {
 	ServerRef   string `json:"serverRef"`
 	UserID      int64  `json:"userId"`
 	UserToken   string `json:"userToken"`
+	Traceparent string `json:"traceparent"`
+	Tracestate  string `json:"tracestate"`
+	Baggage     string `json:"baggage"`
+}
+
+type listResponse struct {
+	ServerRef       string        `json:"serverRef"`
+	Tools           []domain.Tool `json:"tools"`
+	ProtocolVersion string        `json:"protocolVersion,omitempty"`
+	CacheTTLMs      *int64        `json:"cacheTtlMs,omitempty"`
+	CacheScope      string        `json:"cacheScope,omitempty"`
+	Cached          bool          `json:"cached"`
 }
 
 type callRequest struct {
-	WorkspaceID int64           `json:"workspaceId"`
-	SessionID   string          `json:"sessionId"`
-	RunID       string          `json:"runId"`
-	ToolCallID  string          `json:"toolCallId"`
-	ServerRef   string          `json:"serverRef"`
-	Tool        string          `json:"tool"`
-	Arguments   json.RawMessage `json:"arguments"`
-	UserID      int64           `json:"userId"`
-	UserToken   string          `json:"userToken"`
+	WorkspaceID    int64           `json:"workspaceId"`
+	SessionID      string          `json:"sessionId"`
+	RunID          string          `json:"runId"`
+	ToolCallID     string          `json:"toolCallId"`
+	ServerRef      string          `json:"serverRef"`
+	Tool           string          `json:"tool"`
+	Arguments      json.RawMessage `json:"arguments"`
+	InputResponses json.RawMessage `json:"inputResponses,omitempty"`
+	RequestState   string          `json:"requestState,omitempty"`
+	UserID         int64           `json:"userId"`
+	UserToken      string          `json:"userToken"`
+	Traceparent    string          `json:"traceparent"`
+	Tracestate     string          `json:"tracestate"`
+	Baggage        string          `json:"baggage"`
 }
 
 type artifactRef struct {
@@ -45,6 +62,11 @@ type callResponse struct {
 	Artifacts         []artifactRef   `json:"artifacts"`
 	IsError           bool            `json:"isError"`
 	Error             string          `json:"error,omitempty"`
+	ResultType        string          `json:"resultType"`
+	InputRequests     json.RawMessage `json:"inputRequests,omitempty"`
+	RequestState      string          `json:"requestState,omitempty"`
+	Task              json.RawMessage `json:"task,omitempty"`
+	ProtocolVersion   string          `json:"protocolVersion,omitempty"`
 }
 
 func (g *Gateway) handleData(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +79,14 @@ func (g *Gateway) handleData(w http.ResponseWriter, r *http.Request) {
 		g.handleToolsList(w, r)
 	case "/v1/mcp/tools/call":
 		g.handleToolsCall(w, r)
+	case "/v1/mcp/server/discover":
+		g.handleDiscover(w, r)
+	case "/v1/mcp/tasks/get":
+		g.handleTaskGet(w, r)
+	case "/v1/mcp/tasks/update":
+		g.handleTaskUpdate(w, r)
+	case "/v1/mcp/tasks/cancel":
+		g.handleTaskCancel(w, r)
 	default:
 		writeError(w, http.StatusNotFound, "未知数据面接口")
 	}
@@ -85,13 +115,47 @@ func (g *Gateway) handleToolsList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "MCP Server 已停用："+server.Ref)
 		return
 	}
-	userCtx := mcp.WithUserContext(r.Context(), mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken})
+	userCtx := withTrace(mcp.WithUserContext(r.Context(), mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken}),
+		req.Traceparent, req.Tracestate, req.Baggage)
+	if cachedListFresh(server) {
+		writeJSON(w, http.StatusOK, listResponse{
+			ServerRef: server.Ref, Tools: server.Tools, ProtocolVersion: server.ProtocolVersion,
+			CacheTTLMs: server.CacheTTLMs, CacheScope: server.CacheScope, Cached: true,
+		})
+		return
+	}
 	tools, err := g.fetchTools(userCtx, server, req.WorkspaceID)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"serverRef": server.Ref, "tools": tools})
+	meta := server
+	if refreshed, getErr := g.store.GetServerByRef(req.ServerRef); getErr == nil {
+		meta = refreshed
+	}
+	writeJSON(w, http.StatusOK, listResponse{
+		ServerRef: server.Ref, Tools: tools, ProtocolVersion: meta.ProtocolVersion,
+		CacheTTLMs: meta.CacheTTLMs, CacheScope: meta.CacheScope,
+	})
+}
+
+// withTrace 把数据面传入的 W3C Trace Context / Baggage 写入请求上下文（并入上游 _meta 与 HTTP 头）。
+func withTrace(ctx context.Context, traceparent, tracestate, baggage string) context.Context {
+	trace := mcp.TraceContext{Traceparent: strings.TrimSpace(traceparent), Tracestate: strings.TrimSpace(tracestate),
+		Baggage: strings.TrimSpace(baggage)}
+	if trace.Empty() {
+		return ctx
+	}
+	return mcp.WithTraceContext(ctx, trace)
+}
+
+// cachedListFresh 判断工具的 CacheableResult 是否仍在 ttlMs 新鲜期内（cacheScope 不跨授权上下文共享，此处为单 Server 缓存）。
+func cachedListFresh(server domain.Server) bool {
+	if server.CacheTTLMs == nil || *server.CacheTTLMs <= 0 || server.ToolsFetchedAt == nil ||
+		len(server.Tools) == 0 || server.ProtocolVersion == "" {
+		return false
+	}
+	return time.Since(*server.ToolsFetchedAt) < time.Duration(*server.CacheTTLMs)*time.Millisecond
 }
 
 func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +211,8 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 			"toolName": req.Tool, "status": "FAILED", "error": baseLog.ErrorMessage,
 			"durationMs": baseLog.DurationMs, "workspaceId": req.WorkspaceID, "runId": req.RunID,
 		})
-		writeJSON(w, status, callResponse{Content: content, IsError: true, Artifacts: []artifactRef{}, Error: message})
+		writeJSON(w, status, callResponse{Content: content, IsError: true, Artifacts: []artifactRef{}, Error: message,
+			ResultType: mcp.ResultTypeComplete})
 	}
 	if !server.Enabled {
 		fail(http.StatusOK, "MCP Server 已停用："+server.Ref, "MCP Server 已停用："+server.Ref)
@@ -171,8 +236,10 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 	timeout := g.requestTimeout(server)
 	timeoutCtx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	callCtx := mcp.WithUserContext(timeoutCtx, mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken})
+	callCtx := withTrace(mcp.WithUserContext(timeoutCtx, mcp.UserContext{UserID: req.UserID, UserToken: req.UserToken}),
+		req.Traceparent, req.Tracestate, req.Baggage)
 	var result mcp.CallResult
+	protocolVersion := ""
 	if server.Transport == domain.TransportOpenAPI {
 		result, err = g.callOpenAPI(callCtx, server, req.WorkspaceID, req.Tool, req.Arguments)
 	} else {
@@ -180,7 +247,12 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 		mc, err = g.clientFor(server, req.WorkspaceID)
 		if err == nil {
 			mc.mu.Lock()
-			result, err = mc.client.CallTool(callCtx, req.Tool, req.Arguments)
+			protocolVersion = mc.client.ProtocolVersion()
+			if hasInputResponses(req.InputResponses) || strings.TrimSpace(req.RequestState) != "" {
+				result, err = mc.client.ContinueCall(callCtx, req.Tool, req.Arguments, req.InputResponses, req.RequestState)
+			} else {
+				result, err = mc.client.CallTool(callCtx, req.Tool, req.Arguments)
+			}
 			mc.mu.Unlock()
 		}
 	}
@@ -197,6 +269,41 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 		return
 	}
 	g.recordSuccess(server.ID)
+	// MRTR：Server 返回 InputRequiredResult（resultType=input_required），网关透传 inputRequests/requestState，
+	// 由调用方（Plugento 工作台确认/澄清 UI 或模型网关）收集 inputResponses 后重试同一工具。
+	if result.ResultType == mcp.ResultTypeInputRequired {
+		baseLog.Status = "INPUT_REQUIRED"
+		baseLog.DurationMs = time.Since(started).Milliseconds()
+		baseLog.ResponseSummary = truncateText(string(result.InputRequests), 500)
+		g.recordCall(baseLog)
+		g.publish("call.completed", map[string]any{
+			"id": callID, "serverRef": server.Ref, "serverName": server.Name,
+			"toolName": req.Tool, "status": "INPUT_REQUIRED", "resultType": mcp.ResultTypeInputRequired,
+			"durationMs": baseLog.DurationMs, "workspaceId": req.WorkspaceID, "runId": req.RunID,
+		})
+		writeJSON(w, http.StatusOK, callResponse{
+			ResultType: mcp.ResultTypeInputRequired, InputRequests: result.InputRequests,
+			RequestState: result.RequestState, Artifacts: []artifactRef{}, ProtocolVersion: protocolVersion,
+		})
+		return
+	}
+	// Tasks 官方扩展：Server 返回 CreateTaskResult（resultType=task），后续经 /v1/mcp/tasks/get 轮询与 tasks/update 回填。
+	if result.ResultType == mcp.ResultTypeTask {
+		baseLog.Status = "TASK"
+		baseLog.DurationMs = time.Since(started).Milliseconds()
+		baseLog.ResponseSummary = truncateText(string(result.Task), 500)
+		g.recordCall(baseLog)
+		g.publish("call.completed", map[string]any{
+			"id": callID, "serverRef": server.Ref, "serverName": server.Name,
+			"toolName": req.Tool, "status": "TASK", "resultType": mcp.ResultTypeTask,
+			"durationMs": baseLog.DurationMs, "workspaceId": req.WorkspaceID, "runId": req.RunID,
+		})
+		writeJSON(w, http.StatusOK, callResponse{
+			ResultType: mcp.ResultTypeTask, Task: result.Task, Artifacts: []artifactRef{},
+			ProtocolVersion: protocolVersion,
+		})
+		return
+	}
 	if result.IsError {
 		content := result.Content
 		if strings.TrimSpace(content) == "" {
@@ -214,6 +321,7 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 		})
 		writeJSON(w, http.StatusOK, callResponse{
 			Content: content, StructuredContent: result.StructuredContent, IsError: true, Artifacts: []artifactRef{},
+			ResultType: mcp.ResultTypeComplete, ProtocolVersion: protocolVersion,
 		})
 		return
 	}
@@ -249,7 +357,13 @@ func (g *Gateway) serveToolsCall(w http.ResponseWriter, r *http.Request, req cal
 	})
 	writeJSON(w, http.StatusOK, callResponse{
 		Content: result.Content, StructuredContent: structured, Artifacts: artifacts, IsError: false,
+		ResultType: mcp.ResultTypeComplete, ProtocolVersion: protocolVersion,
 	})
+}
+
+func hasInputResponses(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return len(trimmed) > 0 && trimmed != "null" && trimmed != "{}"
 }
 
 func (g *Gateway) recordCall(entry domain.CallLog) {

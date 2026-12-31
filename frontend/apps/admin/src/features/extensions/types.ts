@@ -3,6 +3,7 @@ export type GatewayServerOption = {
   name: string;
   transport: string;
   enabled: boolean;
+  protocolVersion?: string;
   tools: { name: string; description?: string }[];
 };
 

@@ -23,6 +23,7 @@ class GatewayMcpToolProviderTest {
     private static final class FakeGatewayClient implements McpGatewayClient {
         final AtomicInteger listCalls = new AtomicInteger();
         final AtomicReference<McpGatewayCallRequest> lastRequest = new AtomicReference<>();
+        McpCallResult nextResult;
 
         @Override
         public List<McpToolDefinition> listTools(String serverRef) {
@@ -35,6 +36,9 @@ class GatewayMcpToolProviderTest {
         @Override
         public McpCallResult callTool(McpGatewayCallRequest request) {
             lastRequest.set(request);
+            if (nextResult != null) {
+                return nextResult;
+            }
             return new McpCallResult("ok:" + request.tool(), false,
                     List.of(new ArtifactRef("gateway-1/abc__out.txt", "out.txt")));
         }
@@ -101,5 +105,25 @@ class GatewayMcpToolProviderTest {
         assertThat(request.workspaceId()).isZero();
         assertThat(request.sessionId()).isNull();
         assertThat(request.toolCallId()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("网关工具提供者：MRTR input_required 转为确认/澄清说明，Tasks 扩展 task 转为后台任务说明")
+    void mapsInputRequiredAndTaskResults() {
+        FakeGatewayClient client = new FakeGatewayClient();
+        GatewayMcpToolProvider provider = new GatewayMcpToolProvider(client, "excel", "excel-mcp", List.of());
+        client.nextResult = new McpCallResult("", false, List.of(), McpCallResult.RESULT_TYPE_INPUT_REQUIRED,
+                "{\"confirm\":{\"method\":\"elicitation/create\",\"params\":{\"message\":\"确认删除数据？\"}},"
+                        + "\"sample\":{\"method\":\"sampling/createMessage\",\"params\":{\"messages\":[{\"content\":{\"type\":\"text\",\"text\":\"法国的首都？\"}}]}}}",
+                "st-1", "");
+        ToolResult inputRequired = provider.invoke("excel__delete", "{}");
+        assertThat(inputRequired.error()).isFalse();
+        assertThat(inputRequired.content()).contains("input_required").contains("确认删除数据？").contains("法国的首都？");
+
+        client.nextResult = new McpCallResult("", false, List.of(), McpCallResult.RESULT_TYPE_TASK, "", "",
+                "{\"taskId\":\"task-9\",\"status\":\"working\"}");
+        ToolResult task = provider.invoke("excel__export", "{}");
+        assertThat(task.error()).isFalse();
+        assertThat(task.content()).contains("task-9").contains("后台任务");
     }
 }

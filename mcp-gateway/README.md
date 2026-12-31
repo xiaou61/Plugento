@@ -40,9 +40,24 @@ mcp-gateway/
 
 ## 数据面（内部调用，需 Bearer Token）
 
-- `POST /v1/mcp/tools/list`：`{workspaceId, serverRef}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive}]}`，实时拉取并刷新工具缓存。
-- `POST /v1/mcp/tools/call`：`{workspaceId, sessionId, runId, toolCallId, serverRef, tool, arguments}` → `{content, structuredContent?, artifacts:[{file,name}], isError}`；工具业务错误以 200 + `isError=true` 返回，鉴权/参数/未知 server 返回 4xx。
+- `POST /v1/mcp/tools/list`：`{workspaceId, serverRef, traceparent?, tracestate?, baggage?}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive}], protocolVersion?, cacheTtlMs?, cacheScope?, cached}`；`ttlMs` 新鲜期内直接返回缓存工具清单，否则实时拉取并刷新缓存。
+- `POST /v1/mcp/tools/call`：`{workspaceId, sessionId, runId, toolCallId, serverRef, tool, arguments, inputResponses?, requestState?, traceparent?, tracestate?, baggage?}` → `{content, structuredContent?, artifacts:[{file,name}], isError, resultType, inputRequests?, requestState?, task?, protocolVersion?}`；工具业务错误以 200 + `isError=true` 返回，鉴权/参数/未知 server 返回 4xx；`resultType` 为 `complete` / `input_required`（MRTR：带 `inputResponses` + `requestState` 重试同一工具）/ `task`（Tasks 扩展：后续用 `tasks/get` 轮询）。
+- `POST /v1/mcp/server/discover`：`{serverRef, workspaceId?}` → 协商到的 `protocolVersion`、`supportedVersions`、`capabilities`、`serverInfo`、`instructions`、`ttlMs`、`cacheScope`。
+- `POST /v1/mcp/tasks/get`：`{serverRef, taskId, workspaceId?, runId?, sessionId?, toolCallId?, tool?, userId?, userToken?, trace*}` → Tasks 扩展任务状态（`taskId/status/statusMessage/inputRequests/result/error/pollIntervalMs...`）；`completed` 时额外归一化 `content`/`structuredContent`/`artifacts` 并上传产物。
+- `POST /v1/mcp/tasks/update`：`{serverRef, taskId, inputResponses, ...}` → `{ok:true, resultType:"complete"}`（回填 `input_required` 任务的输入）。
+- `POST /v1/mcp/tasks/cancel`：`{serverRef, taskId, ...}` → `{ok:true, resultType:"complete"}`。
 - `GET /healthz`。
+
+## MCP 协议版本：2026-07-28 无状态核心 + 双栈兼容
+
+- **双栈协商**：远程 HTTP 与托管 stdio 客户端首次连接优先以 `2026-07-28` 无状态 `server/discover` 探测（`_meta` 携带 `io.modelcontextprotocol/protocolVersion` / `clientInfo` / `clientCapabilities`，头 `MCP-Protocol-Version` + `Mcp-Method`）；合法 `DiscoverResult` 进入现代模式；`UnsupportedProtocolVersionError(-32022)` 只支持旧版或旧式响应（404 纯文本 / HTTP 200 `-32601`）时自动回退 `2025-06-18` `initialize` + `Mcp-Session-Id`。协商到的版本记录在 Server 上（`ServerView.protocolVersion` / `cacheTtlMs` / `cacheScope`，管理端卡片显示）。
+- **无状态现代请求**：不再 `initialize` / 不再发送 `Mcp-Session-Id`；每个请求 `_meta` 带协议版本与客户端能力（`elicitation.form`、`sampling`、扩展 `io.modelcontextprotocol/tasks`）；HTTP 头带 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name`（非安全 ASCII 用 `=?base64?...?=`）；`resultType` 缺省按 `complete`。
+- **`x-mcp-header`**：工具 schema 中合法注解（properties-only 链上的 string/integer/boolean）在 `tools/call` 时镜像为 `Mcp-Param-{Name}` 头；非法注解的工具从 `tools/list` 排除。
+- **MRTR**：上游 `resultType=input_required` 原样透传 `inputRequests` / `requestState`；调用方带 `inputResponses` + `requestState` 重试 `/v1/mcp/tools/call` 完成第二轮（网关不做内部循环）。
+- **Tasks 扩展**：任务句柄透传；`/v1/mcp/tasks/get|update|cancel` 代理上游 `tasks/*`；Plugento 侧登记 `MCP_TASK_POLL` 后台任务轮询。
+- **`subscriptions/listen`**：现代 Server 声明 `capabilities.tools.listChanged=true` 时，网关在工具刷新后后台订阅 `toolsListChanged`；收到 `notifications/tools/list_changed` 发布 `tools.changed` 事件并刷新工具缓存。
+- **`CacheableResult`**：`tools/list` / `server/discover` 的 `ttlMs` 与 `cacheScope` 持久化并在数据面返回，`ttlMs` 内命中缓存。
+- **OTel trace**：数据面 `traceparent` / `tracestate` / `baggage` 写入上游 `_meta` 并以 W3C HTTP 头透传。
 
 ## 管理 API（`/admin/api`，需 Bearer Token）
 
@@ -61,7 +76,7 @@ Server 输入字段：`ref`（`^[a-z0-9][a-z0-9-]*$`）、`name`、`transport`�
 
 ## 运行时行为
 
-- **远程 HTTP**：Streamable HTTP 客户端，支持 JSON 与 SSE 响应、`Mcp-Session-Id` 会话头与 `MCP-Protocol-Version`；`secretHeaders` 注入请求头。
+- **远程 HTTP**：Streamable HTTP 客户端，支持 JSON 与 SSE 响应；现代 `2026-07-28` 无状态请求（`_meta` + `Mcp-Method`/`Mcp-Name` + `Mcp-Param-*`）优先，旧版自动回退 `initialize` + `Mcp-Session-Id` + `MCP-Protocol-Version`；`secretHeaders` 注入请求头。
 - **网关托管 stdio**：按需拉起并在调用间复用，空闲 `IDLE_SECONDS` 回收；独立工作目录（相对路径相对数据目录解析）+ 环境变量白名单（`PATH/HOME/LANG/TEMP/TMP/SYSTEMROOT/SYSTEMDRIVE/USERPROFILE/COMSPEC/WINDIR` + 声明的 `env`/`secretEnv` + `PLUGENTO_ARTIFACT_DIR`）；stderr 保留最近 500 行环形日志；请求超时会结束进程并在下次调用重启。
 - **产物回调**：工具结果 `structuredContent.artifacts[{file|dataBase64, name, contentType}]` 由网关收集（stdio 从受托管的产物目录读取文件，远程 HTTP 用 `dataBase64`），在返回前调用 `CALLBACK_URL` multipart 上传（字段 `workspaceId/sessionId/runId/toolCallId/serverRef/tool/name/contentType/file`），回调返回 `{file,name}` 写入结果并清理临时文件；回调未配置或失败时该次调用 `isError=true`。
 - 调用日志只记录元数据、耗时、错误与产物名称，不保存完整请求/响应正文；管理 API 与 {id} 详情支持 `runId` / `toolCallId` 过滤用于与 Plugento Trace 对齐。
@@ -98,6 +113,12 @@ Server 输入字段：`ref`（`^[a-z0-9][a-z0-9-]*$`）、`name`、`transport`�
 | `fail` | 写操作 | 返回 `isError=true` 业务失败（不计入熔断） |
 | `error` | 写操作 | 返回 JSON-RPC 错误，连续失败可触发熔断 |
 | `make_artifact` | 写操作 | 通过 `structuredContent.artifacts[].dataBase64` 生成文本产物（需真实 Run 上下文经网关回调上传） |
+| `ask_confirm` | MRTR | 首次返回 `input_required`（elicitation/create 确认表单），带 `inputResponses` 重试后返回确认结果（需 2026-07-28） |
+| `ask_sampling` | MRTR | 首次返回 `input_required`（sampling/createMessage），带 `inputResponses` 重试后返回模型文本（需 2026-07-28） |
+| `start_task` | Tasks | 返回 `resultType=task` 任务句柄（`seconds` / `message` / `needs_input` / `fail`），配合 `tasks/get|update|cancel`（需 2026-07-28 与 tasks 能力） |
+| `trigger_tools_changed` | 订阅 | 向 `subscriptions/listen` 订阅者广播 `notifications/tools/list_changed`（需 2026-07-28） |
+
+- 双栈：`POST /mcp` 同时接受旧版 `initialize` 会话式请求与新版无状态请求（`_meta` 必填校验、`MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name` 头不匹配返回 400 + `-32020`，不支持版本返回 400 + `-32022` 并列出 `supported`）；`whoami` 回显 `_meta` 与协议头，便于验证 trace 透传。
 
 - 模拟 OAuth（`POST /oauth/token`，表单编码，要求 `client_id`）：`grant_type=client_credentials` 返回 `mock-cc`（带用户参数如 `requested_subject=42` 时返回 `mock-cc-42`）；`grant_type=urn:ietf:params:oauth:grant-type:token-exchange` 返回 `mock-ex-<subject_token 摘要>`。
 - 在网关登记：Server URL 填 `http://127.0.0.1:9200/mcp`。测试 OAuth/OBO 时 Token URL 填 `http://127.0.0.1:9200/oauth/token`、Client ID 任意非空（如 `mock-client`）、OBO 用户 ID 参数填 `requested_subject`，再在管理端「查看工具」里试调用 `whoami` 观察注入的 `Authorization`。

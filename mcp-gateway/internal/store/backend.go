@@ -17,6 +17,7 @@ type Backend interface {
 	CreateServer(server domain.Server) (domain.Server, error)
 	UpdateServer(server domain.Server) (domain.Server, error)
 	SetServerTools(id int64, tools []domain.Tool, lastError string, checkedAt *time.Time) error
+	SetServerProtocol(id int64, protocolVersion string, cacheTTLMs *int64, cacheScope string) error
 	RecordServerError(id int64, message string, checkedAt *time.Time) error
 	DeleteServerByRef(ref string) error
 
