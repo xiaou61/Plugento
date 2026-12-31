@@ -59,4 +59,9 @@ public interface PushDeliveryMapper {
             WHERE id = #{id}
             """)
     int update(PushDeliveryRow row);
+
+    /** 任务中心（ADR-0091）：本工作区最近投递记录。 */
+    @Select("SELECT " + COLS + " FROM push_deliveries WHERE workspace_id = #{workspaceId} "
+            + "ORDER BY id DESC LIMIT #{limit}")
+    List<PushDeliveryRow> listRecent(@Param("workspaceId") long workspaceId, @Param("limit") int limit);
 }

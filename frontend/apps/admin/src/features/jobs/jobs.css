@@ -1,0 +1,57 @@
+.plugento-job-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--pl-space-12);
+}
+
+.plugento-job-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-4);
+  min-height: 78px;
+  padding: var(--pl-space-12) var(--pl-space-16);
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius-lg);
+  box-shadow: var(--pl-shadow-card);
+}
+
+.plugento-job-summary-label {
+  font-size: var(--pl-font-sm);
+  color: var(--pl-ink-muted);
+}
+
+.plugento-job-summary-value {
+  font-size: var(--pl-font-2xl);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--pl-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.plugento-job-summary-card.is-dead .plugento-job-summary-value {
+  color: var(--pl-error);
+}
+
+.plugento-job-summary-card.is-failed .plugento-job-summary-value {
+  color: var(--pl-warning);
+}
+
+.plugento-job-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-8);
+}
+
+@media (max-width: 1100px) {
+  .plugento-job-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .plugento-job-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

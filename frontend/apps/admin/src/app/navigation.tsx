@@ -13,6 +13,7 @@ import { modelsRoute } from '../features/models';
 import { observabilityRoute } from '../features/observability';
 import { orgRoute } from '../features/org';
 import { promptsRoute } from '../features/prompts';
+import { jobsRoute } from '../features/jobs';
 import { runsRoute } from '../features/runs';
 import { scheduledRoute } from '../features/scheduled';
 import { settingsRoute } from '../features/settings';
@@ -39,6 +40,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   observabilityRoute,
   runsRoute,
   scheduledRoute,
+  jobsRoute,
   webhooksRoute,
   usageRoute,
   logsRoute,

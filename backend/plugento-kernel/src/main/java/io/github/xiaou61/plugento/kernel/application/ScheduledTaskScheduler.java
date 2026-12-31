@@ -85,22 +85,47 @@ public class ScheduledTaskScheduler implements ApplicationRunner {
             if (taskMapper.claimRun(task.id, task.lastRunAt, now, now) == 0) {
                 continue; // 另一个副本已先 claim
             }
-            try {
-                RunView started = triggerDispatch.startRun(
-                        task.workspaceId, task.createdBy, task.sessionId, renderPrompt(task), "scheduled-task");
+            if (fireTask(task, now)) {
                 fired++;
-                recordTerminalResult(task, started, now);
-            } catch (NotFoundException e) {
-                String message = e.getMessage() == null ? "关联会话已不存在" : e.getMessage();
-                taskMapper.disable(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
-                log.warn("定时任务 {} 的关联会话已不存在，已停用：{}", task.id, message);
-            } catch (RuntimeException e) {
-                String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                taskMapper.setLastError(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
-                log.warn("定时任务 {} 触发失败：{}", task.id, message);
             }
         }
         return fired;
+    }
+
+    /**
+     * 任务中心手动重跑（ADR-0091）：立即以创建者身份触发一次定时任务（不改 cron 与下次自然触发水位语义，
+     * 仍通过 claimRun 与其他副本互斥）。返回是否成功发起。
+     */
+    public boolean fireNow(long workspaceId, long taskId) {
+        ScheduledTaskRow task = taskMapper.find(taskId, workspaceId)
+                .orElseThrow(() -> new NotFoundException("定时触发器不存在：" + taskId));
+        if (task.enabled != null && !task.enabled) {
+            throw new IllegalArgumentException("定时任务已停用，请先启用后再执行");
+        }
+        Instant now = Instant.now();
+        if (taskMapper.claimRun(task.id, task.lastRunAt, now, now) == 0) {
+            return false;
+        }
+        return fireTask(task, now);
+    }
+
+    private boolean fireTask(ScheduledTaskRow task, Instant now) {
+        try {
+            RunView started = triggerDispatch.startRun(
+                    task.workspaceId, task.createdBy, task.sessionId, renderPrompt(task), "scheduled-task");
+            recordTerminalResult(task, started, now);
+            return true;
+        } catch (NotFoundException e) {
+            String message = e.getMessage() == null ? "关联会话已不存在" : e.getMessage();
+            taskMapper.disable(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
+            log.warn("定时任务 {} 的关联会话已不存在，已停用：{}", task.id, message);
+            return false;
+        } catch (RuntimeException e) {
+            String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            taskMapper.setLastError(task.id, message.length() > 1000 ? message.substring(0, 1000) : message, now);
+            log.warn("定时任务 {} 触发失败：{}", task.id, message);
+            return false;
+        }
     }
 
     /** 触发时渲染：引用模板按线上/固定版本 + 变量值渲染，纯文本也支持 {{> key}} 与 {{date}} 等内置变量。 */

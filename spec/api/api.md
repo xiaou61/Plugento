@@ -232,6 +232,10 @@
 | GET | `/api/v1/admin/observability/overview?window=5\|15\|60` | 实时监控大盘窗口聚合 `OverviewView{windowMinutes,generatedAt,summary,series,topTools,recentRuns,pipeline,byAgent}`（`byAgent` 为按 Agent 分组统计：单次 Prompt Token 均值、平均耗时、异常数与占比，ADR-0089）；默认 15 分钟，范围 1~60；`features.observability` 关闭时 404 |
 | GET | `/api/v1/admin/observability/anomalies?windowHours=&rule=&severity=&runIds=&page=&size=` | 异常分页列表 `PageResult<RunAnomalyView{id,runId,sessionId,agentProfileId,rule,severity,summary,evidenceJson,detectedAt,runStatus,promptTokens,completionTokens,startedAt,finishedAt}>`；`windowHours` 默认 24、范围 1~720；`rule` ∈ FALSE_SUCCESS/MISSING_ENTITY_ARG/COST_DRIFT；`severity` ∈ HIGH/WARN/INFO；`runIds` 最多 100 个供运行列表当页批量取徽标；`features.observability` 关闭时 404（ADR-0089） |
 | POST | `/api/v1/admin/observability/anomalies/scan?sinceMinutes=60` | 手动回填扫描 `COMPLETED` Run（`sinceMinutes` 1~10080，默认 60），返回 `{scanned,flagged}`；ADMIN；审计 `observability.anomaly.scan`；`features.observability` 关闭时 404（ADR-0089） |
+| GET | `/api/v1/admin/jobs?source=&status=&page=&size=` | 统一后台任务列表 `PageResult<JobView{key,source,sourceId,jobType,name,status,attempts,maxAttempts,idempotencyKey,lastError,nextRetryAt,startedAt,finishedAt,createdAt,updatedAt,retryable}>`；`source` ∈ job/scheduled/outbound/push/eval/workflow（空=全部）；`status` 支持 PENDING/RUNNING/SUCCEEDED/FAILED/DEAD/CANCELLED/WAITING/SCHEDULED/DISABLED；各来源最近 200 条合并排序分页（ADR-0091） |
+| GET | `/api/v1/admin/jobs/summary` | 任务汇总 `{total,pending,running,failed,dead,succeeded,scheduled}`（ADR-0091） |
+| GET | `/api/v1/admin/jobs/{source}/{sourceId}` | 单个任务详情（key = `source:sourceId`；不存在 404） |
+| POST | `/api/v1/admin/jobs/{source}/{sourceId}/retry` | 手动重试/重跑：job/outbound 重置为 PENDING 重新执行/投递，scheduled 立即触发一次，push/eval/workflow 新建执行并返回新 `JobView`；ADMIN；审计 `job.retry`（targetId=`source:id`）；处理中/已成功等不可重试状态返回 400（ADR-0091） |
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |
