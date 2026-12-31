@@ -154,6 +154,83 @@ public class EvalController {
         return api(user.workspaceId()).getRun(user.workspaceId(), id);
     }
 
+    @GetMapping("/datasets/{id}/export")
+    public EvalApi.DatasetExportView exportDataset(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        return api(user.workspaceId()).exportDataset(user.workspaceId(), id);
+    }
+
+    @AuditAction(action = "eval.dataset.import", description = "导入评测用例", targetType = "eval-dataset")
+    @PostMapping("/datasets/{id}/import")
+    public List<EvalApi.CaseView> importCases(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody EvalApi.DatasetImportInput input,
+            HttpServletRequest http) {
+        List<EvalApi.CaseView> imported = api(user.workspaceId()).importCases(user.workspaceId(), id, input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return imported;
+    }
+
+    @GetMapping("/annotations")
+    public PageResult<EvalApi.AnnotationView> listAnnotations(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String tag,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return api(user.workspaceId()).listAnnotations(user.workspaceId(), status, tag, new PageQuery(page, size));
+    }
+
+    @AuditAction(action = "eval.annotation.create", description = "新建坏例标注", targetType = "eval-annotation")
+    @PostMapping("/annotations")
+    public EvalApi.AnnotationView createAnnotation(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestBody EvalApi.AnnotationInput input,
+            HttpServletRequest http) {
+        EvalApi.AnnotationView view = api(user.workspaceId()).createAnnotation(
+                user.workspaceId(), user.userId(), input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
+    }
+
+    @AuditAction(action = "eval.annotation.update", description = "修改坏例标注", targetType = "eval-annotation")
+    @PutMapping("/annotations/{id}")
+    public EvalApi.AnnotationView updateAnnotation(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody EvalApi.AnnotationUpdateInput input,
+            HttpServletRequest http) {
+        EvalApi.AnnotationView view = api(user.workspaceId()).updateAnnotation(
+                user.workspaceId(), user.userId(), id, input);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
+    }
+
+    @AuditAction(action = "eval.annotation.claim", description = "认领坏例标注", targetType = "eval-annotation")
+    @PostMapping("/annotations/{id}/claim")
+    public EvalApi.AnnotationView claimAnnotation(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            HttpServletRequest http) {
+        EvalApi.AnnotationView view = api(user.workspaceId()).claimAnnotation(
+                user.workspaceId(), user.userId(), id);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(view.id()));
+        return view;
+    }
+
+    @AuditAction(action = "eval.annotation.delete", description = "删除坏例标注", targetType = "eval-annotation")
+    @DeleteMapping("/annotations/{id}")
+    public ResponseEntity<Void> deleteAnnotation(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            HttpServletRequest http) {
+        api(user.workspaceId()).deleteAnnotation(user.workspaceId(), id);
+        http.setAttribute(WebAuditSupport.TARGET_ID_ATTRIBUTE, String.valueOf(id));
+        return ResponseEntity.noContent().build();
+    }
+
     private EvalApi api(long workspaceId) {
         if (!settingsApi.isFeatureEnabled(workspaceId, "eval")) {
             throw new NotFoundException("评测中心模块未启用");

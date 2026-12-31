@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检 ADR-0089、工具治理补齐 ADR-0090、统一后台任务中心 ADR-0091、安全护栏与 DLP ADR-0092、成本与配额治理 ADR-0093、性能可观测与 SLO 门禁 ADR-0094 已落地，其余、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口；最新已发布 Release 为 `0.0.1-rc.5`） · 最后更新：2026-12-31
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检 ADR-0089、工具治理补齐 ADR-0090、统一后台任务中心 ADR-0091、安全护栏与 DLP ADR-0092、成本与配额治理 ADR-0093、性能可观测与 SLO 门禁 ADR-0094、评测中心 2.0 ADR-0095 已落地，其余 Agent 版本化与发布门禁、执行链路加速、容量与多实例收口；最新已发布 Release 为 `0.0.1-rc.5`） · 最后更新：2026-12-31
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -32,7 +32,7 @@ spec/
 │   └── testing-and-delivery.md       测试矩阵、CI、构建、部署与发布
 └── adr/
     ├── README.md                     ADR 索引与模板
-    └── ADR-0001 … ADR-0094           架构决策记录
+    └── ADR-0001 … ADR-0095           架构决策记录
 ```
 
 ## 2. 文档导航
@@ -53,7 +53,7 @@ spec/
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0094 |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0095 |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/landing/](../docs/landing/)（官网落地页）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 

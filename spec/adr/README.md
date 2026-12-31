@@ -98,6 +98,7 @@
 | [ADR-0092](ADR-0092-security-guardrails-and-dlp.md) | 安全护栏与 DLP：`guardrail_policies` 关键词/正则策略（BLOCK/REDACT，INPUT/OUTPUT/TOOL）、PII 自动脱敏、工具结果不可信边界、命中审计 `guardrail.hit` 与管理端策略页 | Accepted | 2026-12-31 |
 | [ADR-0093](ADR-0093-cost-guard-pricing-and-budgets.md) | 成本与配额治理（Cost Guard）：`model_prices` 模型单价（cached token 计价）、`usage_records` 扩展 cached/cost、`cost_budgets` 工作区/Agent/用户日/月预算与 429 硬停、成本归因报表与管理端成本页 | Accepted | 2026-12-31 |
 | [ADR-0094](ADR-0094-performance-observability-and-slo-gate.md) | 性能可观测与 SLO 门禁：`usage_records.ttft_ms`、窗口 p50/p95/p99（Run/模型/Agent）、LLM/工具耗时分解、`plugento.observability.slo.*` 阈值判定与管理端性能页、`check-slo.mjs` 发版门禁 | Accepted | 2026-12-31 |
+| [ADR-0095](ADR-0095-eval-center-v2-feedback-and-benchmark.md) | 评测中心 2.0：LLM Judge / NOT_CONTAINS 匹配、P95/TTFT/成本性能基准、评测集 JSON 导出导入与坏例标注队列 `eval_annotations`（认领/解决/忽略） | Accepted | 2026-12-31 |
 
 ## 模板
 

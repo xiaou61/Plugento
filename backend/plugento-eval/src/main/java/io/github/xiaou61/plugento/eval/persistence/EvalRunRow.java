@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.eval.persistence;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 public class EvalRunRow {
@@ -13,6 +14,9 @@ public class EvalRunRow {
     public Integer totalCases;
     public Integer passedCases;
     public Long avgLatencyMs;
+    public Long p95LatencyMs;
+    public Long avgTtftMs;
+    public BigDecimal totalCost;
     public String errorMessage;
     public Instant createdAt;
     public Instant startedAt;
