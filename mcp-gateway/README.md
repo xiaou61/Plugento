@@ -40,7 +40,8 @@ mcp-gateway/
 
 ## 数据面（内部调用，需 Bearer Token）
 
-- `POST /v1/mcp/tools/list`：`{workspaceId, serverRef}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive}]}`，实时拉取并刷新工具缓存。
+- `POST /v1/mcp/tools/list`：`{workspaceId, serverRef}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive,uiResourceUri?}]}`，实时拉取并刷新工具缓存；`uiResourceUri` 来自工具 `_meta.ui.resourceUri`（仅 `ui://`，MCP Apps 扩展，ADR-0101）。
+- `POST /v1/mcp/resources/read`：`{workspaceId, serverRef, uri}` → `{uri, mimeType, text}`；调用上游 MCP `resources/read` 读取 MCP Apps 的 `ui://` 交互界面资源（仅 `ui://` scheme、≤512KB，复用该 Server 的限流/熔断/凭据/OAuth，仅 http/stdio 传输）。
 - `POST /v1/mcp/tools/call`：`{workspaceId, sessionId, runId, toolCallId, serverRef, tool, arguments}` → `{content, structuredContent?, artifacts:[{file,name}], isError}`；工具业务错误以 200 + `isError=true` 返回，鉴权/参数/未知 server 返回 4xx。
 - `GET /healthz`。
 

@@ -15,6 +15,7 @@ import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpServerSpec;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpToolDefinition;
+import io.github.xiaou61.plugento.kernel.application.McpAppService;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.tool.GatewayMcpToolProvider;
 import io.github.xiaou61.plugento.kernel.persistence.ExtensionConfigMapper;
@@ -62,6 +63,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
     private final StdioMcpHost mcpHost;
     private final ExtensionConfigProvider extensionConfigProvider;
     private final ObjectProvider<McpGatewayClient> mcpGatewayClientProvider;
+    private final ObjectProvider<McpAppService> mcpAppServiceProvider;
     private final Path artifactsRoot;
 
     public ExtensionInstallService(ExtensionManager extensionManager,
@@ -73,6 +75,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             StdioMcpHost mcpHost,
             ExtensionConfigProvider extensionConfigProvider,
             ObjectProvider<McpGatewayClient> mcpGatewayClientProvider,
+            ObjectProvider<McpAppService> mcpAppServiceProvider,
             @Value("${plugento.files.artifacts-dir:data/artifacts}") String artifactsDir) {
         this.extensionManager = extensionManager;
         this.installationMapper = installationMapper;
@@ -83,6 +86,7 @@ public class ExtensionInstallService implements ExtensionInstallApi {
         this.mcpHost = mcpHost;
         this.extensionConfigProvider = extensionConfigProvider;
         this.mcpGatewayClientProvider = mcpGatewayClientProvider;
+        this.mcpAppServiceProvider = mcpAppServiceProvider;
         this.artifactsRoot = Path.of(artifactsDir).toAbsolutePath().normalize();
     }
 
@@ -390,7 +394,8 @@ public class ExtensionInstallService implements ExtensionInstallApi {
             }
             toolRegistry.register(plugin.manifest().id(), plugin.trustLevel(),
                     new GatewayMcpToolProvider(client, plugin.manifest().id(),
-                            plugin.mcp().serverRef(), plugin.mcp().tools(), plugin.mcp().toolAliases()));
+                            plugin.mcp().serverRef(), plugin.mcp().tools(), plugin.mcp().toolAliases(),
+                            mcpAppServiceProvider.getIfAvailable()));
             return;
         }
         if (plugin.runtime() == null) {

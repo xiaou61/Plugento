@@ -1,4 +1,12 @@
-import { apiRequest, type ChatMention, type HtmlWidget, type SessionEvent } from '@plugento/core';
+import {
+  apiRequest,
+  type ChatMention,
+  type HtmlWidget,
+  type McpAppToolCallResult,
+  type McpAppToolView,
+  type SessionEvent,
+  type WidgetDefinition,
+} from '@plugento/core';
 import type { Citation, SessionSummaryView } from '../../shared/types';
 
 export const chatApi = {
@@ -38,6 +46,32 @@ export const chatApi = {
   },
   widgets(token: string, sessionId: number): Promise<HtmlWidget[]> {
     return apiRequest<HtmlWidget[]>(`/api/v1/sessions/${sessionId}/widgets`, token);
+  },
+  widgetDefinition(token: string, widgetId: number): Promise<WidgetDefinition> {
+    return apiRequest<WidgetDefinition>(`/api/v1/widgets/${widgetId}/definition`, token);
+  },
+  mcpAppTools(token: string, widgetId: number): Promise<McpAppToolView[]> {
+    return apiRequest<McpAppToolView[]>(`/api/v1/widgets/${widgetId}/mcp-app/tools`, token);
+  },
+  mcpAppToolCall(
+    token: string,
+    widgetId: number,
+    input: { name: string; arguments: unknown; confirmed: boolean },
+  ): Promise<McpAppToolCallResult> {
+    return apiRequest<McpAppToolCallResult>(`/api/v1/widgets/${widgetId}/mcp-app/tool-call`, token, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  mcpAppUpdateContext(
+    token: string,
+    widgetId: number,
+    input: { content?: unknown; structuredContent?: unknown },
+  ): Promise<void> {
+    return apiRequest<void>(`/api/v1/widgets/${widgetId}/mcp-app/context`, token, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
   },
   cancelRun(token: string, runId: number): Promise<void> {
     return apiRequest<void>(`/api/v1/runs/${runId}/cancel`, token, {

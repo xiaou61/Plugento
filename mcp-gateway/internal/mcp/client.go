@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -27,6 +28,7 @@ type CallResult struct {
 type Client interface {
 	ListTools(ctx context.Context) ([]domain.Tool, error)
 	CallTool(ctx context.Context, name string, arguments json.RawMessage) (CallResult, error)
+	ReadResource(ctx context.Context, uri string) (domain.ResourceContent, error)
 	Close() error
 	Closed() bool
 	LastError() string
@@ -79,6 +81,11 @@ type rawTool struct {
 		ReadOnlyHint    bool `json:"readOnlyHint"`
 		DestructiveHint bool `json:"destructiveHint"`
 	} `json:"annotations"`
+	Meta struct {
+		UI struct {
+			ResourceURI string `json:"resourceUri"`
+		} `json:"ui"`
+	} `json:"_meta"`
 }
 
 func parseTools(raw json.RawMessage) ([]domain.Tool, string, error) {
@@ -95,12 +102,17 @@ func parseTools(raw json.RawMessage) ([]domain.Tool, string, error) {
 		if len(schema) == 0 || string(schema) == "null" {
 			schema = json.RawMessage(`{}`)
 		}
+		uiResourceURI := strings.TrimSpace(tool.Meta.UI.ResourceURI)
+		if !strings.HasPrefix(uiResourceURI, "ui://") || len(uiResourceURI) > 400 {
+			uiResourceURI = ""
+		}
 		out = append(out, domain.Tool{
-			Name:        tool.Name,
-			Description: tool.Description,
-			InputSchema: schema,
-			ReadOnly:    tool.Annotations.ReadOnlyHint,
-			Destructive: tool.Annotations.DestructiveHint,
+			Name:          tool.Name,
+			Description:   tool.Description,
+			InputSchema:   schema,
+			ReadOnly:      tool.Annotations.ReadOnlyHint,
+			Destructive:   tool.Annotations.DestructiveHint,
+			UIResourceUri: uiResourceURI,
 		})
 	}
 	return out, result.NextCursor, nil
@@ -146,4 +158,38 @@ func toolsCallParams(name string, arguments json.RawMessage) map[string]any {
 		}
 	}
 	return map[string]any{"name": name, "arguments": args}
+}
+
+type rawResourceResult struct {
+	Contents []struct {
+		URI      string `json:"uri"`
+		MimeType string `json:"mimeType"`
+		Text     string `json:"text"`
+		Blob     string `json:"blob"`
+	} `json:"contents"`
+}
+
+// parseResourceContent 解析 resources/read 结果：取首个匹配 uri 的文本内容（blob 按 base64 解码）。
+func parseResourceContent(raw json.RawMessage, wanted string) (domain.ResourceContent, error) {
+	var result rawResourceResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return domain.ResourceContent{}, fmt.Errorf("解析 resources/read 结果失败：%w", err)
+	}
+	for _, item := range result.Contents {
+		if wanted != "" && item.URI != "" && item.URI != wanted {
+			continue
+		}
+		text := item.Text
+		if text == "" && item.Blob != "" {
+			if decoded, err := base64.StdEncoding.DecodeString(item.Blob); err == nil {
+				text = string(decoded)
+			}
+		}
+		uri := item.URI
+		if uri == "" {
+			uri = wanted
+		}
+		return domain.ResourceContent{URI: uri, MimeType: item.MimeType, Text: text}, nil
+	}
+	return domain.ResourceContent{}, fmt.Errorf("MCP 资源无内容：%s", wanted)
 }

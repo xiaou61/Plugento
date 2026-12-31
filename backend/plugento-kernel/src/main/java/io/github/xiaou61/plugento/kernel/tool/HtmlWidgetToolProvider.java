@@ -114,12 +114,14 @@ public class HtmlWidgetToolProvider implements ModuleToolProvider {
             row.html = html;
             row.createdBy = context.userId();
             row.createdAt = now;
+            row.kind = "HTML";
             widgetMapper.insert(row);
             // 时间线事件 + 实时广播（前端据此刷新 HTML 产物列表）
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("widgetId", row.id);
             payload.put("name", name);
             payload.put("version", version);
+            payload.put("kind", "HTML");
             SessionEventRow event = new SessionEventRow();
             event.sessionId = sessionId;
             event.runId = row.runId;

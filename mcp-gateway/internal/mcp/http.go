@@ -121,6 +121,26 @@ func (c *HTTPClient) CallTool(ctx context.Context, name string, arguments json.R
 	return result, nil
 }
 
+func (c *HTTPClient) ReadResource(ctx context.Context, uri string) (domain.ResourceContent, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureInitializedLocked(ctx); err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	raw, err := c.requestLocked(ctx, "resources/read", map[string]any{"uri": uri})
+	if err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	content, err := parseResourceContent(raw, uri)
+	if err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	return content, nil
+}
+
 func (c *HTTPClient) ensureInitializedLocked(ctx context.Context) error {
 	if c.closed.Load() {
 		return fmt.Errorf("MCP HTTP 客户端已关闭")

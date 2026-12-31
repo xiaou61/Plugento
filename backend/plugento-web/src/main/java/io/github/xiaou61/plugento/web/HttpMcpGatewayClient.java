@@ -5,6 +5,7 @@ import io.github.xiaou61.plugento.kernel.api.core.ArtifactRef;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpCallResult;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayCallRequest;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
+import io.github.xiaou61.plugento.kernel.api.mcp.McpResourceContent;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpToolDefinition;
 import java.io.IOException;
 import java.net.URI;
@@ -52,7 +53,8 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
                     node.path("description").asText(""),
                     schema,
                     node.path("readOnly").asBoolean(false),
-                    node.path("destructive").asBoolean(false)));
+                    node.path("destructive").asBoolean(false),
+                    node.hasNonNull("uiResourceUri") ? node.path("uiResourceUri").asText(null) : null));
         }
         return out;
     }
@@ -82,10 +84,26 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
                 artifacts.add(new ArtifactRef(file, name));
             }
         }
+        String structuredContent = root.hasNonNull("structuredContent")
+                ? Utils.stringify(root.get("structuredContent")) : null;
         return new McpCallResult(
                 root.path("content").asText(""),
                 root.path("isError").asBoolean(false),
-                artifacts);
+                artifacts,
+                structuredContent);
+    }
+
+    @Override
+    public McpResourceContent readResource(String serverRef, String resourceUri, long workspaceId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("workspaceId", workspaceId);
+        body.put("serverRef", serverRef);
+        body.put("uri", resourceUri);
+        JsonNode root = post("/v1/mcp/resources/read", body);
+        return new McpResourceContent(
+                root.path("uri").asText(resourceUri),
+                root.path("mimeType").asText(""),
+                root.path("text").asText(""));
     }
 
     private JsonNode post(String path, Object payload) {

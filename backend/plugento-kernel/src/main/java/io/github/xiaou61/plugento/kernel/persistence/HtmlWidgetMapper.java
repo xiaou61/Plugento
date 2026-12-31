@@ -11,12 +11,16 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface HtmlWidgetMapper {
 
-    String COLUMNS = "id, workspace_id, session_id, run_id, name, version, html, created_by, created_at";
-    String META_COLUMNS = "id, workspace_id, session_id, run_id, name, version, created_by, created_at";
+    String COLUMNS = "id, workspace_id, session_id, run_id, name, version, html, created_by, created_at, "
+            + "kind, source_ref, source_uri, payload_json";
+    String META_COLUMNS = "id, workspace_id, session_id, run_id, name, version, created_by, created_at, "
+            + "kind, source_ref, source_uri, payload_json";
 
     @Insert("""
-            INSERT INTO html_widgets (workspace_id, session_id, run_id, name, version, html, created_by, created_at)
-            VALUES (#{workspaceId}, #{sessionId}, #{runId}, #{name}, #{version}, #{html}, #{createdBy}, #{createdAt})
+            INSERT INTO html_widgets (workspace_id, session_id, run_id, name, version, html, created_by, created_at,
+                                      kind, source_ref, source_uri, payload_json)
+            VALUES (#{workspaceId}, #{sessionId}, #{runId}, #{name}, #{version}, #{html}, #{createdBy}, #{createdAt},
+                    #{kind}, #{sourceRef}, #{sourceUri}, #{payloadJson})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(HtmlWidgetRow row);

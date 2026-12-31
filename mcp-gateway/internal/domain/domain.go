@@ -12,12 +12,21 @@ const (
 )
 
 // Tool 是 MCP tools/list 归一化后的工具描述。
+// UIResourceUri 来自工具 _meta.ui.resourceUri（MCP Apps 扩展，ADR-0101），非空表示带 ui:// 交互界面资源。
 type Tool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
-	ReadOnly    bool            `json:"readOnly"`
-	Destructive bool            `json:"destructive"`
+	Name          string          `json:"name"`
+	Description   string          `json:"description"`
+	InputSchema   json.RawMessage `json:"inputSchema,omitempty"`
+	ReadOnly      bool            `json:"readOnly"`
+	Destructive   bool            `json:"destructive"`
+	UIResourceUri string          `json:"uiResourceUri,omitempty"`
+}
+
+// ResourceContent 是 MCP resources/read 归一化后的单个文本资源内容（MCP Apps 的 ui:// HTML）。
+type ResourceContent struct {
+	URI      string `json:"uri"`
+	MimeType string `json:"mimeType"`
+	Text     string `json:"text"`
 }
 
 // Server 是登记在网关中的 MCP Server（非敏感视图；secret 字段保存密文）。

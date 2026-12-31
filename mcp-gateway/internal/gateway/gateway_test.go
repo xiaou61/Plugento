@@ -60,7 +60,7 @@ func runFakeStdioServer() {
 				"serverInfo":      map[string]any{"name": "fake", "version": "0.1.0"},
 			}
 		case "tools/list":
-			result = map[string]any{"tools": []map[string]any{
+			tools := []map[string]any{
 				{
 					"name": "echo", "description": "回显文本",
 					"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
@@ -75,7 +75,32 @@ func runFakeStdioServer() {
 					"name": "fail", "description": "返回错误",
 					"inputSchema": map[string]any{"type": "object"},
 				},
-			}}
+			}
+			if os.Getenv("MCP_GATEWAY_FAKE_STDIO_UI") == "1" {
+				tools = append(tools, map[string]any{
+					"name": "dashboard", "description": "仪表盘",
+					"inputSchema": map[string]any{"type": "object"},
+					"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false},
+					"_meta":       map[string]any{"ui": map[string]any{"resourceUri": "ui://fake/dashboard.html"}},
+				})
+			}
+			result = map[string]any{"tools": tools}
+		case "resources/read":
+			var params struct {
+				URI string `json:"uri"`
+			}
+			_ = json.Unmarshal(req.Params, &params)
+			if params.URI != "ui://fake/dashboard.html" {
+				_ = encoder.Encode(map[string]any{
+					"jsonrpc": "2.0", "id": req.ID,
+					"error": map[string]any{"code": -32602, "message": "unknown resource"},
+				})
+				continue
+			}
+			result = map[string]any{"contents": []map[string]any{{
+				"uri": params.URI, "mimeType": "text/html;profile=mcp-app",
+				"text": "<html><body><h1>dashboard</h1></body></html>",
+			}}}
 		case "tools/call":
 			var params struct {
 				Name      string         `json:"name"`
@@ -205,6 +230,64 @@ func fakeStdioInput(ref string) map[string]any {
 		"env":            map[string]string{"MCP_GATEWAY_FAKE_STDIO": "1"},
 		"secretEnv":      map[string]string{"FAKE_TOKEN": "s3cret-value"},
 		"timeoutSeconds": 20,
+	}
+}
+
+func fakeStdioUIInput(ref string) map[string]any {
+	input := fakeStdioInput(ref)
+	input["env"].(map[string]string)["MCP_GATEWAY_FAKE_STDIO_UI"] = "1"
+	return input
+}
+
+// TestMcpAppsToolMetaAndResourceRead 覆盖 MCP Apps 扩展（ADR-0101）：tools/list 解析 _meta.ui.resourceUri，
+// 数据面 resources/read 仅放行 ui:// 资源并返回 HTML 内容。
+func TestMcpAppsToolMetaAndResourceRead(t *testing.T) {
+	env := newTestGateway(t, "")
+	if status, raw := env.request(t, http.MethodPost, "/admin/api/servers", "svc-token", fakeStdioUIInput("fake-ui")); status != http.StatusOK {
+		t.Fatalf("create failed: %d %s", status, raw)
+	}
+	status, raw := env.request(t, http.MethodPost, "/v1/mcp/tools/list", "svc-token", map[string]any{"serverRef": "fake-ui", "workspaceId": 1})
+	if status != http.StatusOK || !strings.Contains(string(raw), `"uiResourceUri":"ui://fake/dashboard.html"`) {
+		t.Fatalf("tools/list 应解析 _meta.ui.resourceUri：%d %s", status, raw)
+	}
+	status, raw = env.request(t, http.MethodGet, "/admin/api/servers/fake-ui/tools", "svc-token", nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"uiResourceUri":"ui://fake/dashboard.html"`) {
+		t.Fatalf("管理端工具列表应带 uiResourceUri：%d %s", status, raw)
+	}
+
+	status, raw = env.request(t, http.MethodPost, "/v1/mcp/resources/read", "svc-token", map[string]any{
+		"serverRef": "fake-ui", "uri": "ui://fake/dashboard.html", "workspaceId": 1,
+	})
+	var resourceResp struct {
+		URI      string `json:"uri"`
+		MimeType string `json:"mimeType"`
+		Text     string `json:"text"`
+	}
+	_ = json.Unmarshal(raw, &resourceResp)
+	if status != http.StatusOK || !strings.Contains(resourceResp.Text, "<h1>dashboard</h1>") ||
+		!strings.Contains(resourceResp.MimeType, "text/html") || resourceResp.URI != "ui://fake/dashboard.html" {
+		t.Fatalf("resources/read 应返回 ui:// 资源 HTML：%d %s", status, raw)
+	}
+
+	if status, _ := env.request(t, http.MethodPost, "/v1/mcp/resources/read", "svc-token", map[string]any{
+		"serverRef": "fake-ui", "uri": "file:///etc/passwd",
+	}); status != http.StatusBadRequest {
+		t.Fatalf("非 ui:// 资源应 400，got %d", status)
+	}
+	if status, _ := env.request(t, http.MethodPost, "/v1/mcp/resources/read", "svc-token", map[string]any{
+		"serverRef": "fake-ui", "uri": "ui://fake/missing.html",
+	}); status != http.StatusBadGateway {
+		t.Fatalf("不存在的资源应 502，got %d", status)
+	}
+	if status, _ := env.request(t, http.MethodPost, "/v1/mcp/resources/read", "svc-token", map[string]any{
+		"serverRef": "missing", "uri": "ui://fake/dashboard.html",
+	}); status != http.StatusNotFound {
+		t.Fatalf("未知 server 应 404，got %d", status)
+	}
+	if status, _ := env.request(t, http.MethodPost, "/v1/mcp/resources/read", "", map[string]any{
+		"serverRef": "fake-ui", "uri": "ui://fake/dashboard.html",
+	}); status != http.StatusUnauthorized {
+		t.Fatalf("无 Token 应 401，got %d", status)
 	}
 }
 

@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import type { HtmlWidget } from '@plugento/core';
-import { Button, DownloadOutlined, Empty, Flex, List, Tag, Typography } from '@plugento/ui';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import type { HtmlWidget, WidgetDefinition } from '@plugento/core';
+import { Alert, Button, DownloadOutlined, Empty, Flex, List, Modal, Spin, Tag, Typography } from '@plugento/ui';
 import { formatSize } from '../../shared/format';
 import type { Artifact, Citation } from '../../shared/types';
+import { chatApi } from './api';
+import { createMcpAppBridge } from './mcpAppBridge';
+
+// A2UI 渲染器按需懒加载（独立 chunk，不占工作台首屏体积预算）
+const A2uiRenderer = lazy(() => import('@plugento/ui/a2ui').then((module) => ({ default: module.A2uiRenderer })));
 
 /** 沙箱 HTML 产物 iframe：opaque origin（无 same-origin），只接受自身 frame 发来的 widget:message 文本回传。 */
 function WidgetFrame({
@@ -37,6 +42,175 @@ function WidgetFrame({
   );
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : '加载失败';
+}
+
+/** MCP App 交互界面：沙箱 iframe 渲染 ui:// 资源快照，宿主经 postMessage JSON-RPC 桥提供工具结果、调用与上下文。 */
+function McpAppFrame({
+  widgetId,
+  title,
+  onMessage,
+}: {
+  widgetId: number;
+  title: string;
+  onMessage: (text: string) => void;
+}) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const definitionRef = useRef<WidgetDefinition | null>(null);
+  const [definition, setDefinition] = useState<WidgetDefinition | null>(null);
+  const [error, setError] = useState('');
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
+
+  useEffect(() => {
+    let cancelled = false;
+    setDefinition(null);
+    setError('');
+    chatApi
+      .widgetDefinition('session', widgetId)
+      .then((value) => {
+        if (cancelled) return;
+        definitionRef.current = value;
+        setDefinition(value);
+      })
+      .catch((loadError: unknown) => {
+        if (!cancelled) setError(errorText(loadError));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [widgetId]);
+
+  const bridgeRef = useRef<ReturnType<typeof createMcpAppBridge> | null>(null);
+  if (!bridgeRef.current) {
+    bridgeRef.current = createMcpAppBridge({
+      getFrameWindow: () => frameRef.current?.contentWindow ?? null,
+      getDefinition: () => definitionRef.current,
+      callTool: (name, args) => chatApi.mcpAppToolCall('session', widgetId, { name, arguments: args, confirmed: true }),
+      listTools: () => chatApi.mcpAppTools('session', widgetId),
+      updateContext: (content, structuredContent) =>
+        chatApi.mcpAppUpdateContext('session', widgetId, { content, structuredContent }),
+      confirmTool: (name, args) =>
+        new Promise<boolean>((resolve) => {
+          Modal.confirm({
+            title: '确认执行界面发起的工具调用',
+            content: (
+              <Flex vertical gap={8}>
+                <Typography.Text>
+                  工具：<Typography.Text code>{name}</Typography.Text>
+                </Typography.Text>
+                <Typography.Paragraph
+                  type="secondary"
+                  ellipsis={{ rows: 6, expandable: true }}
+                  style={{ margin: 0, fontSize: 'var(--pl-font-sm)' }}
+                >
+                  {JSON.stringify(args ?? {}, null, 2)}
+                </Typography.Paragraph>
+              </Flex>
+            ),
+            okText: '执行',
+            cancelText: '取消',
+            onOk: () => resolve(true),
+            onCancel: () => resolve(false),
+          });
+        }),
+      openLink: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
+      sendMessage: (text) => onMessageRef.current(text),
+    });
+  }
+
+  useEffect(() => {
+    function onWindowMessage(event: MessageEvent) {
+      void bridgeRef.current?.handleMessage(event);
+    }
+    window.addEventListener('message', onWindowMessage);
+    return () => window.removeEventListener('message', onWindowMessage);
+  }, []);
+
+  if (error) {
+    return <Alert type="warning" showIcon message="交互界面不可用" description={error} />;
+  }
+  if (!definition) {
+    return (
+      <Flex align="center" justify="center" style={{ minHeight: 120 }}>
+        <Spin size="small" />
+      </Flex>
+    );
+  }
+  return (
+    <iframe
+      ref={frameRef}
+      className="plugento-widget-frame"
+      title={title}
+      src={`/api/v1/widgets/${widgetId}/render`}
+      sandbox="allow-scripts allow-forms"
+      onLoad={() => bridgeRef.current?.sendToolResult()}
+    />
+  );
+}
+
+/** A2UI 动作回传：与 HTML/MCP App 共用输入框回传通道（追加文本，不自动发送）。 */
+export function formatA2uiAction(action: {
+  action: string;
+  payload?: unknown;
+  values?: Record<string, unknown>;
+}): string {
+  const parts = [`[A2UI 操作] ${action.action}`];
+  if (action.payload !== undefined) {
+    parts.push(`payload=${JSON.stringify(action.payload)}`);
+  }
+  if (action.values && Object.keys(action.values).length > 0) {
+    parts.push(`values=${JSON.stringify(action.values)}`);
+  }
+  return parts.join(' ');
+}
+
+/** A2UI 声明式界面：从 definition 取描述，用 @plugento/ui 的 A2uiRenderer 渲染（无 HTML/脚本）。 */
+function A2uiWidget({ widgetId, onMessage }: { widgetId: number; onMessage: (text: string) => void }) {
+  const [definition, setDefinition] = useState<WidgetDefinition | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    setDefinition(null);
+    setError('');
+    chatApi
+      .widgetDefinition('session', widgetId)
+      .then((value) => {
+        if (!cancelled) setDefinition(value);
+      })
+      .catch((loadError: unknown) => {
+        if (!cancelled) setError(errorText(loadError));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [widgetId]);
+  if (error) {
+    return <Alert type="warning" showIcon message="声明式界面不可用" description={error} />;
+  }
+  if (!definition) {
+    return (
+      <Flex align="center" justify="center" style={{ minHeight: 120 }}>
+        <Spin size="small" />
+      </Flex>
+    );
+  }
+  return (
+    <div className="plugento-a2ui-frame">
+      <Suspense
+        fallback={
+          <Flex align="center" justify="center" style={{ minHeight: 120 }}>
+            <Spin size="small" />
+          </Flex>
+        }
+      >
+        <A2uiRenderer spec={definition.payload} onAction={(action) => onMessage(formatA2uiAction(action))} />
+      </Suspense>
+    </div>
+  );
+}
+
 export function ArtifactsPanel({
   width,
   artifacts,
@@ -58,6 +232,8 @@ export function ArtifactsPanel({
 }) {
   const [selectedWidgetId, setSelectedWidgetId] = useState<number | null>(null);
   const activeWidget = widgets.find((widget) => widget.id === selectedWidgetId) ?? widgets[widgets.length - 1];
+  const activeKind = activeWidget?.kind ?? 'HTML';
+  const handleWidgetMessage = useCallback((text: string) => onWidgetMessage(text), [onWidgetMessage]);
   return (
     <aside className="plugento-artifacts" style={{ width }}>
       <div className="plugento-artifacts-head">
@@ -107,15 +283,28 @@ export function ArtifactsPanel({
                 onClick={() => setSelectedWidgetId(widget.id)}
               >
                 {widget.name} v{widget.version}
+                {widget.kind === 'MCP_APP' && <Tag style={{ marginInlineStart: 4 }}>MCP</Tag>}
+                {widget.kind === 'A2UI' && <Tag style={{ marginInlineStart: 4 }}>A2UI</Tag>}
               </Button>
             ))}
           </Flex>
-          {activeWidget && (
+          {activeWidget && activeKind === 'A2UI' && (
+            <A2uiWidget key={activeWidget.id} widgetId={activeWidget.id} onMessage={handleWidgetMessage} />
+          )}
+          {activeWidget && activeKind === 'MCP_APP' && (
+            <McpAppFrame
+              key={activeWidget.id}
+              widgetId={activeWidget.id}
+              title={`${activeWidget.name} v${activeWidget.version}`}
+              onMessage={handleWidgetMessage}
+            />
+          )}
+          {activeWidget && activeKind === 'HTML' && (
             <WidgetFrame
               key={activeWidget.id}
               widgetId={activeWidget.id}
               title={`${activeWidget.name} v${activeWidget.version}`}
-              onMessage={onWidgetMessage}
+              onMessage={handleWidgetMessage}
             />
           )}
         </div>
