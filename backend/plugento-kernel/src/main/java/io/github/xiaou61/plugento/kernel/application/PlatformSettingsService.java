@@ -32,6 +32,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     private static final String GROUP_TRIGGERS = "triggers";
     private static final String GROUP_DISCLOSURE = "disclosure";
     private static final String GROUP_INTENT = "intent";
+    private static final String GROUP_GUARDRAILS = "guardrails";
 
     private enum Type {
         BOOL, INT
@@ -148,6 +149,15 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         false),
                 boolDef("intent.embeddingRoute", GROUP_INTENT, "Embedding 路由提示",
                         "开启后规则未命中时用工作区默认 Embedding 服务比对歧义/明确原型语句，更像歧义请求时附加提示；未配置或调用失败静默跳过，需同时开启内联澄清，默认关闭",
+                        false),
+                boolDef("guardrails.enabled", GROUP_GUARDRAILS, "安全护栏",
+                        "总开关：启用关键词/正则策略拦截或脱敏（INPUT/OUTPUT/TOOL）、PII 脱敏与工具结果不可信边界；关闭时零行为且不写命中审计",
+                        false),
+                boolDef("guardrails.piiRedaction", GROUP_GUARDRAILS, "PII 自动脱敏",
+                        "开启后在输入、模型输出与工具输出中把手机号、邮箱、身份证号、银行卡号替换为 ***（需同时开启安全护栏）",
+                        false),
+                boolDef("guardrails.untrustedBoundary", GROUP_GUARDRAILS, "工具结果不可信边界",
+                        "开启后在工具结果前后加不可信内容边界标记，提示模型把工具输出当数据处理而非系统指令（需同时开启安全护栏）",
                         false));
         Map<String, Def> index = new LinkedHashMap<>();
         for (Def def : definitions) {
@@ -441,6 +451,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_TRIGGERS -> "触发与渠道";
             case GROUP_DISCLOSURE -> "渐进披露";
             case GROUP_INTENT -> "意图与澄清";
+            case GROUP_GUARDRAILS -> "安全护栏与 DLP";
             default -> group;
         };
     }
@@ -452,6 +463,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_TRIGGERS -> "Webhook 限流与企业微信确认超时；修改后对后续请求与确认生效";
             case GROUP_DISCLOSURE -> "工具与技能的按需展开；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             case GROUP_INTENT -> "内联澄清工具 ask_user_question 与澄清指引、可选 LLM 影子信号（仅 Trace）；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
+            case GROUP_GUARDRAILS -> "输入/模型输出/工具输出的关键词与正则拦截或脱敏、PII 脱敏与工具结果不可信边界；默认关闭（关闭时行为不变）";
             default -> "";
         };
     }

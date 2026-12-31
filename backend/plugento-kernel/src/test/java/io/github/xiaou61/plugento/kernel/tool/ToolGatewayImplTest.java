@@ -17,6 +17,7 @@ import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
+import io.github.xiaou61.plugento.kernel.application.GuardrailService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
@@ -43,6 +44,7 @@ class ToolGatewayImplTest {
     private final SessionMapper sessionMapper = mock(SessionMapper.class);
     private final ToolDisclosureRegistry disclosureRegistry = mock(ToolDisclosureRegistry.class);
     private final PlatformSettingsApi settingsApi = mock(PlatformSettingsApi.class);
+    private final GuardrailService guardrailService = mock(GuardrailService.class);
     private ToolGatewayImpl gateway;
 
     @BeforeEach
@@ -54,9 +56,12 @@ class ToolGatewayImplTest {
         when(runMapper.findById(1L)).thenReturn(Optional.of(run));
         when(traceRecorder.nextSeq(1L)).thenReturn(1);
         when(traceRecorder.newSpanId()).thenReturn("span-1");
+        when(guardrailService.inspectToolOutput(anyLong(), any(), any(), any()))
+                .thenAnswer(invocation -> new io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi.GuardResult(
+                        false, invocation.getArgument(2), java.util.List.of()));
         gateway = new ToolGatewayImpl(toolRegistry, runMapper, runEventHub, confirmationGate,
                 artifactCollector, slotRegistry, traceRecorder, agentProfileMapper, sessionMapper,
-                disclosureRegistry, settingsApi);
+                disclosureRegistry, settingsApi, guardrailService);
     }
 
     private static ToolCall call(String name, String args) {

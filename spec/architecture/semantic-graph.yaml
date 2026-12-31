@@ -602,6 +602,55 @@ nodes:
       - "spec/adr/ADR-0089-run-anomaly-insight.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.guardrails"
+    label: "安全护栏与 DLP（GuardrailService / GuardrailController / 三关口检查）"
+    intentTerms: ["护栏", "guardrail", "DLP", "脱敏", "PII", "敏感词", "拦截", "不可信边界"]
+    note: |
+      GuardrailService（kernel）按工作区策略表 guardrail_policies 在输入（ChatService）、模型输出（ModelGatewayImpl 流式 chunk）、
+      工具输出（ToolGatewayImpl）三个关口做确定性 KEYWORD/REGEX 的 BLOCK/REDACT；可选内置 PII 脱敏与工具输出不可信边界包裹；
+      命中只记录 guardrail.hit 审计（阶段/策略名/是否拦截，不含原文）；工作区块快照 3 秒 TTL，策略 CRUD 立即失效。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/GuardrailService.java"
+        symbol: "inspectInput"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/GuardrailService.java"
+        symbol: "sanitize"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/GuardrailService.java"
+        symbol: "recordHit"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/GuardrailController.java"
+        symbol: "createPolicy"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
+        symbol: "applyInputGuardrails"
+      - file: "frontend/apps/admin/src/features/guardrails/GuardrailPage.tsx"
+        symbol: "GuardrailPage"
+    reaches:
+      - "工作台消息输入与重新生成"
+      - "模型流式输出"
+      - "工具调用结果（工具卡片 / 模型上下文）"
+      - "管理端安全护栏策略页与系统设置 guardrails 分组"
+    edges:
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "策略 CRUD 经 @AuditAction，命中 guardrail.hit 经 AuditLogApi.record 写入但不含原文"
+      - to: "domain.tool-execution"
+        rank: "should-inspect"
+        why: "ToolGatewayImpl 在工具结果返回前做 TOOL 作用域检查与不可信边界包裹"
+      - to: "domain.chat-run"
+        rank: "should-inspect"
+        why: "ChatService 在创建 Run / 重新生成前做 INPUT 作用域拦截或脱敏"
+    invariants:
+      - "guardrails.enabled=false 时 inspect* 返回原文、不写命中审计，零行为"
+      - "命中审计只含 stage / 策略名 / blocked，不落用户原文或命中片段"
+      - "输入 BLOCK 不创建 Run 且不 rewind 会话；REDACT 后的内容才进入 QUEUED_MESSAGE / messages / 模型上下文"
+      - "模型输出 BLOCK 停止下发文本并使 Run FAILED；工具输出 BLOCK 返回 error 且不收集产物/不登记披露"
+      - "registerDisclosedTools 使用原始工具输出解析，不受脱敏或不可信边界包裹影响"
+    specRefs:
+      - "spec/adr/ADR-0092-security-guardrails-and-dlp.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/operations/security-and-config.md"
+      - "spec/frontend/ux.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.job-center"
     label: "统一后台任务中心（BackgroundJobService / BackgroundJobScheduler / JobCenterPage）"
     intentTerms: ["任务中心", "后台任务", "死信", "重试", "background_jobs", "调度", "job"]

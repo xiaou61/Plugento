@@ -5,6 +5,7 @@ import io.github.xiaou61.plugento.kernel.api.model.ModelEndpoint;
 import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
 import io.github.xiaou61.plugento.kernel.api.model.ModelProvider;
 import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
+import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.persistence.LlmProfileMapper;
@@ -31,6 +32,7 @@ public class ModelGatewayImpl implements ModelGateway {
     private final LlmProfileMapper profileMapper;
     private final UsageRecordMapper usageRecordMapper;
     private final SecretBox secretBox;
+    private final GuardrailService guardrailService;
     private final String fallbackBaseUrl;
     private final String fallbackModel;
     private final String fallbackApiKey;
@@ -39,6 +41,7 @@ public class ModelGatewayImpl implements ModelGateway {
             LlmProfileMapper profileMapper,
             UsageRecordMapper usageRecordMapper,
             SecretBox secretBox,
+            GuardrailService guardrailService,
             @Value("${plugento.llm.default.base-url:}") String fallbackBaseUrl,
             @Value("${plugento.llm.default.model:}") String fallbackModel,
             @Value("${plugento.llm.default.api-key:}") String fallbackApiKey) {
@@ -46,6 +49,7 @@ public class ModelGatewayImpl implements ModelGateway {
         this.profileMapper = profileMapper;
         this.usageRecordMapper = usageRecordMapper;
         this.secretBox = secretBox;
+        this.guardrailService = guardrailService;
         this.fallbackBaseUrl = fallbackBaseUrl;
         this.fallbackModel = fallbackModel;
         this.fallbackApiKey = fallbackApiKey;
@@ -54,11 +58,14 @@ public class ModelGatewayImpl implements ModelGateway {
     @Override
     public void stream(ModelRequest request, Consumer<ModelChunk> onChunk) {
         ResolvedProfile profile = resolve(request);
-        ModelProvider provider = slotRegistry.get(SlotType.MODEL_PROVIDER, ModelProvider.class,
-                Utils.parseLongOrNull(request.workspaceId()));
+        Long workspaceId = Utils.parseLongOrNull(request.workspaceId());
+        Long runId = Utils.parseLongOrNull(request.runId());
+        ModelProvider provider = slotRegistry.get(SlotType.MODEL_PROVIDER, ModelProvider.class, workspaceId);
         AtomicInteger promptTokens = new AtomicInteger();
         AtomicInteger completionTokens = new AtomicInteger();
         long started = System.currentTimeMillis();
+        java.util.Set<String> guardHits = new java.util.LinkedHashSet<>();
+        boolean[] blocked = {false};
         provider.stream(request,
                 new ModelEndpoint(profile.providerKind(), profile.baseUrl(), profile.model(), profile.apiKey()),
                 chunk -> {
@@ -68,11 +75,32 @@ public class ModelGatewayImpl implements ModelGateway {
                     if (chunk.completionTokens() != null) {
                         completionTokens.set(chunk.completionTokens());
                     }
-                    onChunk.accept(chunk);
+                    ModelChunk next = chunk;
+                    if (workspaceId != null && chunk.textDelta() != null && !chunk.textDelta().isEmpty()) {
+                        GuardrailApi.GuardResult guard = guardrailService.inspectOutput(workspaceId,
+                                chunk.textDelta(), new GuardrailApi.GuardContext("OUTPUT", runId, null, null, null));
+                        if (guard != null && !guard.hits().isEmpty()) {
+                            guardHits.addAll(guard.hits());
+                            if (guard.blocked()) {
+                                blocked[0] = true;
+                            } else if (!guard.text().equals(chunk.textDelta())) {
+                                next = new ModelChunk(guard.text(), chunk.toolCalls(), chunk.done(),
+                                        chunk.promptTokens(), chunk.completionTokens());
+                            }
+                        }
+                    }
+                    if (!blocked[0]) {
+                        onChunk.accept(next);
+                    }
                 });
         long latencyMs = System.currentTimeMillis() - started;
-        Long workspaceId = Utils.parseLongOrNull(request.workspaceId());
-        Long runId = Utils.parseLongOrNull(request.runId());
+        if (workspaceId != null && !guardHits.isEmpty()) {
+            guardrailService.recordHit(workspaceId, "OUTPUT",
+                    new GuardrailApi.GuardResult(blocked[0], "", java.util.List.copyOf(guardHits)), runId, null);
+        }
+        if (blocked[0]) {
+            throw new IllegalStateException("输出触发安全护栏策略：「" + String.join("、", guardHits) + "」，已中止");
+        }
         if (workspaceId != null && runId != null) {
             usageRecordMapper.insert(workspaceId, runId, profile.model(), promptTokens.get(),
                     completionTokens.get(), latencyMs, Instant.now());
