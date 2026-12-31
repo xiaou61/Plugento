@@ -83,6 +83,7 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
         Map<Integer, ToolCallAccumulator> toolCalls = new TreeMap<>();
         Integer promptTokens = null;
         Integer completionTokens = null;
+        Integer cachedTokens = 0;
         boolean done = false;
         for (String line : (Iterable<String>) lines::iterator) {
             if (line == null || done) {
@@ -116,6 +117,17 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
                 }
                 if (ct != null && !ct.isNull()) {
                     completionTokens = ct.asInt();
+                }
+                JsonNode details = usage.get("prompt_tokens_details");
+                if (details != null && details.isObject()) {
+                    JsonNode cached = details.get("cached_tokens");
+                    if (cached != null && !cached.isNull()) {
+                        cachedTokens = Math.max(0, cached.asInt());
+                    }
+                }
+                JsonNode hit = usage.get("prompt_cache_hit_tokens");
+                if (hit != null && !hit.isNull()) {
+                    cachedTokens = Math.max(0, hit.asInt());
                 }
             }
             JsonNode choices = chunk.path("choices");
@@ -156,7 +168,7 @@ public class OpenAiCompatibleModelProvider implements ModelProvider {
                 calls.add(new ToolCall(acc.id, acc.name, acc.arguments.toString()));
             }
         }
-        onChunk.accept(new ModelChunk("", calls, true, promptTokens, completionTokens));
+        onChunk.accept(new ModelChunk("", calls, true, promptTokens, completionTokens, cachedTokens));
     }
 
     private String buildRequestBody(ModelRequest request, ModelEndpoint endpoint) {

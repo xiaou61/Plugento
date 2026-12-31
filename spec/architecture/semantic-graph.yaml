@@ -602,6 +602,53 @@ nodes:
       - "spec/adr/ADR-0089-run-anomaly-insight.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.cost-governance"
+    label: "成本与配额治理（CostService / model_prices / cost_budgets / 成本报表）"
+    intentTerms: ["成本", "cost", "预算", "budget", "单价", "计价", "cached_tokens", "配额", "费用"]
+    note: |
+      CostService（kernel）按工作区 model_prices（精确/末尾通配符、每百万 tokens、cached 输入单价）在 ModelGatewayImpl 每次模型调用后计价并写 usage_records；
+      ChatService.startRun/regenerateLast 在创建 Run 前按 WORKSPACE/AGENT/USER × DAILY/MONTHLY 成本预算做 429 硬停，
+      ModelGatewayImpl 每次调用前再兜底检查工作区预算；CostStatsMapper 聚合成本报表与预算状态；管理端成本页与用量页展示。
+    codeSeeds:
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/CostService.java"
+        symbol: "quote"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/CostService.java"
+        symbol: "assertBudgets"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ModelGatewayImpl.java"
+        symbol: "stream"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
+        symbol: "startRun"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/CostAdminController.java"
+        symbol: "report"
+      - file: "frontend/apps/admin/src/features/cost/CostPage.tsx"
+        symbol: "CostPage"
+    reaches:
+      - "模型调用用量记录（cached_tokens / cost_amount / currency）"
+      - "新建 Run / 重新生成前成本预算 429 硬停"
+      - "管理端成本与配额页 / 用量统计页"
+    edges:
+      - to: "domain.chat-run"
+        rank: "should-inspect"
+        why: "ChatService 新建 Run 前检查工作区/Agent/用户日/月成本预算，超限抛 QuotaExceededException(429)"
+      - to: "domain.model-gateway"
+        rank: "should-inspect"
+        why: "ModelGatewayImpl 记录 cached token、按单价计价写入 usage_records 并在调用前兜底检查工作区预算"
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "usage_records 扩展列与 model_prices/cost_budgets 迁移需 MySQL / PostgreSQL 等价"
+    invariants:
+      - "未配置模型单价不写 cost_amount（NULL）、不计费也不阻断；未配置启用预算时零行为"
+      - "计价公式 billablePrompt=max(0,prompt-cached)；cached 夹在 [0,prompt]；价格单位每百万 tokens，金额 6 位小数 HALF_UP"
+      - "预算超限只拒绝新 Run（429），已开始的 Run 允许自然完成；预算是软预算并发下可能短暂超出"
+      - "模型单价按精确优先、其次最长通配符前缀匹配，30 秒缓存，CRUD 立即失效"
+    specRefs:
+      - "spec/adr/ADR-0093-cost-guard-pricing-and-budgets.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/frontend/ux.md"
+      - "spec/operations/testing-and-delivery.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.guardrails"
     label: "安全护栏与 DLP（GuardrailService / GuardrailController / 三关口检查）"
     intentTerms: ["护栏", "guardrail", "DLP", "脱敏", "PII", "敏感词", "拦截", "不可信边界"]

@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.kernel.persistence;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 public class UsageRecordRow {
@@ -9,6 +10,9 @@ public class UsageRecordRow {
     public String model;
     public Integer promptTokens;
     public Integer completionTokens;
+    public Integer cachedTokens;
+    public BigDecimal costAmount;
+    public String currency;
     public Long latencyMs;
     public Instant createdAt;
 }

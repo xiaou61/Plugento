@@ -27,6 +27,9 @@ public class UsageAdminService implements UsageAdminApi {
                         row.model == null ? "" : row.model,
                         row.promptTokens == null ? 0 : row.promptTokens,
                         row.completionTokens == null ? 0 : row.completionTokens,
+                        row.cachedTokens == null ? 0 : row.cachedTokens,
+                        row.costAmount,
+                        row.currency,
                         row.latencyMs == null ? 0 : row.latencyMs,
                         row.createdAt))
                 .toList();
@@ -37,12 +40,14 @@ public class UsageAdminService implements UsageAdminApi {
     public UsageSummary summary(long workspaceId) {
         UsageSummaryRow row = mapper.summaryByWorkspace(workspaceId);
         if (row == null) {
-            return new UsageSummary(0, 0, 0, 0);
+            return new UsageSummary(0, 0, 0, 0, java.math.BigDecimal.ZERO, 0);
         }
         return new UsageSummary(
                 row.requests == null ? 0 : row.requests,
                 row.promptTokens == null ? 0 : row.promptTokens,
                 row.completionTokens == null ? 0 : row.completionTokens,
+                row.cachedTokens == null ? 0 : row.cachedTokens,
+                row.totalCost == null ? java.math.BigDecimal.ZERO : row.totalCost,
                 row.avgLatencyMs == null ? 0 : row.avgLatencyMs);
     }
 }

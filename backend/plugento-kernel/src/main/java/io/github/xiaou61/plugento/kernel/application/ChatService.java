@@ -184,6 +184,7 @@ public class ChatService implements ChatApi {
     private final PromptTemplateApi promptTemplateApi;
     private final EventBus eventBus;
     private final GuardrailService guardrailService;
+    private final CostService costService;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -223,7 +224,8 @@ public class ChatService implements ChatApi {
             ClusterLock clusterLock,
             PromptTemplateApi promptTemplateApi,
             EventBus eventBus,
-            GuardrailService guardrailService) {
+            GuardrailService guardrailService,
+            CostService costService) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -237,6 +239,7 @@ public class ChatService implements ChatApi {
         this.promptTemplateApi = promptTemplateApi;
         this.eventBus = eventBus;
         this.guardrailService = guardrailService;
+        this.costService = costService;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -990,6 +993,7 @@ public class ChatService implements ChatApi {
         }
         ensureAgentQuota(workspaceId, userId, agentProfile);
         ensureBranchQuota(session);
+        costService.assertBudgets(workspaceId, agentProfile == null ? null : agentProfile.id, userId);
         Instant now = Instant.now();
         RunRow run = new RunRow();
         run.sessionId = sessionId;
@@ -1058,6 +1062,7 @@ public class ChatService implements ChatApi {
             long initiator = lastUserPayload.get("senderId") instanceof Number n ? n.longValue() : userId;
             ensureAgentQuota(workspaceId, initiator, agentProfile);
             ensureBranchQuota(session);
+            costService.assertBudgets(workspaceId, agentProfile == null ? null : agentProfile.id, initiator);
             // 取会话最新的 Run：USER_MESSAGE 事件保留首次 runId，再次重新生成时不能用它当上一轮 Run
             RunRow latestRun = runMapper.findLatestBySession(sessionId).orElse(null);
             Long previousRunId = latestRun != null ? latestRun.id : lastUser.runId;

@@ -57,11 +57,26 @@ export default function UsagePage() {
       render: (_, record) => formatNumber(record.completionTokens),
     },
     {
+      title: 'Cached tokens',
+      dataIndex: 'cachedTokens',
+      width: 140,
+      align: 'right',
+      render: (_, record) => formatNumber(record.cachedTokens),
+    },
+    {
       title: '总 tokens',
       dataIndex: 'total',
       width: 120,
       align: 'right',
       render: (_, record) => formatNumber(record.promptTokens + record.completionTokens),
+    },
+    {
+      title: '费用',
+      dataIndex: 'costAmount',
+      width: 120,
+      align: 'right',
+      render: (_, record) =>
+        record.costAmount == null ? '—' : `${Number(record.costAmount).toFixed(4)} ${record.currency ?? ''}`.trim(),
     },
     { title: '耗时 (ms)', dataIndex: 'latencyMs', width: 110, align: 'right' },
   ];
@@ -101,6 +116,24 @@ export default function UsagePage() {
             <ClockCircleOutlined />
           </span>
           <div className="plugento-stat-body">
+            <span className="plugento-stat-label">缓存 Token</span>
+            <span className="plugento-stat-value">{formatNumber(usageSummary?.cachedTokens)}</span>
+          </div>
+        </div>
+        <div className="plugento-stat-card">
+          <span className="plugento-stat-icon">
+            <ClockCircleOutlined />
+          </span>
+          <div className="plugento-stat-body">
+            <span className="plugento-stat-label">估算费用</span>
+            <span className="plugento-stat-value">{Number(usageSummary?.totalCost ?? 0).toFixed(4)}</span>
+          </div>
+        </div>
+        <div className="plugento-stat-card">
+          <span className="plugento-stat-icon">
+            <ClockCircleOutlined />
+          </span>
+          <div className="plugento-stat-body">
             <span className="plugento-stat-label">平均耗时</span>
             <span className="plugento-stat-value">
               {formatNumber(Math.round(usageSummary?.avgLatencyMs ?? 0))}
@@ -119,7 +152,7 @@ export default function UsagePage() {
           request={(params) =>
             fetchPaged<UsageRecordView>('/api/v1/admin/usage', params, [], (msg) => message.error(msg))
           }
-          scroll={{ x: 980 }}
+          scroll={{ x: 1120 }}
         />
       </ListPanel>
     </Flex>
