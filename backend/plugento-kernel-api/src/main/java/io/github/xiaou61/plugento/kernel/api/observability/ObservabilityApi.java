@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 可观测模块端口：按 Run 查询运行追踪、实时监控大盘窗口聚合与运行异常巡检结果（ADR-0089）。
@@ -88,6 +89,18 @@ public interface ObservabilityApi {
 
     /** 指定 Run 的异常列表（运行详情抽屉 / trace 视图）。 */
     List<RunAnomalyView> anomaliesForRun(long workspaceId, long runId);
+
+    /** 按 Agent 聚合的近期运行异常摘要（治理中心，ADR-0105）：窗口内总条数、HIGH 条数与最近几条明细。 */
+    record AgentAnomalySummary(long agentProfileId, long total, int highCount, List<RunAnomalyView> recent) {
+        public AgentAnomalySummary {
+            recent = recent == null ? List.of() : List.copyOf(recent);
+        }
+    }
+
+    /** 按 Agent 分组统计窗口内运行异常（windowHours 1~720，默认 168）。 */
+    default Map<Long, AgentAnomalySummary> anomaliesByAgent(long workspaceId, int windowHours) {
+        return Map.of();
+    }
 
     /** 手动回填扫描：sinceMinutes 1~10080，默认 60。 */
     AnomalyScanResult scanAnomalies(long workspaceId, int sinceMinutes);

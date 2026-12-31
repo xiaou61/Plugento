@@ -20,6 +20,9 @@ public interface EvalDatasetMapper {
     List<EvalDatasetRow> list(@Param("workspaceId") long workspaceId, @Param("offset") long offset,
             @Param("limit") int limit);
 
+    @Select("SELECT " + COLS + " FROM eval_datasets WHERE workspace_id = #{workspaceId} ORDER BY id DESC")
+    List<EvalDatasetRow> listAll(@Param("workspaceId") long workspaceId);
+
     @Select("SELECT COUNT(*) FROM eval_datasets WHERE workspace_id = #{workspaceId}")
     long count(@Param("workspaceId") long workspaceId);
 

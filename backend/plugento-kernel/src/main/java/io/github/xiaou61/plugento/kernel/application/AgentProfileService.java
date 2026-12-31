@@ -8,6 +8,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.eval.EvalApi;
+import io.github.xiaou61.plugento.kernel.api.governance.AgentGovernanceApi;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.AgentVersionMapper;
@@ -80,15 +81,17 @@ public class AgentProfileService implements AgentProfileApi {
     private final PromptTemplateApi promptTemplateApi;
     private final AgentVersionMapper versionMapper;
     private final ObjectProvider<EvalApi> evalApiProvider;
+    private final ObjectProvider<AgentGovernanceApi> governanceApiProvider;
 
     public AgentProfileService(AgentProfileMapper mapper, AgentTokenQuotaMapper quotaMapper,
             PromptTemplateApi promptTemplateApi, AgentVersionMapper versionMapper,
-            ObjectProvider<EvalApi> evalApiProvider) {
+            ObjectProvider<EvalApi> evalApiProvider, ObjectProvider<AgentGovernanceApi> governanceApiProvider) {
         this.mapper = mapper;
         this.quotaMapper = quotaMapper;
         this.promptTemplateApi = promptTemplateApi;
         this.versionMapper = versionMapper;
         this.evalApiProvider = evalApiProvider;
+        this.governanceApiProvider = governanceApiProvider;
     }
 
     @Override
@@ -303,6 +306,10 @@ public class AgentProfileService implements AgentProfileApi {
             throw new NotFoundException("Agent 不存在");
         }
         versionMapper.deleteByAgent(workspaceId, id);
+        AgentGovernanceApi governanceApi = governanceApiProvider == null ? null : governanceApiProvider.getIfAvailable();
+        if (governanceApi != null) {
+            governanceApi.cleanupAgent(workspaceId, id);
+        }
         AuditChanges.record(before, null);
     }
 

@@ -12,6 +12,7 @@ import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
+import io.github.xiaou61.plugento.kernel.api.governance.AgentGovernanceApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
@@ -45,6 +46,7 @@ class ToolGatewayImplTest {
     private final ToolDisclosureRegistry disclosureRegistry = mock(ToolDisclosureRegistry.class);
     private final PlatformSettingsApi settingsApi = mock(PlatformSettingsApi.class);
     private final GuardrailService guardrailService = mock(GuardrailService.class);
+    private final AgentGovernanceApi agentGovernanceApi = mock(AgentGovernanceApi.class);
     private ToolGatewayImpl gateway;
 
     @BeforeEach
@@ -61,7 +63,7 @@ class ToolGatewayImplTest {
                         false, invocation.getArgument(2), java.util.List.of()));
         gateway = new ToolGatewayImpl(toolRegistry, runMapper, runEventHub, confirmationGate,
                 artifactCollector, slotRegistry, traceRecorder, agentProfileMapper, sessionMapper,
-                disclosureRegistry, settingsApi, guardrailService);
+                disclosureRegistry, settingsApi, guardrailService, agentGovernanceApi);
     }
 
     private static ToolCall call(String name, String args) {

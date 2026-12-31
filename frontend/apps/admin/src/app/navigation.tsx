@@ -6,6 +6,7 @@ import { evalRoute } from '../features/eval';
 import { externalRoute } from '../features/external';
 import { extensionsRoute } from '../features/extensions';
 import { gatewayRoute } from '../features/gateway';
+import { governanceRoute } from '../features/governance';
 import { guardrailsRoute } from '../features/guardrails';
 import { knowledgeRoute } from '../features/knowledge';
 import { logsRoute } from '../features/logs';
@@ -43,6 +44,7 @@ const featureRoutes: AdminFeatureRoute[] = [
   externalRoute,
   observabilityRoute,
   runsRoute,
+  governanceRoute,
   guardrailsRoute,
   scheduledRoute,
   jobsRoute,

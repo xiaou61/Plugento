@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
+import io.github.xiaou61.plugento.kernel.api.governance.AgentGovernanceApi;
 import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
@@ -59,6 +60,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final ToolDisclosureRegistry disclosureRegistry;
     private final PlatformSettingsApi settingsApi;
     private final GuardrailService guardrailService;
+    private final AgentGovernanceApi agentGovernanceApi;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -71,7 +73,8 @@ public class ToolGatewayImpl implements ToolGateway {
             SessionMapper sessionMapper,
             ToolDisclosureRegistry disclosureRegistry,
             PlatformSettingsApi settingsApi,
-            GuardrailService guardrailService) {
+            GuardrailService guardrailService,
+            AgentGovernanceApi agentGovernanceApi) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -84,6 +87,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.disclosureRegistry = disclosureRegistry;
         this.settingsApi = settingsApi;
         this.guardrailService = guardrailService;
+        this.agentGovernanceApi = agentGovernanceApi;
     }
 
     @Override
@@ -153,8 +157,9 @@ public class ToolGatewayImpl implements ToolGateway {
         if (argumentError != null) {
             return new ToolResult(call.id(), argumentError, true, List.of());
         }
-        boolean needsConfirmation = policyRequiresConfirmation(
-                workspaceId, resolved.registration().trustLevel(), resolved.descriptor());
+        ConfirmationDecision confirmation = resolveConfirmation(workspaceId, run, resolved);
+        boolean needsConfirmation = confirmation.confirmRequired();
+        boolean dualConfirm = confirmation.dualConfirm();
 
         Instant startedAt = Instant.now();
         int seq = traceRecorder.nextSeq(runId);
@@ -165,8 +170,13 @@ public class ToolGatewayImpl implements ToolGateway {
         Map<String, Object> attributes = new LinkedHashMap<>();
         attributes.put("trustLevel", String.valueOf(resolved.registration().trustLevel()));
         attributes.put("needsConfirmation", needsConfirmation);
+        attributes.put("dualConfirmation", dualConfirm);
+        if (confirmation.autonomyLevel() != null) {
+            attributes.put("autonomyLevel", confirmation.autonomyLevel());
+        }
 
         if (needsConfirmation) {
+            int requiredApprovals = dualConfirm ? 2 : 1;
             // 先登记等待项再发布事件/置状态，避免客户端收到 confirmation.required 后立即答复却找不到等待项
             CompletableFuture<Boolean> decision = confirmationGate.await(
                     runId, stepId, call.name(), call.argumentsJson());
@@ -175,20 +185,18 @@ public class ToolGatewayImpl implements ToolGateway {
                 // 运行已取消/结束：立即以拒绝完成等待，不阻塞 10 分钟
                 confirmationGate.decide(runId, stepId, false);
             }
-            recordEvent(workspaceId, runId, traceId, spanId, seq, "confirmation.required",
-                    call.name(), "WAITING", Map.of("stepId", stepId, "toolName", call.name()));
-            runEventHub.publish(runId, "confirmation.required", Map.of(
-                    "stepId", stepId,
-                    "toolName", call.name(),
-                    "argumentsJson", call.argumentsJson() == null ? "" : call.argumentsJson()));
-            boolean approved;
-            try {
-                approved = decision.get(10, TimeUnit.MINUTES);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                approved = false;
-            } catch (Exception e) {
-                approved = false;
+            publishConfirmationRequired(workspaceId, runId, traceId, spanId, seq, stepId, call.name(),
+                    call.argumentsJson(), 1, requiredApprovals, null);
+            boolean approved = awaitConfirmation(decision);
+            Long firstApprover = null;
+            if (dualConfirm && approved) {
+                // 高风险双人确认（ADR-0105）：第二段必须由另一位用户确认（同一用户答复被 ConfirmationGate 拒绝）
+                firstApprover = confirmationGate.lastApproverUserId(runId, stepId);
+                CompletableFuture<Boolean> second = confirmationGate.await(runId, stepId, 2, call.name(),
+                        call.argumentsJson(), firstApprover);
+                publishConfirmationRequired(workspaceId, runId, traceId, spanId, seq, stepId, call.name(),
+                        call.argumentsJson(), 2, requiredApprovals, firstApprover);
+                approved = awaitConfirmation(second);
             }
             String currentStatus = runMapper.findById(runId).map(row -> row.status).orElse("");
             if ("CANCELLED".equals(currentStatus)) {
@@ -212,8 +220,12 @@ public class ToolGatewayImpl implements ToolGateway {
                 return new ToolResult(call.id(), "用户拒绝执行该工具调用", true, List.of());
             }
             attributes.put("approved", true);
+            if (dualConfirm && firstApprover != null) {
+                attributes.put("firstApproverUserId", firstApprover);
+            }
             recordEvent(workspaceId, runId, traceId, spanId, seq, "confirmation.decided",
-                    call.name(), "APPROVED", Map.of("stepId", stepId, "approved", true));
+                    call.name(), "APPROVED", Map.of("stepId", stepId, "approved", true,
+                            "approvalsRequired", requiredApprovals));
             runMapper.updateStatusIf(runId, "RUNNING", "WAITING_CONFIRMATION");
         }
 
@@ -492,6 +504,53 @@ public class ToolGatewayImpl implements ToolGateway {
         traceRecorder.recordEvent(new TraceRecorder.Event(
                 java.util.UUID.randomUUID().toString(), workspaceId, runId, traceId, spanId, seq,
                 type, name, status, Utils.stringifyOrFallback(payload, "{}"), Instant.now()));
+    }
+
+    private record ConfirmationDecision(boolean confirmRequired, boolean dualConfirm, String autonomyLevel) {}
+
+    /** 治理中心自主等级（ADR-0105）：有治理档案时按自主等级矩阵判定，否则沿用工作区 POLICY 槽位。 */
+    private ConfirmationDecision resolveConfirmation(long workspaceId, RunRow run, ToolRegistry.Resolved resolved) {
+        if (run.agentProfileId != null && agentGovernanceApi != null) {
+            AgentGovernanceApi.AutonomyDecision autonomy = agentGovernanceApi.policyFor(workspaceId, run.agentProfileId,
+                    resolved.descriptor() != null && resolved.descriptor().readOnly(),
+                    resolved.descriptor() != null && resolved.descriptor().destructive(),
+                    resolved.registration().trustLevel() == TrustLevel.COMMUNITY);
+            if (autonomy != null && autonomy.governed()) {
+                return new ConfirmationDecision(autonomy.confirmRequired(), autonomy.dualConfirm(),
+                        autonomy.autonomyLevel());
+            }
+        }
+        return new ConfirmationDecision(
+                policyRequiresConfirmation(workspaceId, resolved.registration().trustLevel(), resolved.descriptor()),
+                false, null);
+    }
+
+    private static boolean awaitConfirmation(CompletableFuture<Boolean> decision) {
+        try {
+            return decision.get(10, TimeUnit.MINUTES);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void publishConfirmationRequired(long workspaceId, long runId, String traceId, String spanId, int seq,
+            long stepId, String toolName, String argumentsJson, int stage, int requiredApprovals,
+            Long firstApproverUserId) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("stepId", stepId);
+        payload.put("toolName", toolName);
+        payload.put("stage", stage);
+        payload.put("requiredApprovals", requiredApprovals);
+        if (firstApproverUserId != null) {
+            payload.put("firstApproverUserId", firstApproverUserId);
+        }
+        recordEvent(workspaceId, runId, traceId, spanId, seq, "confirmation.required", toolName, "WAITING", payload);
+        Map<String, Object> event = new LinkedHashMap<>(payload);
+        event.put("argumentsJson", argumentsJson == null ? "" : argumentsJson);
+        runEventHub.publish(runId, "confirmation.required", event);
     }
 
     private boolean policyRequiresConfirmation(long workspaceId, TrustLevel trustLevel,

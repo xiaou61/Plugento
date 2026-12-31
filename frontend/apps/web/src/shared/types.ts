@@ -25,6 +25,10 @@ export type PendingConfirmation = {
   stepId: number;
   toolName: string;
   argumentsJson: string;
+  /** 高风险双人确认（ADR-0105）：stage=1/2，requiredApprovals=2，firstApproverUserId 为第一位审批人 */
+  stage?: number;
+  requiredApprovals?: number;
+  firstApproverUserId?: number | null;
 };
 
 export type Artifact = { fileId: number; name: string; mimeType?: string; size?: number };

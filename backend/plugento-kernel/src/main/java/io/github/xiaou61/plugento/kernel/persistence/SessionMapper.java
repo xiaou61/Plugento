@@ -63,6 +63,9 @@ public interface SessionMapper {
     @Select("SELECT display_name FROM users WHERE id = #{id}")
     String findUserDisplayName(@Param("id") long id);
 
+    @Select("SELECT role FROM memberships WHERE workspace_id = #{workspaceId} AND user_id = #{userId} LIMIT 1")
+    String findMemberRole(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
+
     @Select("SELECT COUNT(*) FROM sessions s WHERE " + VISIBLE)
     long countVisible(@Param("workspaceId") long workspaceId, @Param("userId") long userId);
 

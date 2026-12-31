@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { AgentTemplate } from '@plugento/core';
 import { useCapabilities } from '@plugento/app-kit';
 import {
@@ -66,6 +67,9 @@ function quotaTags(quota: AgentProfileView['quota'], scope: 'shared' | 'user') {
 
 export default function AgentsPage() {
   const { message } = AntApp.useApp();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const deepLinkHandled = useRef(false);
   const { capabilities, refresh: refreshCapabilities } = useCapabilities();
   const knowledgeEnabled = capabilities.has('knowledge');
   const externalEnabled = capabilities.has('external-agents');
@@ -87,6 +91,26 @@ export default function AgentsPage() {
     setReloadKey((key) => key + 1);
     void refreshCapabilities();
   };
+
+  // 治理中心检查项一键跳转（ADR-0105）：/agents?agentId=&focus=edit|quota|version 自动打开对应抽屉/弹窗
+  useEffect(() => {
+    if (deepLinkHandled.current || agents.length === 0) return;
+    const agentId = Number(searchParams.get('agentId') ?? 0);
+    if (!agentId) return;
+    const target = agents.find((agent) => agent.id === agentId);
+    if (!target) return;
+    deepLinkHandled.current = true;
+    const focus = searchParams.get('focus');
+    if (focus === 'quota') {
+      setQuotaAgent(target);
+    } else if (focus === 'version') {
+      setVersionAgent(target);
+    } else {
+      setEditingAgent(target);
+      setAgentWizardOpen(true);
+    }
+    navigate('/agents', { replace: true });
+  }, [agents, searchParams, navigate]);
 
   useEffect(() => {
     let active = true;

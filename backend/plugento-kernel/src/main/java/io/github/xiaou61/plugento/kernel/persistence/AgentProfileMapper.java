@@ -31,6 +31,10 @@ public interface AgentProfileMapper {
             + "ORDER BY is_default DESC, id ASC")
     List<AgentProfileRow> listEnabledByWorkspace(@Param("workspaceId") long workspaceId);
 
+    @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE workspace_id = #{workspaceId} "
+            + "ORDER BY is_default DESC, id ASC")
+    List<AgentProfileRow> listAllByWorkspace(@Param("workspaceId") long workspaceId);
+
     @Select("SELECT " + COLUMNS + " FROM agent_profiles WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<AgentProfileRow> findById(@Param("id") long id, @Param("workspaceId") long workspaceId);
 

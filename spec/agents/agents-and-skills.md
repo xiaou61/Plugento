@@ -140,6 +140,21 @@ Agent 只有一种实体——`AgentProfile`；每个 Agent 通过 `runtime_kind
 
 `features.code-sandbox` 打开时，`plugento-code-sandbox` 的 `ModuleToolProvider` 向 `ToolRegistry` 注册 `python_run{code,timeoutSeconds?}`（`BUILTIN`、非只读、`requiresPluginGrant=false`，无需 Agent pluginKeys 授权；默认策略下每次调用走确认卡，经 `ToolGateway` 写 Trace 与工具事件；不注入平台密钥与用户 token）。运行时由 `CodeSandboxRuntime`/`DockerCodeSandboxRuntime` 按 `(workspaceId, runId)` 懒启动一个本地 Docker Python 容器（`docker run --rm -i`、`--network none`、无宿主挂载、`--cap-drop ALL`、`no-new-privileges`、1 CPU/512m/128 pids、tmpfs `/tmp` 与 `/workspace` 各 64m、默认镜像 `python:3.12-slim`），容器内 Python 执行循环保留同 Run 内变量与导入；Run 结束、超时（默认 10s、最大 60s）或达到 30 分钟寿命后销毁容器，超时/异常后下次调用重建干净环境；stdout/stderr 各自截断默认 20000 字符（上限 200000）。`features.code-sandbox` 默认值来自 `PLUGENTO_CODE_SANDBOX_ENABLED=false`，管理端「系统设置」可覆盖；工具仅对 NATIVE Agent 生效，无新增数据表/接口；OpenSandbox Code Interpreter 等远程运行时作为后续可选后端。
 
+### 6.2 Agent 治理中心（ADR-0105）
+
+引擎自 0.0.2-rc.2 起提供**只聚合、不造第二套权限系统**的 Agent 治理中心：每 Agent 一份治理元数据 + 只读派生的治理检查项 + 复用工作流审批的变更评审，数据与既有限权/预算/评测/异常/审计全部同源。
+
+- **治理档案**（`agent_governance_profiles`，每 Agent 一行，可懒创建）：`ownerUserId`（负责人，展示名取自 `users.display_name`）、`riskLevel`（`LOW`/`MEDIUM`/`HIGH`，默认 `MEDIUM`）、`autonomyLevel`（`READ_ONLY_AUTO` / `WRITE_CONFIRM` / `DUAL_CONFIRM`，默认 `WRITE_CONFIRM`）、`reviewCycleDays`（默认 90，1~3650）、`lastReviewedAt` / `lastReviewedBy` / `reviewNote`。无治理档案的 Agent 读取仍按默认值展示，且工具网关继续沿用工作区 `POLICY` 槽位；首次保存档案或记录评审时写入。删除 Agent 时一并清理治理档案与评审单。
+- **自主等级 → ToolGateway 策略**（有治理档案时按 Agent 覆盖；`COMMUNITY` 信任等级始终高危）：
+  - `READ_ONLY_AUTO`（只读自动）：可信只读自动；其余（写操作 / 高危 / 不受信只读）单人确认。
+  - `WRITE_CONFIRM`（写操作确认）：可信只读自动；普通写操作单人确认；`destructive` / `COMMUNITY` 高危工具**双人确认**。
+  - `DUAL_CONFIRM`（高风险双人确认）：可信只读与可信普通写自动；`destructive` / `COMMUNITY` 高危工具**双人确认**。
+  - 双人确认由 `ConfirmationGate` 分两段等待：第一段通过后发布第二次 `confirmation.required`（`stage=2`、`requiredApprovals=2`、`firstApproverUserId`），第一位审批人重复确认会被忽略，需另一位不同用户（工作区 ADMIN 可作为非会话成员的第二审批人）确认后才执行工具；同一 Run 的拒绝/超时/取消沿用原路径。
+- **治理检查项**（实时派生，不落库）：`OWNER_MISSING` 未指定负责人、`QUOTA_MISSING` 未配置 Agent Token 配额（共享/用户默认窗口均未设）、`COST_BUDGET_MISSING` 无启用的 Agent 级成本预算、`BROAD_PERMISSION` 宽权限（`pluginKeys=null` 允许全部插件；知识库启用且 `knowledgeBaseKeys=null` 同样提示）、`EVAL_UNBOUND` 评测模块启用但未绑定评测集、`STALE_REVIEW` 从未评审或超过评审周期。每项带 `fixAction`，管理端一键跳到治理档案、Agent 额度弹窗 / 编辑向导（`/agents?agentId=&focus=quota|edit`）、成本页新建 Agent 预算（`/cost?scope=AGENT&targetId=`）、评测页新建评测集预选 Agent（`/eval?agentId=`）。
+- **变更评审复用工作流审批**：`POST /api/v1/admin/governance/agents/{agentId}/change-requests` 选择包含 `approval` 步骤且启用的工作流（需工作流模块启用）并提交负责人 / 风险等级 / 自主等级 / 评审周期变更；服务端启动一次工作流运行并由既有工作流审批入口（工作流页 / 我的待审批 / IM 审批指令）处理；审批通过（运行 `COMPLETED`）后管理员在治理中心点击「应用」才写入治理档案，驳回则取消等待中的运行并标记 `REJECTED`。
+- **共享治理元数据**：`AgentGovernanceApi.card(workspaceId, agentId)` / `cards(...)` 返回 `GovernanceCardView`（负责人、风险/自主等级、评审、工具/技能/知识库边界、发布版本），供后续 R2-1 Agent Card 与 R2-6 Agent 身份复用，不重复建表。
+- **管理端**：「治理中心」页位于「运行治理」分组（`/admin/governance`），聚合展示统计概览、Agent 治理清单（负责人、风险/自主等级、发布/最新/灰度版本、关联边界、最近评审、近 7 天异常、检查项标签）与治理档案抽屉（编辑档案、记录评审、修复检查项、提交/应用/驳回变更评审单）。详见 [ADR-0105](../adr/ADR-0105-agent-governance-center.md)。
+
 ## 7. 约束与后续方向
 
 - 不删除仍被会话/运行引用的 Agent 时，运行期回退默认 Agent，不阻断历史读取。

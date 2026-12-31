@@ -407,6 +407,14 @@ function Workbench() {
 
   function canActOnRun(runId: number): boolean {
     if (canEdit) return true;
+    // 高风险双人确认（ADR-0105）：工作区 ADMIN 可作为第二位审批人确认受治理 Run 的高危工具调用
+    if (
+      auth.user?.role === 'ADMIN' &&
+      chat.pendingConfirmation?.runId === runId &&
+      (chat.pendingConfirmation.requiredApprovals ?? 1) > 1
+    ) {
+      return true;
+    }
     return role === 'PARTICIPANT' && runInitiatorId(runId) === auth.user?.id;
   }
 
