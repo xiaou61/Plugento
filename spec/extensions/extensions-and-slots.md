@@ -84,7 +84,7 @@
 
 ### 6.1 内置模块工具扩展与前端扩展点（rc.3）
 
-- **模块内置工具扩展**：`ModuleToolProvider` 可声明内置工具（`ToolDescriptor(..., extensionId)`），出现在 NATIVE Run 工具集中；rc.3 新增 `html_widget`（扩展 id `builtin-html-widget`，只读，不要求插件授权，ADR-0039）与 `tool_search`/`tool_describe`/`skill_read`（渐进披露，ADR-0035）。
+- **模块内置工具扩展**：`ModuleToolProvider` 可声明内置工具（`ToolDescriptor(..., extensionId)`），出现在 NATIVE Run 工具集中；rc.3 新增 `html_widget`（扩展 id `builtin-html-widget`，只读，不要求插件授权，ADR-0039）与 `tool_search`/`tool_describe`/`skill_read`（渐进披露，ADR-0035）；0.0.2-rc.2 新增 `a2ui_widget`（扩展 id `builtin-a2ui-widget`，只读，不要求插件授权，保存 A2UI 声明式 spec 为 `kind=A2UI` 交互产物，ADR-0101）。
 - **前端扩展点 2.0**：`@plugento/plugin-ui` 导出 `ExtensionRegistry`、`extensionRegistry`、`registerExtension`、`ExtensionSlot` 与 `ExtensionSlotName`（`message.action` / `composer.toolbar` / `session.sidebar` / `run.detail.tab` / `settings.section` / `file.previewer`）；扩展项 `{id, slot, title?, order?, component}`，同插槽按 `order` 升序、重复 `id` 忽略；`ExtensionSlot` 只透传宿主显式 props。工作台内置「聊天消息复制」通过该接口注册（`builtin.chat-message.copy`）。远程插件代码注入插槽尚未开放（ADR-0041）。
 
 ## 7. SDK 与开发工具
@@ -109,4 +109,7 @@
 - 第三方扩展默认 `community` 信任等级：所有工具需用户确认。
 - 渐进披露不构成权限边界：`tool_search`/`tool_describe` 仅返回已授权工具的描述，`skill_read` 仅能读取当前 Agent 绑定或本 Run 指定的技能，三者均只读不执行业务操作；模型未经 describe 直接调用已授权工具名仍按原策略与确认规则处理。
 - 交互式 HTML 产物（`html_widget`）只能经 `/api/v1/widgets/{id}/render` 以严格 CSP + `sandbox` iframe（无 same-origin）渲染，前端只接受 `event.source === iframe.contentWindow` 的 `widget:message` 文本并追加到输入框，不自动发送；`builtin-html-widget` 产物按会话成员鉴权（ADR-0039）。
+- **MCP Apps（ADR-0101）**：MCP 网关工具 `_meta.ui.resourceUri` 指向的 `ui://` 资源按**不可信内容**处理——网关数据面 `POST /v1/mcp/resources/read` 仅放行 `ui://`，后端仅接受 `text/html` 且 ≤512KB 缓存到 `mcp_ui_resources`；工具调用成功后快照为 `html_widgets(kind=MCP_APP)`，复用交互产物严格 CSP iframe；管理端可审查/禁用（禁用即 403 且不再生成产物）；iframe 内 JSON-RPC 桥只接受 `event.source === iframe.contentWindow` 的消息，方法白名单 `ui/initialize` / `tools/list` / `tools/call` / `ui/update-model-context` / `ui/message` / `ui/open-link`（仅 http/https），未知方法 -32601；UI 发起的 `tools/call` 先由宿主弹确认框，并经 `/api/v1/widgets/{id}/mcp-app/tool-call` → `ToolGateway.invokeUiTool`（确认策略/输出护栏/不可信边界）且只能调用同一 Server 工具（`{extensionId}__{name}`），审计 `mcp-app.tool.call`；`ui/message` 只追加到输入框不自动发送；`updateModelContext` 落 `mcp_ui_contexts`（≤16KB）并由 `McpAppContextAugmenter` 以不可信标注注入后续 Run。
+- **A2UI 声明式界面（ADR-0101）**：`a2ui_widget` 只接受 `{version:'a2ui/v1', title?, data?, components:[{id,type,props?,children?}]}`（组件白名单 `Card/Stack/Text/Table/Form/Input/Select/Button/Badge/Alert/Divider/List`、id 唯一、children 为字符串数组、≤100KB），前端 `@plugento/ui/a2ui` 的 `A2uiRenderer`（懒加载子路径，不进 `@plugento/ui` 主入口）再次校验白名单并纯文本插值 `{{path}}`，不解析 HTML/脚本；操作经同一回传通道追加到输入框。
+- **AG-UI 兼容端点（ADR-0101）**：`POST /api/v1/ag-ui/run` 复用现有会话/Run/工具/确认/护栏链路，仅做事件映射（`AgUiEventMapper`），不改变内部 Run 事件模型；`/api/v1/ag-ui/**` 需要 `chat` scope（PAT/OAuth/应用级 API Key），CORS 仅放行请求头凭据（`Authorization`/`X-API-Key`），不放宽 Cookie 跨源。
 - 前端扩展点组件在宿主内运行，必须只使用宿主传入的受控 props，不得直接读取全局 Cookie/存储或发起网络请求（ADR-0041）。

@@ -4,6 +4,7 @@ import { useAdminRefreshToken } from '../../shared/hooks';
 import type { GatewayPrefill } from '../../shared/types';
 import '../../shared/ui.css';
 import './mcp-gateway.css';
+import { McpAppsPanel } from './McpAppsPanel';
 import { McpGatewayPanel } from './McpGatewayPanel';
 
 export default function McpGatewayPage() {
@@ -20,14 +21,17 @@ export default function McpGatewayPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <McpGatewayPanel
-      token="session"
-      reloadKey={refreshToken}
-      prefill={prefill}
-      onOpenRun={(runId) => {
-        const id = Number(runId);
-        if (Number.isFinite(id) && id > 0) navigate(`/runs?runId=${id}`);
-      }}
-    />
+    <>
+      <McpGatewayPanel
+        token="session"
+        reloadKey={refreshToken}
+        prefill={prefill}
+        onOpenRun={(runId) => {
+          const id = Number(runId);
+          if (Number.isFinite(id) && id > 0) navigate(`/runs?runId=${id}`);
+        }}
+      />
+      <McpAppsPanel token="session" />
+    </>
   );
 }

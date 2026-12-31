@@ -218,7 +218,8 @@ public class AuthFilter extends OncePerRequestFilter {
                 || "/api/v1/internal/mcp-gateway/artifacts".equals(path)
                 || "/api/v1/mcp".equals(path)
                 || "/api/v1/oauth/token".equals(path)
-                || path.startsWith("/api/v1/public/embed/");
+                || path.startsWith("/api/v1/public/embed/")
+                || path.startsWith("/api/v1/ag-ui/");
     }
 
     private static boolean isPublic(String method, String path) {

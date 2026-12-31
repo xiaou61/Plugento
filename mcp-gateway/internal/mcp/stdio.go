@@ -242,6 +242,26 @@ func (c *StdioClient) Listen(ctx context.Context, filter SubscriptionFilter, han
 	return c.writeLocked(rpcRequest{JSONRPC: "2.0", ID: id, Method: "subscriptions/listen", Params: params})
 }
 
+func (c *StdioClient) ReadResource(ctx context.Context, uri string) (domain.ResourceContent, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureStartedLocked(ctx); err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	raw, err := c.requestLocked(ctx, "resources/read", map[string]any{"uri": uri})
+	if err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	content, err := parseResourceContent(raw, uri)
+	if err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	return content, nil
+}
+
 func (c *StdioClient) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

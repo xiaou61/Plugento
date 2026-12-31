@@ -9,6 +9,7 @@ import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayCallRequest;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpTaskRequest;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpTaskView;
+import io.github.xiaou61.plugento.kernel.api.mcp.McpResourceContent;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpToolDefinition;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceIds;
 import java.io.IOException;
@@ -70,7 +71,8 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
                     node.path("description").asText(""),
                     schema,
                     node.path("readOnly").asBoolean(false),
-                    node.path("destructive").asBoolean(false)));
+                    node.path("destructive").asBoolean(false),
+                    node.hasNonNull("uiResourceUri") ? node.path("uiResourceUri").asText(null) : null));
         }
         return out;
     }
@@ -108,6 +110,8 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
         if (McpCallResult.RESULT_TYPE_TASK.equals(resultType) && !taskJson.isBlank()) {
             enqueueTaskPolling(request, taskJson);
         }
+        String structuredContent = root.hasNonNull("structuredContent")
+                ? Utils.stringify(root.get("structuredContent")) : null;
         return new McpCallResult(
                 root.path("content").asText(""),
                 root.path("isError").asBoolean(false),
@@ -115,7 +119,8 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
                 resultType,
                 root.hasNonNull("inputRequests") ? Utils.stringify(root.get("inputRequests")) : "",
                 root.path("requestState").asText(""),
-                taskJson);
+                taskJson,
+                structuredContent);
     }
 
     @Override
@@ -258,6 +263,20 @@ public class HttpMcpGatewayClient implements McpGatewayClient {
             return "";
         }
         return "00-" + TraceIds.traceId(runId) + "-" + TraceIds.spanId() + "-01";
+
+    }
+
+    @Override
+    public McpResourceContent readResource(String serverRef, String resourceUri, long workspaceId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("workspaceId", workspaceId);
+        body.put("serverRef", serverRef);
+        body.put("uri", resourceUri);
+        JsonNode root = post("/v1/mcp/resources/read", body);
+        return new McpResourceContent(
+                root.path("uri").asText(resourceUri),
+                root.path("mimeType").asText(""),
+                root.path("text").asText(""));
     }
 
     private JsonNode post(String path, Object payload) {

@@ -87,6 +87,8 @@ func (g *Gateway) handleData(w http.ResponseWriter, r *http.Request) {
 		g.handleTaskUpdate(w, r)
 	case "/v1/mcp/tasks/cancel":
 		g.handleTaskCancel(w, r)
+	case "/v1/mcp/resources/read":
+		g.handleResourcesRead(w, r)
 	default:
 		writeError(w, http.StatusNotFound, "未知数据面接口")
 	}
@@ -156,6 +158,80 @@ func cachedListFresh(server domain.Server) bool {
 		return false
 	}
 	return time.Since(*server.ToolsFetchedAt) < time.Duration(*server.CacheTTLMs)*time.Millisecond
+}
+
+type resourceReadRequest struct {
+	WorkspaceID int64  `json:"workspaceId"`
+	ServerRef   string `json:"serverRef"`
+	URI         string `json:"uri"`
+}
+
+// handleResourcesRead 读取 MCP Apps 的 ui:// 交互界面资源（ADR-0101）：只允许 ui:// 资源，按 Server 限流/熔断。
+func (g *Gateway) handleResourcesRead(w http.ResponseWriter, r *http.Request) {
+	var req resourceReadRequest
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误："+err.Error())
+		return
+	}
+	req.ServerRef = strings.TrimSpace(req.ServerRef)
+	req.URI = strings.TrimSpace(req.URI)
+	if req.ServerRef == "" || req.URI == "" {
+		writeError(w, http.StatusBadRequest, "serverRef 与 uri 不能为空")
+		return
+	}
+	if !strings.HasPrefix(req.URI, "ui://") || len(req.URI) > 400 || strings.ContainsAny(req.URI, " \t\r\n") {
+		writeError(w, http.StatusBadRequest, "仅支持 ui:// 交互界面资源")
+		return
+	}
+	server, err := g.store.GetServerByRef(req.ServerRef)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "MCP Server 不存在："+req.ServerRef)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !server.Enabled {
+		writeError(w, http.StatusConflict, "MCP Server 已停用："+server.Ref)
+		return
+	}
+	if server.Transport == domain.TransportOpenAPI {
+		writeError(w, http.StatusBadRequest, "OpenAPI 源不支持 ui:// 交互界面资源")
+		return
+	}
+	if !g.allowRate(server.ID) {
+		writeError(w, http.StatusTooManyRequests, "触发限流：每分钟最多 "+strconv.Itoa(g.cfg.RateLimitPerMinute)+" 次")
+		return
+	}
+	if open, remaining, _ := g.circuitOpen(server.ID); open {
+		writeError(w, http.StatusServiceUnavailable, "MCP Server 熔断中，约 "+strconv.Itoa(int(remaining.Seconds())+1)+" 秒后重试")
+		return
+	}
+	timeoutCtx, cancel := context.WithTimeout(r.Context(), g.requestTimeout(server))
+	defer cancel()
+	mc, err := g.clientFor(server, req.WorkspaceID)
+	if err != nil {
+		g.recordFailure(server.ID, err.Error())
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	mc.mu.Lock()
+	content, err := mc.client.ReadResource(timeoutCtx, req.URI)
+	mc.mu.Unlock()
+	if err != nil {
+		g.recordFailure(server.ID, err.Error())
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	g.recordSuccess(server.ID)
+	if len(content.Text) > 512*1024 {
+		writeError(w, http.StatusBadGateway, "UI 资源超过 512KB 上限")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"uri": content.URI, "mimeType": content.MimeType, "text": content.Text,
+	})
 }
 
 func (g *Gateway) handleToolsCall(w http.ResponseWriter, r *http.Request) {

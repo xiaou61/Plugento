@@ -107,6 +107,9 @@ public final class OpenPlatformScopes {
         if (path.equals("/api/v1/runs") || path.startsWith("/api/v1/runs/")) {
             return List.of(CHAT);
         }
+        if (path.equals("/api/v1/ag-ui/run") || path.startsWith("/api/v1/ag-ui/")) {
+            return List.of(CHAT);
+        }
         if (path.equals("/api/v1/agents") || path.startsWith("/api/v1/agents/")) {
             return List.of(CHAT);
         }

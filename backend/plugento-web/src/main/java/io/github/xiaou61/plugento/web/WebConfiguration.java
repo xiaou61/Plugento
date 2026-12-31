@@ -40,6 +40,12 @@ public class WebConfiguration implements WebMvcConfigurer {
                 .allowedMethods("GET", "POST", "OPTIONS")
                 .allowedHeaders("Content-Type", "Accept")
                 .maxAge(3600);
+        // AG-UI 兼容端点（ADR-0101）：第三方前端以 Authorization / X-API-Key 请求头接入，跨源预检放行
+        registry.addMapping("/api/v1/ag-ui/**")
+                .allowedOriginPatterns("*")
+                .allowedMethods("POST", "GET", "OPTIONS")
+                .allowedHeaders("Authorization", "Content-Type", "Accept", "X-API-Key")
+                .maxAge(3600);
         registry.addMapping("/api/**")
                 .allowedOrigins(properties.allowedOrigins().toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")

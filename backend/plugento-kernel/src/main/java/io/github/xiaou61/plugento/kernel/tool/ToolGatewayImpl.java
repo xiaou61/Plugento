@@ -345,6 +345,66 @@ public class ToolGatewayImpl implements ToolGateway {
         return result;
     }
 
+    /**
+     * UI（MCP App / A2UI）发起的工具调用（ADR-0101）：不依附 Run，仍经工具注册表解析、参数校验、确认策略、
+     * 输出护栏与不可信边界；无需确认或调用方已获用户确认（userConfirmed）才真正执行。
+     */
+    @Override
+    public UiToolOutcome invokeUiTool(long workspaceId, Long sessionId, Long userId, ToolCall call,
+            boolean userConfirmed) {
+        if (call == null || call.name() == null || call.name().isBlank()) {
+            return new UiToolOutcome(false,
+                    new ToolResult(call == null ? null : call.id(), "工具调用无效", true, List.of()));
+        }
+        var resolvedOpt = toolRegistry.resolve(call.name(), workspaceId);
+        if (resolvedOpt.isEmpty()) {
+            return new UiToolOutcome(false, new ToolResult(call.id(), "未知工具：" + call.name(), true, List.of()));
+        }
+        ToolRegistry.Resolved resolved = resolvedOpt.get();
+        String argumentError = validateArguments(resolved.descriptor(), call.argumentsJson());
+        if (argumentError != null) {
+            return new UiToolOutcome(false, new ToolResult(call.id(), argumentError, true, List.of()));
+        }
+        boolean needsConfirmation = policyRequiresConfirmation(
+                workspaceId, resolved.registration().trustLevel(), resolved.descriptor());
+        if (needsConfirmation && !userConfirmed) {
+            return new UiToolOutcome(true, new ToolResult(call.id(), "", false, List.of()));
+        }
+        ToolResult result;
+        try {
+            ToolProvider provider = resolved.registration().provider();
+            ToolResult raw = provider.invoke(call.name(), call.argumentsJson(),
+                    new ToolInvocationContext(workspaceId, sessionId, 0L, call.id(), userId, null, null));
+            String rawContent = raw.content() == null ? "" : raw.content();
+            String guardedContent = rawContent;
+            boolean blockedByGuard = false;
+            if (!rawContent.isBlank()) {
+                GuardrailApi.GuardResult guard = guardrailService.inspectToolOutput(workspaceId, call.name(),
+                        rawContent, new GuardrailApi.GuardContext("TOOL", 0L, sessionId, null, call.name()));
+                if (guard != null && !guard.hits().isEmpty()) {
+                    guardrailService.recordHit(workspaceId, "TOOL", guard, 0L, sessionId);
+                    if (guard.blocked()) {
+                        blockedByGuard = true;
+                        guardedContent = "工具输出触发安全护栏策略：「" + String.join("、", guard.hits())
+                                + "」，已拦截";
+                    } else {
+                        guardedContent = guard.text();
+                    }
+                }
+            }
+            if (!blockedByGuard && guardrailService.untrustedBoundaryEnabled(workspaceId)
+                    && !guardedContent.isBlank()) {
+                guardedContent = GuardrailService.UNTRUSTED_PREFIX + guardedContent
+                        + GuardrailService.UNTRUSTED_SUFFIX;
+            }
+            result = new ToolResult(call.id(), guardedContent, blockedByGuard || raw.error(),
+                    blockedByGuard ? List.of() : raw.artifacts());
+        } catch (RuntimeException e) {
+            result = new ToolResult(call.id(), "工具执行失败：" + Utils.errorMessage(e), true, List.of());
+        }
+        return new UiToolOutcome(false, result);
+    }
+
     /** 工具上下文 userId 取 Run 发起人（ADR-0034），历史 Run 为空回退会话所有者。 */
     @Override
     public List<ToolDescriptor> disclosedTools(String runId, String workspaceId) {

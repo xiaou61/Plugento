@@ -87,11 +87,13 @@ sharedPoints:
       - "ArchitectureGuardTest 强制 /api/v1 写接口必须标注 @AuditAction（认证接口手动写审计，白名单放行）"
       - "敏感字段同步加入 WebAuditSupport 脱敏，不把密码/令牌/密钥写进审计"
       - "审计导出只输出已脱敏记录，CSV 公式注入防护，导出行为记 audit.export（ADR-0071）"
+      - "MCP Apps / AG-UI 写接口均标注 @AuditAction：mcp-app.tool.call / mcp-app.context.update / mcp-app.resource.refresh / mcp-app.resource.update / ag-ui.run（ADR-0101）"
     specRefs:
       - "spec/operations/audit-and-tracing.md"
       - "spec/api/api.md"
       - "spec/adr/ADR-0071-audit-log-export.md"
-    verifiedAt: "2026-12-30"
+      - "spec/adr/ADR-0101-mcp-apps-ag-ui-a2ui.md"
+    verifiedAt: "2026-12-31"
     rank: "must-inspect"
 
   - id: "shared.utils"
@@ -218,7 +220,7 @@ sharedPoints:
     label: "前端组件库与主题 token（@plugento/ui）"
     note: |
       业务应用只从 @plugento/ui 导入组件；颜色、圆角、阴影、间距/字号刻度、字体与 CSS 变量集中在 theme.tsx 与 base.css。
-      重依赖组件走子路径导出 + React.lazy 懒加载（@plugento/ui/markdown、@plugento/ui/avatar），不进入未使用它们的应用产物。
+      重依赖组件走子路径导出 + React.lazy 懒加载（@plugento/ui/markdown、@plugento/ui/avatar、@plugento/ui/a2ui），不进入未使用它们的应用产物。
       字体由 packages/ui 依赖的 @fontsource（IBM Plex Sans / IBM Plex Sans SC / IBM Plex Mono）自托管，base.css 顶部 @import（ADR-0059）。
     codeSeeds:
       - file: "frontend/packages/ui/src/theme.tsx"
@@ -233,9 +235,11 @@ sharedPoints:
       - "业务应用不直接覆盖 antd 样式，主题改动集中在 packages/ui"
       - "字体栈 IBM Plex Sans → IBM Plex Sans SC → 系统中文回退，代码用 --pl-font-mono；圆角刻度 4/6/8/12/24/999（ADR-0059）"
       - "动效头像 AnimatedAgentAvatar（@plugento/ui/avatar，Bloub WebGL 2，全页共享单个离屏 WebGL 2 上下文，视口外自动暂停）用于全部 Agent 展示位（顶栏/空态/侧栏/管理端市场卡片与列表/外部底座/向导）；无 WebGL 2、渲染错误或减少动态偏好时回退静态 AgentIcon，上下文丢失自动恢复（ADR-0056）"
+      - "A2UI 声明式渲染器 A2uiRenderer 只从 @plugento/ui/a2ui 子路径导出（不进主入口，工作台懒加载独立 chunk 以守住首屏体积预算），组件白名单 + 纯文本插值，不解析 HTML/脚本（ADR-0101）"
     specRefs:
       - "spec/frontend/ux.md"
-    verifiedAt: "2026-12-30"
+      - "spec/adr/ADR-0101-mcp-apps-ag-ui-a2ui.md"
+    verifiedAt: "2026-12-31"
     rank: "must-inspect"
 
 # ---------------------------------------------------------------------------
@@ -256,6 +260,8 @@ nodes:
       DefaultHarnessEngine 同轮只读工具并行执行（写操作/需确认仍串行，事件与 tool 消息按原顺序回填，ADR-0097）。
       ChatService.startRun/regenerateLast 在插入 Run 前调用 CapacityService 准入（capacity 背压开关开启且工作区活跃/排队超限时 429，ADR-0098）。
       0.0.2-rc.2 起 confirmRun 在会话权限校验失败时，对自主等级为 WRITE_CONFIRM/DUAL_CONFIRM 的受治理 Agent 放行工作区 ADMIN 作为审批人（ADR-0105，同一用户不可重复确认仍由 ConfirmationGate 约束）。
+      AG-UI 兼容端点 POST /api/v1/ag-ui/run（ADR-0101）复用 ChatApi.startRun 与 RunEventHub 订阅，经 AgUiEventMapper 映射为 AG-UI 事件，不改内部事件模型。
+      MCP App / A2UI 界面通过 updateModelContext 上报的上下文落 mcp_ui_contexts，由 McpAppContextAugmenter 以不可信标注注入后续 Run 系统提示词（ADR-0101）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -267,8 +273,13 @@ nodes:
         symbol: "publish"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/event/SessionEventHub.java"
         symbol: "publish"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/AgUiController.java"
+        symbol: "run"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/McpAppContextAugmenter.java"
+        symbol: "augment"
     reaches:
       - "工作台消息流、确认卡与 SSE 推送"
+      - "AG-UI 兼容事件端点（/api/v1/ag-ui/run）"
       - "会话成员 / 分享 / 锁"
     edges:
       - to: "shared.session-access"
@@ -293,12 +304,14 @@ nodes:
       - "外部运行底座（非 NATIVE）同样注入 ContextAugmenter 上下文块（知识/记忆）并写引用与 Trace"
       - "Run 终态（COMPLETED/FAILED/CANCELLED）经 EventBus 发布 RunTerminalEvent，订阅方异常不得影响 Run 收尾"
       - "受治理 Agent（WRITE_CONFIRM/DUAL_CONFIRM）允许非会话成员的工作区 ADMIN 确认 Run，其余 Run 仍按会话角色 404/403（ADR-0105）"
+      - "AG-UI 端点只做事件映射兼容层（RUN_STARTED/TEXT_MESSAGE_*/TOOL_CALL_*/STATE_SNAPSHOT/CUSTOM/RUN_FINISHED/RUN_ERROR），走 /api/v1/ag-ui/** 需 chat scope；界面上下文注入必须标注不可信数据（ADR-0101）"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
       - "spec/adr/ADR-0072-deployment-topology-single-instance.md"
       - "spec/adr/ADR-0105-agent-governance-center.md"
+      - "spec/adr/ADR-0101-mcp-apps-ag-ui-a2ui.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.tool-execution"
@@ -314,9 +327,12 @@ nodes:
       网关型工具经 GatewayMcpToolProvider 走 McpGatewayClient：MCP 2026-07-28 的 MRTR input_required 转确认/澄清说明、Tasks 扩展 task 句柄转后台任务中心轮询（ADR-0100），不得绕过 PolicyProvider 确认策略。
       0.0.2-rc.2 起有治理档案的 Agent 由自主等级（READ_ONLY_AUTO/WRITE_CONFIRM/DUAL_CONFIRM）决定确认与双人确认（ADR-0105，AgentGovernanceApi.policyFor），
       无治理档案时沿用工作区 POLICY 槽位；双人确认分两段 confirmation.required（stage=1/2，requiredApprovals=2）并由 ConfirmationGate 排除第一位审批人重复确认。
+      ToolGateway.invokeUiTool（ADR-0101）承接 MCP App / A2UI 界面发起的工具调用：不依附 Run，同样经注册表解析、参数校验、确认策略（需确认时返回 confirmationRequired，由宿主确认后 confirmed=true 重放）、输出护栏与不可信边界，审计由调用方 @AuditAction(mcp-app.tool.call)。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
+        symbol: "invokeUiTool"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "disclosedTools"
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
@@ -347,6 +363,7 @@ nodes:
       - "调用前只做 JSON 对象与顶层 required 轻量校验；未知/未授权工具提示不泄露未授权工具名（ADR-0090）"
       - "ADR-0103：工具指纹变更（rug-pull）冻结调用；污点 Run 写操作在策略允许时仍强制确认；指令层级包裹后不叠加旧 untrustedBoundary"
       - "tool_search 返回项保持 name + inputSchemaJson + aliases 字段，披露登记依赖前两项（ADR-0035 / ADR-0090）"
+      - "UI（MCP App）发起的工具调用也必须经过 ToolGateway（确认策略 + 输出护栏 + 不可信边界），不得直连 McpGatewayClient；只允许调用所属 Server 的 {extensionId}__{name}（ADR-0101）"
     specRefs:
       - "spec/adr/ADR-0105-agent-governance-center.md"
       - "spec/extensions/extensions-and-slots.md"
@@ -355,6 +372,7 @@ nodes:
       - "spec/adr/ADR-0090-tool-governance-meta-tool.md"
       - "spec/adr/ADR-0103-agentic-security-owasp-asi.md"
       - "spec/adr/ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md"
+      - "spec/adr/ADR-0101-mcp-apps-ag-ui-a2ui.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.extensions"

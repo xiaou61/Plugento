@@ -27,6 +27,7 @@ import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trigger.TriggerProvider;
 import io.github.xiaou61.plugento.kernel.api.ui.UiHost;
 import io.github.xiaou61.plugento.kernel.api.storage.FileStorage;
+import io.github.xiaou61.plugento.kernel.application.McpAppService;
 import io.github.xiaou61.plugento.kernel.extension.ExtensionManager;
 import io.github.xiaou61.plugento.kernel.executor.PlatformThreadRunExecutor;
 import io.github.xiaou61.plugento.kernel.executor.VirtualThreadRunExecutor;
@@ -106,6 +107,7 @@ public class BuiltinExtensionsConfiguration {
             UiHost uiHost,
             ExtensionConfigProvider extensionConfigProvider,
             ObjectProvider<McpGatewayClient> mcpGatewayClientProvider,
+            ObjectProvider<McpAppService> mcpAppServiceProvider,
             List<ModuleToolProvider> moduleToolProviders,
             @Value("${plugento.files.artifacts-dir:data/artifacts}") String artifactsDir,
             @Value("${plugento.acp.command:}") String acpCommand) {
@@ -203,7 +205,8 @@ public class BuiltinExtensionsConfiguration {
                     }
                     toolRegistry.register(plugin.manifest().id(), plugin.trustLevel(),
                             new GatewayMcpToolProvider(gatewayClient, plugin.manifest().id(),
-                                    plugin.mcp().serverRef(), plugin.mcp().tools(), plugin.mcp().toolAliases()));
+                                    plugin.mcp().serverRef(), plugin.mcp().tools(), plugin.mcp().toolAliases(),
+                                    mcpAppServiceProvider.getIfAvailable()));
                     log.info("已加载网关插件：{}（serverRef={}，{} 个技能，trust={}）",
                             plugin.manifest().id(), plugin.mcp().serverRef(), plugin.skills().size(),
                             plugin.trustLevel());

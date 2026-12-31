@@ -237,6 +237,9 @@ export type PublicSharedSession = {
   events: SessionEvent[];
 };
 
+/** 交互产物类型：HTML（沙箱 iframe）/ MCP_APP（MCP Server ui:// 资源，JSON-RPC 桥）/ A2UI（声明式 UI）。 */
+export type WidgetKind = 'HTML' | 'MCP_APP' | 'A2UI';
+
 /** 交互式沙箱 HTML 产物（版本化，同名版本号递增）。 */
 export type HtmlWidget = {
   id: number;
@@ -245,4 +248,40 @@ export type HtmlWidget = {
   name: string;
   version: number;
   createdAt: string;
+  kind?: WidgetKind;
+  sourceRef?: string | null;
+  sourceUri?: string | null;
+};
+
+/** 交互产物定义：A2UI 描述 / MCP App 工具结果载荷由前端按 kind 渲染。 */
+export type WidgetDefinition = {
+  id: number;
+  sessionId: number;
+  runId: number | null;
+  name: string;
+  version: number;
+  kind: WidgetKind;
+  sourceRef?: string | null;
+  sourceUri?: string | null;
+  payload: Record<string, unknown>;
+};
+
+/** MCP App UI 发起的工具调用结果（NEEDS 用户确认时 status=CONFIRMATION_REQUIRED）。 */
+export type McpAppToolCallResult = {
+  status: 'OK' | 'ERROR' | 'CONFIRMATION_REQUIRED' | string;
+  toolName: string;
+  argumentsJson: string;
+  content: string;
+  isError: boolean;
+  structuredContentJson?: string | null;
+};
+
+/** MCP App 同 Server 工具（PostMessage 桥 tools/list）。 */
+export type McpAppToolView = {
+  name: string;
+  description: string;
+  inputSchemaJson: string;
+  readOnly: boolean;
+  destructive: boolean;
+  uiResourceUri?: string | null;
 };

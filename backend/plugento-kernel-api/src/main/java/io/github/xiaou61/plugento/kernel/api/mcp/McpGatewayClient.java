@@ -36,4 +36,11 @@ public interface McpGatewayClient {
     default McpDiscoverView discover(String serverRef, long workspaceId) {
         throw new UnsupportedOperationException("当前 MCP 网关客户端不支持 server/discover");
     }
+
+    /**
+     * 读取 MCP Server 的 ui:// 交互界面资源（MCP Apps，ADR-0101）；默认实现表示当前网关客户端不支持。
+     */
+    default McpResourceContent readResource(String serverRef, String resourceUri, long workspaceId) {
+        throw new UnsupportedOperationException("当前 MCP 网关客户端不支持读取 UI 资源");
+    }
 }

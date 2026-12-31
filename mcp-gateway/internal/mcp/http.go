@@ -336,6 +336,26 @@ func (c *HTTPClient) Listen(ctx context.Context, filter SubscriptionFilter, hand
 	return nil
 }
 
+func (c *HTTPClient) ReadResource(ctx context.Context, uri string) (domain.ResourceContent, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureReadyLocked(ctx); err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	raw, err := c.requestLocked(ctx, "resources/read", map[string]any{"uri": uri}, "")
+	if err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	content, err := parseResourceContent(raw, uri)
+	if err != nil {
+		c.setLastError(err)
+		return domain.ResourceContent{}, err
+	}
+	return content, nil
+}
+
 // ensureReadyLocked 协商协议时代与版本：现代 Server 直接无状态调用，旧版 Server 回退 initialize 握手。
 func (c *HTTPClient) ensureReadyLocked(ctx context.Context) error {
 	if c.closed.Load() {

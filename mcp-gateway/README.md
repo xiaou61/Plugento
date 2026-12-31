@@ -40,7 +40,8 @@ mcp-gateway/
 
 ## 数据面（内部调用，需 Bearer Token）
 
-- `POST /v1/mcp/tools/list`：`{workspaceId, serverRef, traceparent?, tracestate?, baggage?}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive}], protocolVersion?, cacheTtlMs?, cacheScope?, cached}`；`ttlMs` 新鲜期内直接返回缓存工具清单，否则实时拉取并刷新缓存。
+- `POST /v1/mcp/tools/list`：`{workspaceId, serverRef, traceparent?, tracestate?, baggage?}` → `{serverRef, tools:[{name,description,inputSchema,readOnly,destructive,uiResourceUri?}], protocolVersion?, cacheTtlMs?, cacheScope?, cached}`；`ttlMs` 新鲜期内直接返回缓存工具清单，否则实时拉取并刷新缓存。
+- `POST /v1/mcp/resources/read`：`{workspaceId, serverRef, uri}` → `{uri, mimeType, text}`；调用上游 MCP `resources/read` 读取 MCP Apps 的 `ui://` 交互界面资源（仅 `ui://` scheme、≤512KB，复用该 Server 的限流/熔断/凭据/OAuth，仅 http/stdio 传输）。
 - `POST /v1/mcp/tools/call`：`{workspaceId, sessionId, runId, toolCallId, serverRef, tool, arguments, inputResponses?, requestState?, traceparent?, tracestate?, baggage?}` → `{content, structuredContent?, artifacts:[{file,name}], isError, resultType, inputRequests?, requestState?, task?, protocolVersion?}`；工具业务错误以 200 + `isError=true` 返回，鉴权/参数/未知 server 返回 4xx；`resultType` 为 `complete` / `input_required`（MRTR：带 `inputResponses` + `requestState` 重试同一工具）/ `task`（Tasks 扩展：后续用 `tasks/get` 轮询）。
 - `POST /v1/mcp/server/discover`：`{serverRef, workspaceId?}` → 协商到的 `protocolVersion`、`supportedVersions`、`capabilities`、`serverInfo`、`instructions`、`ttlMs`、`cacheScope`。
 - `POST /v1/mcp/tasks/get`：`{serverRef, taskId, workspaceId?, runId?, sessionId?, toolCallId?, tool?, userId?, userToken?, trace*}` → Tasks 扩展任务状态（`taskId/status/statusMessage/inputRequests/result/error/pollIntervalMs...`）；`completed` 时额外归一化 `content`/`structuredContent`/`artifacts` 并上传产物。
