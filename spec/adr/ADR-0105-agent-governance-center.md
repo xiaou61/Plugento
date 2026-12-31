@@ -1,7 +1,7 @@
 # ADR-0105 · Agent 治理中心
 
 - 状态：Accepted
-- 日期：2027-01-15
+- 日期：2026-12-31
 - 相关：[Agent 与技能](../agents/agents-and-skills.md)、[API 约定](../api/api.md)、[数据模型](../architecture/data-model.md)、[前端 UX](../frontend/ux.md)、[审计与追踪](../operations/audit-and-tracing.md)、[ADR-0001](ADR-0001-microkernel-slots-and-sdks.md)、[ADR-0033](ADR-0033-multi-window-shared-user-token-quotas.md)、[ADR-0074](ADR-0074-hitl-workflow-approval.md)、[ADR-0089](ADR-0089-run-anomaly-insight.md)、[ADR-0093](ADR-0093-cost-guard-pricing-and-budgets.md)、[ADR-0096](ADR-0096-agent-versioning-and-release-gate.md)
 
 ## 背景
