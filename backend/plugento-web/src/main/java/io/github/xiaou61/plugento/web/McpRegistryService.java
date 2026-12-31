@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
@@ -98,6 +99,7 @@ public class McpRegistryService {
     private final AtomicInteger consecutiveFailures = new AtomicInteger();
     private final AtomicLong circuitOpenUntil = new AtomicLong();
 
+    @Autowired
     public McpRegistryService(McpRegistryProperties properties) {
         this(properties, HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
