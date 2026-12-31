@@ -35,7 +35,7 @@ public class KnowledgeToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"query":{"type":"string","description":"要检索的问题或关键词"},"topK":{"type":"integer","minimum":1,"maximum":10,"description":"返回片段数量，默认取平台设置"}},"required":["query"]}
                     """.trim(),
-            true, false, EXTENSION_ID);
+            true, false, EXTENSION_ID, List.of("知识搜索", "查知识", "检索知识"));
 
     private static final ToolDescriptor MEMORY_SAVE_DESCRIPTOR = new ToolDescriptor(
             TOOL_MEMORY_SAVE,
@@ -43,7 +43,7 @@ public class KnowledgeToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"title":{"type":"string","description":"简短标题（可选，默认从内容提取）"},"content":{"type":"string","description":"要长期记住的内容与口径"}},"required":["content"]}
                     """.trim(),
-            false, false, EXTENSION_ID);
+            false, false, EXTENSION_ID, List.of("保存记忆", "记住"));
 
     private final PlatformSettingsApi settingsApi;
     private final KnowledgeService knowledgeService;

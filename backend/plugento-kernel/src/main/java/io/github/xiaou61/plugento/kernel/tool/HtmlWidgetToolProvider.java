@@ -38,7 +38,7 @@ public class HtmlWidgetToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"name":{"type":"string","description":"产物名称（同名则版本递增，默认「交互产物」）"},"html":{"type":"string","description":"自包含的 HTML 文档片段（≤200000 字符）"}},"required":["html"]}
                     """.trim(),
-            true, false, EXTENSION_ID);
+            true, false, EXTENSION_ID, List.of("交互组件", "生成组件"));
 
     private final HtmlWidgetMapper widgetMapper;
     private final SessionEventMapper sessionEventMapper;

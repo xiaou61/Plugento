@@ -12,6 +12,7 @@ import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpToolDefinition;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -75,6 +76,16 @@ class GatewayMcpToolProviderTest {
         provider.reset();
         provider.listTools();
         assertThat(client.listCalls.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("网关工具提供者：带入插件清单 mcp.toolAliases 到 ToolDescriptor.aliases")
+    void mapsToolAliases() {
+        FakeGatewayClient client = new FakeGatewayClient();
+        GatewayMcpToolProvider provider = new GatewayMcpToolProvider(client, "excel", "excel-mcp",
+                List.of("echo"), Map.of("echo", List.of("回显", "ping")));
+        ToolDescriptor tool = provider.listTools().get(0);
+        assertThat(tool.aliases()).containsExactly("回显", "ping");
     }
 
     @Test

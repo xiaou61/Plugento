@@ -101,6 +101,89 @@ class ExtensionManagerMcpTest {
     }
 
     @Test
+    @DisplayName("网关插件清单：tools 为通配符时 toolAliases 不校验白名单，别名去空白并过滤空映射")
+    void aliasesWildcardAndTrimming() throws IOException {
+        Path dir = writePlugin("""
+                {
+                  "apiVersion": "plugento/v1",
+                  "id": "gateway-alias-wild",
+                  "name": "通配别名",
+                  "version": "0.1.0",
+                  "kind": "tool-plugin",
+                  "mcp": {
+                    "transport": "gateway",
+                    "serverRef": "crm-mcp",
+                    "tools": "*",
+                    "toolAliases": {
+                      "get_order_status": ["  查订单  ", "订单状态"]
+                    }
+                  }
+                }
+                """);
+        ExtensionManager.LoadedPlugin plugin = manager().loadPluginDirectory(dir);
+        assertThat(plugin.mcp().toolAliases().get("get_order_status"))
+                .containsExactly("查订单", "订单状态");
+    }
+
+    @Test
+    @DisplayName("网关插件清单：解析 mcp.toolAliases 别名映射并校验上限/白名单")
+    void parsesAndValidatesToolAliases() throws IOException {
+        Path dir = writePlugin("""
+                {
+                  "apiVersion": "plugento/v1",
+                  "id": "gateway-alias",
+                  "name": "别名示例",
+                  "version": "0.1.0",
+                  "kind": "tool-plugin",
+                  "mcp": {
+                    "transport": "gateway",
+                    "serverRef": "crm-mcp",
+                    "tools": ["get_order_status", "list_users"],
+                    "toolAliases": {
+                      "get_order_status": ["查订单", "订单状态"]
+                    }
+                  }
+                }
+                """);
+        ExtensionManager.LoadedPlugin plugin = manager().loadPluginDirectory(dir);
+        assertThat(plugin.mcp().toolAliases()).containsOnlyKeys("get_order_status");
+        assertThat(plugin.mcp().toolAliases().get("get_order_status")).containsExactly("查订单", "订单状态");
+
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-not-list","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"a":"查"}}}
+                """, "必须是字符串数组");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-blank","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"a":["  "]}}}
+                """, "别名不能为空");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-long","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"a":["12345678901234567890123456789012345678901"]}}}
+                """, "别名过长");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-unknown","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"b":["乙"]}}}
+                """, "不在 mcp.tools 白名单内");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-too-many","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"a":["1","2","3","4","5","6","7","8","9"]}}}
+                """, "最多 8 个别名");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-dupe","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"a":["查","查"]}}}
+                """, "存在重复别名");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-non-string","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":{"a":[1]}}}
+                """, "别名必须是字符串");
+        assertRejected("""
+                {"apiVersion":"plugento/v1","id":"alias-not-object","name":"x","version":"0.1.0","kind":"tool-plugin",
+                 "mcp":{"transport":"gateway","serverRef":"srv","tools":["a"],"toolAliases":["查"]}}
+                """, "必须是对象");
+    }
+
+    @Test
     @DisplayName("unregisterPlugin：卸载安装副本后恢复 extensionsDir 下同 id 的目录插件")
     void unregisterRestoresDirectoryCopy() throws IOException {
         String manifest = """

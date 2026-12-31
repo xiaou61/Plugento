@@ -11,6 +11,11 @@
     "transport": "gateway",
     "serverRef": "excel-mcp",
     "tools": ["read_table", "diff_tables", "write_result"],
+    "toolAliases": {
+      "read_table": ["读表", "读取表格"],
+      "diff_tables": ["表比对", "对账"],
+      "write_result": ["写结果", "写出差异表"]
+    },
     "timeoutSeconds": 60
   },
   "skills": [

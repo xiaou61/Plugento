@@ -39,7 +39,7 @@ public class AskUserQuestionToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"questions":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"header":{"type":"string"},"question":{"type":"string"},"options":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label"]}},"multiSelect":{"type":"boolean"}},"required":["question"]}}},"required":["questions"]}
                     """.trim(),
-            true, false, EXTENSION_ID);
+            true, false, EXTENSION_ID, List.of("澄清提问", "向用户提问"));
 
     private final PlatformSettingsApi settingsApi;
     /** runId → 已提问标记；LRU 有界（最多 MAX_TRACKED_RUNS 个 Run），避免长进程内存无限增长。 */

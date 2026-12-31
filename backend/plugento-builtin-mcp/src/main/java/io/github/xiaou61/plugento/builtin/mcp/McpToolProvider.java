@@ -26,19 +26,34 @@ public class McpToolProvider implements ToolProvider {
     private final McpServerSpec spec;
     private final String extensionId;
     private final ExtensionConfigProvider configProvider;
+    private final Map<String, List<String>> toolAliases;
     private final Map<Long, McpSession> sessions = new HashMap<>();
     private final Map<Long, List<ToolDescriptor>> cachedTools = new HashMap<>();
 
     public McpToolProvider(McpHost host, McpServerSpec spec, String extensionId) {
-        this(host, spec, extensionId, null);
+        this(host, spec, extensionId, null, Map.of());
     }
 
     public McpToolProvider(McpHost host, McpServerSpec spec, String extensionId,
             ExtensionConfigProvider configProvider) {
+        this(host, spec, extensionId, configProvider, Map.of());
+    }
+
+    public McpToolProvider(McpHost host, McpServerSpec spec, String extensionId,
+            ExtensionConfigProvider configProvider, Map<String, List<String>> toolAliases) {
         this.host = host;
         this.spec = spec;
         this.extensionId = extensionId;
         this.configProvider = configProvider;
+        Map<String, List<String>> copied = new LinkedHashMap<>();
+        if (toolAliases != null) {
+            for (Map.Entry<String, List<String>> entry : toolAliases.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().isBlank()) {
+                    copied.put(entry.getKey(), entry.getValue() == null ? List.of() : List.copyOf(entry.getValue()));
+                }
+            }
+        }
+        this.toolAliases = Map.copyOf(copied);
     }
 
     @Override
@@ -71,7 +86,8 @@ public class McpToolProvider implements ToolProvider {
                     tool.inputSchemaJson(),
                     tool.readOnly(),
                     tool.destructive(),
-                    extensionId));
+                    extensionId,
+                    toolAliases.getOrDefault(tool.name(), List.of())));
         }
         List<ToolDescriptor> result = List.copyOf(mapped);
         cachedTools.put(key, result);

@@ -7,6 +7,7 @@ import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
+import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolGateway;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
@@ -16,6 +17,7 @@ import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
 import io.github.xiaou61.plugento.kernel.application.AgentProfileService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
 import io.github.xiaou61.plugento.kernel.persistence.RunMapper;
 import io.github.xiaou61.plugento.kernel.persistence.RunRow;
 import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
@@ -24,9 +26,13 @@ import io.github.xiaou61.plugento.kernel.api.trace.TraceIds;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Service;
@@ -49,6 +55,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final AgentProfileMapper agentProfileMapper;
     private final SessionMapper sessionMapper;
     private final ToolDisclosureRegistry disclosureRegistry;
+    private final PlatformSettingsApi settingsApi;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -59,7 +66,8 @@ public class ToolGatewayImpl implements ToolGateway {
             TraceRecorder traceRecorder,
             AgentProfileMapper agentProfileMapper,
             SessionMapper sessionMapper,
-            ToolDisclosureRegistry disclosureRegistry) {
+            ToolDisclosureRegistry disclosureRegistry,
+            PlatformSettingsApi settingsApi) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -70,6 +78,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.agentProfileMapper = agentProfileMapper;
         this.sessionMapper = sessionMapper;
         this.disclosureRegistry = disclosureRegistry;
+        this.settingsApi = settingsApi;
     }
 
     @Override
@@ -85,19 +94,30 @@ public class ToolGatewayImpl implements ToolGateway {
         if (run == null) {
             return new ToolResult(call.id(), "Run 不存在", true, List.of());
         }
+        AgentProfileRow agentProfile = run.agentProfileId == null ? null
+                : agentProfileMapper.findById(run.agentProfileId, workspaceId).orElse(null);
+        List<String> allowedPlugins = agentProfile == null ? null
+                : AgentProfileService.parsePluginKeys(agentProfile.pluginKeysJson);
         var resolvedOpt = toolRegistry.resolve(call.name(), workspaceId);
         if (resolvedOpt.isEmpty()) {
-            return new ToolResult(call.id(), "未知工具：" + call.name(), true, List.of());
+            return new ToolResult(call.id(),
+                    "未知工具：" + call.name() + unknownToolHint(workspaceId, allowedPlugins, call.name()),
+                    true, List.of());
         }
         ToolRegistry.Resolved resolved = resolvedOpt.get();
         if (run.agentProfileId != null) {
-            var agentProfile = agentProfileMapper.findById(run.agentProfileId, workspaceId).orElse(null);
             boolean allowed = !toolRegistry.requiresPluginGrant(resolved.registration())
                     || AgentProfileService.pluginAllowed(agentProfile, resolved.registration().extensionId());
             if (!allowed) {
                 return new ToolResult(call.id(),
-                        "当前 Agent 未授权调用该插件工具（TOOL_NOT_ALLOWED）：" + call.name(), true, List.of());
+                        "当前 Agent 未授权调用该插件工具（TOOL_NOT_ALLOWED）：" + call.name()
+                                + "。请改用当前已授权的工具（可用工具见系统提示词【可用工具目录】）。",
+                        true, List.of());
             }
+        }
+        String argumentError = validateArguments(resolved.descriptor(), call.argumentsJson());
+        if (argumentError != null) {
+            return new ToolResult(call.id(), argumentError, true, List.of());
         }
         boolean needsConfirmation = policyRequiresConfirmation(
                 workspaceId, resolved.registration().trustLevel(), resolved.descriptor());
@@ -183,7 +203,10 @@ public class ToolGatewayImpl implements ToolGateway {
                 registerDisclosedTools(runIdText, call.name(), result.content());
             }
         } catch (RuntimeException e) {
-            result = new ToolResult(call.id(), "工具执行失败：" + Utils.errorMessage(e), true, List.of());
+            result = new ToolResult(call.id(),
+                    "工具执行失败：" + Utils.errorMessage(e)
+                            + "。请检查参数是否符合该工具的 inputSchema（JSON 对象），或确认必填参数后重试。",
+                    true, List.of());
         }
 
         Instant finishedAt = Instant.now();
@@ -223,17 +246,161 @@ public class ToolGatewayImpl implements ToolGateway {
                 if (node == null || !node.isObject() || !node.hasNonNull("name") || !node.has("inputSchemaJson")) {
                     continue;
                 }
+                List<String> aliases = new ArrayList<>();
+                JsonNode aliasesNode = node.get("aliases");
+                if (aliasesNode != null && aliasesNode.isArray()) {
+                    for (JsonNode item : aliasesNode) {
+                        String alias = item == null || item.isNull() ? "" : item.asText("");
+                        if (!alias.isBlank()) {
+                            aliases.add(alias.trim());
+                        }
+                    }
+                }
                 tools.add(new ToolDescriptor(
                         node.path("name").asText(""),
                         node.path("description").asText(""),
                         node.path("inputSchemaJson").asText(""),
                         node.path("readOnly").asBoolean(false),
                         node.path("destructive").asBoolean(false),
-                        node.hasNonNull("origin") ? node.path("origin").asText(null) : null));
+                        node.hasNonNull("origin") ? node.path("origin").asText(null) : null,
+                        aliases));
             }
             disclosureRegistry.register(runId, tools);
         } catch (RuntimeException e) {
             // 解析发现结果失败不影响工具调用本身
+        }
+    }
+
+    /** T1（ADR-0090）：未知工具提示下一步动作与当前已授权集合内的相近工具（不泄露未授权工具名）。 */
+    private String unknownToolHint(long workspaceId, List<String> allowedPlugins, String toolName) {
+        boolean progressive = false;
+        try {
+            progressive = settingsApi.getBoolean(workspaceId, "tools.progressive");
+        } catch (RuntimeException ignored) {
+            // 设置读取失败按关闭处理
+        }
+        if (progressive) {
+            return "。请先调用 tool_search 检索工具名，再用 tool_describe 查看参数；当前 Agent 可用工具见系统提示词【可用工具目录】。";
+        }
+        List<String> suggestions = new ArrayList<>();
+        try {
+            suggestions = closestToolNames(toolName, toolRegistry.listDescriptors(workspaceId, allowedPlugins));
+        } catch (RuntimeException ignored) {
+            // 候选读取失败时不追加建议
+        }
+        if (suggestions.isEmpty()) {
+            return "。请确认工具名是否正确，或向用户说明当前没有可匹配的已授权工具。";
+        }
+        return "。当前已授权的相近工具：" + String.join("、", suggestions) + "；请确认工具名或改用其中之一。";
+    }
+
+    private record ScoredToolName(String name, boolean notContained, int distance) {}
+
+    private static List<String> closestToolNames(String query, List<ToolDescriptor> descriptors) {
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT).replace('-', '_');
+        List<ScoredToolName> scored = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (ToolDescriptor descriptor : descriptors) {
+            if (descriptor == null || descriptor.name() == null || descriptor.name().isBlank()
+                    || !seen.add(descriptor.name())) {
+                continue;
+            }
+            String full = descriptor.name().toLowerCase(Locale.ROOT);
+            String shortName = shortName(full);
+            boolean contains = !needle.isEmpty()
+                    && (full.contains(needle) || shortName.contains(needle) || needle.contains(shortName));
+            int distance = Math.min(editDistance(needle, shortName), editDistance(needle, full));
+            scored.add(new ScoredToolName(descriptor.name(), !contains, distance));
+        }
+        scored.sort(Comparator.comparing(ScoredToolName::notContained)
+                .thenComparingInt(ScoredToolName::distance)
+                .thenComparing(ScoredToolName::name));
+        List<String> out = new ArrayList<>();
+        for (ScoredToolName item : scored) {
+            if (out.size() >= 3) {
+                break;
+            }
+            out.add(item.name());
+        }
+        return out;
+    }
+
+    private static String shortName(String name) {
+        int index = name == null ? -1 : name.lastIndexOf("__");
+        return index >= 0 ? name.substring(index + 2) : (name == null ? "" : name);
+    }
+
+    private static int editDistance(String a, String b) {
+        String x = a == null ? "" : a;
+        String y = b == null ? "" : b;
+        if (Math.abs(x.length() - y.length()) > 32) {
+            return Math.max(x.length(), y.length());
+        }
+        int[] previous = new int[y.length() + 1];
+        int[] current = new int[y.length() + 1];
+        for (int j = 0; j <= y.length(); j++) {
+            previous[j] = j;
+        }
+        for (int i = 1; i <= x.length(); i++) {
+            current[0] = i;
+            for (int j = 1; j <= y.length(); j++) {
+                int cost = x.charAt(i - 1) == y.charAt(j - 1) ? 0 : 1;
+                current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            int[] swap = previous;
+            previous = current;
+            current = swap;
+        }
+        return previous[y.length()];
+    }
+
+    /** T1（ADR-0090）：调用前轻量校验——参数必须是 JSON 对象且顶层 required 字段齐全。 */
+    static String validateArguments(ToolDescriptor descriptor, String argumentsJson) {
+        String raw = argumentsJson == null || argumentsJson.isBlank() ? "{}" : argumentsJson.trim();
+        JsonNode args;
+        try {
+            args = Utils.jsonMapper().readTree(raw);
+        } catch (Exception e) {
+            return "工具参数不是合法 JSON 对象：请传入符合该工具 inputSchema 的 JSON 对象（"
+                    + Utils.errorMessage(e, 120) + "）";
+        }
+        if (args == null || !args.isObject()) {
+            return "工具参数不是合法 JSON 对象：必须传入 JSON 对象（{...}），请检查参数是否符合该工具的 inputSchema。";
+        }
+        List<String> required = requiredFields(descriptor == null ? null : descriptor.inputSchemaJson());
+        List<String> missing = new ArrayList<>();
+        for (String field : required) {
+            if (!args.has(field) || args.get(field).isNull()) {
+                missing.add(field);
+            }
+        }
+        if (!missing.isEmpty()) {
+            return "缺少必填参数：" + String.join("、", missing)
+                    + "（该工具必填：" + String.join("、", required) + "）；请补充参数后重试。";
+        }
+        return null;
+    }
+
+    private static List<String> requiredFields(String schemaJson) {
+        if (schemaJson == null || schemaJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode schema = Utils.jsonMapper().readTree(schemaJson);
+            JsonNode required = schema == null ? null : schema.get("required");
+            if (required == null || !required.isArray()) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            for (JsonNode item : required) {
+                String field = item == null || item.isNull() ? "" : item.asText("");
+                if (!field.isBlank()) {
+                    out.add(field);
+                }
+            }
+            return out;
+        } catch (Exception e) {
+            return List.of();
         }
     }
 

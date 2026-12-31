@@ -9,7 +9,9 @@ import io.github.xiaou61.plugento.kernel.api.mcp.McpToolDefinition;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -22,14 +24,29 @@ public class GatewayMcpToolProvider implements ToolProvider {
     private final String extensionId;
     private final String serverRef;
     private final Set<String> allowedTools;
+    private final Map<String, List<String>> toolAliases;
     private volatile List<ToolDescriptor> cachedTools;
 
     public GatewayMcpToolProvider(McpGatewayClient gatewayClient, String extensionId, String serverRef,
             List<String> tools) {
+        this(gatewayClient, extensionId, serverRef, tools, Map.of());
+    }
+
+    public GatewayMcpToolProvider(McpGatewayClient gatewayClient, String extensionId, String serverRef,
+            List<String> tools, Map<String, List<String>> toolAliases) {
         this.gatewayClient = gatewayClient;
         this.extensionId = extensionId;
         this.serverRef = serverRef;
         this.allowedTools = tools == null ? Set.of() : Set.copyOf(tools);
+        Map<String, List<String>> copied = new LinkedHashMap<>();
+        if (toolAliases != null) {
+            for (Map.Entry<String, List<String>> entry : toolAliases.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().isBlank()) {
+                    copied.put(entry.getKey(), entry.getValue() == null ? List.of() : List.copyOf(entry.getValue()));
+                }
+            }
+        }
+        this.toolAliases = Map.copyOf(copied);
     }
 
     @Override
@@ -59,7 +76,8 @@ public class GatewayMcpToolProvider implements ToolProvider {
                         tool.inputSchemaJson(),
                         tool.readOnly(),
                         tool.destructive(),
-                        extensionId));
+                        extensionId,
+                        toolAliases.getOrDefault(tool.name(), List.of())));
             }
             cachedTools = List.copyOf(mapped);
             return cachedTools;

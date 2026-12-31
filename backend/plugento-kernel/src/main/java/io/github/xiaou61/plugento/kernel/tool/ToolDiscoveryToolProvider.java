@@ -46,7 +46,7 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"query":{"type":"string","description":"关键词（工具短名/全名/描述子串）"},"namespace":{"type":"string","description":"命名空间（可选，如插件或模块 id）"},"limit":{"type":"integer","minimum":1,"maximum":20,"description":"最多返回数量，默认 8"}}}
                     """.trim(),
-            true, false, EXTENSION_ID);
+            true, false, EXTENSION_ID, List.of("工具搜索", "查找工具", "发现工具"));
 
     private static final ToolDescriptor DESCRIBE_DESCRIPTOR = new ToolDescriptor(
             TOOL_DESCRIBE,
@@ -55,7 +55,7 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
             """
                     {"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"工具全名列表（最多 10 个）"}},"required":["names"]}
                     """.trim(),
-            true, false, EXTENSION_ID);
+            true, false, EXTENSION_ID, List.of("查看工具", "工具详情", "描述工具"));
 
     private final PlatformSettingsApi settingsApi;
     private final ToolRegistry toolRegistry;
@@ -168,21 +168,18 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
             return new ToolResult(context.toolCallId(), Utils.stringifyOrFallback(out, "{}"), false, List.of());
         }
         String needle = query.toLowerCase(Locale.ROOT);
+        List<String> tokens = tokens(needle);
         List<ToolDescriptor> matched = new ArrayList<>();
         for (ToolDescriptor tool : candidates) {
             if (nsFilter != null && !nsFilter.equals(tool.origin())) {
                 continue;
             }
-            String name = tool.name() == null ? "" : tool.name();
-            String shortName = shortName(name);
-            String description = tool.description() == null ? "" : tool.description();
-            if (name.toLowerCase(Locale.ROOT).contains(needle)
-                    || shortName.toLowerCase(Locale.ROOT).contains(needle)
-                    || description.toLowerCase(Locale.ROOT).contains(needle)) {
+            if (matchesAllTokens(tool, tokens)) {
                 matched.add(tool);
             }
         }
-        matched.sort(Comparator.comparingInt(tool -> matchRank(tool, needle)));
+        matched.sort(Comparator.comparingInt((ToolDescriptor tool) -> matchRank(tool, needle, tokens))
+                .thenComparing(tool -> tool.name() == null ? "" : tool.name()));
         List<ToolDescriptor> limited = new ArrayList<>();
         for (ToolDescriptor tool : matched) {
             if (limited.size() >= limit) {
@@ -224,8 +221,11 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
         for (String name : names) {
             ToolDescriptor descriptor = byName.get(name);
             if (descriptor == null) {
-                // 不区分「不存在」与「未授权」，避免泄露当前 Agent 工具范围
-                return jsonError(context, "工具不存在或未授权");
+                // 不区分「不存在」与「未授权」，避免泄露当前 Agent 工具范围；追加下一步动作提示（ADR-0090）
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("error", "工具不存在或未授权");
+                out.put("hint", "可用 tool_search 按关键词检索，或传 namespace 列出索引");
+                return new ToolResult(context.toolCallId(), Utils.stringifyOrFallback(out, "{}"), false, List.of());
             }
             found.add(descriptor);
         }
@@ -234,16 +234,75 @@ public class ToolDiscoveryToolProvider implements ModuleToolProvider {
         return new ToolResult(context.toolCallId(), Utils.stringifyOrFallback(out, "{}"), false, List.of());
     }
 
-    private static int matchRank(ToolDescriptor tool, String needle) {
+    /** 拆词：按空白与常见标点切分查询（ADR-0090），去空、转小写。 */
+    private static List<String> tokens(String needle) {
+        List<String> out = new ArrayList<>();
+        for (String raw : needle.split("[\\s,，;；、/]+")) {
+            String token = normalizeName(raw.trim());
+            if (!token.isEmpty() && !out.contains(token)) {
+                out.add(token);
+            }
+        }
+        return out;
+    }
+
+    private static String normalizeName(String name) {
+        return (name == null ? "" : name.toLowerCase(Locale.ROOT))
+                .replace('_', ' ').replace('-', ' ')
+                .replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean matchesAllTokens(ToolDescriptor tool, List<String> tokens) {
+        if (tokens.isEmpty()) {
+            return false;
+        }
+        String name = normalizeName(tool.name());
+        String shortName = normalizeName(shortName(tool.name() == null ? "" : tool.name().toLowerCase(Locale.ROOT)));
+        List<String> aliases = new ArrayList<>();
+        for (String alias : tool.aliases()) {
+            aliases.add(normalizeName(alias));
+        }
+        String description = (tool.description() == null ? "" : tool.description()).toLowerCase(Locale.ROOT);
+        for (String token : tokens) {
+            boolean hit = name.contains(token) || shortName.contains(token)
+                    || description.contains(token)
+                    || aliases.stream().anyMatch(alias -> alias.contains(token));
+            if (!hit) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int matchRank(ToolDescriptor tool, String needle, List<String> tokens) {
         String name = tool.name() == null ? "" : tool.name().toLowerCase(Locale.ROOT);
         String shortName = shortName(name);
-        if (name.equals(needle) || shortName.equals(needle)) {
+        List<String> aliases = new ArrayList<>();
+        for (String alias : tool.aliases()) {
+            aliases.add(alias == null ? "" : alias.toLowerCase(Locale.ROOT));
+        }
+        if (name.equals(needle) || shortName.equals(needle) || aliases.contains(needle)) {
             return 0;
         }
-        if (name.contains(needle) || shortName.contains(needle)) {
+        String normalizedName = normalizeName(name);
+        String normalizedShort = normalizeName(shortName);
+        boolean nameHitAll = tokens.stream().allMatch(token ->
+                normalizedName.contains(token) || normalizedShort.contains(token)
+                        || aliases.stream().anyMatch(alias -> normalizeName(alias).contains(token)));
+        if (nameHitAll && (needle.contains(" ") || needle.contains("_") || needle.contains("-")
+                || normalizedName.contains(needle) || normalizedShort.contains(needle)
+                || aliases.stream().anyMatch(alias -> normalizeName(alias).contains(needle)))) {
             return 1;
         }
-        return 2;
+        String description = (tool.description() == null ? "" : tool.description()).toLowerCase(Locale.ROOT);
+        boolean descriptionHitAll = tokens.stream().allMatch(description::contains);
+        if (descriptionHitAll && !nameHitAll) {
+            return 2;
+        }
+        if (nameHitAll) {
+            return 1;
+        }
+        return 3;
     }
 
     private static String shortName(String name) {
