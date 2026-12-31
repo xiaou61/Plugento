@@ -30,6 +30,7 @@ public class UsageAdminService implements UsageAdminApi {
                         row.cachedTokens == null ? 0 : row.cachedTokens,
                         row.costAmount,
                         row.currency,
+                        row.ttftMs,
                         row.latencyMs == null ? 0 : row.latencyMs,
                         row.createdAt))
                 .toList();

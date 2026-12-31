@@ -20,6 +20,7 @@ export const ADMIN_TABS = [
   'scheduled',
   'jobs',
   'cost',
+  'performance',
   'webhooks',
   'usage',
   'logs',

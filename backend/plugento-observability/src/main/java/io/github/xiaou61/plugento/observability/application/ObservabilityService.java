@@ -12,6 +12,7 @@ import io.github.xiaou61.plugento.observability.anomaly.RunAnomalyMapper;
 import io.github.xiaou61.plugento.observability.anomaly.RunAnomalyRow;
 import io.github.xiaou61.plugento.observability.anomaly.RunAnomalyScanner;
 import io.github.xiaou61.plugento.observability.metrics.RealtimeMetricsAggregator;
+import io.github.xiaou61.plugento.observability.performance.PerformanceService;
 import io.github.xiaou61.plugento.observability.metrics.RealtimeMetricsAggregator.WindowMetrics;
 import io.github.xiaou61.plugento.observability.trace.RedisStreamTraceTransport;
 import io.github.xiaou61.plugento.observability.trace.TraceJdbc;
@@ -48,12 +49,13 @@ public class ObservabilityService implements ObservabilityApi {
     private final RunAnomalyMapper anomalyMapper;
     private final RunAnomalyScanner anomalyScanner;
     private final AgentProfileApi agentProfileApi;
+    private final PerformanceService performanceService;
 
     public ObservabilityService(TraceQueryService traceQueryService, RealtimeMetricsAggregator metrics,
             RunAdminApi runAdminApi, AuditLogApi auditLogApi, TraceRecorderImpl traceRecorder,
             TraceWorker traceWorker, TraceTransport traceTransport, TraceJdbc traceJdbc,
             TraceProperties traceProperties, RunAnomalyMapper anomalyMapper, RunAnomalyScanner anomalyScanner,
-            AgentProfileApi agentProfileApi) {
+            AgentProfileApi agentProfileApi, PerformanceService performanceService) {
         this.traceQueryService = traceQueryService;
         this.metrics = metrics;
         this.runAdminApi = runAdminApi;
@@ -66,6 +68,7 @@ public class ObservabilityService implements ObservabilityApi {
         this.anomalyMapper = anomalyMapper;
         this.anomalyScanner = anomalyScanner;
         this.agentProfileApi = agentProfileApi;
+        this.performanceService = performanceService;
     }
 
     @Override
@@ -155,6 +158,11 @@ public class ObservabilityService implements ObservabilityApi {
     @Override
     public AnomalyScanResult scanAnomalies(long workspaceId, int sinceMinutes) {
         return anomalyScanner.scanWorkspace(workspaceId, sinceMinutes);
+    }
+
+    @Override
+    public PerformanceOverviewView performance(long workspaceId, int windowMinutes) {
+        return performanceService.performance(workspaceId, windowMinutes);
     }
 
     private static String normalizeUpper(String value) {

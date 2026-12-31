@@ -11,7 +11,8 @@ public interface UsageAdminApi {
             BigDecimal totalCost, double avgLatencyMs) {}
 
     record UsageRecordView(long id, Long runId, String model, int promptTokens, int completionTokens,
-            int cachedTokens, BigDecimal costAmount, String currency, long latencyMs, Instant createdAt) {}
+            int cachedTokens, BigDecimal costAmount, String currency, Long ttftMs, long latencyMs,
+            Instant createdAt) {}
 
     PageResult<UsageRecordView> list(long workspaceId, PageQuery query);
 

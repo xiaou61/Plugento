@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 
 /** 运行监控与可观测可选模块装配：Bean 常驻，是否对外启用由平台设置 features.observability 在运行时控制。 */
 @Configuration(proxyBeanMethods = false)
-@MapperScan("io.github.xiaou61.plugento.observability.anomaly")
+@MapperScan({"io.github.xiaou61.plugento.observability.anomaly", "io.github.xiaou61.plugento.observability.performance"})
 public class ObservabilityConfiguration {
 
     @Bean

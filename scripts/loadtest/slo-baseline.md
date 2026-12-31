@@ -53,3 +53,13 @@
 ## 尚未完成
 
 - 真多人并发压测（smoke/ramp/soak）报告：待在隔离环境执行后按上表补入；SLO v1 数值据报告校准（变更需更新本文件与 ADR-0078）。
+
+## 发版门禁（ADR-0094）
+
+隔离环境执行 k6 后，用 `--summary-export` 导出 JSON 并运行：
+
+```bash
+node scripts/loadtest/check-slo.mjs reports/smoke.json
+```
+
+脚本按上表 SLO v1 阈值（`checks rate >= 0.99`、`chat_flow_fail_rate < 0.01`、`run_start_duration p95 < 2000ms`、存在时 `run_terminal_duration p95 < 30000ms`）逐项判定并打印 PASS/FAIL；任一违规或缺少核心指标退出码为 1。管理端「性能与 SLO」页（`/api/v1/admin/observability/performance`）使用同一组默认阈值（`plugento.observability.slo.*`）判定窗口内 Run / 模型 / Agent 分位数并展示 `sloBreached`。

@@ -602,6 +602,55 @@ nodes:
       - "spec/adr/ADR-0089-run-anomaly-insight.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.performance-observability"
+    label: "性能可观测与 SLO（PerformanceService / TTFT / 分位数面板 / check-slo.mjs）"
+    intentTerms: ["性能", "SLO", "TTFT", "p95", "p99", "延迟", "percentile", "耗时分解", "门禁"]
+    note: |
+      ModelGatewayImpl 在首个内容 chunk 记录 TTFT 写入 usage_records.ttft_ms；
+      PerformanceService（plugento-observability）基于 runs/usage_records 窗口样本（2000 上限）计算 Run/模型/Agent p50/p95/p99 与平均 TTFT/Cached，
+      并从 Trace 库 trace_spans 聚合 LLM/工具耗时分解；PerformanceSloProperties 4 项阈值判定 sloBreached，管理端「性能与 SLO」页展示；
+      scripts/loadtest/check-slo.mjs 读取 k6 summary 按 SLO v1 阈值作为发版门禁。
+    codeSeeds:
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/performance/PerformanceService.java"
+        symbol: "performance"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/performance/PerformanceService.java"
+        symbol: "percentiles"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ModelGatewayImpl.java"
+        symbol: "stream"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/ObservabilityController.java"
+        symbol: "performance"
+      - file: "frontend/apps/admin/src/features/performance/PerformancePage.tsx"
+        symbol: "PerformancePage"
+      - file: "scripts/loadtest/check-slo.mjs"
+        symbol: "check-slo"
+    reaches:
+      - "管理端性能与 SLO 面板 / 用量统计 TTFT 列"
+      - "SLO 发版门禁脚本（k6 summary 校验）"
+      - "Run / 模型 / Agent 性能分位数与 LLM/工具耗时分解"
+    edges:
+      - to: "domain.trace-pipeline"
+        rank: "should-inspect"
+        why: "耗时分解读取 Trace 库 trace_spans（LLM_CALL/TOOL_CALL）；Trace 不可用时 traceAvailable=false"
+      - to: "domain.model-gateway"
+        rank: "should-inspect"
+        why: "ModelGatewayImpl 记录 usage_records.ttft_ms（首内容 chunk 延迟）"
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "usage_records.ttft_ms 迁移与性能聚合 SQL 需 MySQL/PostgreSQL 兼容"
+    invariants:
+      - "性能样本窗口内 runs/usage_records 各最多 2000 条；分位数为 nearest-rank，空样本返回全 0"
+      - "SLO 阈值来自 plugento.observability.slo.*（默认 Run P95 30s/失败率 1%/TTFT 5s/模型 P95 20s），样本为 0 时不判超阈值"
+      - "features.observability=false 时性能接口 404；性能只读业务库与 Trace 库，不写业务状态"
+      - "发版门禁 check-slo.mjs 按 SLO v1 阈值校验 k6 summary，核心指标缺失即失败"
+    specRefs:
+      - "spec/adr/ADR-0094-performance-observability-and-slo-gate.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/frontend/ux.md"
+      - "spec/operations/testing-and-delivery.md"
+      - "scripts/loadtest/slo-baseline.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.cost-governance"
     label: "成本与配额治理（CostService / model_prices / cost_budgets / 成本报表）"
     intentTerms: ["成本", "cost", "预算", "budget", "单价", "计价", "cached_tokens", "配额", "费用"]

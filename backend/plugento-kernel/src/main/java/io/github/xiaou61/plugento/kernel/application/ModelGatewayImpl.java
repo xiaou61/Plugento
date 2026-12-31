@@ -70,6 +70,7 @@ public class ModelGatewayImpl implements ModelGateway {
         AtomicInteger promptTokens = new AtomicInteger();
         AtomicInteger completionTokens = new AtomicInteger();
         AtomicInteger cachedTokens = new AtomicInteger();
+        long[] ttftMs = {-1};
         long started = System.currentTimeMillis();
         java.util.Set<String> guardHits = new java.util.LinkedHashSet<>();
         boolean[] blocked = {false};
@@ -84,6 +85,10 @@ public class ModelGatewayImpl implements ModelGateway {
                     }
                     if (chunk.cachedTokens() != null && chunk.cachedTokens() > 0) {
                         cachedTokens.set(chunk.cachedTokens());
+                    }
+                    if (ttftMs[0] < 0 && ((chunk.textDelta() != null && !chunk.textDelta().isEmpty())
+                            || !chunk.toolCalls().isEmpty())) {
+                        ttftMs[0] = Math.max(0, System.currentTimeMillis() - started);
                     }
                     ModelChunk next = chunk;
                     if (workspaceId != null && chunk.textDelta() != null && !chunk.textDelta().isEmpty()) {
@@ -116,7 +121,8 @@ public class ModelGatewayImpl implements ModelGateway {
                     completionTokens.get(), cachedTokens.get());
             usageRecordMapper.insert(workspaceId, runId, profile.model(), promptTokens.get(),
                     completionTokens.get(), cachedTokens.get(), quote == null ? null : quote.amount(),
-                    quote == null ? null : quote.currency(), latencyMs, Instant.now());
+                    quote == null ? null : quote.currency(), ttftMs[0] >= 0 ? ttftMs[0] : null,
+                    latencyMs, Instant.now());
         }
     }
 

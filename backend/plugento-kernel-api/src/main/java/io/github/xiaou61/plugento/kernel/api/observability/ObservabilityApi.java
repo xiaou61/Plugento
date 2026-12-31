@@ -31,6 +31,25 @@ public interface ObservabilityApi {
     record AgentStat(Long agentProfileId, String name, long runs, long completedRuns, int successRate,
             double avgPromptTokens, double avgDurationMs, long anomalies, int anomalyRate) {}
 
+    record LatencyPercentiles(long samples, double p50, double p95, double p99, double avg) {}
+
+    record RunPerf(int samples, int successRate, LatencyPercentiles durationMs, LatencyPercentiles ttftMs,
+            double avgPromptTokens, double avgCompletionTokens, double avgCachedTokens, double failureRatePercent) {}
+
+    record ModelPerf(String model, long requests, LatencyPercentiles latencyMs, double avgTtftMs,
+            double avgPromptTokens, double avgCompletionTokens, double avgCachedTokens) {}
+
+    record AgentPerf(Long agentProfileId, String name, int runs, int successRate,
+            LatencyPercentiles durationMs, double avgTtftMs, double avgPromptTokens, double avgCachedTokens) {}
+
+    record PerfBreakdown(double avgLlmMs, double avgToolMs, double llmSharePercent, double toolSharePercent,
+            int llmSpans, int toolSpans, boolean traceAvailable) {}
+
+    record SloThreshold(String key, String label, double target, double actual, String unit, boolean breached) {}
+
+    record PerformanceOverviewView(int windowMinutes, Instant generatedAt, RunPerf runs, List<ModelPerf> models,
+            List<AgentPerf> agents, PerfBreakdown breakdown, List<SloThreshold> slos, boolean sloBreached) {}
+
     record RunTraceView(String traceId, RunAdminView run, List<RunStepView> steps,
             List<TraceEventView> events, List<AuditLogView> auditLogs, List<RunAnomalyView> anomalies) {}
 
@@ -70,4 +89,7 @@ public interface ObservabilityApi {
 
     /** 手动回填扫描：sinceMinutes 1~10080，默认 60。 */
     AnomalyScanResult scanAnomalies(long workspaceId, int sinceMinutes);
+
+    /** 性能可观测（ADR-0094）：窗口内 Run/模型/Agent p50/p95/p99、TTFT、cached token、耗时分解与 SLO 判定。 */
+    PerformanceOverviewView performance(long workspaceId, int windowMinutes);
 }
