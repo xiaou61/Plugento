@@ -1382,6 +1382,7 @@ public class EvalService implements EvalApi, DisposableBean {
             return;
         }
         List<Long> tempAgents = new ArrayList<>();
+        boolean completed = false;
         try {
             exp.status = "RUNNING";
             exp.startedAt = Instant.now();
@@ -1433,20 +1434,14 @@ public class EvalService implements EvalApi, DisposableBean {
             exp.costB = rowB.totalCost == null ? BigDecimal.ZERO.setScale(6, RoundingMode.HALF_UP) : rowB.totalCost;
             exp.costDiff = exp.costA.subtract(exp.costB);
             exp.errorMessage = null;
-            exp.status = "COMPLETED";
-            exp.finishedAt = Instant.now();
-            experimentMapper.update(exp);
+            completed = true;
         } catch (RuntimeException e) {
             log.warn("A/B 实验执行失败（experiment={}）：{}", experimentId, e.getMessage());
             exp.status = "FAILED";
             exp.errorMessage = Utils.truncate(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), 900);
             exp.finishedAt = Instant.now();
-            try {
-                experimentMapper.update(exp);
-            } catch (RuntimeException ignored) {
-                // 落库失败不覆盖原始异常
-            }
         } finally {
+            // 先清理临时克隆 Agent，再写回终态，避免读取方看到 COMPLETED 时临时 Agent 仍残留
             for (Long agentId : tempAgents) {
                 try {
                     agentProfileApi.delete(workspaceId, agentId);
@@ -1454,6 +1449,16 @@ public class EvalService implements EvalApi, DisposableBean {
                     log.debug("清理 A/B 临时 Agent 失败（agent={}）：{}", agentId, e.getMessage());
                 }
             }
+        }
+        if (completed) {
+            exp.status = "COMPLETED";
+            exp.errorMessage = null;
+            exp.finishedAt = Instant.now();
+        }
+        try {
+            experimentMapper.update(exp);
+        } catch (RuntimeException e) {
+            log.warn("写回 A/B 实验结果失败（experiment={}）：{}", experimentId, e.getMessage());
         }
     }
 

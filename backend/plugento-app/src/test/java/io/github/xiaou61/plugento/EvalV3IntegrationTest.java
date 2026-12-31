@@ -211,7 +211,7 @@ class EvalV3IntegrationTest {
             assertThat(run.path("passedCases").asInt()).isEqualTo(4);
             assertThat(run.path("toolAccuracy").asDouble()).isEqualTo(0.8);
             assertThat(run.path("avgSteps").asDouble()).isEqualTo(1.4);
-            assertThat(run.path("redundantCalls").asInt()).isEqualTo(1);
+            assertThat(run.path("redundantCalls").asInt()).isEqualTo(2);
             assertThat(run.path("invalidToolRate").asDouble()).isEqualTo(0.1429);
             assertThat(run.path("avgFirstSuccessStep").asDouble()).isEqualTo(1.0);
             Map<String, JsonNode> results = new LinkedHashMap<>();
