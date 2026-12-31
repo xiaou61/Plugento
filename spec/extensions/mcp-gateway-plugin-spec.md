@@ -1,8 +1,8 @@
 # 10 · MCP 网关接入下的插件规范（草案）
 
-> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围与 Redis 多实例共享状态均已实现） · 版本：`0.0.2-rc.1` · 更新：2026-12-31
+> 状态：Active（2026-12-21 定稿：P0 MCP 网关、P1 插件适配、卸载接口、P2 治理（SSE 实时流转图 / 限流熔断健康探测 / 目录一键接入 / 追踪过滤与运行追踪跳转 / 按 workspace 凭据覆盖 / OAuth-OBO / 文档示例）、§8 Agent 级工具范围、Redis 多实例共享状态与 §13 MCP 2026-07-28 协议升级（无状态核心 / server/discover / MRTR / Tasks 扩展 / subscriptions/listen / CacheableResult / OTel trace / 双栈兼容）均已实现） · 版本：`0.0.2-rc.2` · 更新：2026-12-31
 > 架构图：[mcp-gateway-architecture.svg](../architecture/diagrams/mcp-gateway-architecture.svg) · 调用流程：[mcp-gateway-call-flow.svg](../architecture/diagrams/mcp-gateway-call-flow.svg)
-> 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)
+> 相关：[extensions-and-slots.md](extensions-and-slots.md)、[architecture/overview.md](../architecture/overview.md)、[api/api.md](../api/api.md)、[ADR-0020](../adr/ADR-0020-mcp-gateway-plugin-contract.md)、[ADR-0100](../adr/ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md)
 
 ## 0. 草案边界
 
@@ -140,7 +140,7 @@
 
 ### 5.2 自研 MCP Server 编写约定
 
-1. **协议与传输**：使用官方 MCP SDK（Python / TypeScript / Java 等）实现 Streamable HTTP 服务，部署后登记到网关；本地调试可用 stdio。
+1. **协议与传输**：使用官方 MCP SDK（Python / TypeScript / Java 等）实现 Streamable HTTP 服务，部署后登记到网关；本地调试可用 stdio。网关作为双栈客户端自动协商协议版本：优先 `2026-07-28` 无状态协议（`server/discover` + 每请求 `_meta` + MRTR + Tasks 扩展），旧版 `2025-06-18` Server 自动回退 `initialize` 握手（见 §13）；新写 Server 推荐直接实现 `2026-07-28` 或双栈。
 2. **工具命名**：`snake_case`，≤64 字符，全局在 server 内唯一；描述用中文写清「做什么、什么时候用、输入含义」，帮助模型正确选择。
 3. **入参 Schema**：标准 JSON Schema，必填项、枚举、格式（日期/文件引用）写全，并提供 `description`；避免让模型猜参数。
 4. **annotations 如实标注**：只读工具 `readOnlyHint=true, destructiveHint=false`；会写文件/改系统的工具 `readOnlyHint=false, destructiveHint=true`。`community` 插件的注解不被信任，所有调用仍会确认。
@@ -221,7 +221,7 @@
 
 1. 数据面/管理面具体端点与错误码格式（架构图给出的 `/v1/mcp/tools/list`、`/v1/mcp/tools/call`、`/admin/api/*` 为初稿命名）。
 2. OAuth / OBO 换取用户级令牌与上下文传递字段（已实现：`client_credentials` / `token_exchange` / `obo` + 数据面 `userId/userToken`；Plugento 透传 `userId`，企业 IdP 用户令牌需后续由登录链路提供）。
-3. `notifications/tools/list_changed` 透传、缓存 TTL 与手动刷新。
+3. `notifications/tools/list_changed` 透传、缓存 TTL 与手动刷新（已按 2026-07-28 实现：`CacheableResult` 的 `ttlMs`/`cacheScope` 驱动工具清单缓存，现代 Server 声明 `tools.listChanged` 时网关经 `subscriptions/listen` 订阅并刷新，见 §13）。
 4. 调用追踪关联：`runId` / `toolCallId` / `workspaceId` 在网关日志与 Plugento Trace 间的对齐格式。
 5. 多工作区凭据隔离（已实现）：Server 登记全局共享；凭据默认 Server 级，支持按 workspace 覆盖（`mcp_server_workspace_credentials` + `/admin/api/servers/{ref}/credentials`）。
 6. 超时/重试/限流默认值（建议网关负责连接级重试，业务级幂等由工具保证）。
@@ -284,3 +284,42 @@
   - 管理端：「MCP 网关」页 Server 卡片增加「查看工具（N）」按钮，打开工具清单抽屉（名称、只读/写操作/破坏性标签、描述、可展开入参 Schema）；每个工具「试调用」弹窗输入 JSON 参数与可选工作区 ID / 用户 ID / 用户令牌 userToken，展示返回内容、`structuredContent`、产物与错误。
   - 修复：`McpGatewayAdminProxyController` 写方法白名单补充 `PUT`（此前 `/oauth` 与 `/credentials` 的 PUT 经代理返回 405），`McpGatewayAdminProxyIntegrationTest` 增加 PUT 透传断言。
   - Mock MCP Server：新增 `mcp-gateway/cmd/plugento-mock-mcp`（`PLUGENTO_MOCK_MCP_ADDR`，默认 `127.0.0.1:9200`）：`POST /mcp` 提供工具 `echo`/`get_time`/`whoami`/`add`/`slow`/`fail`/`error`/`make_artifact`（分别覆盖回显、时间、请求头与 Authorization 观察、加法、慢调用、业务失败、协议错误熔断、产物回调）；`POST /oauth/token` 模拟 OAuth 令牌端点（`client_credentials` 带任意用户参数返回 `mock-cc-<值>`，`token-exchange` 返回 `mock-ex-<subject_token 摘要>`）；`GET /healthz`；Go `cmd/plugento-mock-mcp/main_test.go` 覆盖工具清单/回显/Authorization 回显/协议错误与令牌端点。
+
+## 13. 0.0.2-rc.2：MCP 2026-07-28 协议升级（ADR-0100）〔已实现 2026-12-31〕
+
+> 决策与取舍见 [ADR-0100](../adr/ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md)。本节只记录对外契约与实现边界。
+
+### 13.1 双栈协商与协议版本展示
+
+- 网关作为 MCP 客户端连接上游 Server（远程 HTTP 与托管 stdio）时自动协商时代与版本，**现代优先、失败回退**：
+  - 先发 `2026-07-28` 无状态 `server/discover`（`_meta` 携带 `io.modelcontextprotocol/protocolVersion` / `clientInfo` / `clientCapabilities`，HTTP 头 `MCP-Protocol-Version: 2026-07-28`、`Mcp-Method: server/discover`）；
+  - 返回合法 `DiscoverResult`（含 `supportedVersions`）→ 现代模式（当前实现 `2026-07-28`）；`UnsupportedProtocolVersionError`（`-32022`）列出旧版时回退对应版本的 `initialize` 握手；HTTP 400/404 的规范保留错误码（`-32020`/`-32021`/`-32022`/404 `-32601`）视为现代 Server；其余（404 纯文本、HTTP 200 `-32601`、非法 discover 结果）回退 `2025-06-18` `initialize` + `Mcp-Session-Id`；
+  - `stdio` 同样先探测 `server/discover`，失败回退 `initialize`。
+- 现代请求：移除 `initialize` / `notifications/initialized` / `Mcp-Session-Id`，每个请求 `_meta` 携带协议版本、`clientInfo` 与 `clientCapabilities`（`elicitation.form`、`sampling`、扩展 `io.modelcontextprotocol/tasks`），HTTP 头携带 `MCP-Protocol-Version`、`Mcp-Method` 与（`tools/call` 的）`Mcp-Name`（非安全 ASCII 值使用 `=?base64?...?=` sentinel 编码）；`resultType` 缺省按 `complete` 处理、未知值报错。
+- `x-mcp-header`：解析 `tools/list` 工具 `inputSchema` 中 properties-only 链上的 `x-mcp-header` 注解（仅 string/integer/boolean、合法 HTTP token、大小写不敏感唯一），调用时把参数值镜像为 `Mcp-Param-{Name}` 头（同 sentinel 编码）；非法注解的工具按规范从 `tools/list` 排除（stdio 忽略）。
+- 协商结果持久化在网关本地存储（SQLite 增列 `protocol_version` / `cache_ttl_ms` / `cache_scope` 并对既有库补列；Redis 随 Server JSON 存储），`ServerView` 暴露 `protocolVersion` / `cacheTtlMs` / `cacheScope`；管理端 MCP 网关页卡片展示 `MCP <protocolVersion>` 标签与协议/缓存行，插件页「从 MCP 网关接入」下拉与提示展示协商版本。
+
+### 13.2 数据面扩展（内部 Bearer Token）
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /v1/mcp/tools/list` | 原字段不变；新增响应 `protocolVersion`、`cacheTtlMs`、`cacheScope`、`cached`。在 `ttlMs` 新鲜期内直接返回缓存工具清单（不访问上游） |
+| `POST /v1/mcp/tools/call` | 请求新增可选 `inputResponses`、`requestState`、`traceparent` / `tracestate` / `baggage`；响应新增 `resultType`（`complete` / `input_required` / `task`）、`inputRequests`、`requestState`、`task`、`protocolVersion`。`input_required` / `task` 以 HTTP 200 返回并写调用日志（状态 `INPUT_REQUIRED` / `TASK`），不视为失败 |
+| `POST /v1/mcp/server/discover` | `{workspaceId?, serverRef, userId?, userToken?}` → 协商到的 `protocolVersion`、`supportedVersions`、`capabilities`、`serverInfo`、`instructions`、`ttlMs`、`cacheScope`（旧版 Server 由 `initialize` 结果合成） |
+| `POST /v1/mcp/tasks/get` | 代理 Tasks 扩展 `tasks/get`：`{workspaceId?, serverRef, taskId, runId?, sessionId?, toolCallId?, tool?, userId?, userToken?, trace*}` → `taskId/status/statusMessage/createdAt/lastUpdatedAt/ttlMs/pollIntervalMs/inputRequests/result/error/resultType`；`completed` 时把原始 `result` 归一化为 `content` / `structuredContent` / `artifacts` 并复用产物上传回调 |
+| `POST /v1/mcp/tasks/update` | 代理 `tasks/update`：`{workspaceId?, serverRef, taskId, inputResponses, ...}` → `{ok:true, resultType:"complete"}` |
+| `POST /v1/mcp/tasks/cancel` | 代理 `tasks/cancel`：`{workspaceId?, serverRef, taskId, ...}` → `{ok:true, resultType:"complete"}` |
+
+- OpenAPI 源不支持 `server/discover` 与 tasks 端点（400）。
+- OTel：数据面传入的 `traceparent` / `tracestate` / `baggage` 写入请求上下文，现代请求写入上游 `_meta` 同名字段并同时以 W3C HTTP 头透传；旧版 Server 仅收到 HTTP 头。
+
+### 13.3 MRTR 与 Tasks 的 Plugento 侧衔接（最小可用）
+
+- **MRTR（Multi Round-Trip Requests）**：`tools/call` 若上游返回 `resultType=input_required`，网关透传 `inputRequests` 与不透明 `requestState`；调用方收集 `inputResponses` 后带 `inputResponses` + `requestState` 重试同一工具（新 JSON-RPC id，无状态）。Plugento 侧 `McpCallResult` 暴露 `resultType` / `inputRequestsJson` / `requestState` / `taskJson`，`McpGatewayCallRequest` 可携带 `inputResponsesJson` / `requestState` / `trace*`；`GatewayMcpToolProvider` 把 `input_required` 转成面向模型的确认/澄清说明（elicitation → 用户确认/澄清文字；sampling → 模型采样请求摘要）。**当前边界**：未自动弹出工作台确认卡并自动重试原工具，`sampling/createMessage` 未自动调用模型网关补全。
+- **Tasks 官方扩展（`io.modelcontextprotocol/tasks`）**：客户端能力声明后 Server 可返回 `resultType=task` 任务句柄；`HttpMcpGatewayClient` 在带工作区上下文时按幂等键 `mcp-task:<serverRef>:<taskId>` 入队后台任务 `MCP_TASK_POLL`，`McpTaskPollHandler` 轮询 `tasks/get`：非终态抛异常触发任务中心退避重试（最多 30 次），`completed` 成功结束，`failed` 抛异常进入死信/重试，`input_required` 记录后结束。
+- **订阅**：现代 Server 在 `server/discover` 中声明 `capabilities.tools.listChanged=true` 时，网关在工具刷新成功后后台打开 `subscriptions/listen`（仅订阅 `toolsListChanged`）；收到 `notifications/tools/list_changed` 后发布实时事件 `tools.changed` 并刷新工具缓存。
+
+### 13.4 Mock MCP 与测试
+
+- `cmd/plugento-mock-mcp` 双栈：旧版 `initialize` 路径保留；现代路径支持 `server/discover`（`2026-07-28` + `2025-06-18`、`tools.listChanged`、Tasks 扩展）、`_meta` 必填校验与 `-32602`/`-32020`/`-32022` 错误码、`tools/list` 带 `ttlMs`/`cacheScope`、`whoami` 回显 `_meta`（含 trace）与 `Mcp-Method`/`Mcp-Name`/协议头。新增工具：`ask_confirm`（MRTR elicitation/create）、`ask_sampling`（MRTR sampling/createMessage）、`start_task`（Tasks 句柄，`needs_input` / `fail` / `seconds`）、`trigger_tools_changed`（向 `subscriptions/listen` 订阅者广播）。
+- Go 测试：`internal/mcp/mcp_test.go`、`internal/gateway/mcp2026_test.go`、`cmd/plugento-mock-mcp/main_test.go`；Java 测试：`GatewayMcpToolProviderTest`、`HttpMcpGatewayClientTest`、`McpTaskPollHandlerTest`。

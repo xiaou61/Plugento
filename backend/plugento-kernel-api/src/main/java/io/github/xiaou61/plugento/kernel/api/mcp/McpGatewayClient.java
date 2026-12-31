@@ -16,4 +16,24 @@ public interface McpGatewayClient {
     }
 
     McpCallResult callTool(McpGatewayCallRequest request);
+
+    /** MCP Tasks 扩展：tasks/get 轮询任务状态（完成后返回归一化结果）。 */
+    default McpTaskView getTask(McpTaskRequest request) {
+        throw new UnsupportedOperationException("当前 MCP 网关客户端不支持 tasks/get");
+    }
+
+    /** MCP Tasks 扩展：tasks/update 回填 inputRequests 的响应。 */
+    default void updateTask(McpTaskRequest request) {
+        throw new UnsupportedOperationException("当前 MCP 网关客户端不支持 tasks/update");
+    }
+
+    /** MCP Tasks 扩展：tasks/cancel 协作式取消任务。 */
+    default void cancelTask(McpTaskRequest request) {
+        throw new UnsupportedOperationException("当前 MCP 网关客户端不支持 tasks/cancel");
+    }
+
+    /** MCP 2026-07-28 server/discover：查询 Server 协议版本、能力与身份。 */
+    default McpDiscoverView discover(String serverRef, long workspaceId) {
+        throw new UnsupportedOperationException("当前 MCP 网关客户端不支持 server/discover");
+    }
 }

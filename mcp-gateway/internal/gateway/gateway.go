@@ -40,9 +40,11 @@ type clientKey struct {
 }
 
 type managedClient struct {
-	mu       sync.Mutex
-	client   mcp.Client
-	lastUsed time.Time
+	mu            sync.Mutex
+	client        mcp.Client
+	lastUsed      time.Time
+	listenStarted bool
+	listenCancel  context.CancelFunc
 }
 
 type rateWindow struct {
@@ -512,9 +514,20 @@ func (g *Gateway) Close() {
 	g.clientsMu.Lock()
 	defer g.clientsMu.Unlock()
 	for key, mc := range g.clients {
+		if mc.listenCancel != nil {
+			mc.listenCancel()
+		}
 		_ = mc.client.Close()
 		delete(g.clients, key)
 	}
+}
+
+func (mc *managedClient) stopListening() {
+	if mc.listenCancel != nil {
+		mc.listenCancel()
+		mc.listenCancel = nil
+	}
+	mc.listenStarted = false
 }
 
 func (g *Gateway) reapIdleLoop() {
@@ -542,6 +555,7 @@ func (g *Gateway) reapIdle() {
 	for key, mc := range g.clients {
 		if mc.mu.TryLock() {
 			if now.Sub(mc.lastUsed) > g.cfg.IdleTimeout {
+				mc.stopListening()
 				_ = mc.client.Close()
 				delete(g.clients, key)
 			}
@@ -555,7 +569,10 @@ func (g *Gateway) dropClient(serverID int64) {
 	defer g.clientsMu.Unlock()
 	for key, mc := range g.clients {
 		if key.serverID == serverID {
+			mc.mu.Lock()
+			mc.stopListening()
 			_ = mc.client.Close()
+			mc.mu.Unlock()
 			delete(g.clients, key)
 		}
 	}
@@ -583,7 +600,10 @@ func (g *Gateway) clientFor(server domain.Server, workspaceID int64) (*managedCl
 		return mc, nil
 	}
 	if mc, ok := g.clients[key]; ok {
+		mc.mu.Lock()
+		mc.stopListening()
 		_ = mc.client.Close()
+		mc.mu.Unlock()
 		delete(g.clients, key)
 	}
 	client, err := g.newClient(server, workspaceCreds)
@@ -752,6 +772,9 @@ type ServerView struct {
 	SecretEnvKeys     []string                  `json:"secretEnvKeys"`
 	TimeoutSeconds    int                       `json:"timeoutSeconds"`
 	Enabled           bool                      `json:"enabled"`
+	ProtocolVersion   string                    `json:"protocolVersion"`
+	CacheTTLMs        *int64                    `json:"cacheTtlMs,omitempty"`
+	CacheScope        string                    `json:"cacheScope,omitempty"`
 	Tools             []domain.Tool             `json:"tools"`
 	ToolCount         int                       `json:"toolCount"`
 	BaseURL           string                    `json:"baseUrl,omitempty"`
@@ -815,6 +838,7 @@ func (g *Gateway) viewOf(server domain.Server) ServerView {
 		URL: server.URL, Headers: headers, SecretHeaderKeys: secretHeaderKeys,
 		Command: command, Cwd: server.Cwd, Env: env, SecretEnvKeys: secretEnvKeys,
 		TimeoutSeconds: server.TimeoutSeconds, Enabled: server.Enabled,
+		ProtocolVersion: server.ProtocolVersion, CacheTTLMs: server.CacheTTLMs, CacheScope: server.CacheScope,
 		Tools: tools, ToolCount: len(tools), BaseURL: openAPIConfig.BaseURL,
 		OpenAPIOperations: openAPIConfig.Operations, ToolsFetchedAt: server.ToolsFetchedAt,
 		LastError: server.LastError, LastCheckedAt: server.LastCheckedAt,

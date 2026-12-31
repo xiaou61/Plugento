@@ -298,11 +298,14 @@ func (g *Gateway) adminServerTools(w http.ResponseWriter, r *http.Request, ref s
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ref":            server.Ref,
-		"tools":          server.Tools,
-		"toolsFetchedAt": server.ToolsFetchedAt,
-		"lastError":      server.LastError,
-		"lastCheckedAt":  server.LastCheckedAt,
+		"ref":             server.Ref,
+		"protocolVersion": server.ProtocolVersion,
+		"cacheTtlMs":      server.CacheTTLMs,
+		"cacheScope":      server.CacheScope,
+		"tools":           server.Tools,
+		"toolsFetchedAt":  server.ToolsFetchedAt,
+		"lastError":       server.LastError,
+		"lastCheckedAt":   server.LastCheckedAt,
 	})
 }
 
@@ -360,14 +363,19 @@ func (g *Gateway) adminSetOpenAPITools(w http.ResponseWriter, r *http.Request, r
 }
 
 type adminToolCallInput struct {
-	Tool        string          `json:"tool"`
-	Arguments   json.RawMessage `json:"arguments"`
-	WorkspaceID int64           `json:"workspaceId"`
-	RunID       string          `json:"runId"`
-	SessionID   string          `json:"sessionId"`
-	ToolCallID  string          `json:"toolCallId"`
-	UserID      int64           `json:"userId"`
-	UserToken   string          `json:"userToken"`
+	Tool           string          `json:"tool"`
+	Arguments      json.RawMessage `json:"arguments"`
+	InputResponses json.RawMessage `json:"inputResponses"`
+	RequestState   string          `json:"requestState"`
+	WorkspaceID    int64           `json:"workspaceId"`
+	RunID          string          `json:"runId"`
+	SessionID      string          `json:"sessionId"`
+	ToolCallID     string          `json:"toolCallId"`
+	UserID         int64           `json:"userId"`
+	UserToken      string          `json:"userToken"`
+	Traceparent    string          `json:"traceparent"`
+	Tracestate     string          `json:"tracestate"`
+	Baggage        string          `json:"baggage"`
 }
 
 // adminCallTool 供管理端按 Server 试调用单个工具；与数据面共用限流/熔断/凭据/OAuth/日志/事件链路。
@@ -385,7 +393,9 @@ func (g *Gateway) adminCallTool(w http.ResponseWriter, r *http.Request, ref stri
 	g.serveToolsCall(w, r, callRequest{
 		WorkspaceID: input.WorkspaceID, SessionID: input.SessionID, RunID: input.RunID,
 		ToolCallID: input.ToolCallID, ServerRef: ref, Tool: tool, Arguments: input.Arguments,
+		InputResponses: input.InputResponses, RequestState: input.RequestState,
 		UserID: input.UserID, UserToken: input.UserToken,
+		Traceparent: input.Traceparent, Tracestate: input.Tracestate, Baggage: input.Baggage,
 	})
 }
 
@@ -714,6 +724,15 @@ func (g *Gateway) fetchTools(ctx context.Context, server domain.Server, workspac
 	defer cancel()
 	mc.mu.Lock()
 	tools, err := mc.client.ListTools(timeoutCtx)
+	if err == nil {
+		version := mc.client.ProtocolVersion()
+		cache := mc.client.ToolsCacheInfo()
+		if protoErr := g.store.SetServerProtocol(server.ID, version, cache.TTLMs, cache.CacheScope); protoErr != nil {
+			err = protoErr
+		} else {
+			g.maybeListenToolsChanged(server, mc)
+		}
+	}
 	mc.mu.Unlock()
 	now := time.Now()
 	if err != nil {

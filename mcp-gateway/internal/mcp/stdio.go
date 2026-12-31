@@ -15,24 +15,31 @@ import (
 )
 
 // StdioClient 拉起并托管一个 stdio MCP 子进程，stdout 专用于 JSON-RPC 帧，stderr 写入环形日志。
+// 双栈：先以 2026-07-28 server/discover 探测，现代 Server 直接无状态调用，旧版 Server 回退 initialize 握手。
 type StdioClient struct {
 	command []string
 	cwd     string
 	env     []string
 
-	mu        sync.Mutex
-	writeMu   sync.Mutex
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	stdout    io.ReadCloser
-	stderr    io.ReadCloser
-	pending   map[int64]chan rpcResponse
-	pendingMu sync.Mutex
-	nextID    atomic.Int64
-	closed    atomic.Bool
-	lastErr   atomic.Value
-	logs      *ringBuffer
-	done      chan struct{}
+	mu              sync.Mutex
+	writeMu         sync.Mutex
+	cmd             *exec.Cmd
+	stdin           io.WriteCloser
+	stdout          io.ReadCloser
+	stderr          io.ReadCloser
+	pending         map[int64]chan rpcResponse
+	pendingMu       sync.Mutex
+	notifyHandler   NotificationHandler
+	era             string
+	protocolVersion string
+	discover        DiscoverResult
+	hasDiscover     bool
+	cacheMetadata   CacheMetadata
+	nextID          atomic.Int64
+	closed          atomic.Bool
+	lastErr         atomic.Value
+	logs            *ringBuffer
+	done            chan struct{}
 }
 
 func NewStdioClient(command []string, cwd string, env []string) *StdioClient {
@@ -68,6 +75,18 @@ func (c *StdioClient) Logs(limit int) []string {
 	return c.logs.Tail(limit)
 }
 
+func (c *StdioClient) ProtocolVersion() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.protocolVersion
+}
+
+func (c *StdioClient) ToolsCacheInfo() CacheMetadata {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cacheMetadata
+}
+
 func (c *StdioClient) ListTools(ctx context.Context) ([]domain.Tool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -77,6 +96,7 @@ func (c *StdioClient) ListTools(ctx context.Context) ([]domain.Tool, error) {
 	}
 	out := make([]domain.Tool, 0)
 	cursor := ""
+	var cache CacheMetadata
 	for page := 0; page < maxToolsPages; page++ {
 		params := map[string]any{}
 		if cursor != "" {
@@ -87,10 +107,13 @@ func (c *StdioClient) ListTools(ctx context.Context) ([]domain.Tool, error) {
 			c.setLastError(err)
 			return nil, err
 		}
-		tools, next, err := parseTools(raw)
+		tools, next, _, pageCache, err := parseToolsResult(raw)
 		if err != nil {
 			c.setLastError(err)
 			return nil, err
+		}
+		if page == 0 {
+			cache = pageCache
 		}
 		out = append(out, tools...)
 		if next == "" {
@@ -98,27 +121,125 @@ func (c *StdioClient) ListTools(ctx context.Context) ([]domain.Tool, error) {
 		}
 		cursor = next
 	}
+	c.cacheMetadata = cache
 	return out, nil
 }
 
 func (c *StdioClient) CallTool(ctx context.Context, name string, arguments json.RawMessage) (CallResult, error) {
+	return c.callToolWithInput(ctx, name, arguments, nil, "")
+}
+
+func (c *StdioClient) ContinueCall(ctx context.Context, name string, arguments json.RawMessage, inputResponses json.RawMessage, requestState string) (CallResult, error) {
+	return c.callToolWithInput(ctx, name, arguments, inputResponses, requestState)
+}
+
+func (c *StdioClient) callToolWithInput(ctx context.Context, name string, arguments json.RawMessage, inputResponses json.RawMessage, requestState string) (CallResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.ensureStartedLocked(ctx); err != nil {
 		c.setLastError(err)
 		return CallResult{}, err
 	}
-	raw, err := c.requestLocked(ctx, "tools/call", toolsCallParams(name, arguments))
+	raw, err := c.requestLocked(ctx, "tools/call", toolsCallParamsWithInput(name, arguments, inputResponses, requestState))
 	if err != nil {
 		c.setLastError(err)
 		return CallResult{}, err
 	}
-	result, err := parseCallResult(raw)
+	result, err := ParseCallResult(raw)
 	if err != nil {
 		c.setLastError(err)
 		return CallResult{}, err
 	}
 	return result, nil
+}
+
+func (c *StdioClient) GetTask(ctx context.Context, taskID string) (TaskState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureStartedLocked(ctx); err != nil {
+		c.setLastError(err)
+		return TaskState{}, err
+	}
+	raw, err := c.requestLocked(ctx, "tasks/get", map[string]any{"taskId": taskID})
+	if err != nil {
+		c.setLastError(err)
+		return TaskState{}, err
+	}
+	return ParseTaskState(raw)
+}
+
+func (c *StdioClient) UpdateTask(ctx context.Context, taskID string, inputResponses json.RawMessage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureStartedLocked(ctx); err != nil {
+		c.setLastError(err)
+		return err
+	}
+	_, err := c.requestLocked(ctx, "tasks/update", tasksUpdateParams(taskID, inputResponses))
+	if err != nil {
+		c.setLastError(err)
+	}
+	return err
+}
+
+func (c *StdioClient) CancelTask(ctx context.Context, taskID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureStartedLocked(ctx); err != nil {
+		c.setLastError(err)
+		return err
+	}
+	_, err := c.requestLocked(ctx, "tasks/cancel", map[string]any{"taskId": taskID})
+	if err != nil {
+		c.setLastError(err)
+	}
+	return err
+}
+
+func (c *StdioClient) Discover(ctx context.Context) (DiscoverResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureStartedLocked(ctx); err != nil {
+		return DiscoverResult{}, err
+	}
+	if c.hasDiscover && len(c.discover.SupportedVersions) > 0 {
+		return c.discover, nil
+	}
+	if c.era == "legacy" {
+		return DiscoverResult{ResultType: ResultTypeComplete, SupportedVersions: []string{c.protocolVersion}}, nil
+	}
+	raw, err := c.requestModernLocked(ctx, "server/discover", nil)
+	if err != nil {
+		return DiscoverResult{}, err
+	}
+	discover, err := parseDiscoverResult(raw)
+	if err != nil {
+		return DiscoverResult{}, err
+	}
+	if discover.ResultType == "" {
+		discover.ResultType = ResultTypeComplete
+	}
+	c.discover = discover
+	c.hasDiscover = true
+	return discover, nil
+}
+
+// Listen 在 stdio 上发送 subscriptions/listen（现代协议）并注册通知处理器；订阅状态由调用方按 request id 关联。
+func (c *StdioClient) Listen(ctx context.Context, filter SubscriptionFilter, handler NotificationHandler) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensureStartedLocked(ctx); err != nil {
+		return err
+	}
+	if c.era != "modern" {
+		return fmt.Errorf("subscriptions/listen 仅支持 MCP 2026-07-28 现代协议")
+	}
+	c.pendingMu.Lock()
+	c.notifyHandler = handler
+	c.pendingMu.Unlock()
+	id := c.nextID.Add(1)
+	params := withRequestMeta(map[string]any{"notifications": filter}, BuildRequestMeta(ctx, c.protocolVersion))
+	return c.writeLocked(rpcRequest{JSONRPC: "2.0", ID: id, Method: "subscriptions/listen", Params: params})
 }
 
 func (c *StdioClient) Close() error {
@@ -170,18 +291,7 @@ func (c *StdioClient) ensureStartedLocked(ctx context.Context) error {
 	go c.readStderr(stderr)
 	go c.waitProcess(cmd, c.done)
 
-	raw, err := c.requestLocked(ctx, "initialize", map[string]any{
-		"protocolVersion": protocolVersion,
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": clientName, "version": clientVersion},
-	})
-	if err != nil {
-		c.killLocked()
-		c.closed.Store(true)
-		return err
-	}
-	_ = raw
-	if err := c.writeLocked(rpcNotification{JSONRPC: "2.0", Method: "notifications/initialized"}); err != nil {
+	if err := c.negotiateLocked(ctx); err != nil {
 		c.killLocked()
 		c.closed.Store(true)
 		return err
@@ -189,7 +299,120 @@ func (c *StdioClient) ensureStartedLocked(ctx context.Context) error {
 	return nil
 }
 
+func (c *StdioClient) negotiateLocked(ctx context.Context) error {
+	params := withRequestMeta(nil, BuildRequestMeta(ctx, ProtocolModern))
+	response, err := c.requestRawLocked(ctx, "server/discover", params)
+	if err == nil {
+		if response.Error != nil {
+			code := response.Error.Code
+			switch {
+			case code == ErrorCodeUnsupportedProtocol:
+				supported := parseSupportedVersions(response.Error.Data)
+				if chosen := chooseModernVersion(supported); chosen != "" {
+					c.era = "modern"
+					c.protocolVersion = chosen
+					return nil
+				}
+				if hasLegacyVersion(supported) {
+					return c.legacyInitializeLocked(ctx, pickLegacyVersion(supported))
+				}
+				return fmt.Errorf("MCP stdio Server 不支持协议版本 %s（支持：%v）", ProtocolModern, supported)
+			case code == ErrorCodeMethodNotFound || isRecognizedModernError(code):
+				c.era = "modern"
+				c.protocolVersion = ProtocolModern
+				return nil
+			default:
+				return c.legacyInitializeLocked(ctx, ProtocolLegacy)
+			}
+		}
+		discover, parseErr := parseDiscoverResult(response.Result)
+		if parseErr == nil && len(discover.SupportedVersions) > 0 {
+			if chosen := chooseModernVersion(discover.SupportedVersions); chosen != "" {
+				c.era = "modern"
+				c.protocolVersion = chosen
+				discover.ResultType = ResultTypeComplete
+				c.discover = discover
+				c.hasDiscover = true
+				return nil
+			}
+			if hasLegacyVersion(discover.SupportedVersions) {
+				return c.legacyInitializeLocked(ctx, pickLegacyVersion(discover.SupportedVersions))
+			}
+			return fmt.Errorf("MCP stdio Server 支持的协议版本不兼容：%v", discover.SupportedVersions)
+		}
+	}
+	return c.legacyInitializeLocked(ctx, ProtocolLegacy)
+}
+
+func (c *StdioClient) legacyInitializeLocked(ctx context.Context, requestedVersion string) error {
+	raw, err := c.requestLocked(ctx, "initialize", map[string]any{
+		"protocolVersion": requestedVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": clientName, "version": clientVersion},
+	})
+	if err != nil {
+		return err
+	}
+	var initResult struct {
+		ProtocolVersion string          `json:"protocolVersion"`
+		Capabilities    json.RawMessage `json:"capabilities"`
+		ServerInfo      *Implementation `json:"serverInfo"`
+		Instructions    string          `json:"instructions"`
+	}
+	_ = json.Unmarshal(raw, &initResult)
+	negotiated := initResult.ProtocolVersion
+	if negotiated == "" {
+		negotiated = requestedVersion
+	}
+	c.era = "legacy"
+	c.protocolVersion = negotiated
+	c.discover = DiscoverResult{
+		ResultType:        ResultTypeComplete,
+		SupportedVersions: []string{negotiated},
+		Capabilities:      initResult.Capabilities,
+		ServerInfo:        initResult.ServerInfo,
+		Instructions:      initResult.Instructions,
+	}
+	c.hasDiscover = true
+	if err := c.writeLocked(rpcNotification{JSONRPC: "2.0", Method: "notifications/initialized"}); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (c *StdioClient) requestLocked(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if c.era == "modern" {
+		return c.requestModernLocked(ctx, method, params)
+	}
+	response, err := c.requestRawLocked(ctx, method, params)
+	if err != nil {
+		return nil, err
+	}
+	if err := response.err(); err != nil {
+		return nil, err
+	}
+	if len(response.Result) == 0 {
+		return json.RawMessage(`{}`), nil
+	}
+	return response.Result, nil
+}
+
+func (c *StdioClient) requestModernLocked(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	merged := withRequestMeta(params, BuildRequestMeta(ctx, c.protocolVersion))
+	response, err := c.requestRawLocked(ctx, method, merged)
+	if err != nil {
+		return nil, err
+	}
+	if err := response.err(); err != nil {
+		return nil, err
+	}
+	if len(response.Result) == 0 {
+		return json.RawMessage(`{}`), nil
+	}
+	return response.Result, nil
+}
+
+func (c *StdioClient) requestRawLocked(ctx context.Context, method string, params any) (rpcResponse, error) {
 	id := c.nextID.Add(1)
 	ch := make(chan rpcResponse, 1)
 	c.pendingMu.Lock()
@@ -202,27 +425,21 @@ func (c *StdioClient) requestLocked(ctx context.Context, method string, params a
 	}()
 	if err := c.writeLocked(rpcRequest{JSONRPC: "2.0", ID: id, Method: method, Params: params}); err != nil {
 		c.killLocked()
-		return nil, err
+		return rpcResponse{}, err
 	}
 	select {
 	case response := <-ch:
-		if err := response.err(); err != nil {
-			return nil, err
-		}
-		if len(response.Result) == 0 {
-			return json.RawMessage(`{}`), nil
-		}
-		return response.Result, nil
+		return response, nil
 	case <-ctx.Done():
 		c.killLocked()
 		c.closed.Store(true)
-		return nil, fmt.Errorf("MCP stdio 请求超时或取消（%s）", method)
+		return rpcResponse{}, fmt.Errorf("MCP stdio 请求超时或取消（%s）", method)
 	case <-c.done:
 		last := c.LastError()
 		if last != "" {
-			return nil, fmt.Errorf("MCP stdio 进程已退出：%s", last)
+			return rpcResponse{}, fmt.Errorf("MCP stdio 进程已退出：%s", last)
 		}
-		return nil, fmt.Errorf("MCP stdio 进程已退出")
+		return rpcResponse{}, fmt.Errorf("MCP stdio 进程已退出")
 	}
 }
 
@@ -253,8 +470,17 @@ func (c *StdioClient) readStdout(stdout io.Reader) {
 		if err := json.Unmarshal([]byte(line), &response); err != nil {
 			continue
 		}
+		if response.Method != "" && len(response.ID) == 0 {
+			c.pendingMu.Lock()
+			handler := c.notifyHandler
+			c.pendingMu.Unlock()
+			if handler != nil {
+				handler(response.Method, response.Params)
+			}
+			continue
+		}
 		if len(response.ID) == 0 {
-			continue // 通知或服务端请求，P0 忽略
+			continue
 		}
 		var id int64
 		if err := json.Unmarshal(response.ID, &id); err != nil {

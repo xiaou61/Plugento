@@ -1,9 +1,11 @@
 package io.github.xiaou61.plugento.web;
 
+import io.github.xiaou61.plugento.kernel.api.job.BackgroundJobApi;
 import io.github.xiaou61.plugento.kernel.api.mcp.McpGatewayClient;
 import io.github.xiaou61.plugento.kernel.api.module.ModuleDescriptor;
 import io.github.xiaou61.plugento.kernel.api.module.PlatformModule;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -23,7 +25,7 @@ public class McpGatewayConfiguration {
     }
 
     @Bean
-    McpGatewayClient mcpGatewayClient(McpGatewayProperties properties) {
-        return new HttpMcpGatewayClient(properties);
+    McpGatewayClient mcpGatewayClient(McpGatewayProperties properties, ObjectProvider<BackgroundJobApi> jobApiProvider) {
+        return new HttpMcpGatewayClient(properties, jobApiProvider.getIfAvailable());
     }
 }

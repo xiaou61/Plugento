@@ -308,6 +308,7 @@ nodes:
       ToolDiscoveryToolProvider 提供 tool_search 拆词/别名检索与 tool_describe；别名来自插件 mcp.toolAliases → ToolDescriptor.aliases。
       ToolGateway.canRunInParallel 仅对只读、非 COMMUNITY、策略无需确认的工具返回 true（ADR-0097），供 Harness 并行分组。
       0.0.2-rc.2（ADR-0103）：调用前校验插件/MCP 工具指纹（变更冻结等待复核）；污点 Run 的写操作强制人工确认；工具输出按指令层级包裹并扫描注入；拒绝/未授权/污点确认写安全事件。
+      网关型工具经 GatewayMcpToolProvider 走 McpGatewayClient：MCP 2026-07-28 的 MRTR input_required 转确认/澄清说明、Tasks 扩展 task 句柄转后台任务中心轮询（ADR-0100），不得绕过 PolicyProvider 确认策略。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
@@ -344,6 +345,7 @@ nodes:
       - "spec/operations/audit-and-tracing.md"
       - "spec/adr/ADR-0090-tool-governance-meta-tool.md"
       - "spec/adr/ADR-0103-agentic-security-owasp-asi.md"
+      - "spec/adr/ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.extensions"

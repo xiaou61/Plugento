@@ -35,6 +35,9 @@ type Server struct {
 	Cwd              string            `json:"cwd"`
 	TimeoutSeconds   int               `json:"timeoutSeconds"`
 	Enabled          bool              `json:"enabled"`
+	ProtocolVersion  string            `json:"protocolVersion"`
+	CacheTTLMs       *int64            `json:"cacheTtlMs,omitempty"`
+	CacheScope       string            `json:"cacheScope,omitempty"`
 	Tools            []Tool            `json:"tools"`
 	ToolsFetchedAt   *time.Time        `json:"toolsFetchedAt"`
 	LastError        string            `json:"lastError"`
