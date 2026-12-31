@@ -21,3 +21,46 @@ export type AgentForm = {
   promptVersionNo?: number | null;
   promptVariables?: Record<string, string>;
 };
+
+export type AgentVersionView = {
+  versionNo: number;
+  changeNote?: string | null;
+  createdBy?: number | null;
+  createdAt: string;
+  published: boolean;
+  canary: boolean;
+};
+
+export type AgentVersionDetail = {
+  versionNo: number;
+  snapshotJson: string;
+  changeNote?: string | null;
+  createdBy?: number | null;
+  createdAt: string;
+};
+
+export type AgentVersionDiffItem = {
+  field: string;
+  fromValue: string | null;
+  toValue: string | null;
+};
+
+export type AgentVersionDiff = {
+  fromVersionNo: number;
+  toVersionNo: number;
+  changes: AgentVersionDiffItem[];
+};
+
+export type AgentReleaseView = {
+  agentId: number;
+  publishedVersionNo?: number | null;
+  latestVersionNo: number;
+  canaryVersionNo?: number | null;
+  canaryPercent: number;
+};
+
+export type EvalDatasetOption = {
+  id: number;
+  name: string;
+  agentProfileId: number;
+};

@@ -21,6 +21,9 @@ public class AgentProfileRow {
     public String knowledgeBaseKeysJson;
     public Boolean isDefault;
     public Boolean enabled;
+    public Integer publishedVersionNo;
+    public Integer canaryVersionNo;
+    public Integer canaryPercent;
     public Instant createdAt;
     public Instant updatedAt;
 }

@@ -9,6 +9,7 @@ import {
   EditOutlined,
   Empty,
   Flex,
+  HistoryOutlined,
   Popconfirm,
   Row,
   Space,
@@ -25,6 +26,7 @@ import { useAdminRefreshToken } from '../../shared/hooks';
 import type { ExternalAgentView, ExtensionView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
 import { SectionHead } from '../../shared/ui';
 import { AgentUserQuotaModal } from './AgentUserQuotaModal';
+import { AgentVersionDrawer } from './AgentVersionDrawer';
 import { AgentWizardDrawer } from './AgentWizardDrawer';
 import { agentsApi } from './api';
 import type { AgentForm, AgentProfileView } from './types';
@@ -77,6 +79,7 @@ export default function AgentsPage() {
   const [externalRuntimes, setExternalRuntimes] = useState<ExternalAgentView[]>([]);
   const [promptTemplates, setPromptTemplates] = useState<PromptTemplateSummary[]>([]);
   const [agentWizardOpen, setAgentWizardOpen] = useState(false);
+  const [versionAgent, setVersionAgent] = useState<AgentProfileView | null>(null);
   const [editingAgent, setEditingAgent] = useState<AgentProfileView | null>(null);
   const [quotaAgent, setQuotaAgent] = useState<AgentProfileView | null>(null);
 
@@ -342,6 +345,9 @@ export default function AgentsPage() {
                         <Button size="small" icon={<TeamOutlined />} onClick={() => setQuotaAgent(agent)}>
                           用户额度
                         </Button>
+                        <Button size="small" icon={<HistoryOutlined />} onClick={() => setVersionAgent(agent)}>
+                          版本
+                        </Button>
                         {!agent.isDefault && (
                           <Button size="small" icon={<StarOutlined />} onClick={() => void setDefaultAgent(agent)}>
                             设为默认
@@ -435,6 +441,14 @@ export default function AgentsPage() {
         }}
         onSave={saveAgent}
       />
+      <AgentVersionDrawer
+        agentId={versionAgent?.id ?? null}
+        agentName={versionAgent?.name ?? ''}
+        open={versionAgent != null}
+        onClose={() => setVersionAgent(null)}
+        onChanged={() => setReloadKey((key) => key + 1)}
+      />
+
     </Flex>
   );
 }

@@ -100,4 +100,66 @@ public class AgentProfileController {
         agentProfileApi.deleteUserQuota(user.workspaceId(), id, userId);
         return ResponseEntity.noContent().build();
     }
+
+    // ---------- 版本化与发布（ADR-0096） ----------
+
+    @GetMapping("/{id}/versions")
+    public PageResult<AgentProfileApi.AgentVersionView> listVersions(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return agentProfileApi.listVersions(user.workspaceId(), id, new PageQuery(page, size));
+    }
+
+    @GetMapping("/{id}/release")
+    public AgentProfileApi.AgentReleaseView release(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id) {
+        return agentProfileApi.release(user.workspaceId(), id);
+    }
+
+    @GetMapping("/{id}/versions/diff")
+    public AgentProfileApi.AgentVersionDiffView diffVersions(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestParam int from,
+            @RequestParam int to) {
+        return agentProfileApi.diffVersions(user.workspaceId(), id, from, to);
+    }
+
+    @GetMapping("/{id}/versions/{versionNo}")
+    public AgentProfileApi.AgentVersionDetailView getVersion(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @PathVariable int versionNo) {
+        return agentProfileApi.getVersion(user.workspaceId(), id, versionNo);
+    }
+
+    @AuditAction(action = "agent.publish", description = "发布 Agent 版本", targetType = "agent")
+    @PostMapping("/{id}/publish")
+    public AgentProfileApi.AgentReleaseView publish(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody(required = false) AgentProfileApi.AgentPublishInput input) {
+        return agentProfileApi.publish(user.workspaceId(), user.userId(), id, input);
+    }
+
+    @AuditAction(action = "agent.canary.update", description = "设置 Agent 灰度版本", targetType = "agent")
+    @PostMapping("/{id}/canary")
+    public AgentProfileApi.AgentReleaseView setCanary(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody(required = false) AgentProfileApi.AgentCanaryInput input) {
+        return agentProfileApi.setCanary(user.workspaceId(), user.userId(), id, input);
+    }
+
+    @AuditAction(action = "agent.rollback", description = "回滚 Agent 版本", targetType = "agent")
+    @PostMapping("/{id}/versions/{versionNo}/rollback")
+    public AgentProfileApi.AgentProfileView rollback(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @PathVariable int versionNo) {
+        return agentProfileApi.rollback(user.workspaceId(), user.userId(), id, versionNo);
+    }
 }

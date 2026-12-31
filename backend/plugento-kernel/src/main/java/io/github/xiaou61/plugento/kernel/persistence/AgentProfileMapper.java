@@ -16,7 +16,8 @@ public interface AgentProfileMapper {
 
     String COLUMNS = "id, workspace_id, name, icon, avatar_style_json, description, category, runtime_kind, system_prompt, "
             + "prompt_template_id, prompt_version_no, prompt_variables_json, model_profile_id, "
-            + "skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, created_at, updated_at";
+            + "skill_keys_json, plugin_keys_json, knowledge_base_keys_json, is_default, enabled, "
+            + "published_version_no, canary_version_no, canary_percent, created_at, updated_at";
 
     @Select("SELECT COUNT(*) FROM agent_profiles WHERE workspace_id = #{workspaceId}")
     long countByWorkspace(@Param("workspaceId") long workspaceId);
@@ -65,7 +66,9 @@ public interface AgentProfileMapper {
                    prompt_variables_json = #{promptVariablesJson}, model_profile_id = #{modelProfileId},
                    skill_keys_json = #{skillKeysJson}, plugin_keys_json = #{pluginKeysJson},
                    knowledge_base_keys_json = #{knowledgeBaseKeysJson},
-                   is_default = #{isDefault}, enabled = #{enabled}, updated_at = #{updatedAt}
+                   is_default = #{isDefault}, enabled = #{enabled},
+                   published_version_no = #{publishedVersionNo}, canary_version_no = #{canaryVersionNo},
+                   canary_percent = #{canaryPercent}, updated_at = #{updatedAt}
             WHERE id = #{id} AND workspace_id = #{workspaceId}
             """)
     int update(AgentProfileRow row);

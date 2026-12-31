@@ -7,8 +7,11 @@ import io.github.xiaou61.plugento.kernel.api.admin.PromptTemplateApi;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.eval.EvalApi;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
+import io.github.xiaou61.plugento.kernel.persistence.AgentVersionMapper;
+import io.github.xiaou61.plugento.kernel.persistence.AgentVersionRow;
 import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentTokenQuotaRow;
 import java.math.BigDecimal;
@@ -19,9 +22,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -73,12 +78,17 @@ public class AgentProfileService implements AgentProfileApi {
     private final AgentProfileMapper mapper;
     private final AgentTokenQuotaMapper quotaMapper;
     private final PromptTemplateApi promptTemplateApi;
+    private final AgentVersionMapper versionMapper;
+    private final ObjectProvider<EvalApi> evalApiProvider;
 
     public AgentProfileService(AgentProfileMapper mapper, AgentTokenQuotaMapper quotaMapper,
-            PromptTemplateApi promptTemplateApi) {
+            PromptTemplateApi promptTemplateApi, AgentVersionMapper versionMapper,
+            ObjectProvider<EvalApi> evalApiProvider) {
         this.mapper = mapper;
         this.quotaMapper = quotaMapper;
         this.promptTemplateApi = promptTemplateApi;
+        this.versionMapper = versionMapper;
+        this.evalApiProvider = evalApiProvider;
     }
 
     @Override
@@ -136,6 +146,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.createdAt = now;
         row.updatedAt = now;
         mapper.insert(row);
+        initFirstVersion(row);
         AuditChanges.record(null, snapshot(row, List.of()));
         return toView(row, List.of());
     }
@@ -183,6 +194,7 @@ public class AgentProfileService implements AgentProfileApi {
         row.createdAt = now;
         row.updatedAt = now;
         mapper.insert(row);
+        initFirstVersion(row);
         replaceAgentQuota(workspaceId, row.id, input.quota());
         List<AgentTokenQuotaRow> quotas = quotaMapper.listByAgent(workspaceId, row.id);
         AuditChanges.record(null, snapshot(row, quotas));
@@ -194,6 +206,7 @@ public class AgentProfileService implements AgentProfileApi {
     public AgentProfileView update(long workspaceId, long id, AgentProfileInput input) {
         AgentProfileRow row = mapper.findById(id, workspaceId)
                 .orElseThrow(() -> new NotFoundException("Agent 不存在"));
+        ensureBaseline(workspaceId, row);
         List<AgentTokenQuotaRow> beforeQuotas = quotaMapper.listByAgent(workspaceId, id);
         Map<String, Object> before = snapshot(row, beforeQuotas);
         if (input != null) {
@@ -273,6 +286,7 @@ public class AgentProfileService implements AgentProfileApi {
         if (input != null && input.quota() != null) {
             replaceAgentQuota(workspaceId, id, input.quota());
         }
+        recordVersion(workspaceId, id, row, "更新 Agent 配置", 0L);
         List<AgentTokenQuotaRow> quotas = quotaMapper.listByAgent(workspaceId, id);
         AuditChanges.record(before, snapshot(row, quotas));
         return toView(row, quotas);
@@ -288,6 +302,7 @@ public class AgentProfileService implements AgentProfileApi {
         if (mapper.delete(id, workspaceId) == 0) {
             throw new NotFoundException("Agent 不存在");
         }
+        versionMapper.deleteByAgent(workspaceId, id);
         AuditChanges.record(before, null);
     }
 
@@ -520,8 +535,205 @@ public class AgentProfileService implements AgentProfileApi {
         return category == null || category.isBlank() ? DEFAULT_CATEGORY : category.trim();
     }
 
-    private void requireAgent(long workspaceId, long agentId) {
-        mapper.findById(agentId, workspaceId).orElseThrow(() -> new NotFoundException("Agent 不存在"));
+    // ---------- 版本化与发布（ADR-0096） ----------
+
+    @Override
+    @Transactional
+    public PageResult<AgentVersionView> listVersions(long workspaceId, long agentId, PageQuery query) {
+        AgentProfileRow agent = requireAgent(workspaceId, agentId);
+        ensureBaseline(workspaceId, agent);
+        long total = versionMapper.count(workspaceId, agentId);
+        List<AgentVersionView> items = versionMapper.list(workspaceId, agentId, query.size(), query.offset())
+                .stream().map(row -> new AgentVersionView(row.versionNo, row.changeNote, row.createdBy,
+                        row.createdAt, Objects.equals(agent.publishedVersionNo, row.versionNo),
+                        Objects.equals(agent.canaryVersionNo, row.versionNo)))
+                .toList();
+        return PageResult.of(items, total, query);
+    }
+
+    @Override
+    public AgentVersionDetailView getVersion(long workspaceId, long agentId, int versionNo) {
+        requireAgent(workspaceId, agentId);
+        AgentVersionRow row = requireVersion(workspaceId, agentId, versionNo);
+        return new AgentVersionDetailView(row.versionNo, row.snapshotJson, row.changeNote, row.createdBy,
+                row.createdAt);
+    }
+
+    @Override
+    public AgentVersionDiffView diffVersions(long workspaceId, long agentId, int fromVersionNo, int toVersionNo) {
+        requireAgent(workspaceId, agentId);
+        AgentVersionRow from = requireVersion(workspaceId, agentId, fromVersionNo);
+        AgentVersionRow to = requireVersion(workspaceId, agentId, toVersionNo);
+        return new AgentVersionDiffView(fromVersionNo, toVersionNo,
+                AgentVersionSnapshots.diff(from.snapshotJson, to.snapshotJson));
+    }
+
+    @Override
+    public AgentReleaseView release(long workspaceId, long agentId) {
+        AgentProfileRow agent = requireAgent(workspaceId, agentId);
+        return releaseView(agent);
+    }
+
+    @Override
+    @Transactional
+    public AgentReleaseView publish(long workspaceId, long actorId, long agentId, AgentPublishInput input) {
+        AgentProfileRow agent = requireAgent(workspaceId, agentId);
+        ensureBaseline(workspaceId, agent);
+        int target = input != null && input.versionNo() != null ? input.versionNo()
+                : versionMapper.maxVersionNo(agentId);
+        requireVersion(workspaceId, agentId, target);
+        Long gateDatasetId = input == null ? null : input.gateDatasetId();
+        if (gateDatasetId != null) {
+            checkEvalGate(workspaceId, agentId, gateDatasetId);
+        }
+        agent.publishedVersionNo = target;
+        agent.updatedAt = Instant.now();
+        mapper.update(agent);
+        return releaseView(agent);
+    }
+
+    @Override
+    @Transactional
+    public AgentReleaseView setCanary(long workspaceId, long actorId, long agentId, AgentCanaryInput input) {
+        AgentProfileRow agent = requireAgent(workspaceId, agentId);
+        ensureBaseline(workspaceId, agent);
+        int percent = input == null || input.percent() == null ? 0 : input.percent();
+        if (percent < 0 || percent > 100) {
+            throw new IllegalArgumentException("灰度比例需在 0-100 之间");
+        }
+        if (percent == 0) {
+            agent.canaryVersionNo = null;
+            agent.canaryPercent = 0;
+        } else {
+            int target = input.versionNo() != null ? input.versionNo() : versionMapper.maxVersionNo(agentId);
+            requireVersion(workspaceId, agentId, target);
+            agent.canaryVersionNo = target;
+            agent.canaryPercent = percent;
+        }
+        agent.updatedAt = Instant.now();
+        mapper.update(agent);
+        return releaseView(agent);
+    }
+
+    @Override
+    @Transactional
+    public AgentProfileView rollback(long workspaceId, long actorId, long agentId, int versionNo) {
+        AgentProfileRow agent = requireAgent(workspaceId, agentId);
+        ensureBaseline(workspaceId, agent);
+        AgentVersionRow version = requireVersion(workspaceId, agentId, versionNo);
+        List<AgentTokenQuotaRow> quotas = quotaMapper.listByAgent(workspaceId, agentId);
+        Map<String, Object> before = snapshot(agent, quotas);
+        if (!AgentVersionSnapshots.apply(agent, version.snapshotJson)) {
+            throw new IllegalArgumentException("版本快照无法解析：v" + versionNo);
+        }
+        if (Boolean.TRUE.equals(agent.isDefault)) {
+            mapper.clearDefault(workspaceId);
+        }
+        agent.updatedAt = Instant.now();
+        mapper.update(agent);
+        recordVersion(workspaceId, agentId, agent, "回滚至 v" + versionNo, actorId);
+        AuditChanges.record(before, snapshot(agent, quotas));
+        return toView(agent, quotas);
+    }
+
+    /** 首次创建即生成 v1 并设为已发布版本；老数据在首次修改/查询版本时补一条基线快照。 */
+    private void initFirstVersion(AgentProfileRow row) {
+        row.publishedVersionNo = 1;
+        row.canaryVersionNo = null;
+        row.canaryPercent = 0;
+        mapper.update(row);
+        AgentVersionRow version = new AgentVersionRow();
+        version.workspaceId = row.workspaceId;
+        version.agentProfileId = row.id;
+        version.versionNo = 1;
+        version.snapshotJson = AgentVersionSnapshots.serialize(row);
+        version.changeNote = "创建 Agent";
+        version.createdBy = 0L;
+        version.createdAt = row.createdAt == null ? Instant.now() : row.createdAt;
+        versionMapper.insert(version);
+    }
+
+    private void ensureBaseline(long workspaceId, AgentProfileRow row) {
+        if (versionMapper.maxVersionNo(row.id) > 0) {
+            return;
+        }
+        if (row.publishedVersionNo == null) {
+            row.publishedVersionNo = 1;
+        }
+        if (row.canaryPercent == null) {
+            row.canaryPercent = 0;
+        }
+        mapper.update(row);
+        AgentVersionRow version = new AgentVersionRow();
+        version.workspaceId = workspaceId;
+        version.agentProfileId = row.id;
+        version.versionNo = 1;
+        version.snapshotJson = AgentVersionSnapshots.serialize(row);
+        version.changeNote = "初始版本（自动补录）";
+        version.createdBy = 0L;
+        version.createdAt = Instant.now();
+        versionMapper.insert(version);
+    }
+
+    private void recordVersion(long workspaceId, long agentId, AgentProfileRow row, String note, long actorId) {
+        int max = versionMapper.maxVersionNo(agentId);
+        AgentVersionRow latest = max == 0 ? null : versionMapper.find(workspaceId, agentId, max).orElse(null);
+        String snapshot = AgentVersionSnapshots.serialize(row);
+        if (latest != null && snapshot.equals(latest.snapshotJson)) {
+            return;
+        }
+        AgentVersionRow version = new AgentVersionRow();
+        version.workspaceId = workspaceId;
+        version.agentProfileId = agentId;
+        version.versionNo = max + 1;
+        version.snapshotJson = snapshot;
+        version.changeNote = note;
+        version.createdBy = actorId;
+        version.createdAt = row.updatedAt == null ? Instant.now() : row.updatedAt;
+        versionMapper.insert(version);
+    }
+
+    private AgentVersionRow requireVersion(long workspaceId, long agentId, int versionNo) {
+        return versionMapper.find(workspaceId, agentId, versionNo)
+                .orElseThrow(() -> new NotFoundException("Agent 版本不存在：v" + versionNo));
+    }
+
+    private void checkEvalGate(long workspaceId, long agentId, long datasetId) {
+        EvalApi evalApi = evalApiProvider.getIfAvailable();
+        if (evalApi == null) {
+            throw new IllegalArgumentException("评测中心模块未启用，无法执行发布门禁");
+        }
+        EvalApi.DatasetView dataset;
+        try {
+            dataset = evalApi.getDataset(workspaceId, datasetId);
+        } catch (NotFoundException e) {
+            throw new IllegalArgumentException("门禁评测集不存在：" + datasetId);
+        }
+        if (dataset.agentProfileId() != agentId) {
+            throw new IllegalArgumentException("门禁评测集未绑定当前 Agent");
+        }
+        List<EvalApi.RunSummary> runs = evalApi.listRuns(workspaceId, datasetId, new PageQuery(1, 1)).items();
+        if (runs.isEmpty()) {
+            throw new IllegalArgumentException("门禁评测集尚未运行评测");
+        }
+        EvalApi.RunSummary latest = runs.get(0);
+        if (!"COMPLETED".equals(latest.status())) {
+            throw new IllegalArgumentException("最近一次评测未成功完成：" + latest.status());
+        }
+        if (latest.totalCases() <= 0 || latest.passedCases() < latest.totalCases()) {
+            throw new IllegalArgumentException("最近一次评测未全部通过（" + latest.passedCases() + "/"
+                    + latest.totalCases() + "）");
+        }
+    }
+
+    private AgentReleaseView releaseView(AgentProfileRow agent) {
+        return new AgentReleaseView(agent.id, agent.publishedVersionNo, versionMapper.maxVersionNo(agent.id),
+                agent.canaryVersionNo, agent.canaryPercent == null ? 0 : agent.canaryPercent);
+    }
+
+    private AgentProfileRow requireAgent(long workspaceId, long agentId) {
+        return mapper.findById(agentId, workspaceId)
+                .orElseThrow(() -> new NotFoundException("Agent 不存在"));
     }
 
     /** 额度值（单位 M）：null/0 表示清除该窗口限额，负数/超过 3 位小数/超过上限报错。 */

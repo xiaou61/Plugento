@@ -1,6 +1,14 @@
 import { api, type AgentTemplate, type AgentUserQuota, type PageResult } from '@plugento/core';
 import type { ExtensionView, ExternalAgentView, KnowledgeBaseView, SkillAdminView } from '../../shared/types';
-import type { AgentForm, AgentProfileView } from './types';
+import type {
+  AgentForm,
+  AgentProfileView,
+  AgentReleaseView,
+  AgentVersionDetail,
+  AgentVersionDiff,
+  AgentVersionView,
+  EvalDatasetOption,
+} from './types';
 
 export const agentsApi = {
   list(): Promise<AgentProfileView[]> {
@@ -45,6 +53,37 @@ export const agentsApi = {
   },
   deleteUserQuota(agentId: number, userId: number): Promise<void> {
     return api.delete<void>(`/api/v1/agent-profiles/${agentId}/user-quotas/${userId}`);
+  },
+  listVersions(agentId: number, page = 1, size = 20) {
+    return api.get<PageResult<AgentVersionView>>(
+      `/api/v1/agent-profiles/${agentId}/versions?page=${page}&size=${size}`,
+    );
+  },
+  getVersion(agentId: number, versionNo: number): Promise<AgentVersionDetail> {
+    return api.get<AgentVersionDetail>(`/api/v1/agent-profiles/${agentId}/versions/${versionNo}`);
+  },
+  diffVersions(agentId: number, from: number, to: number): Promise<AgentVersionDiff> {
+    return api.get<AgentVersionDiff>(`/api/v1/agent-profiles/${agentId}/versions/diff?from=${from}&to=${to}`);
+  },
+  release(agentId: number): Promise<AgentReleaseView> {
+    return api.get<AgentReleaseView>(`/api/v1/agent-profiles/${agentId}/release`);
+  },
+  publish(agentId: number, input: { versionNo?: number; gateDatasetId?: number }): Promise<AgentReleaseView> {
+    return api.post<AgentReleaseView>(`/api/v1/agent-profiles/${agentId}/publish`, input);
+  },
+  setCanary(agentId: number, input: { versionNo?: number; percent: number }): Promise<AgentReleaseView> {
+    return api.post<AgentReleaseView>(`/api/v1/agent-profiles/${agentId}/canary`, input);
+  },
+  rollback(agentId: number, versionNo: number): Promise<AgentProfileView> {
+    return api.post<AgentProfileView>(`/api/v1/agent-profiles/${agentId}/versions/${versionNo}/rollback`, {});
+  },
+  async evalDatasets(): Promise<EvalDatasetOption[]> {
+    try {
+      const page = await api.get<PageResult<EvalDatasetOption>>('/api/v1/admin/eval/datasets?page=1&size=100');
+      return page.items;
+    } catch {
+      return [];
+    }
   },
   members(): Promise<Array<{ id: number; username: string; displayName: string }>> {
     return api
