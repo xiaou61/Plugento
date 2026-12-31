@@ -6,6 +6,7 @@ import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
+import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
@@ -15,6 +16,7 @@ import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
 import io.github.xiaou61.plugento.kernel.application.AgentProfileService;
+import io.github.xiaou61.plugento.kernel.application.GuardrailService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileRow;
@@ -56,6 +58,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final SessionMapper sessionMapper;
     private final ToolDisclosureRegistry disclosureRegistry;
     private final PlatformSettingsApi settingsApi;
+    private final GuardrailService guardrailService;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -67,7 +70,8 @@ public class ToolGatewayImpl implements ToolGateway {
             AgentProfileMapper agentProfileMapper,
             SessionMapper sessionMapper,
             ToolDisclosureRegistry disclosureRegistry,
-            PlatformSettingsApi settingsApi) {
+            PlatformSettingsApi settingsApi,
+            GuardrailService guardrailService) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -79,6 +83,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.sessionMapper = sessionMapper;
         this.disclosureRegistry = disclosureRegistry;
         this.settingsApi = settingsApi;
+        this.guardrailService = guardrailService;
     }
 
     @Override
@@ -194,14 +199,37 @@ public class ToolGatewayImpl implements ToolGateway {
             ToolResult raw = provider.invoke(call.name(), call.argumentsJson(),
                     new ToolInvocationContext(workspaceId, run.sessionId, runId, call.id(), userId(run), null,
                             run.agentProfileId));
-            List<ArtifactRef> artifacts = raw.artifacts();
-            if (!raw.error() && !artifacts.isEmpty()) {
+            String rawContent = raw.content() == null ? "" : raw.content();
+            String guardedContent = rawContent;
+            boolean blockedByGuard = false;
+            if (!rawContent.isBlank()) {
+                GuardrailApi.GuardResult guard = guardrailService.inspectToolOutput(workspaceId, call.name(),
+                        rawContent, new GuardrailApi.GuardContext("TOOL", runId, run.sessionId,
+                                run.agentProfileId, call.name()));
+                if (guard != null && !guard.hits().isEmpty()) {
+                    guardrailService.recordHit(workspaceId, "TOOL", guard, runId, run.sessionId);
+                    if (guard.blocked()) {
+                        blockedByGuard = true;
+                        guardedContent = "工具输出触发安全护栏策略：「" + String.join("、", guard.hits())
+                                + "」，已拦截";
+                    } else {
+                        guardedContent = guard.text();
+                    }
+                }
+            }
+            if (!blockedByGuard && raw.error() == false) {
+                registerDisclosedTools(runIdText, call.name(), rawContent);
+            }
+            if (!blockedByGuard && guardrailService.untrustedBoundaryEnabled(workspaceId)
+                    && !guardedContent.isBlank()) {
+                guardedContent = GuardrailService.UNTRUSTED_PREFIX + guardedContent
+                        + GuardrailService.UNTRUSTED_SUFFIX;
+            }
+            List<ArtifactRef> artifacts = blockedByGuard ? List.of() : raw.artifacts();
+            if (!blockedByGuard && !raw.error() && !artifacts.isEmpty()) {
                 artifacts = artifactCollector.collect(workspaceId, run.sessionId, runId, artifacts);
             }
-            result = new ToolResult(call.id(), raw.content(), raw.error(), artifacts);
-            if (!result.error()) {
-                registerDisclosedTools(runIdText, call.name(), result.content());
-            }
+            result = new ToolResult(call.id(), guardedContent, blockedByGuard || raw.error(), artifacts);
         } catch (RuntimeException e) {
             result = new ToolResult(call.id(),
                     "工具执行失败：" + Utils.errorMessage(e)

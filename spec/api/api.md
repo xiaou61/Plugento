@@ -236,6 +236,10 @@
 | GET | `/api/v1/admin/jobs/summary` | 任务汇总 `{total,pending,running,failed,dead,succeeded,scheduled}`（ADR-0091） |
 | GET | `/api/v1/admin/jobs/{source}/{sourceId}` | 单个任务详情（key = `source:sourceId`；不存在 404） |
 | POST | `/api/v1/admin/jobs/{source}/{sourceId}/retry` | 手动重试/重跑：job/outbound 重置为 PENDING 重新执行/投递，scheduled 立即触发一次，push/eval/workflow 新建执行并返回新 `JobView`；ADMIN；审计 `job.retry`（targetId=`source:id`）；处理中/已成功等不可重试状态返回 400（ADR-0091） |
+| GET | `/api/v1/admin/guardrails/policies?page=&size=` | 安全护栏策略分页 `PageResult<PolicyView{id,name,kind,pattern,action,scope,enabled,createdBy,createdAt,updatedAt}>`（ADR-0092） |
+| POST | `/api/v1/admin/guardrails/policies` | 新建策略 `{name,kind,pattern,action,scope,enabled?}`；`kind ∈ KEYWORD/REGEX`、`action ∈ BLOCK/REDACT`、`scope ∈ INPUT/OUTPUT/TOOL/ALL`；非法正则/取值返回 400；审计 `guardrail.policy.create`（targetType=`guardrail-policy`） |
+| PUT | `/api/v1/admin/guardrails/policies/{id}` | 修改策略（字段可空=保持原值），返回更新后的 `PolicyView`；审计 `guardrail.policy.update` |
+| DELETE | `/api/v1/admin/guardrails/policies/{id}` | 删除策略；审计 `guardrail.policy.delete` |
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |

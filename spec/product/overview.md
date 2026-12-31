@@ -1,6 +1,6 @@
 # 00 · 产品总览
 
-> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心已落地） · 更新：2026-12-31
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP 已落地） · 更新：2026-12-31
 
 ## 1. 定位
 
@@ -8,7 +8,7 @@
 
 - 核心架构：**微内核 + 14 个全可替换能力槽位 + 多语言 SDK**
 - 核心体验：流式对话、工具调用过程可见、写操作人工确认、文件产出可下载
-- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
+- 当前阶段：`0.0.2-rc.1` 开发中（10 个主题（运行异常巡检、工具治理补齐、统一后台任务中心、安全护栏与 DLP 已落地）：运行异常巡检、工具治理补齐、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口）；最新已发布 Release 为 `0.0.1-rc.5`（rc.5 在工作流 2.0、开放平台、群聊与审批闭环、权限治理、多数据库 PostgreSQL 等方向扩展）
 
 ## 2. 目标用户与角色
 
@@ -94,7 +94,7 @@
 
 1. **运行异常巡检（已落地，ADR-0089）**：规则版异常标记 `run_anomalies` + `RunInspectApi` 只读端口 + `FALSE_SUCCESS` / `MISSING_ENTITY_ARG` / `COST_DRIFT` 三条确定性规则；定时（默认 5 分钟）与手动扫描（`GET/POST /api/v1/admin/observability/anomalies[/scan]`）；运行记录异常徽标 /「仅看异常」/「扫描异常」、运行详情「异常」Tab、异常卡片「生成评测用例」与监控大盘按 Agent 分组 `byAgent`；不引 LLM、不改 Trace 采样、不新开模块。
 2. **工具治理补齐（已落地，ADR-0090）**：T1 可修正报错（未知工具/未授权不泄露未授权名、参数必须为 JSON 对象与顶层 `required` 轻量校验、兜底异常附 inputSchema 提示、网关超时「结果未知」文案）；T2 `tool_search` 按空白/标点拆词并归一化 `_`/`-`、插件清单 `mcp.toolAliases` 与 `ToolDescriptor.aliases` 别名检索与排序；T3 返回值瘦身约定（`docs/plugin-development.md` 与 `plugins/_gateway-template`）；T4 常驻工具集维持现状只观察 `context.budget`。T5 用户令牌透传 / T6 长任务异步兜底按触发条件后续另立 ADR。
-3. **安全护栏与 DLP（开发中）**：输入/输出确定性规则（敏感词、正则、PII 脱敏）、知识/工具结果不可信内容边界、工具风险分级、命中审计与策略测试。
+3. **安全护栏与 DLP（已落地，ADR-0092）**：工作区级 `guardrail_policies`（KEYWORD/REGEX × BLOCK/REDACT × INPUT/OUTPUT/TOOL/ALL）与 `/api/v1/admin/guardrails/policies` CRUD；`guardrails.enabled / piiRedaction / untrustedBoundary` 三个平台设置（默认关闭）；输入（ChatService 拒绝/脱敏后入队）、模型输出（ModelGatewayImpl 流式脱敏/中止）、工具输出（ToolGatewayImpl 脱敏/拦截 + 不可信边界包裹）三关口确定性检查；`guardrail.hit` 命中审计仅记策略名与阶段不落原文；管理端「安全护栏」策略页。
 4. **成本与配额治理（开发中）**：模型单价表、按工作区/Agent/用户/API Key 的成本归因、预算与硬停、预警、`cached_tokens` 口径与成本看板。
 5. **统一后台任务中心与投递可靠性（已落地，ADR-0091）**：`background_jobs` 通用台账（幂等键 `(workspace_id, idempotency_key)`、`BackgroundJobHandler` SPI、到期认领、指数退避、死信与手动重试）+ `BackgroundJobApi` 聚合定时任务、出站 Webhook、推送投递、评测运行、工作流运行最近 200 条执行历史；管理端「任务中心」页（汇总卡/来源与状态筛选/自动刷新/重试与重跑）与 `/api/v1/admin/jobs` 接口（重试写 `job.retry` 审计）。
 6. **性能可观测与 SLO 门禁（开发中）**：TTFT、排队/检索/工具/模型耗时分解、cached tokens 打通到 Trace/用量；按 Agent/模型/接口 p50/p95/p99 看板、SLO 阈值告警、真实压测报告与发版门禁。

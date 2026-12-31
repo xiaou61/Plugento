@@ -18,6 +18,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.RunOperation;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
+import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionMemberResult;
@@ -182,6 +183,7 @@ public class ChatService implements ChatApi {
     private final ClusterLock clusterLock;
     private final PromptTemplateApi promptTemplateApi;
     private final EventBus eventBus;
+    private final GuardrailService guardrailService;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -220,7 +222,8 @@ public class ChatService implements ChatApi {
             SessionShareLinkMapper shareLinkMapper,
             ClusterLock clusterLock,
             PromptTemplateApi promptTemplateApi,
-            EventBus eventBus) {
+            EventBus eventBus,
+            GuardrailService guardrailService) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -233,6 +236,7 @@ public class ChatService implements ChatApi {
         this.clusterLock = clusterLock;
         this.promptTemplateApi = promptTemplateApi;
         this.eventBus = eventBus;
+        this.guardrailService = guardrailService;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -971,6 +975,7 @@ public class ChatService implements ChatApi {
         SessionRow session = sessionAccess.require(workspaceId, userId, sessionId, SessionRole.PARTICIPANT).session();
         workspaceId = session.workspaceId;
         AgentProfileRow agentProfile = resolveAgentProfile(workspaceId, session);
+        content = applyInputGuardrails(workspaceId, sessionId, agentProfile, content);
         String agentKind = agentProfile == null ? "NATIVE"
                 : AgentProfileService.normalizeRuntimeKind(agentProfile.runtimeKind);
         boolean nativeRun = "NATIVE".equals(agentKind);
@@ -1048,6 +1053,7 @@ public class ChatService implements ChatApi {
             if (content.isBlank()) {
                 throw new IllegalArgumentException("上一轮提问内容为空，无法重新生成");
             }
+            content = applyInputGuardrails(workspaceId, sessionId, agentProfile, content);
             // 新 Run 发起人取原提问发送人（ADR-0034），用户配额按发起人检查
             long initiator = lastUserPayload.get("senderId") instanceof Number n ? n.longValue() : userId;
             ensureAgentQuota(workspaceId, initiator, agentProfile);
@@ -1092,6 +1098,26 @@ public class ChatService implements ChatApi {
             return toView(runMapper.findById(run.id).orElse(run));
             }
         }
+    }
+
+    /** 输入安全护栏（ADR-0092）：命中 BLOCK 拒绝发起 Run；命中 REDACT 替换用户内容后再入队/落库。 */
+    private String applyInputGuardrails(long workspaceId, long sessionId, AgentProfileRow agentProfile,
+            String content) {
+        GuardrailApi.GuardResult guard = guardrailService.inspectInput(workspaceId, content,
+                new GuardrailApi.GuardContext("INPUT", null, sessionId,
+                        agentProfile == null ? null : agentProfile.id, null));
+        if (guard == null) {
+            return content;
+        }
+        if (guard.blocked()) {
+            guardrailService.recordHit(workspaceId, "INPUT", guard, null, sessionId);
+            throw new IllegalArgumentException("输入触发安全护栏策略：「" + String.join("、", guard.hits())
+                    + "」，已拒绝执行");
+        }
+        if (!guard.hits().isEmpty()) {
+            guardrailService.recordHit(workspaceId, "INPUT", guard, null, sessionId);
+        }
+        return guard.text();
     }
 
     private void executeRun(long workspaceId, SessionRow session, RunRow run, AgentProfileRow agentProfile) {

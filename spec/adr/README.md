@@ -95,6 +95,7 @@
 | [ADR-0089](ADR-0089-run-anomaly-insight.md) | 运行异常巡检（规则版）：`run_anomalies` 表、`RunInspectApi` 只读端口、FALSE_SUCCESS / MISSING_ENTITY_ARG / COST_DRIFT 规则、定时与手动扫描、运行详情异常 Tab / 列表徽标 / 仅看异常、异常→评测用例与大盘 `byAgent` 分组 | Accepted | 2026-12-31 |
 | [ADR-0090](ADR-0090-tool-governance-meta-tool.md) | 工具治理补齐：T1 可修正报错与参数顶层校验（含网关超时文案）、T2 tool_search 拆词检索与插件 `mcp.toolAliases` / `ToolDescriptor.aliases`、T3 返回值瘦身约定、T4 常驻工具只观察 | Accepted | 2026-12-31 |
 | [ADR-0091](ADR-0091-unified-background-job-center.md) | 统一后台任务中心与投递可靠性：`background_jobs` 通用台账 + `BackgroundJobHandler` 调度重试/死信/幂等键 + 聚合定时任务/出站 Webhook/推送/评测/工作流执行历史与管理端任务中心页 | Accepted | 2026-12-31 |
+| [ADR-0092](ADR-0092-security-guardrails-and-dlp.md) | 安全护栏与 DLP：`guardrail_policies` 关键词/正则策略（BLOCK/REDACT，INPUT/OUTPUT/TOOL）、PII 自动脱敏、工具结果不可信边界、命中审计 `guardrail.hit` 与管理端策略页 | Accepted | 2026-12-31 |
 
 ## 模板
 

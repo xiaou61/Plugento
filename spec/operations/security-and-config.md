@@ -160,7 +160,7 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 
 > 除 MySQL 外的信创库均未完成真实环境烟测；上表“复用 `postgres` 方言”是适配口径，不代表已验证通过。
 
-平台运行设置（管理端「系统设置」/ `workspace_settings`，优先于上述默认值）包括：功能开关 `features.knowledge`、`features.wecom-channel`、`features.code-sandbox`、`features.workflow`（默认 false，ADR-0045）、`features.im-channel`（默认 false，ADR-0046）、`features.org`（默认 false，ADR-0047）、`features.eval`（默认 false，ADR-0049）；知识库与记忆 `knowledge.topK`、`knowledge.maxContextHits`、`knowledge.chunkMaxChars`、`knowledge.chunkOverlap`、`knowledge.maxDocMB`、`memory.summaryThreshold`、`memory.keepRecent`、`memory.maxInjected`、`memory.autoSummarize`；触发与渠道 `webhook.rateLimitPerMin`、`wecom.confirmTimeoutSeconds`、`channels.confirmTimeoutSeconds`；rc.3 渐进披露 `tools.progressive`、`skills.progressive`、`tools.catalogMaxTokens`；知识库 Phase 3 `knowledge.queryRewrite`（默认 false）、`knowledge.rerank`（默认 false）；知识库 v2（ADR-0061）`knowledge.retrievalMode`（0/1/2，默认 0）、`knowledge.judgeProvider`（0/1/2，默认 0）、`knowledge.judgeProfileId`（默认 0=默认模型）、`knowledge.maxHops`（1~2，默认 1）、`knowledge.minJudgeScore`（0~10，默认 4）、`knowledge.maxPerDocument`（1~5，默认 2）；意图与澄清 v2（v2-A/B/C 已落地，默认关闭，ADR-0044）`features.intent`（默认 false）、`intent.clarify`（默认 false）、`intent.maxClarifyQuestions`（默认 1）、`intent.shadow`（默认 false）、`intent.fastPath`（默认 false）、`intent.embeddingRoute`（默认 false）；`intent.minConfidence` 已废弃并移出白名单。完整范围与默认值见 [api/api.md](../api/api.md)。
+平台运行设置（管理端「系统设置」/ `workspace_settings`，优先于上述默认值）包括：功能开关 `features.knowledge`、`features.wecom-channel`、`features.code-sandbox`、`features.workflow`（默认 false，ADR-0045）、`features.im-channel`（默认 false，ADR-0046）、`features.org`（默认 false，ADR-0047）、`features.eval`（默认 false，ADR-0049）；知识库与记忆 `knowledge.topK`、`knowledge.maxContextHits`、`knowledge.chunkMaxChars`、`knowledge.chunkOverlap`、`knowledge.maxDocMB`、`memory.summaryThreshold`、`memory.keepRecent`、`memory.maxInjected`、`memory.autoSummarize`；触发与渠道 `webhook.rateLimitPerMin`、`wecom.confirmTimeoutSeconds`、`channels.confirmTimeoutSeconds`；rc.3 渐进披露 `tools.progressive`、`skills.progressive`、`tools.catalogMaxTokens`；知识库 Phase 3 `knowledge.queryRewrite`（默认 false）、`knowledge.rerank`（默认 false）；知识库 v2（ADR-0061）`knowledge.retrievalMode`（0/1/2，默认 0）、`knowledge.judgeProvider`（0/1/2，默认 0）、`knowledge.judgeProfileId`（默认 0=默认模型）、`knowledge.maxHops`（1~2，默认 1）、`knowledge.minJudgeScore`（0~10，默认 4）、`knowledge.maxPerDocument`（1~5，默认 2）；意图与澄清 v2（v2-A/B/C 已落地，默认关闭，ADR-0044）`features.intent`（默认 false）、`intent.clarify`（默认 false）、`intent.maxClarifyQuestions`（默认 1）、`intent.shadow`（默认 false）、`intent.fastPath`（默认 false）、`intent.embeddingRoute`（默认 false）；`intent.minConfidence` 已废弃并移出白名单；0.0.2-rc.1 安全护栏（ADR-0092）新增 `guardrails` 分组 `guardrails.enabled`（安全护栏总开关，默认 false）、`guardrails.piiRedaction`（手机号/邮箱/身份证号/银行卡号脱敏为 ***，默认 false）、`guardrails.untrustedBoundary`（工具输出前后加不可信内容边界，默认 false）。完整范围与默认值见 [api/api.md](../api/api.md)。
 
 ### 5.2 运行追踪
 
@@ -360,3 +360,11 @@ PLUGENTO_TRACE_OTLP_API_KEY=<random-key>
 | 依赖漏洞 | 后端 Maven（Dependabot + 发版前 OWASP dependency-check）、前端/文档 `pnpm audit`、Go `govulncheck`、GitHub Actions 依赖评审 | `.github/dependabot.yml`、`.github/workflows/security-scan.yml`；高危项需修复或记录缓解措施后方可发版 |
 
 - 安全回归执行时机：每个 rc 发布前与 `0.0.1` 正式版发布前逐项过一遍；改动对应领域时补跑相关测试并在 PR 说明。
+
+### 5.9 安全护栏与 DLP（ADR-0092）
+
+- 工作区级策略表 `guardrail_policies`（`KEYWORD` 不分大小写子串 / `REGEX`，`BLOCK` 拦截 / `REDACT` 替换为 `***`，作用域 `INPUT` / `OUTPUT` / `TOOL` / `ALL`）；策略 CRUD 仅 ADMIN 并写审计 `guardrail.policy.create/update/delete`。
+- 运行时三个检查点均为确定性规则、不调用 LLM、不落原文：输入（`ChatService.startRun` / `regenerateLast`，BLOCK 返回 400 且不创建 Run、不 rewind；REDACT 后入队与落库）、模型输出（`ModelGatewayImpl.stream` 逐 chunk 脱敏，BLOCK 停止下发后抛异常使 Run FAILED）、工具输出（`ToolGatewayImpl.invoke` 脱敏/拦截 + 可选不可信边界包裹，拦截时返回 error 且不收集产物/不登记披露）。
+- `guardrails.piiRedaction` 内置规则（按顺序）：邮箱 → 18 位身份证号 → 16~19 位银行卡号 → 11 位手机号，均替换为 `***`。
+- 命中审计 `guardrail.hit` 只记录阶段、策略名数组与是否拦截（`changes_json`），**不记录用户原文或命中片段**；`targetType=guardrail`，targetId 为 Run ID 或 `session:<id>`。
+- 限制：流式输出按 chunk 评估（跨 chunk 边界拆分可能漏检）；工作区块快照 3 秒 TTL；策略/设置变更在策略 CRUD 时立即失效、设置修改最多 3 秒生效；默认全部关闭时零行为。

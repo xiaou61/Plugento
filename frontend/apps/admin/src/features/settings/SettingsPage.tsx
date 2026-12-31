@@ -8,6 +8,7 @@ import {
   DeploymentUnitOutlined,
   Empty,
   FileTextOutlined,
+  LockOutlined,
   Flex,
   Input,
   InputNumber,
@@ -41,6 +42,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   knowledge: <FileTextOutlined />,
   triggers: <ThunderboltOutlined />,
   disclosure: <SettingOutlined />,
+  guardrails: <LockOutlined />,
 };
 
 function groupIcon(key: string) {
