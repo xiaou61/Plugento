@@ -75,7 +75,14 @@ public interface EvalApi {
 
     RunView startRun(long workspaceId, long userId, long datasetId);
 
+    /** 治理中心聚合：评测集健康摘要（所属 Agent、用例数、最近一次运行状态/通过数/时间；无运行则 latestRunStatus 为空）。 */
+    record DatasetHealth(long datasetId, String name, long agentProfileId, int caseCount,
+            String latestRunStatus, Integer totalCases, Integer passedCases, Instant latestRunAt) {}
+
     PageResult<RunSummary> listRuns(long workspaceId, Long datasetId, PageQuery query);
+
+    /** 治理中心聚合：工作区全部评测集健康摘要（不触发评测执行）。 */
+    List<DatasetHealth> datasetHealth(long workspaceId);
 
     RunView getRun(long workspaceId, long runId);
 

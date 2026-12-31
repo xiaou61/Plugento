@@ -70,6 +70,7 @@ export {
   ReloadOutlined,
   RightOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
   ShareAltOutlined,

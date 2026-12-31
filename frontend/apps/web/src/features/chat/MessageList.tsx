@@ -190,6 +190,12 @@ export function MessageList({
   }
   const allItems = [...timelineItems, ...liveItems];
 
+  const confirmationRequiredApprovals = pendingConfirmation?.requiredApprovals ?? 1;
+  const confirmationIsDual = confirmationRequiredApprovals > 1;
+  const confirmationFirstApprover = pendingConfirmation?.firstApproverUserId ?? null;
+  const confirmationSelfApproved =
+    confirmationFirstApprover != null && currentUserId != null && confirmationFirstApprover === currentUserId;
+
   return (
     <div className="plugento-messages-shell">
       <div className="plugento-messages" ref={scrollRef} onScroll={handleScroll}>
@@ -263,7 +269,11 @@ export function MessageList({
                 }
               >
                 <Flex vertical gap="var(--pl-space-8)">
-                  <Typography.Text type="secondary">该工具会修改或生成文件，确认后才执行：</Typography.Text>
+                  <Typography.Text type="secondary">
+                    {confirmationIsDual
+                      ? `该工具属于高风险操作，需两位不同管理员先后确认后才执行（当前 ${pendingConfirmation.stage === 2 ? '2/2' : '1/2'}）：`
+                      : '该工具会修改或生成文件，确认后才执行：'}
+                  </Typography.Text>
                   {workMode === 'office' ? (
                     <Typography.Text type="secondary" className="plugento-tool-summary">
                       数据改动：
@@ -272,7 +282,11 @@ export function MessageList({
                   ) : (
                     <pre className="plugento-tool-args">{pendingConfirmation.argumentsJson}</pre>
                   )}
-                  {canConfirmRun && !canConfirmRun(pendingConfirmation.runId) ? (
+                  {confirmationSelfApproved ? (
+                    <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                      已由当前账号完成第一步确认，请另一位管理员完成第二步确认
+                    </Typography.Text>
+                  ) : canConfirmRun && !canConfirmRun(pendingConfirmation.runId) ? (
                     <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
                       等待发起人或编辑者确认
                     </Typography.Text>

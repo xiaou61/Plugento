@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   App as AntApp,
   Button,
@@ -45,6 +46,9 @@ function statusColor(status: string) {
 
 export default function EvalPage() {
   const { message } = AntApp.useApp();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const deepLinkHandled = useRef(false);
   const refreshToken = useAdminRefreshToken();
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [datasets, setDatasets] = useState<EvalDatasetView[]>([]);
@@ -58,7 +62,20 @@ export default function EvalPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importSaving, setImportSaving] = useState(false);
+  const [datasetOpen, setDatasetOpen] = useState(false);
+  const [datasetPresetAgent, setDatasetPresetAgent] = useState<number | null>(null);
   const reload = () => setReloadKey((key) => key + 1);
+
+  // 治理中心「未绑评测」一键修复（ADR-0105）：/eval?agentId= 自动打开新建评测集弹窗并预选 Agent
+  useEffect(() => {
+    if (deepLinkHandled.current) return;
+    const agentId = Number(searchParams.get('agentId') ?? 0);
+    if (!agentId) return;
+    deepLinkHandled.current = true;
+    setDatasetPresetAgent(agentId);
+    setDatasetOpen(true);
+    navigate('/eval', { replace: true });
+  }, [searchParams, navigate]);
 
   useEffect(() => {
     api
@@ -226,35 +243,16 @@ export default function EvalPage() {
         title="评测集"
         hint="为指定 Agent 建立回归用例（包含 / 精确 / 正则匹配），一键执行并统计通过率"
         extra={
-          <ModalForm<EvalDatasetForm>
-            title="新建评测集"
-            width={480}
-            trigger={
-              <Button type="primary" icon={<PlusOutlined />}>
-                新建评测集
-              </Button>
-            }
-            onFinish={async (values) => {
-              try {
-                await evalApi.createDataset({ ...values, agentProfileId: Number(values.agentProfileId) });
-                message.success('评测集已创建');
-                reload();
-                return true;
-              } catch (e) {
-                message.error(errorText(e, '创建失败'));
-                return false;
-              }
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => {
+              setDatasetPresetAgent(null);
+              setDatasetOpen(true);
             }}
           >
-            <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
-            <ProFormText name="description" label="说明（可选）" />
-            <ProFormSelect
-              name="agentProfileId"
-              label="评测 Agent"
-              options={agents.map((a) => ({ value: a.id, label: a.enabled ? a.name : `${a.name}（已停用）` }))}
-              rules={[{ required: true, message: '请选择 Agent' }]}
-            />
-          </ModalForm>
+            新建评测集
+          </Button>
         }
       >
         <Table<EvalDatasetView>
@@ -636,6 +634,41 @@ export default function EvalPage() {
           </Flex>
         )}
       </Drawer>
+
+      <ModalForm<EvalDatasetForm>
+        key={datasetPresetAgent == null ? 'new-dataset' : `agent-${datasetPresetAgent}`}
+        title="新建评测集"
+        width={480}
+        open={datasetOpen}
+        onOpenChange={(open) => {
+          setDatasetOpen(open);
+          if (!open) setDatasetPresetAgent(null);
+        }}
+        modalProps={{ destroyOnHidden: true }}
+        initialValues={datasetPresetAgent == null ? undefined : { agentProfileId: datasetPresetAgent }}
+        onFinish={async (values) => {
+          try {
+            await evalApi.createDataset({ ...values, agentProfileId: Number(values.agentProfileId) });
+            message.success('评测集已创建');
+            reload();
+            setDatasetOpen(false);
+            setDatasetPresetAgent(null);
+            return true;
+          } catch (e) {
+            message.error(errorText(e, '创建失败'));
+            return false;
+          }
+        }}
+      >
+        <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
+        <ProFormText name="description" label="说明（可选）" />
+        <ProFormSelect
+          name="agentProfileId"
+          label="评测 Agent"
+          options={agents.map((a) => ({ value: a.id, label: a.enabled ? a.name : `${a.name}（已停用）` }))}
+          rules={[{ required: true, message: '请选择 Agent' }]}
+        />
+      </ModalForm>
 
       <Modal
         open={importOpen}

@@ -407,6 +407,28 @@ public class EvalService implements EvalApi, DisposableBean {
     }
 
     @Override
+    public List<DatasetHealth> datasetHealth(long workspaceId) {
+        Map<Long, EvalRunRow> latestByDataset = new LinkedHashMap<>();
+        for (EvalRunRow run : runMapper.list(workspaceId, null, 0, 1000)) {
+            if (run.datasetId != null) {
+                latestByDataset.putIfAbsent(run.datasetId, run);
+            }
+        }
+        List<DatasetHealth> out = new ArrayList<>();
+        for (EvalDatasetRow dataset : datasetMapper.listAll(workspaceId)) {
+            EvalRunRow run = latestByDataset.get(dataset.id);
+            out.add(new DatasetHealth(dataset.id, dataset.name,
+                    dataset.agentProfileId == null ? 0L : dataset.agentProfileId,
+                    caseMapper.count(workspaceId, dataset.id),
+                    run == null ? null : run.status,
+                    run == null ? null : run.totalCases,
+                    run == null ? null : run.passedCases,
+                    run == null || run.finishedAt == null ? (run == null ? null : run.createdAt) : run.finishedAt));
+        }
+        return out;
+    }
+
+    @Override
     public RunView getRun(long workspaceId, long runId) {
         EvalRunRow run = runMapper.find(runId, workspaceId)
                 .orElseThrow(() -> new NotFoundException("评测运行不存在：" + runId));

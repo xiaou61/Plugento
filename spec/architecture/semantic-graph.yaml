@@ -255,6 +255,7 @@ nodes:
       Run 到达终态时经 EventBus 发布 RunTerminalEvent（出站 Webhook 订阅入队，ADR-0070）。
       DefaultHarnessEngine 同轮只读工具并行执行（写操作/需确认仍串行，事件与 tool 消息按原顺序回填，ADR-0097）。
       ChatService.startRun/regenerateLast 在插入 Run 前调用 CapacityService 准入（capacity 背压开关开启且工作区活跃/排队超限时 429，ADR-0098）。
+      0.0.2-rc.2 起 confirmRun 在会话权限校验失败时，对自主等级为 WRITE_CONFIRM/DUAL_CONFIRM 的受治理 Agent 放行工作区 ADMIN 作为审批人（ADR-0105，同一用户不可重复确认仍由 ConfirmationGate 约束）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/ChatService.java"
         symbol: "startRun"
@@ -291,11 +292,13 @@ nodes:
       - "系统提示词统一走 PromptTemplateApi 渲染（ADR-0060），渲染为空时回退内置默认提示词"
       - "外部运行底座（非 NATIVE）同样注入 ContextAugmenter 上下文块（知识/记忆）并写引用与 Trace"
       - "Run 终态（COMPLETED/FAILED/CANCELLED）经 EventBus 发布 RunTerminalEvent，订阅方异常不得影响 Run 收尾"
+      - "受治理 Agent（WRITE_CONFIRM/DUAL_CONFIRM）允许非会话成员的工作区 ADMIN 确认 Run，其余 Run 仍按会话角色 404/403（ADR-0105）"
     specRefs:
       - "spec/architecture/overview.md"
       - "spec/architecture/data-model.md"
       - "spec/api/api.md"
       - "spec/adr/ADR-0072-deployment-topology-single-instance.md"
+      - "spec/adr/ADR-0105-agent-governance-center.md"
     verifiedAt: "2026-12-31"
 
   - id: "domain.tool-execution"
@@ -309,6 +312,8 @@ nodes:
       ToolGateway.canRunInParallel 仅对只读、非 COMMUNITY、策略无需确认的工具返回 true（ADR-0097），供 Harness 并行分组。
       0.0.2-rc.2（ADR-0103）：调用前校验插件/MCP 工具指纹（变更冻结等待复核）；污点 Run 的写操作强制人工确认；工具输出按指令层级包裹并扫描注入；拒绝/未授权/污点确认写安全事件。
       网关型工具经 GatewayMcpToolProvider 走 McpGatewayClient：MCP 2026-07-28 的 MRTR input_required 转确认/澄清说明、Tasks 扩展 task 句柄转后台任务中心轮询（ADR-0100），不得绕过 PolicyProvider 确认策略。
+      0.0.2-rc.2 起有治理档案的 Agent 由自主等级（READ_ONLY_AUTO/WRITE_CONFIRM/DUAL_CONFIRM）决定确认与双人确认（ADR-0105，AgentGovernanceApi.policyFor），
+      无治理档案时沿用工作区 POLICY 槽位；双人确认分两段 confirmation.required（stage=1/2，requiredApprovals=2）并由 ConfirmationGate 排除第一位审批人重复确认。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/tool/ToolGatewayImpl.java"
         symbol: "invoke"
@@ -333,13 +338,17 @@ nodes:
       - to: "domain.trace-pipeline"
         rank: "should-inspect"
         why: "工具调用写 TOOL span 与确认事件"
+      - to: "domain.agent-governance"
+        rank: "should-inspect"
+        why: "ToolGatewayImpl.resolveConfirmation 读取 Agent 治理档案的自主等级决定确认/双人确认，治理检查项与双人确认语义同步"
     invariants:
-      - "工具是否需确认由 PolicyProvider 判定；community 信任等级工具必须确认"
-      - "等待键为 runId:stepId；取消 Run 时 rejectAllForRun 拒绝该 Run 所有等待中的确认"
+      - "工具是否需确认：无治理档案时由 PolicyProvider 判定，有治理档案时由自主等级矩阵判定（READ_ONLY_AUTO 写操作单人确认；WRITE_CONFIRM 高危双人确认；DUAL_CONFIRM 普通写自动、高危双人确认）；community 信任等级始终视为高危"
+      - "等待键为 runId:stepId；取消 Run 时 rejectAllForRun 拒绝该 Run 所有等待中的确认；双人确认第二段排除第一位审批人（同一用户重复确认被忽略）"
       - "调用前只做 JSON 对象与顶层 required 轻量校验；未知/未授权工具提示不泄露未授权工具名（ADR-0090）"
       - "ADR-0103：工具指纹变更（rug-pull）冻结调用；污点 Run 写操作在策略允许时仍强制确认；指令层级包裹后不叠加旧 untrustedBoundary"
       - "tool_search 返回项保持 name + inputSchemaJson + aliases 字段，披露登记依赖前两项（ADR-0035 / ADR-0090）"
     specRefs:
+      - "spec/adr/ADR-0105-agent-governance-center.md"
       - "spec/extensions/extensions-and-slots.md"
       - "spec/extensions/mcp-gateway-plugin-spec.md"
       - "spec/operations/audit-and-tracing.md"
@@ -454,6 +463,7 @@ nodes:
       0.0.2-rc.1 起 create/update/installTemplate 同步记录 agent_profile_versions 版本快照（ADR-0096，详见 domain.agent-versioning）。
       0.0.2-rc.2 起技能市场兼容 Agent Skills（SKILL.md，ADR-0102）：SkillMarkdown 解析校验 frontmatter、SkillPackage 处理单文件/目录/zip，
       SkillAdminService importSkill / exportSkillPackage 落库 source=import、trust_level=community 与 content_hash；插件技能视图标 source=plugin、trustLevel=official。
+      0.0.2-rc.2 起 delete 同步清理 Agent 治理档案与变更评审单（ADR-0105，详见 domain.agent-governance）。
     codeSeeds:
       - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentProfileService.java"
         symbol: "create"
@@ -1465,6 +1475,78 @@ nodes:
       - "spec/operations/security-and-config.md"
       - "spec/frontend/ux.md"
     verifiedAt: "2026-12-30"
+
+  - id: "domain.agent-governance"
+    label: "Agent 治理中心（治理档案 / 检查项 / 自主等级 / 变更评审 / 共享治理卡片）"
+    intentTerms: ["治理中心", "governance", "owner", "负责人", "风险等级", "自主等级", "autonomy", "双人确认", "评审周期", "变更评审", "治理检查项"]
+    note: |
+      AgentGovernanceService（kernel）实现 AgentGovernanceApi：每 Agent 治理元数据表 agent_governance_profiles（owner/riskLevel/autonomyLevel/reviewCycleDays/最近评审），
+      只读派生 6 类治理检查项（OWNER_MISSING / QUOTA_MISSING / COST_BUDGET_MISSING / BROAD_PERMISSION / EVAL_UNBOUND / STALE_REVIEW）与 fixAction；
+      变更评审单 agent_governance_change_requests 复用可选工作流模块审批（提交时校验工作流启用且含 approval 步骤并 startRun），
+      审批运行 COMPLETED 后由管理员显式 apply 写入治理档案，reject 取消等待中的运行；
+      自主等级经 policyFor 映射 ToolGateway 确认/双人确认（READ_ONLY_AUTO / WRITE_CONFIRM / DUAL_CONFIRM），不造第二套权限系统；
+      可选模块经既有端口懒注入（EvalApi.datasetHealth、ObservabilityApi.anomaliesByAgent、WorkflowApi），关闭时相应字段为空/0；
+      card/cards 输出 GovernanceCardView 供 R2-1 Agent Card / R2-6 Agent 身份共享元数据。
+    codeSeeds:
+      - file: "backend/plugento-kernel-api/src/main/java/io/github/xiaou61/plugento/kernel/api/governance/AgentGovernanceApi.java"
+        symbol: "AgentGovernanceApi"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentGovernanceService.java"
+        symbol: "listAgents"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentGovernanceService.java"
+        symbol: "policyFor"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentGovernanceService.java"
+        symbol: "createChangeRequest"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/AgentGovernanceService.java"
+        symbol: "applyChangeRequest"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/GovernanceController.java"
+        symbol: "listAgents"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
+        symbol: "datasetHealth"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/application/ObservabilityService.java"
+        symbol: "anomaliesByAgent"
+      - file: "frontend/apps/admin/src/features/governance/GovernancePage.tsx"
+        symbol: "GovernancePage"
+    reaches:
+      - "管理端「运行治理 → 治理中心」页（/admin/governance）与检查项一键修复跳转（Agents 额度/编辑、成本 Agent 预算、评测新建评测集）"
+      - "工具调用确认策略与高危双人确认（ToolGatewayImpl / ConfirmationGate / confirmation.required 事件 stage 字段）"
+      - "Agent 治理变更评审（工作流审批运行 → 应用/驳回 → 治理档案）"
+      - "R2-1 Agent Card / R2-6 Agent 身份共享的 GovernanceCardView"
+    edges:
+      - to: "domain.agents-skills"
+        rank: "must-inspect"
+        why: "治理视图读取 agent_profiles / 版本 / pluginKeys / knowledgeBaseKeys；AgentProfileService.delete 清理治理档案与评审单"
+      - to: "domain.tool-execution"
+        rank: "must-inspect"
+        why: "ToolGatewayImpl.resolveConfirmation 调用 AgentGovernanceApi.policyFor 决定 confirmRequired/dualConfirm，ConfirmationGate 拒绝同用户重复确认"
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "governance.agent.update/review 与 governance.change.create/apply/reject 经 @AuditAction + AuditChanges；GET 无写副作用"
+      - to: "shared.pagination"
+        rank: "should-inspect"
+        why: "治理清单与变更评审单列表返回 PageResult（PageQuery 1/10~100），前端 PagedTable 统一分页"
+      - to: "domain.workflow"
+        rank: "conditional"
+        why: "变更评审复用 WorkflowApi（getWorkflow/startRun/getRun/cancelRun）；features.workflow 关闭或工作流无 approval 步骤时提交返回 400"
+      - to: "domain.evaluation"
+        rank: "conditional"
+        why: "EVAL_UNBOUND 检查与评测集数量/最近评测状态经 ObjectProvider<EvalApi>.datasetHealth 懒读取，评测模块关闭时跳过"
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "agent_governance_profiles 与 agent_governance_change_requests 迁移需 MySQL / PostgreSQL 同名同版本等价"
+    invariants:
+      - "不造第二套权限系统：只聚合既有 ACL/配额/预算/版本/评测/异常/审计/工作流能力，新增仅 2 张元数据表"
+      - "无治理档案的 Agent 不改变既有工具确认行为（沿用 POLICY 槽位）；有档案时按自主等级矩阵：READ_ONLY_AUTO 写操作单人确认，WRITE_CONFIRM 高危双人确认，DUAL_CONFIRM 普通写自动+高危双人确认"
+      - "双人确认需两位不同用户（工作区 ADMIN 可非会话成员作为审批人），同一用户重复确认被 ConfirmationGate 忽略；拒绝/超时/取消任一阶段按拒绝路径处理"
+      - "治理检查项实时派生不落库；变更评审必须复用启用且含 approval 步骤的工作流，审批运行 COMPLETED 后显式 apply 才写治理档案，GET 不产生写副作用"
+      - "删除 Agent 清理治理档案与评审单；负责人须为已存在用户（ownerUserId=0 清除）；风险/自主等级/评审周期非法值 400"
+    specRefs:
+      - "spec/adr/ADR-0105-agent-governance-center.md"
+      - "spec/agents/agents-and-skills.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/frontend/ux.md"
+      - "spec/operations/audit-and-tracing.md"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.db-dialect"
     label: "多数据库方言（MySQL / PostgreSQL 迁移链与 MyBatis databaseId 分叉）"

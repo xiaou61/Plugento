@@ -15,13 +15,13 @@ class ConfirmationGateTest {
         CompletableFuture<Boolean> first = gate.await(1L, 0L, "tool", "{}");
         CompletableFuture<Boolean> second = gate.await(2L, 0L, "tool", "{}");
 
-        assertThat(gate.decide(1L, 0L, true)).isTrue();
+        assertThat(gate.decide(1L, 0L, 7L, true).resolved()).isTrue();
         assertThat(first).isCompletedWithValue(true);
         assertThat(second).isNotDone();
 
         gate.rejectAllForRun(2L);
         assertThat(second).isCompletedWithValue(false);
-        assertThat(gate.decide(2L, 0L, true)).isFalse();
+        assertThat(gate.decide(2L, 0L, 7L, true).found()).isFalse();
     }
 
     @Test
@@ -33,7 +33,28 @@ class ConfirmationGateTest {
 
         assertThat(old).isCompletedWithValue(false);
         assertThat(latest).isNotDone();
-        assertThat(gate.decide(1L, 3L, true)).isTrue();
+        assertThat(gate.decide(1L, 3L, 7L, true).resolved()).isTrue();
         assertThat(latest).isCompletedWithValue(true);
+    }
+
+    @Test
+    @DisplayName("双人确认：第二段拒绝第一位审批人重复答复，另一用户答复后通过")
+    void dualConfirmationRequiresDistinctApprovers() {
+        ConfirmationGate gate = new ConfirmationGate();
+        CompletableFuture<Boolean> first = gate.await(1L, 5L, "tool", "{}");
+        assertThat(gate.decide(1L, 5L, 11L, true).resolved()).isTrue();
+        assertThat(first).isCompletedWithValue(true);
+        assertThat(gate.lastApproverUserId(1L, 5L)).isEqualTo(11L);
+
+        CompletableFuture<Boolean> second = gate.await(1L, 5L, 2, "tool", "{}", 11L);
+        ConfirmationGate.Decision duplicate = gate.decide(1L, 5L, 11L, true);
+        assertThat(duplicate.found()).isTrue();
+        assertThat(duplicate.resolved()).isFalse();
+        assertThat(second).isNotDone();
+
+        ConfirmationGate.Decision other = gate.decide(1L, 5L, 12L, true);
+        assertThat(other.resolved()).isTrue();
+        assertThat(other.approved()).isTrue();
+        assertThat(second).isCompletedWithValue(true);
     }
 }

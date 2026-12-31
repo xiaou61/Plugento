@@ -245,6 +245,12 @@ export function useChatSession({
         stepId: Number(data.stepId),
         toolName: String(data.toolName ?? ''),
         argumentsJson: String(data.argumentsJson ?? ''),
+        stage: data.stage != null ? Number(data.stage) : undefined,
+        requiredApprovals: data.requiredApprovals != null ? Number(data.requiredApprovals) : undefined,
+        firstApproverUserId:
+          data.firstApproverUserId != null && Number(data.firstApproverUserId) > 0
+            ? Number(data.firstApproverUserId)
+            : null,
       });
     } else if (type === 'artifact.created') {
       setArtifacts((prev) => [
@@ -283,6 +289,12 @@ export function useChatSession({
               stepId: Number(data.stepId),
               toolName: String(data.toolName ?? ''),
               argumentsJson: String(data.argumentsJson ?? ''),
+              stage: data.stage != null ? Number(data.stage) : undefined,
+              requiredApprovals: data.requiredApprovals != null ? Number(data.requiredApprovals) : undefined,
+              firstApproverUserId:
+                data.firstApproverUserId != null && Number(data.firstApproverUserId) > 0
+                  ? Number(data.firstApproverUserId)
+                  : null,
             });
             return;
           }

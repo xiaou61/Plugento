@@ -156,6 +156,27 @@ public class ObservabilityService implements ObservabilityApi {
     }
 
     @Override
+    public Map<Long, AgentAnomalySummary> anomaliesByAgent(long workspaceId, int windowHours) {
+        int hours = windowHours <= 0 ? 168 : Math.min(720, windowHours);
+        Instant since = Instant.now().minusSeconds(hours * 3600L);
+        Map<Long, List<RunAnomalyView>> grouped = new LinkedHashMap<>();
+        for (RunAnomalyRow row : anomalyMapper.listRecentByAgent(workspaceId, since, 2000)) {
+            if (row.agentProfileId == null) {
+                continue;
+            }
+            grouped.computeIfAbsent(row.agentProfileId, key -> new ArrayList<>()).add(toAnomalyView(row));
+        }
+        Map<Long, AgentAnomalySummary> out = new LinkedHashMap<>();
+        for (Map.Entry<Long, List<RunAnomalyView>> entry : grouped.entrySet()) {
+            List<RunAnomalyView> all = entry.getValue();
+            long high = all.stream().filter(view -> "HIGH".equalsIgnoreCase(view.severity())).count();
+            out.put(entry.getKey(), new AgentAnomalySummary(entry.getKey(), all.size(), (int) high,
+                    all.subList(0, Math.min(3, all.size()))));
+        }
+        return out;
+    }
+
+    @Override
     public AnomalyScanResult scanAnomalies(long workspaceId, int sinceMinutes) {
         return anomalyScanner.scanWorkspace(workspaceId, sinceMinutes);
     }

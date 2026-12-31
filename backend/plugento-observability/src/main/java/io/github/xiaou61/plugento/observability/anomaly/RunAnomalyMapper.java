@@ -96,6 +96,19 @@ public interface RunAnomalyMapper {
             """)
     List<RunAnomalyRow> listByRunView(@Param("workspaceId") long workspaceId, @Param("runId") long runId);
 
+    /** 治理中心（ADR-0105）：窗口内按 Agent 分组读取最近异常明细（按 detected_at 倒序，上限 limit 条）。 */
+    @Select("""
+            SELECT a.id, a.workspace_id, a.run_id, r.session_id, r.agent_profile_id, a.rule, a.severity, a.summary,
+                   a.evidence_json, a.detected_at, a.updated_at, r.status AS run_status, r.prompt_tokens,
+                   r.completion_tokens, r.started_at, r.finished_at
+            FROM run_anomalies a JOIN runs r ON r.id = a.run_id
+            WHERE a.workspace_id = #{workspaceId} AND a.detected_at >= #{since}
+              AND r.agent_profile_id IS NOT NULL
+            ORDER BY a.detected_at DESC, a.id DESC LIMIT #{limit}
+            """)
+    List<RunAnomalyRow> listRecentByAgent(@Param("workspaceId") long workspaceId, @Param("since") Instant since,
+            @Param("limit") int limit);
+
     /** 监控大盘 byAgent 聚合的原始 Run 行（时间窗口内）。 */
     @Select("""
             SELECT r.agent_profile_id, r.status, r.prompt_tokens, r.started_at, r.finished_at

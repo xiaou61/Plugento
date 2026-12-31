@@ -17,6 +17,7 @@ export const ADMIN_TABS = [
   'external',
   'observability',
   'runs',
+  'governance',
   'guardrails',
   'security',
   'scheduled',

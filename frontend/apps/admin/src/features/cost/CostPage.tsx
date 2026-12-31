@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   App as AntApp,
   Button,
@@ -52,6 +53,9 @@ function money(value: number | null | undefined, currency?: string | null): stri
 
 export default function CostPage() {
   const { message } = AntApp.useApp();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const deepLinkHandled = useRef(false);
   const refreshToken = useAdminRefreshToken();
   const [days, setDays] = useState(30);
   const [reloadKey, setReloadKey] = useState(0);
@@ -71,6 +75,26 @@ export default function CostPage() {
   const [budgetSaving, setBudgetSaving] = useState(false);
   const [budgetScope, setBudgetScope] = useState('WORKSPACE');
   const [budgetForm] = Form.useForm<CostBudgetForm>();
+
+  // 治理中心「未设成本预算」一键修复（ADR-0105）：/cost?scope=AGENT&targetId= 预填并打开新建预算弹窗
+  useEffect(() => {
+    if (deepLinkHandled.current) return;
+    const scope = searchParams.get('scope');
+    const targetId = Number(searchParams.get('targetId') ?? 0);
+    if (scope !== 'AGENT' || !targetId) return;
+    deepLinkHandled.current = true;
+    setEditingBudget(null);
+    setBudgetScope('AGENT');
+    budgetForm.setFieldsValue({
+      scope: 'AGENT',
+      targetId,
+      period: 'MONTHLY',
+      limitAmount: 100,
+      enabled: true,
+    });
+    setBudgetOpen(true);
+    navigate('/cost', { replace: true });
+  }, [searchParams, navigate, budgetForm]);
 
   async function load(silent = false) {
     if (!silent) setLoading(true);

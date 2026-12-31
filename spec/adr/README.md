@@ -105,6 +105,7 @@
 | [ADR-0100](ADR-0100-mcp-2026-07-28-stateless-mrtr-tasks.md) | MCP 2026-07-28 规范升级：无状态核心（`_meta` 协议版本/客户端能力、移除 `initialize` 与 `Mcp-Session-Id`、`server/discover`、`Mcp-Method`/`Mcp-Name`、`x-mcp-header`）、MRTR `input_required`/`inputResponses`、Tasks 扩展（`tasks/get|update|cancel` 映射后台任务中心）、`subscriptions/listen`、`CacheableResult`（`ttlMs`/`cacheScope`）、OTel trace 透传与双栈兼容 2025-06-18 | Accepted | 2026-12-31 |
 | [ADR-0102](ADR-0102-agent-skills-and-mcp-registry.md) | Agent Skills（SKILL.md）与 MCP Registry 发现：`skills` 来源/信任/内容指纹与 frontmatter 元数据、`POST /api/v1/admin/skills/import` 与 `GET /{id}/export`（单文件/目录/zip，纯文本技能）、管理端「MCP 发现」只读浏览官方 MCP Registry（SSRF/超时/限流/缓存降级）+ 预填登记 + 知识库 Server Card 生成、MCP 网关 Server 来源/信任字段 | Accepted | 2026-12-31 |
 | [ADR-0103](ADR-0103-agentic-security-owasp-asi.md) | Agentic 安全 2.0（OWASP Top 10 2026）：内容污点与指令层级（`<untrusted-content>` 包裹 + Run 污点强制写操作确认）、MCP/插件工具描述与 Schema 指纹 rug-pull 冻结与管理员复核、记忆投毒确定性/可选 LLM 扫描与共享记忆复核队列、`agentic_security_events` 事件中心（映射 ASI01–ASI10）与内置红队评测集 | Accepted | 2026-12-31 |
+| [ADR-0105](ADR-0105-agent-governance-center.md) | Agent 治理中心：`agent_governance_profiles`（owner/风险/自主等级/评审周期）与 `agent_governance_change_requests`（复用工作流审批）、治理检查项一键修复、自主等级映射 ToolGateway 策略与高危双人确认、管理端治理中心页与 R2-1/R2-6 共享治理卡片 | Accepted | 2026-12-31 |
 
 ## 模板
 

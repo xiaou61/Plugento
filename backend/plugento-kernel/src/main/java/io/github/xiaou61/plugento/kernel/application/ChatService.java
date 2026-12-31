@@ -18,6 +18,7 @@ import io.github.xiaou61.plugento.kernel.api.chat.RunOperation;
 import io.github.xiaou61.plugento.kernel.api.chat.RunStreamEvent;
 import io.github.xiaou61.plugento.kernel.api.chat.RunSubscription;
 import io.github.xiaou61.plugento.kernel.api.chat.RunView;
+import io.github.xiaou61.plugento.kernel.api.governance.AgentGovernanceApi;
 import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionDetail;
 import io.github.xiaou61.plugento.kernel.api.chat.SessionEventView;
@@ -190,6 +191,7 @@ public class ChatService implements ChatApi {
     private final CostService costService;
     private final CapacityService capacityService;
     private final AgenticSecurityService agenticSecurityService;
+    private final AgentGovernanceApi agentGovernanceApi;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -233,7 +235,8 @@ public class ChatService implements ChatApi {
             GuardrailService guardrailService,
             CostService costService,
             CapacityService capacityService,
-            AgenticSecurityService agenticSecurityService) {
+            AgenticSecurityService agenticSecurityService,
+            AgentGovernanceApi agentGovernanceApi) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -250,6 +253,7 @@ public class ChatService implements ChatApi {
         this.costService = costService;
         this.capacityService = capacityService;
         this.agenticSecurityService = agenticSecurityService;
+        this.agentGovernanceApi = agentGovernanceApi;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -1770,8 +1774,31 @@ public class ChatService implements ChatApi {
 
     @Override
     public void confirmRun(long workspaceId, long userId, long runId, long stepId, boolean approve) {
-        requireRun(workspaceId, userId, runId, RunOperation.CONFIRM);
-        confirmationGate.decide(runId, stepId, approve);
+        try {
+            requireRun(workspaceId, userId, runId, RunOperation.CONFIRM);
+        } catch (NotFoundException | AccessDeniedException e) {
+            // 治理中心双人确认（ADR-0105）：治理档案为写操作确认 / 高风险双人确认的 Agent，
+            // 工作区 ADMIN 可作为审批人（即使不是会话成员），同一用户仍不能重复确认同一步骤。
+            if (!canAdminConfirmGovernedRun(workspaceId, userId, runId)) {
+                throw e;
+            }
+        }
+        confirmationGate.decide(runId, stepId, userId, approve);
+    }
+
+    private boolean canAdminConfirmGovernedRun(long workspaceId, long userId, long runId) {
+        try {
+            RunRow run = runMapper.findByIdAndWorkspace(runId, workspaceId).orElse(null);
+            if (run == null || run.agentProfileId == null) {
+                return false;
+            }
+            if (!agentGovernanceApi.allowsAdminSecondApproval(workspaceId, run.agentProfileId)) {
+                return false;
+            }
+            return "ADMIN".equalsIgnoreCase(sessionMapper.findMemberRole(workspaceId, userId));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     @Override
