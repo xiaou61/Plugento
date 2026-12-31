@@ -47,10 +47,30 @@ export type TraceEventView = {
   createdAt: string;
 };
 
+export type RunAnomalyView = {
+  id: number;
+  runId: number;
+  sessionId: number;
+  agentProfileId: number | null;
+  rule: 'FALSE_SUCCESS' | 'MISSING_ENTITY_ARG' | 'COST_DRIFT' | string;
+  severity: 'HIGH' | 'WARN' | 'INFO' | string;
+  summary: string;
+  evidenceJson: string | null;
+  detectedAt: string;
+  runStatus: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type AnomalyScanResult = { scanned: number; flagged: number };
+
 export type RunTraceView = {
   traceId: string;
   run: RunAdminView;
   steps: RunStepView[];
   events: TraceEventView[];
   auditLogs: AuditLogView[];
+  anomalies: RunAnomalyView[];
 };

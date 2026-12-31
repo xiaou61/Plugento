@@ -1,6 +1,6 @@
 # 03 · API 规格
 
-> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检已落地） · 更新：2026-12-31
 > 基础前缀：`/api/v1`（OTLP 例外：`POST /v1/traces` 与 gRPC 4317）
 
 ## 1. 通用约定
@@ -228,8 +228,10 @@
 | GET | `/api/v1/admin/runs?page=&size=&status=&sessionId=` | 运行记录分页；`RunAdminView` 含 `feedback`（该 Run 的用户反馈 UP/DOWN，未反馈为 null） |
 | GET | `/api/v1/admin/runs/feedback-summary` | 管理端反馈统计 `{up, down, total, upRate}`：当前工作区 `run_feedback` 按 rating 计数（join runs/sessions 限定工作区），`upRate` 为好评率百分比（0–100 四舍五入，无反馈为 0） |
 | GET | `/api/v1/admin/runs/{runId}/steps` | 步骤时间线（优先 Trace spans，兼容旧 `run_steps`；由可观测模块提供，`features.observability` 关闭时 404） |
-| GET | `/api/v1/admin/runs/{runId}/trace` | `RunTraceView{traceId,run,steps,events,auditLogs}`（同上，可观测模块提供） |
-| GET | `/api/v1/admin/observability/overview?window=5\|15\|60` | 实时监控大盘窗口聚合 `OverviewView{windowMinutes,generatedAt,summary,series,topTools,recentRuns,pipeline}`；默认 15 分钟，范围 1~60；`features.observability` 关闭时 404 |
+| GET | `/api/v1/admin/runs/{runId}/trace` | `RunTraceView{traceId,run,steps,events,auditLogs,anomalies}`（同上，可观测模块提供；`anomalies` 为 ADR-0089 异常列表，无异常为空数组） |
+| GET | `/api/v1/admin/observability/overview?window=5\|15\|60` | 实时监控大盘窗口聚合 `OverviewView{windowMinutes,generatedAt,summary,series,topTools,recentRuns,pipeline,byAgent}`（`byAgent` 为按 Agent 分组统计：单次 Prompt Token 均值、平均耗时、异常数与占比，ADR-0089）；默认 15 分钟，范围 1~60；`features.observability` 关闭时 404 |
+| GET | `/api/v1/admin/observability/anomalies?windowHours=&rule=&severity=&runIds=&page=&size=` | 异常分页列表 `PageResult<RunAnomalyView{id,runId,sessionId,agentProfileId,rule,severity,summary,evidenceJson,detectedAt,runStatus,promptTokens,completionTokens,startedAt,finishedAt}>`；`windowHours` 默认 24、范围 1~720；`rule` ∈ FALSE_SUCCESS/MISSING_ENTITY_ARG/COST_DRIFT；`severity` ∈ HIGH/WARN/INFO；`runIds` 最多 100 个供运行列表当页批量取徽标；`features.observability` 关闭时 404（ADR-0089） |
+| POST | `/api/v1/admin/observability/anomalies/scan?sinceMinutes=60` | 手动回填扫描 `COMPLETED` Run（`sinceMinutes` 1~10080，默认 60），返回 `{scanned,flagged}`；ADMIN；审计 `observability.anomaly.scan`；`features.observability` 关闭时 404（ADR-0089） |
 | GET | `/api/v1/admin/usage?page=&size=` | 用量明细分页 |
 | GET | `/api/v1/admin/usage/summary` | `{requests,promptTokens,completionTokens,avgLatencyMs}` |
 | GET | `/api/v1/admin/audit-logs?page=&size=&keyword=&action=&success=` | 操作日志分页（含 `workspace_id=0` 全局认证事件），keyword 模糊匹配操作人/描述/动作/路径/targetId |

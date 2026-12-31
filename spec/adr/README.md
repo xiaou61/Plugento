@@ -92,6 +92,7 @@
 | [ADR-0086](ADR-0086-group-chat-email-cards-and-approval-push.md) | 群聊机器人（企微/钉钉/飞书 @机器人 → 群会话归属/去重/限流）、邮件推送通道、统一消息卡片、审批推送/渠道内回调/超时升级与成员端「我的待审批」页 | Accepted | 2026-12-30 |
 | [ADR-0087](ADR-0087-postgres-dialect-and-database-support-matrix.md) | 多数据库支持：`PLUGENTO_DB_DIALECT` 方言开关、PostgreSQL 等价迁移链与 MyBatis `databaseId` 分叉、CI PostgreSQL job 与信创支持矩阵（未在真实信创库烟测） | Accepted | 2026-12-30 |
 | [ADR-0088](ADR-0088-official-site-cinema-scroll.md) | 官网二轮改版：钉住视口的 3D 滚动电影剧场（相机关键帧 + 四套剧本 + 自动播放按钮）、14 槽位横向滚动卡片走廊、Bento 进场自动演示与 3D 倾斜、大幅文案减法 | Accepted | 2026-12-30 |
+| [ADR-0089](ADR-0089-run-anomaly-insight.md) | 运行异常巡检（规则版）：`run_anomalies` 表、`RunInspectApi` 只读端口、FALSE_SUCCESS / MISSING_ENTITY_ARG / COST_DRIFT 规则、定时与手动扫描、运行详情异常 Tab / 列表徽标 / 仅看异常、异常→评测用例与大盘 `byAgent` 分组 | Accepted | 2026-12-31 |
 
 ## 模板
 

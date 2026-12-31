@@ -134,4 +134,22 @@ public interface RunMapper {
     List<RunRow> listPageByWorkspace(@Param("workspaceId") long workspaceId,
             @Param("status") String status, @Param("sessionId") Long sessionId,
             @Param("limit") int limit, @Param("offset") long offset);
+
+    /** 运行异常巡检（ADR-0089）：按完成时间窗口与 id 游标读取指定状态的 Run。 */
+    @Select("""
+            <script>
+            SELECT r.id, s.workspace_id, r.session_id, r.agent_profile_id, r.status, r.prompt_tokens,
+                   r.completion_tokens, r.started_at, r.finished_at
+            FROM runs r JOIN sessions s ON s.id = r.session_id
+            WHERE r.status = #{status}
+              AND r.finished_at IS NOT NULL
+              AND r.finished_at &gt;= #{since} AND r.finished_at &lt; #{until}
+              AND r.id &gt; #{afterId}
+            <if test="workspaceId != null">AND s.workspace_id = #{workspaceId}</if>
+            ORDER BY r.id ASC LIMIT #{limit}
+            </script>
+            """)
+    List<RunInspectRow> listFinishedForInspect(@Param("workspaceId") Long workspaceId,
+            @Param("status") String status, @Param("since") Instant since, @Param("until") Instant until,
+            @Param("afterId") long afterId, @Param("limit") int limit);
 }

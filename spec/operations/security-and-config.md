@@ -1,6 +1,6 @@
 # 08 · 安全与配置
 
-> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中） · 更新：2026-12-31
 
 ## 1. 公开仓库红线（最高优先级）
 
@@ -173,6 +173,8 @@ Plugento 是公开仓库。**任何被 Git 跟踪的文件**（源码、配置�
 | `PLUGENTO_TRACE_CONSUMER_GROUP` | `plugento-trace-writers` | 消费组 |
 | `PLUGENTO_TRACE_CONSUMER_NAME` | `writer-1` | 消费者名（多实例需唯一） |
 | `PLUGENTO_TRACE_QUEUE_CAPACITY` | `10000` | 有界队列容量 |
+| `PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_INTERVAL` | `PT5M` | 运行异常巡检定时扫描周期（ISO-8601，默认 5 分钟；`features.observability` 关闭时跳过，ADR-0089） |
+| `PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_BATCH` | `200` | 运行异常单轮扫描上限（1~1000；超出留到下一轮，手动扫描单次最多 2000 条） |
 | `PLUGENTO_TRACE_BATCH_SIZE` | `200` | 每批写入条数（≤1000） |
 | `PLUGENTO_TRACE_FLUSH_INTERVAL_MS` | `200` | flush 间隔 |
 | `PLUGENTO_TRACE_POLL_TIMEOUT_MS` | `200` | Stream 拉取阻塞超时 |

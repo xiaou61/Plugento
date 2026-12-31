@@ -1,6 +1,6 @@
 # 09 · 测试、CI 与交付
 
-> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中） · 更新：2026-12-31
 
 ## 1. 测试分层
 
@@ -55,6 +55,7 @@
 | `KnowledgeV2IntegrationTest` | 1 | 知识库 v2（ADR-0061）：上传去重、检索调试与证据判断/多跳检索、快速评测集与知识缺口、引用过期标记、Embedding Profile 绑定、KB 级 ACL、访问令牌只存哈希与无状态 MCP 端点（`knowledge_search`/`knowledge_fetch`） |
 | `KnowledgeOrgP0IntegrationTest` | 1 | 知识组织层 P0（ADR-0064）：上下文索引文本按标题召回、文档标签过滤（search/debug/MCP）、摘要与章节目录、分块编辑/修订列表/回滚与索引同步、访问令牌工具范围与每分钟限流（429）、MCP `list_knowledge_bases`/`read_document`（含 section 过滤） |
 | `KnowledgeWikiAclIntegrationTest` | 1 | 知识库 Wiki 与文档级 ACL（ADR-0065）：Wiki 编译（索引页 + 文档页、来源锚点与互链）、编辑/修订列表/回滚、重复编译跳过、`knowledge_document` ACL 过滤工具检索（未授权文档不进入结果、ADMIN 与其他文档不受影响、撤销后恢复） |
+| `RunAnomalyIntegrationTest` | 1 | 运行异常巡检（ADR-0089）：失败工具 + 成功话术 → 手动扫描命中、`runIds` 查询、重扫幂等保留 `detected_at`、trace 视图带 `anomalies`、overview 含 `byAgent`、`features.observability=false` 时接口 404；模块单测 `RunAnomalyRulesTest`（7 项） |
 | `OpsReadinessIntegrationTest` | 1 | 运维就绪探针（ADR-0066）：`/actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness` 免登录返回 UP；`StartupConfigValidatorTest` 覆盖缺失 `PLUGENTO_SECRET_KEY` 启动失败与 dev 放行 |
 | `AclGovernanceIntegrationTest` | 1 | 通用 ACL 组织单元主体与统一查询（ADR-0069）：ORG 父单元 ALLOW 对子单元成员生效、非组织成员不可见且建会话 403；ROLE 与 ORG 并存时 DENY 优先；统一判定 `/check`（含 ADMIN 恒放行）；成员移出/加入组织单元即时生效；`/entries` 条件过滤与分页（非 ADMIN 403）；非法/不存在组织单元 400；跨工作区条目隔离；删除组织单元清理 ORG 条目；`acl.grant`/`acl.revoke` 审计 |
 | `PersonalAccessTokenIntegrationTest` | 1 | 个人访问令牌（ADR-0068）：创建只回显一次与列表仅前缀、PAT Bearer 鉴权、只读/写入 scope 校验（403）、PAT 不能管理令牌、成员隔离与角色继承、吊销 401、过期 401、审计无明文 |

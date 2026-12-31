@@ -56,4 +56,10 @@ public interface MessageMapper {
 
     @Delete("DELETE FROM messages WHERE session_id = #{sessionId}")
     int deleteBySession(@Param("sessionId") long sessionId);
+
+    @Select("""
+            SELECT id, session_id, role, content, run_id, created_at
+            FROM messages WHERE session_id = #{sessionId} AND role = 'USER' ORDER BY id DESC LIMIT 1
+            """)
+    MessageRow findLatestUserMessageBySession(@Param("sessionId") long sessionId);
 }
