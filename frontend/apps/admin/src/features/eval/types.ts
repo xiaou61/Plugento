@@ -33,6 +33,28 @@ export type EvalResultView = {
   errorMessage: string | null;
 };
 
+export type EvalAnnotationView = {
+  id: number;
+  sourceType: string;
+  sourceId: number;
+  runId: number | null;
+  title: string;
+  input: string | null;
+  actual: string | null;
+  note: string | null;
+  tags: string[];
+  status: string;
+  assigneeId: number | null;
+  createdBy: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EvalDatasetExportView = {
+  dataset: EvalDatasetView;
+  cases: EvalCaseView[];
+};
+
 export type EvalRunView = {
   id: number;
   datasetId: number;
@@ -43,6 +65,9 @@ export type EvalRunView = {
   totalCases: number;
   passedCases: number;
   avgLatencyMs: number | null;
+  p95LatencyMs: number | null;
+  avgTtftMs: number | null;
+  totalCost: number | null;
   errorMessage: string | null;
   createdAt: string;
   startedAt: string | null;

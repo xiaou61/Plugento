@@ -602,6 +602,51 @@ nodes:
       - "spec/adr/ADR-0089-run-anomaly-insight.md"
     verifiedAt: "2026-12-31"
 
+  - id: "domain.evaluation"
+    label: "Agent 评测中心 2.0（EvalService / LLM Judge / 性能基准 / 坏例标注队列）"
+    intentTerms: ["评测", "eval", "LLM Judge", "标注", "annotation", "回归", "用例", "benchmark"]
+    note: |
+      EvalService（plugento-eval）管理评测集/用例/运行结果；0.0.2-rc.1 新增 NOT_CONTAINS 与 LLM_JUDGE（ModelGateway 调默认模型裁判）、
+      p95LatencyMs/avgTtftMs/totalCost 性能基准（汇总子 Run 的 usage_records）、评测集导出导入与 eval_annotations 坏例标注队列（认领/解决/忽略）；
+      接口位于 /api/v1/admin/eval/**，features.eval 关闭时 404；管理端 EvalPage 展示基准列、导出导入与标注面板。
+    codeSeeds:
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
+        symbol: "judgeCase"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
+        symbol: "importCases"
+      - file: "backend/plugento-eval/src/main/java/io/github/xiaou61/plugento/eval/application/EvalService.java"
+        symbol: "createAnnotation"
+      - file: "backend/plugento-web/src/main/java/io/github/xiaou61/plugento/web/EvalController.java"
+        symbol: "importCases"
+      - file: "frontend/apps/admin/src/features/eval/EvalPage.tsx"
+        symbol: "EvalPage"
+    reaches:
+      - "管理端评测中心（评测集/用例/运行/标注队列）"
+      - "LLM Judge 判定与性能基准（P95 / TTFT / 成本）"
+      - "坏例标注队列 eval_annotations"
+    edges:
+      - to: "domain.model-gateway"
+        rank: "should-inspect"
+        why: "LLM_JUDGE 通过 ModelGateway 调用默认模型裁判（无 runId，不记 usage）"
+      - to: "shared.audit"
+        rank: "must-inspect"
+        why: "导出导入与标注接口写审计 eval.dataset.import / eval.annotation.*"
+      - to: "domain.db-dialect"
+        rank: "conditional"
+        why: "eval_runs 扩展列与 eval_annotations 迁移/聚合 SQL 需 MySQL/PostgreSQL 兼容"
+    invariants:
+      - "features.eval=false 时所有评测接口（含标注/导出导入）404"
+      - "LLM_JUDGE 仅在裁判回复以 PASS 开头（或行首 PASS）时通过；裁判调用异常记录用例 errorMessage 并判失败，不中断整批"
+      - "导入用例 1~500 条，任一条非法整批回滚；标注 tag 最多 10 个每个 ≤32 字符，状态限 OPEN/CLAIMED/RESOLVED/IGNORED"
+      - "性能基准只统计有 usage_records 的子 Run：avgTtftMs 为有样本用例均值，totalCost 为 SUM(cost_amount)"
+    specRefs:
+      - "spec/adr/ADR-0095-eval-center-v2-feedback-and-benchmark.md"
+      - "spec/api/api.md"
+      - "spec/architecture/data-model.md"
+      - "spec/frontend/ux.md"
+      - "spec/agents/agents-and-skills.md"
+    verifiedAt: "2026-12-31"
+
   - id: "domain.performance-observability"
     label: "性能可观测与 SLO（PerformanceService / TTFT / 分位数面板 / check-slo.mjs）"
     intentTerms: ["性能", "SLO", "TTFT", "p95", "p99", "延迟", "percentile", "耗时分解", "门禁"]

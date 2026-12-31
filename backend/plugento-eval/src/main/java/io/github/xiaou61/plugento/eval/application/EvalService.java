@@ -2,6 +2,8 @@ package io.github.xiaou61.plugento.eval.application;
 
 import io.github.xiaou61.plugento.common.util.AuditChanges;
 import io.github.xiaou61.plugento.common.util.Utils;
+import io.github.xiaou61.plugento.eval.persistence.EvalAnnotationMapper;
+import io.github.xiaou61.plugento.eval.persistence.EvalAnnotationRow;
 import io.github.xiaou61.plugento.eval.persistence.EvalCaseMapper;
 import io.github.xiaou61.plugento.eval.persistence.EvalCaseRow;
 import io.github.xiaou61.plugento.eval.persistence.EvalDatasetMapper;
@@ -10,16 +12,24 @@ import io.github.xiaou61.plugento.eval.persistence.EvalResultMapper;
 import io.github.xiaou61.plugento.eval.persistence.EvalResultRow;
 import io.github.xiaou61.plugento.eval.persistence.EvalRunMapper;
 import io.github.xiaou61.plugento.eval.persistence.EvalRunRow;
+import io.github.xiaou61.plugento.eval.persistence.EvalUsageMapper;
+import io.github.xiaou61.plugento.eval.persistence.EvalUsageRow;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
 import io.github.xiaou61.plugento.kernel.api.chat.ChatApi;
 import io.github.xiaou61.plugento.kernel.api.chat.MessageView;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
 import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
 import io.github.xiaou61.plugento.kernel.api.common.PageResult;
+import io.github.xiaou61.plugento.kernel.api.core.ChatMessage;
 import io.github.xiaou61.plugento.kernel.api.eval.EvalApi;
+import io.github.xiaou61.plugento.kernel.api.model.ModelGateway;
+import io.github.xiaou61.plugento.kernel.api.model.ModelRequest;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,7 +49,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class EvalService implements EvalApi, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(EvalService.class);
-    private static final Set<String> MATCH_MODES = Set.of("CONTAINS", "EXACT", "REGEX");
+    private static final Set<String> MATCH_MODES = Set.of("CONTAINS", "EXACT", "REGEX", "NOT_CONTAINS",
+            "LLM_JUDGE");
+    private static final Set<String> ANNOTATION_STATUSES = Set.of("OPEN", "CLAIMED", "RESOLVED", "IGNORED");
+    private static final Set<String> ANNOTATION_SOURCES = Set.of("RUN", "EVAL_RESULT");
     private static final long CASE_TIMEOUT_MS = 120_000;
     private static final long POLL_INTERVAL_MS = 400;
 
@@ -47,18 +60,25 @@ public class EvalService implements EvalApi, DisposableBean {
     private final EvalCaseMapper caseMapper;
     private final EvalRunMapper runMapper;
     private final EvalResultMapper resultMapper;
+    private final EvalUsageMapper usageMapper;
+    private final EvalAnnotationMapper annotationMapper;
     private final ChatApi chatApi;
     private final AgentProfileApi agentProfileApi;
+    private final ModelGateway modelGateway;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public EvalService(EvalDatasetMapper datasetMapper, EvalCaseMapper caseMapper, EvalRunMapper runMapper,
-            EvalResultMapper resultMapper, ChatApi chatApi, AgentProfileApi agentProfileApi) {
+            EvalResultMapper resultMapper, EvalUsageMapper usageMapper, EvalAnnotationMapper annotationMapper,
+            ChatApi chatApi, AgentProfileApi agentProfileApi, ModelGateway modelGateway) {
         this.datasetMapper = datasetMapper;
         this.caseMapper = caseMapper;
         this.runMapper = runMapper;
         this.resultMapper = resultMapper;
+        this.usageMapper = usageMapper;
+        this.annotationMapper = annotationMapper;
         this.chatApi = chatApi;
         this.agentProfileApi = agentProfileApi;
+        this.modelGateway = modelGateway;
     }
 
     @Override
@@ -211,13 +231,49 @@ public class EvalService implements EvalApi, DisposableBean {
         AuditChanges.record("eval-case", caseSnapshot(toCaseView(row)), null);
     }
 
+    @Override
+    public DatasetExportView exportDataset(long workspaceId, long datasetId) {
+        EvalDatasetRow row = requireDataset(workspaceId, datasetId);
+        return new DatasetExportView(toDatasetView(row), listCases(workspaceId, datasetId));
+    }
+
+    @Override
+    @Transactional
+    public List<CaseView> importCases(long workspaceId, long datasetId, DatasetImportInput input) {
+        requireDataset(workspaceId, datasetId);
+        if (input == null || input.cases() == null || input.cases().isEmpty()) {
+            throw new IllegalArgumentException("cases 不能为空");
+        }
+        if (input.cases().size() > 500) {
+            throw new IllegalArgumentException("单次最多导入 500 条用例");
+        }
+        Instant now = Instant.now();
+        List<EvalCaseRow> rows = new ArrayList<>();
+        for (CaseInput item : input.cases()) {
+            if (item == null) {
+                throw new IllegalArgumentException("用例不能为空");
+            }
+            EvalCaseRow row = new EvalCaseRow();
+            row.datasetId = datasetId;
+            row.workspaceId = workspaceId;
+            fillCase(row, item);
+            row.createdAt = now;
+            rows.add(row);
+        }
+        for (EvalCaseRow row : rows) {
+            caseMapper.insert(row);
+        }
+        AuditChanges.record("eval-case-import", null, Map.of("datasetId", datasetId, "count", rows.size()));
+        return rows.stream().map(EvalService::toCaseView).toList();
+    }
+
     private static void fillCase(EvalCaseRow row, CaseInput input) {
         String inputText = Utils.requireText(input.input(), "input", 4000);
         String expected = Utils.requireText(input.expected(), "expected", 4000);
         String mode = input.matchMode() == null || input.matchMode().isBlank()
                 ? "CONTAINS" : input.matchMode().trim().toUpperCase(Locale.ROOT);
         if (!MATCH_MODES.contains(mode)) {
-            throw new IllegalArgumentException("matchMode 仅支持 CONTAINS / EXACT / REGEX");
+            throw new IllegalArgumentException("matchMode 仅支持 CONTAINS / EXACT / REGEX / NOT_CONTAINS / LLM_JUDGE");
         }
         if ("REGEX".equals(mode)) {
             try {
@@ -301,9 +357,14 @@ public class EvalService implements EvalApi, DisposableBean {
             List<EvalCaseRow> cases = caseMapper.list(workspaceId, run.datasetId);
             int passed = 0;
             long totalLatency = 0;
+            List<Long> caseLatencies = new ArrayList<>();
+            long totalTtft = 0;
+            int ttftCount = 0;
+            BigDecimal totalCost = BigDecimal.ZERO.setScale(6, RoundingMode.HALF_UP);
             for (EvalCaseRow evalCase : cases) {
                 long caseStart = System.currentTimeMillis();
                 long sessionId = -1;
+                long childRunId = 0;
                 String actual = "";
                 String error = null;
                 boolean pass = false;
@@ -313,6 +374,7 @@ public class EvalService implements EvalApi, DisposableBean {
                             dataset.agentProfileId).id();
                     sessionId = session;
                     io.github.xiaou61.plugento.kernel.api.chat.RunView child = chatApi.startRun(workspaceId, userId, session, evalCase.inputText, List.of(), null);
+                    childRunId = child.id();
                     long deadline = System.currentTimeMillis() + CASE_TIMEOUT_MS;
                     String status;
                     while (true) {
@@ -330,7 +392,17 @@ public class EvalService implements EvalApi, DisposableBean {
                         if ("COMPLETED".equals(status) || "FAILED".equals(status) || "CANCELLED".equals(status)) {
                             if ("COMPLETED".equals(status)) {
                                 actual = lastAssistantMessage(workspaceId, userId, session, child.id());
-                                pass = matches(actual, evalCase.expectedText, evalCase.matchMode);
+                                if ("LLM_JUDGE".equalsIgnoreCase(evalCase.matchMode)) {
+                                    try {
+                                        pass = judgeCase(workspaceId, evalCase, actual);
+                                    } catch (RuntimeException judgeError) {
+                                        String detail = judgeError.getMessage() == null
+                                                ? judgeError.getClass().getSimpleName() : judgeError.getMessage();
+                                        error = "LLM Judge 调用失败：" + Utils.truncate(detail, 800);
+                                    }
+                                } else {
+                                    pass = matches(actual, evalCase.expectedText, evalCase.matchMode);
+                                }
                             } else {
                                 error = current.errorMessage() == null || current.errorMessage().isBlank()
                                         ? "子运行 " + status : current.errorMessage();
@@ -355,6 +427,23 @@ public class EvalService implements EvalApi, DisposableBean {
                 }
                 long latency = System.currentTimeMillis() - caseStart;
                 totalLatency += latency;
+                caseLatencies.add(latency);
+                if (childRunId > 0) {
+                    try {
+                        EvalUsageRow usage = usageMapper.aggregateByRun(childRunId);
+                        if (usage != null && usage.records != null && usage.records > 0) {
+                            if (usage.avgTtftMs != null) {
+                                totalTtft += Math.round(usage.avgTtftMs);
+                                ttftCount++;
+                            }
+                            if (usage.totalCost != null) {
+                                totalCost = totalCost.add(usage.totalCost);
+                            }
+                        }
+                    } catch (RuntimeException usageError) {
+                        log.debug("读取评测用例用量失败（run={}）：{}", childRunId, usageError.getMessage());
+                    }
+                }
                 if (pass) {
                     passed++;
                 }
@@ -377,6 +466,9 @@ public class EvalService implements EvalApi, DisposableBean {
             run.totalCases = cases.size();
             run.passedCases = passed;
             run.avgLatencyMs = cases.isEmpty() ? 0L : totalLatency / cases.size();
+            run.p95LatencyMs = percentile95(caseLatencies);
+            run.avgTtftMs = ttftCount == 0 ? null : Math.round((double) totalTtft / ttftCount);
+            run.totalCost = totalCost;
             run.finishedAt = Instant.now();
             runMapper.update(run);
         } catch (RuntimeException e) {
@@ -414,7 +506,39 @@ public class EvalService implements EvalApi, DisposableBean {
         if ("REGEX".equalsIgnoreCase(matchMode)) {
             return Pattern.compile(expected == null ? "" : expected, Pattern.DOTALL).matcher(text).find();
         }
+        if ("NOT_CONTAINS".equalsIgnoreCase(matchMode)) {
+            String needle = (expected == null ? "" : expected).toLowerCase(Locale.ROOT);
+            return !needle.isEmpty() && !text.toLowerCase(Locale.ROOT).contains(needle);
+        }
         return text.toLowerCase(Locale.ROOT).contains((expected == null ? "" : expected).toLowerCase(Locale.ROOT));
+    }
+
+    private boolean judgeCase(long workspaceId, EvalCaseRow evalCase, String actual) {
+        String system = "你是严谨的 Agent 评测裁判。请根据【评分标准】判断【实际输出】是否达标。"
+                + "只输出一行结论：以 PASS 或 FAIL 开头，后接一句简短理由（中文）。";
+        String user = "【用户输入】\n" + evalCase.inputText + "\n【评分标准】\n" + evalCase.expectedText
+                + "\n【实际输出】\n" + (actual == null ? "" : actual);
+        ModelRequest request = new ModelRequest(null, String.valueOf(workspaceId), null,
+                List.of(new ChatMessage("system", system), new ChatMessage("user", user)), List.of());
+        StringBuilder answer = new StringBuilder();
+        modelGateway.stream(request, chunk -> {
+            if (chunk.textDelta() != null) {
+                answer.append(chunk.textDelta());
+            }
+        });
+        String verdict = answer.toString().trim();
+        return verdict.toUpperCase(Locale.ROOT).startsWith("PASS")
+                || Pattern.compile("(?im)^\\s*PASS\\b").matcher(verdict).find();
+    }
+
+    private static Long percentile95(List<Long> latencies) {
+        if (latencies == null || latencies.isEmpty()) {
+            return 0L;
+        }
+        List<Long> sorted = latencies.stream().sorted().toList();
+        int index = (int) Math.ceil(sorted.size() * 0.95) - 1;
+        index = Math.max(0, Math.min(sorted.size() - 1, index));
+        return sorted.get(index);
     }
 
     private RunView toRunView(EvalRunRow row, List<EvalResultRow> results) {
@@ -426,7 +550,8 @@ public class EvalService implements EvalApi, DisposableBean {
                 row.agentProfileId == null ? 0L : row.agentProfileId,
                 row.triggeredBy == null ? 0L : row.triggeredBy, row.status,
                 row.totalCases == null ? 0 : row.totalCases, row.passedCases == null ? 0 : row.passedCases,
-                row.avgLatencyMs, row.errorMessage, row.createdAt, row.startedAt, row.finishedAt, resultViews);
+                row.avgLatencyMs, row.p95LatencyMs, row.avgTtftMs, row.totalCost, row.errorMessage,
+                row.createdAt, row.startedAt, row.finishedAt, resultViews);
     }
 
     private static RunSummary toRunSummary(EvalRunRow row) {
@@ -434,9 +559,188 @@ public class EvalService implements EvalApi, DisposableBean {
                 row.agentProfileId == null ? 0L : row.agentProfileId,
                 row.triggeredBy == null ? 0L : row.triggeredBy, row.status,
                 row.totalCases == null ? 0 : row.totalCases, row.passedCases == null ? 0 : row.passedCases,
-                row.avgLatencyMs, row.errorMessage, row.createdAt, row.startedAt, row.finishedAt);
+                row.avgLatencyMs, row.p95LatencyMs, row.avgTtftMs, row.totalCost, row.errorMessage,
+                row.createdAt, row.startedAt, row.finishedAt);
     }
 
+
+    // ---------- 坏例标注队列（ADR-0095） ----------
+
+    @Override
+    public PageResult<AnnotationView> listAnnotations(long workspaceId, String status, String tag, PageQuery query) {
+        PageQuery page = query == null ? new PageQuery(1, 10) : query;
+        String statusFilter = null;
+        if (status != null && !status.isBlank()) {
+            statusFilter = status.trim().toUpperCase(Locale.ROOT);
+            if (!ANNOTATION_STATUSES.contains(statusFilter)) {
+                throw new IllegalArgumentException("status 只支持 OPEN / CLAIMED / RESOLVED / IGNORED");
+            }
+        }
+        String tagFilter = trimToNull(tag, 32);
+        List<AnnotationView> all = annotationMapper.list(workspaceId, statusFilter).stream()
+                .map(EvalService::toAnnotationView)
+                .filter(view -> tagFilter == null || view.tags().contains(tagFilter))
+                .toList();
+        return PageResult.slice(all, page);
+    }
+
+    @Override
+    @Transactional
+    public AnnotationView createAnnotation(long workspaceId, long userId, AnnotationInput input) {
+        if (input == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        String sourceType = input.sourceType() == null || input.sourceType().isBlank()
+                ? "RUN" : input.sourceType().trim().toUpperCase(Locale.ROOT);
+        if (!ANNOTATION_SOURCES.contains(sourceType)) {
+            throw new IllegalArgumentException("sourceType 只支持 RUN 或 EVAL_RESULT");
+        }
+        if (input.sourceId() == null || input.sourceId() <= 0) {
+            throw new IllegalArgumentException("sourceId 不能为空且需大于 0");
+        }
+        EvalAnnotationRow row = new EvalAnnotationRow();
+        row.workspaceId = workspaceId;
+        row.sourceType = sourceType;
+        row.sourceId = input.sourceId();
+        row.runId = input.runId();
+        row.title = Utils.requireText(input.title(), "title", 200);
+        row.inputText = trimToNull(input.input(), 4000);
+        row.actualText = trimToNull(input.actual(), 4000);
+        row.note = trimToNull(input.note(), 4000);
+        row.tagsJson = Utils.stringifyOrFallback(normalizeTags(input.tags()), "[]");
+        row.status = "OPEN";
+        row.createdBy = userId;
+        Instant now = Instant.now();
+        row.createdAt = now;
+        row.updatedAt = now;
+        annotationMapper.insert(row);
+        AnnotationView view = toAnnotationView(row);
+        AuditChanges.record("eval-annotation", null, annotationSnapshot(view));
+        return view;
+    }
+
+    @Override
+    @Transactional
+    public AnnotationView updateAnnotation(long workspaceId, long userId, long id, AnnotationUpdateInput input) {
+        EvalAnnotationRow row = requireAnnotation(workspaceId, id);
+        if (input == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        AnnotationView before = toAnnotationView(row);
+        if (input.note() != null) {
+            row.note = trimToNull(input.note(), 4000);
+        }
+        if (input.tags() != null) {
+            row.tagsJson = Utils.stringifyOrFallback(normalizeTags(input.tags()), "[]");
+        }
+        if (input.status() != null) {
+            String status = input.status().trim().toUpperCase(Locale.ROOT);
+            if (!ANNOTATION_STATUSES.contains(status)) {
+                throw new IllegalArgumentException("status 只支持 OPEN / CLAIMED / RESOLVED / IGNORED");
+            }
+            row.status = status;
+        }
+        if (input.assigneeId() != null) {
+            row.assigneeId = input.assigneeId() <= 0 ? null : input.assigneeId();
+        }
+        row.updatedAt = Instant.now();
+        annotationMapper.update(row);
+        AnnotationView after = toAnnotationView(row);
+        AuditChanges.record("eval-annotation", annotationSnapshot(before), annotationSnapshot(after));
+        return after;
+    }
+
+    @Override
+    @Transactional
+    public AnnotationView claimAnnotation(long workspaceId, long userId, long id) {
+        EvalAnnotationRow row = requireAnnotation(workspaceId, id);
+        AnnotationView before = toAnnotationView(row);
+        row.status = "CLAIMED";
+        row.assigneeId = userId;
+        row.updatedAt = Instant.now();
+        annotationMapper.update(row);
+        AnnotationView after = toAnnotationView(row);
+        AuditChanges.record("eval-annotation", annotationSnapshot(before), annotationSnapshot(after));
+        return after;
+    }
+
+    @Override
+    @Transactional
+    public void deleteAnnotation(long workspaceId, long id) {
+        EvalAnnotationRow row = requireAnnotation(workspaceId, id);
+        annotationMapper.delete(id, workspaceId);
+        AuditChanges.record("eval-annotation", annotationSnapshot(toAnnotationView(row)), null);
+    }
+
+    private EvalAnnotationRow requireAnnotation(long workspaceId, long id) {
+        return annotationMapper.find(id, workspaceId)
+                .orElseThrow(() -> new NotFoundException("评测标注不存在：" + id));
+    }
+
+    private static List<String> normalizeTags(List<String> tags) {
+        if (tags == null) {
+            return List.of();
+        }
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        for (String raw : tags) {
+            if (raw == null) {
+                continue;
+            }
+            String tag = raw.trim();
+            if (tag.isEmpty()) {
+                continue;
+            }
+            if (tag.length() > 32) {
+                throw new IllegalArgumentException("标签长度不能超过 32：" + tag);
+            }
+            out.add(tag);
+            if (out.size() >= 10) {
+                break;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<String> parseTags(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            var node = Utils.jsonMapper().readTree(json);
+            if (node == null || !node.isArray()) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            for (var item : node) {
+                String tag = item == null || item.isNull() ? "" : item.asText("");
+                if (!tag.isBlank()) {
+                    out.add(tag);
+                }
+            }
+            return List.copyOf(out);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private static AnnotationView toAnnotationView(EvalAnnotationRow row) {
+        return new AnnotationView(row.id == null ? 0 : row.id, row.sourceType,
+                row.sourceId == null ? 0 : row.sourceId, row.runId, row.title, row.inputText, row.actualText,
+                row.note, parseTags(row.tagsJson), row.status, row.assigneeId,
+                row.createdBy == null ? 0 : row.createdBy, row.createdAt, row.updatedAt);
+    }
+
+    private static Map<String, Object> annotationSnapshot(AnnotationView view) {
+        Map<String, Object> snap = new LinkedHashMap<>();
+        snap.put("sourceType", view.sourceType());
+        snap.put("sourceId", view.sourceId());
+        snap.put("title", view.title());
+        snap.put("note", view.note());
+        snap.put("tags", view.tags());
+        snap.put("status", view.status());
+        snap.put("assigneeId", view.assigneeId());
+        return snap;
+    }
 
     private static String trimToNull(String value, int maxLength) {
         if (value == null) {

@@ -4,9 +4,12 @@ import {
   Button,
   Drawer,
   Flex,
+  Input,
+  Modal,
   ModalForm,
   PlusOutlined,
   Popconfirm,
+  ProFormDigit,
   ProFormSelect,
   ProFormText,
   ProFormTextArea,
@@ -21,6 +24,7 @@ import { useAdminRefreshToken } from '../../shared/hooks';
 import { ListPanel } from '../../shared/ui';
 import { evalApi } from './api';
 import type {
+  EvalAnnotationView,
   EvalCaseForm,
   EvalCaseView,
   EvalDatasetForm,
@@ -50,6 +54,10 @@ export default function EvalPage() {
   const [cases, setCases] = useState<EvalCaseView[]>([]);
   const [runDetail, setRunDetail] = useState<EvalRunView | null>(null);
   const [runOpen, setRunOpen] = useState(false);
+  const [annotations, setAnnotations] = useState<EvalAnnotationView[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importSaving, setImportSaving] = useState(false);
   const reload = () => setReloadKey((key) => key + 1);
 
   useEffect(() => {
@@ -60,9 +68,14 @@ export default function EvalPage() {
   }, [refreshToken]);
 
   useEffect(() => {
-    Promise.all([evalApi.listDatasets().catch(() => null), evalApi.listRuns().catch(() => null)]).then(([d, r]) => {
+    Promise.all([
+      evalApi.listDatasets().catch(() => null),
+      evalApi.listRuns().catch(() => null),
+      evalApi.listAnnotations().catch(() => null),
+    ]).then(([d, r, a]) => {
       if (d) setDatasets(d.items ?? []);
       if (r) setRuns(r.items ?? []);
+      if (a) setAnnotations(a.items ?? []);
     });
   }, [refreshToken, reloadKey]);
 
@@ -133,6 +146,80 @@ export default function EvalPage() {
     }
   }
 
+  async function exportDataset(dataset: EvalDatasetView) {
+    try {
+      const data = await evalApi.exportDataset(dataset.id);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `eval-dataset-${dataset.id}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      message.success('已导出评测集 JSON');
+    } catch (e) {
+      message.error(errorText(e, '导出失败'));
+    }
+  }
+
+  async function submitImport() {
+    if (!casesDataset) return;
+    try {
+      const parsed = JSON.parse(importText);
+      const list = Array.isArray(parsed) ? parsed : parsed?.cases;
+      if (!Array.isArray(list)) throw new Error('JSON 需要是 [{...}] 或 { cases: [...] }');
+      setImportSaving(true);
+      const added = await evalApi.importCases(casesDataset.id, list);
+      message.success(`已导入 ${added.length} 条用例`);
+      setImportOpen(false);
+      setImportText('');
+      await refreshCases();
+    } catch (e) {
+      message.error(errorText(e, '导入失败'));
+    } finally {
+      setImportSaving(false);
+    }
+  }
+
+  async function refreshAnnotations() {
+    try {
+      const page = await evalApi.listAnnotations();
+      setAnnotations(page.items ?? []);
+    } catch (e) {
+      message.error(errorText(e, '刷新标注失败'));
+    }
+  }
+
+  async function claimAnnotation(id: number) {
+    try {
+      await evalApi.claimAnnotation(id);
+      message.success('已认领该标注');
+      await refreshAnnotations();
+    } catch (e) {
+      message.error(errorText(e, '认领失败'));
+    }
+  }
+
+  async function resolveAnnotation(id: number, status: string) {
+    try {
+      await evalApi.updateAnnotation(id, { status });
+      message.success('标注状态已更新');
+      await refreshAnnotations();
+    } catch (e) {
+      message.error(errorText(e, '更新失败'));
+    }
+  }
+
+  async function removeAnnotation(id: number) {
+    try {
+      await evalApi.removeAnnotation(id);
+      message.success('标注已删除');
+      await refreshAnnotations();
+    } catch (e) {
+      message.error(errorText(e, '删除失败'));
+    }
+  }
+
   return (
     <Flex vertical gap="var(--pl-space-16)">
       <ListPanel
@@ -186,11 +273,14 @@ export default function EvalPage() {
             { title: '用例数', dataIndex: 'caseCount', width: 90 },
             {
               title: '操作',
-              width: 220,
+              width: 270,
               render: (_, record) => (
                 <Space size={4}>
                   <Button size="small" type="link" onClick={() => void openCases(record)}>
                     用例
+                  </Button>
+                  <Button size="small" type="link" onClick={() => void exportDataset(record)}>
+                    导出
                   </Button>
                   <Popconfirm
                     title="开始运行评测集？将为每条用例创建会话并调用 Agent"
@@ -233,8 +323,23 @@ export default function EvalPage() {
             },
             {
               title: '平均耗时',
-              width: 120,
+              width: 110,
               render: (_, r) => (r.avgLatencyMs == null ? '—' : `${r.avgLatencyMs} ms`),
+            },
+            {
+              title: 'P95 耗时',
+              width: 110,
+              render: (_, r) => (r.p95LatencyMs == null ? '—' : `${r.p95LatencyMs} ms`),
+            },
+            {
+              title: '平均 TTFT',
+              width: 110,
+              render: (_, r) => (r.avgTtftMs == null ? '—' : `${r.avgTtftMs} ms`),
+            },
+            {
+              title: '成本',
+              width: 110,
+              render: (_, r) => (r.totalCost == null ? '—' : Number(r.totalCost).toFixed(4)),
             },
             { title: '创建时间', width: 170, render: (_, r) => formatTime(r.createdAt) },
             {
@@ -250,6 +355,143 @@ export default function EvalPage() {
         />
       </ListPanel>
 
+      <ListPanel
+        title="坏例标注队列"
+        hint="记录失败/低质量样本并认领、解决或忽略；来源可为 RUN 或 EVAL_RESULT（ADR-0095）"
+        extra={
+          <ModalForm
+            title="新建坏例标注"
+            width={600}
+            initialValues={{ sourceType: 'RUN' }}
+            trigger={
+              <Button type="primary" icon={<PlusOutlined />}>
+                新建标注
+              </Button>
+            }
+            onFinish={async (values) => {
+              try {
+                const rawTags = String(values.tagsText ?? '');
+                const tags = rawTags
+                  .split(/[,，]/)
+                  .map((tag) => tag.trim())
+                  .filter(Boolean);
+                await evalApi.createAnnotation({
+                  sourceType: String(values.sourceType ?? 'RUN'),
+                  sourceId: Number(values.sourceId),
+                  title: String(values.title),
+                  input: values.input ? String(values.input) : undefined,
+                  actual: values.actual ? String(values.actual) : undefined,
+                  note: values.note ? String(values.note) : undefined,
+                  tags,
+                });
+                message.success('坏例标注已创建');
+                await refreshAnnotations();
+                return true;
+              } catch (e) {
+                message.error(errorText(e, '创建标注失败'));
+                return false;
+              }
+            }}
+          >
+            <ProFormSelect
+              name="sourceType"
+              label="来源类型"
+              options={[
+                { value: 'RUN', label: '运行记录（RUN）' },
+                { value: 'EVAL_RESULT', label: '评测结果（EVAL_RESULT）' },
+              ]}
+              rules={[{ required: true }]}
+            />
+            <ProFormDigit
+              name="sourceId"
+              label="来源 ID"
+              min={1}
+              fieldProps={{ precision: 0 }}
+              rules={[{ required: true, message: '请输入来源 ID' }]}
+            />
+            <ProFormText name="title" label="标题" rules={[{ required: true, message: '请输入标题' }]} />
+            <ProFormTextArea name="input" label="输入（可选）" fieldProps={{ rows: 2 }} />
+            <ProFormTextArea name="actual" label="实际输出（可选）" fieldProps={{ rows: 2 }} />
+            <ProFormTextArea name="note" label="备注（可选）" fieldProps={{ rows: 2 }} />
+            <ProFormText name="tagsText" label="标签（逗号分隔，最多 10 个）" />
+          </ModalForm>
+        }
+      >
+        <Table<EvalAnnotationView>
+          rowKey="id"
+          dataSource={annotations}
+          pagination={false}
+          columns={[
+            { title: '标题', dataIndex: 'title', width: 180, ellipsis: true },
+            {
+              title: '来源',
+              width: 150,
+              render: (_, r) => `${r.sourceType}:${r.sourceId}`,
+            },
+            {
+              title: '状态',
+              dataIndex: 'status',
+              width: 100,
+              render: (_, r) => (
+                <Tag
+                  color={
+                    r.status === 'RESOLVED'
+                      ? 'green'
+                      : r.status === 'CLAIMED'
+                        ? 'blue'
+                        : r.status === 'IGNORED'
+                          ? 'default'
+                          : 'orange'
+                  }
+                >
+                  {r.status}
+                </Tag>
+              ),
+            },
+            {
+              title: '标签',
+              width: 170,
+              render: (_, r) => (
+                <Space size={4} wrap>
+                  {r.tags.map((tag) => (
+                    <Tag key={tag}>{tag}</Tag>
+                  ))}
+                </Space>
+              ),
+            },
+            { title: '备注', dataIndex: 'note', ellipsis: true, render: (_, r) => r.note || '—' },
+            {
+              title: '操作',
+              width: 230,
+              render: (_, r) => (
+                <Space size={4}>
+                  {r.status === 'OPEN' && (
+                    <Button size="small" type="link" onClick={() => void claimAnnotation(r.id)}>
+                      认领
+                    </Button>
+                  )}
+                  {r.status !== 'RESOLVED' && (
+                    <Button size="small" type="link" onClick={() => void resolveAnnotation(r.id, 'RESOLVED')}>
+                      解决
+                    </Button>
+                  )}
+                  {r.status !== 'IGNORED' && r.status !== 'RESOLVED' && (
+                    <Button size="small" type="link" onClick={() => void resolveAnnotation(r.id, 'IGNORED')}>
+                      忽略
+                    </Button>
+                  )}
+                  <Popconfirm title="确认删除该标注？" onConfirm={() => void removeAnnotation(r.id)}>
+                    <Button size="small" danger type="link">
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </ListPanel>
+
       <Drawer
         open={!!casesDataset}
         width={760}
@@ -257,50 +499,56 @@ export default function EvalPage() {
         onClose={() => setCasesDataset(null)}
         extra={
           casesDataset && (
-            <ModalForm<EvalCaseForm>
-              title="新增评测用例"
-              width={560}
-              initialValues={{ matchMode: 'CONTAINS' }}
-              trigger={
-                <Button type="primary" icon={<PlusOutlined />}>
-                  新增用例
-                </Button>
-              }
-              onFinish={async (values) => {
-                try {
-                  await evalApi.createCase(casesDataset.id, values);
-                  message.success('用例已新增');
-                  await refreshCases();
-                  return true;
-                } catch (e) {
-                  message.error(errorText(e, '新增失败'));
-                  return false;
+            <Space>
+              <Button onClick={() => void exportDataset(casesDataset)}>导出 JSON</Button>
+              <Button onClick={() => setImportOpen(true)}>导入 JSON</Button>
+              <ModalForm<EvalCaseForm>
+                title="新增评测用例"
+                width={560}
+                initialValues={{ matchMode: 'CONTAINS' }}
+                trigger={
+                  <Button type="primary" icon={<PlusOutlined />}>
+                    新增用例
+                  </Button>
                 }
-              }}
-            >
-              <ProFormText name="name" label="用例名称（可选）" />
-              <ProFormTextArea
-                name="input"
-                label="输入"
-                fieldProps={{ rows: 2 }}
-                rules={[{ required: true, message: '请输入输入' }]}
-              />
-              <ProFormTextArea
-                name="expected"
-                label="期望输出（包含/精确匹配文本，或正则）"
-                fieldProps={{ rows: 2 }}
-                rules={[{ required: true, message: '请输入期望输出' }]}
-              />
-              <ProFormSelect
-                name="matchMode"
-                label="匹配方式"
-                options={[
-                  { value: 'CONTAINS', label: '包含（忽略大小写）' },
-                  { value: 'EXACT', label: '精确相等' },
-                  { value: 'REGEX', label: '正则匹配' },
-                ]}
-              />
-            </ModalForm>
+                onFinish={async (values) => {
+                  try {
+                    await evalApi.createCase(casesDataset.id, values);
+                    message.success('用例已新增');
+                    await refreshCases();
+                    return true;
+                  } catch (e) {
+                    message.error(errorText(e, '新增失败'));
+                    return false;
+                  }
+                }}
+              >
+                <ProFormText name="name" label="用例名称（可选）" />
+                <ProFormTextArea
+                  name="input"
+                  label="输入"
+                  fieldProps={{ rows: 2 }}
+                  rules={[{ required: true, message: '请输入输入' }]}
+                />
+                <ProFormTextArea
+                  name="expected"
+                  label="期望输出 / LLM Judge 评分标准"
+                  fieldProps={{ rows: 2 }}
+                  rules={[{ required: true, message: '请输入期望输出或评分标准' }]}
+                />
+                <ProFormSelect
+                  name="matchMode"
+                  label="匹配方式"
+                  options={[
+                    { value: 'CONTAINS', label: '包含（忽略大小写）' },
+                    { value: 'NOT_CONTAINS', label: '不包含（忽略大小写）' },
+                    { value: 'EXACT', label: '精确相等' },
+                    { value: 'REGEX', label: '正则匹配' },
+                    { value: 'LLM_JUDGE', label: 'LLM Judge（期望字段为评分标准）' },
+                  ]}
+                />
+              </ModalForm>
+            </Space>
           )
         }
       >
@@ -356,6 +604,15 @@ export default function EvalPage() {
               {runDetail.avgLatencyMs != null && (
                 <Typography.Text type="secondary">平均耗时 {runDetail.avgLatencyMs} ms</Typography.Text>
               )}
+              {runDetail.p95LatencyMs != null && (
+                <Typography.Text type="secondary">P95 {runDetail.p95LatencyMs} ms</Typography.Text>
+              )}
+              {runDetail.avgTtftMs != null && (
+                <Typography.Text type="secondary">平均 TTFT {runDetail.avgTtftMs} ms</Typography.Text>
+              )}
+              {runDetail.totalCost != null && (
+                <Typography.Text type="secondary">成本 {Number(runDetail.totalCost).toFixed(4)}</Typography.Text>
+              )}
             </Flex>
             {runDetail.errorMessage && <Typography.Text type="danger">{runDetail.errorMessage}</Typography.Text>}
             <Table
@@ -379,6 +636,31 @@ export default function EvalPage() {
           </Flex>
         )}
       </Drawer>
+
+      <Modal
+        open={importOpen}
+        title={casesDataset ? `导入评测用例 · ${casesDataset.name}` : '导入评测用例'}
+        okText="导入"
+        cancelText="取消"
+        confirmLoading={importSaving}
+        onOk={() => void submitImport()}
+        onCancel={() => setImportOpen(false)}
+        destroyOnHidden
+        width={640}
+      >
+        <Flex vertical gap="var(--pl-space-8)">
+          <Typography.Text type="secondary">
+            粘贴导出的 JSON（评测集导出文件或 {'{'} cases: [...] {'}'} 结构），支持 CONTAINS / NOT_CONTAINS / EXACT /
+            REGEX / LLM_JUDGE。
+          </Typography.Text>
+          <Input.TextArea
+            rows={12}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder='{"cases":[{"name":"示例","input":"你好","expected":"您好","matchMode":"CONTAINS"}]}'
+          />
+        </Flex>
+      </Modal>
     </Flex>
   );
 }
