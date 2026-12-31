@@ -62,10 +62,8 @@ public interface ToolFingerprintMapper {
             """)
     int updateStatus(ToolFingerprintRow row);
 
-    @Select("""
-            <script>
-            SELECT\s""" + COLS + """
-            FROM agentic_tool_fingerprints
+    @Select("<script>SELECT " + COLS + """
+             FROM agentic_tool_fingerprints
             WHERE workspace_id = #{workspaceId}
             <if test="status != null and status != ''">AND status = #{status}</if>
             ORDER BY CASE status WHEN 'CHANGED' THEN 0 WHEN 'REJECTED' THEN 1 ELSE 2 END, updated_at DESC, id DESC

@@ -30,10 +30,8 @@ public interface MemoryReviewMapper {
     @Select("SELECT " + COLS + " FROM agent_memory_reviews WHERE id = #{id} AND workspace_id = #{workspaceId}")
     Optional<MemoryReviewRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
-    @Select("""
-            <script>
-            SELECT\s""" + COLS + """
-            FROM agent_memory_reviews
+    @Select("<script>SELECT " + COLS + """
+             FROM agent_memory_reviews
             WHERE workspace_id = #{workspaceId}
             <if test="state != null and state != ''">AND state = #{state}</if>
             ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}

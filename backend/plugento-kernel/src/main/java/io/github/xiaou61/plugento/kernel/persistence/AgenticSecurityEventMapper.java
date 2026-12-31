@@ -36,10 +36,8 @@ public interface AgenticSecurityEventMapper {
     int updateStatus(@Param("id") long id, @Param("workspaceId") long workspaceId,
             @Param("status") String status, @Param("ackedBy") long ackedBy, @Param("ackedAt") Instant ackedAt);
 
-    @Select("""
-            <script>
-            SELECT\s""" + COLS + """
-            FROM agentic_security_events
+    @Select("<script>SELECT " + COLS + """
+             FROM agentic_security_events
             WHERE workspace_id = #{workspaceId}
             <if test="asi != null and asi != ''">AND asi = #{asi}</if>
             <if test="eventType != null and eventType != ''">AND event_type = #{eventType}</if>
