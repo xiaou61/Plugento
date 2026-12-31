@@ -22,7 +22,7 @@
    - `semantic=false` 为精确缓存（完整请求体规范化 JSON 哈希）；`semantic=true` 为规范化缓存键：去除 `user`/`metadata`/`stream_options`/`stream` 等易变字段，把 `messages`/`input`/`prompt` 中的文本段落折叠连续空白（仅空白等价的请求共享缓存条目，属于可解释的等价规范化，不做向量语义匹配）。
    - 响应头 `X-Plugento-Cache: HIT|MISS` 标识命中；命中时直接回放缓存响应体、解析 usage 并记录请求日志（事件与日志 `cacheHit=true`），不调用上游；`GET /admin/api/overview` 增加 `responseCache` 统计（entries/maxEntries/ttlSeconds/hits/misses/stores/evictions/expired/enabled）。
 4. **知识检索短 TTL 结果缓存**：
-   - 新增 `RetrievalCache`（`plugento-knowledge`，`@Value("${plugento.knowledge.retrieval-cache-ttl-seconds:30}")`，最多 500 条 LRU）：键为工作区 + 规范化查询（空白折叠）+ topK + 排序去重的知识库范围/标签 + 最近轮次（保留顺序）+ 用户 ID + 模式覆盖；`RetrievalPipeline.retrieve` 对普通请求（非 debug、非 TEST/EVAL 来源）先查缓存再执行未命中逻辑，结果写回缓存。
+   - 新增 `RetrievalCache`（`plugento-knowledge`，`@Value("${plugento.knowledge.retrieval-cache-ttl-seconds:30}")`，最多 500 条 LRU）：键为工作区 + `AclApi.aclVersion`（ACL grant/revoke/removeSubject 递增，授权变化后旧缓存条目立即不再命中）+ 规范化查询（空白折叠）+ topK + 排序去重的知识库范围/标签 + 最近轮次（保留顺序）+ 用户 ID + 模式覆盖；`RetrievalPipeline.retrieve` 对普通请求（非 debug、非 TEST/EVAL 来源）先查缓存再执行未命中逻辑，结果写回缓存。
    - 失效：知识分块替换（`KnowledgeChunkStore.replaceChunks`）、文档删除、Embedding 配置新增/更新/删除（`KnowledgeService` 中既有 `embeddingSupport.invalidate` 位置）同步按工作区失效检索缓存；TTL 上限兜底知识库启停/设置变更等弱一致场景；debug/测试/评测请求直通保证评测结果实时。
 5. **上下文压缩与工具消息裁剪**：维持现有 `fitMessages` 上下文预算裁剪与 `compactSession` 摘要压缩；并行工具结果仍按原顺序回填，裁剪逻辑成组保留 assistant(toolCalls) 与其全部 tool 结果（`DefaultHarnessEngineTrimTest` 回归保障）。本次不改变摘要触发策略与存储结构。
 

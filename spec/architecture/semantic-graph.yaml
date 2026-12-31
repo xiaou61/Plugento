@@ -703,7 +703,7 @@ nodes:
       - "只有只读、非 COMMUNITY 信任等级且策略无需确认的工具才允许并行；写操作与需确认调用始终串行"
       - "并行批次先发全部 ToolRequested，完成后按原顺序发 ToolFinished 并按原顺序回填 tool 消息"
       - "网关响应缓存键包含客户端 API Key ID（租户隔离）；匿名/stream/tools/functions/n>1/temperature!=0/top_p!=1 不缓存"
-      - "检索缓存仅缓存非 debug、非 TEST/EVAL 请求；分块替换/文档删除/Embedding 变更按工作区失效"
+      - "检索缓存仅缓存非 debug、非 TEST/EVAL 请求；分块替换/文档删除/Embedding 变更按工作区失效；缓存键携带 AclApi.aclVersion，ACL 变更后立即失效"
     specRefs:
       - "spec/adr/ADR-0097-execution-path-acceleration.md"
       - "spec/architecture/overview.md"

@@ -137,7 +137,8 @@ public class RetrievalPipeline {
                 || SOURCE_TEST.equals(req.source()) || SOURCE_EVAL.equals(req.source())) {
             return retrieveUncached(req);
         }
-        RetrievalCache.Key key = RetrievalCache.key(req);
+        long aclVersion = aclApi == null ? 0L : aclApi.aclVersion(req.workspaceId());
+        RetrievalCache.Key key = RetrievalCache.key(req, aclVersion);
         Outcome cached = cache.get(key);
         if (cached != null) {
             return cached;

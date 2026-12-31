@@ -19,8 +19,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class RetrievalCache {
 
-    public record Key(long workspaceId, String query, int topK, List<String> kbKeys, List<String> recentTurns,
-            Long userId, List<String> tags, Integer modeOverride) {}
+    public record Key(long workspaceId, long aclVersion, String query, int topK, List<String> kbKeys,
+            List<String> recentTurns, Long userId, List<String> tags, Integer modeOverride) {}
 
     public record Stats(long hits, long misses, long invalidations, int entries, long ttlMs, int maxEntries) {}
 
@@ -50,14 +50,21 @@ public class RetrievalCache {
         });
     }
 
-    /** 构造规范化缓存键：空白归一、知识库/标签排序去重，避免参数顺序不同导致的缓存未命中。 */
     public static Key key(RetrievalPipeline.RetrieveRequest req) {
+        return key(req, 0L);
+    }
+
+    /**
+     * 构造规范化缓存键：空白归一、知识库/标签排序去重，避免参数顺序不同导致的缓存未命中；
+     * aclVersion 携带 AclApi.aclVersion，ACL 授权变化后旧条目自然不再命中（ADR-0097/0098）。
+     */
+    public static Key key(RetrievalPipeline.RetrieveRequest req, long aclVersion) {
         String query = normalizeQuery(req.query());
         List<String> kbKeys = normalizeList(req.kbKeys(), false);
         List<String> recentTurns = normalizeList(req.recentTurns(), true);
         List<String> tags = normalizeList(req.tags(), false);
-        return new Key(req.workspaceId(), query, Math.max(0, req.topK()), kbKeys, recentTurns, req.userId(),
-                tags, req.modeOverride());
+        return new Key(req.workspaceId(), aclVersion, query, Math.max(0, req.topK()), kbKeys, recentTurns,
+                req.userId(), tags, req.modeOverride());
     }
 
     public RetrievalPipeline.Outcome get(Key key) {

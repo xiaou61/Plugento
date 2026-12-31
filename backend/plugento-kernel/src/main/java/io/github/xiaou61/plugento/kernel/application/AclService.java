@@ -20,6 +20,20 @@ import org.springframework.stereotype.Service;
 /** 通用 ACL 引擎（rc.3）：条目存储 + 判定（无条目默认允许、DENY 优先、ADMIN 始终允许；rc.5 增加 ORG 组织单元主体）。 */
 @Service
 public class AclService implements AclApi {
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicLong> aclVersions =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    public long aclVersion(long workspaceId) {
+        java.util.concurrent.atomic.AtomicLong counter = aclVersions.get(workspaceId);
+        return counter == null ? 0L : counter.get();
+    }
+
+    private void bumpAclVersion(long workspaceId) {
+        aclVersions.computeIfAbsent(workspaceId, key -> new java.util.concurrent.atomic.AtomicLong())
+                .incrementAndGet();
+    }
+
 
     private static final String ADMIN_ROLE = "ADMIN";
 
@@ -80,6 +94,7 @@ public class AclService implements AclApi {
         row.updatedAt = now;
         mapper.upsert(row);
         AclEntryRow saved = mapper.find(workspaceId, type, resourceId, subjectKind, subject, perm).orElse(row);
+        bumpAclVersion(workspaceId);
         AuditChanges.record("acl", previous == null ? null : snapshot(previous), snapshot(saved));
         return toView(saved);
     }
@@ -90,13 +105,18 @@ public class AclService implements AclApi {
         AclEntryRow existing = mapper.findById(entryId, workspaceId, type, resourceId)
                 .orElseThrow(() -> new NotFoundException("ACL 条目不存在"));
         mapper.deleteById(entryId, workspaceId, type, resourceId);
+        bumpAclVersion(workspaceId);
         AuditChanges.record("acl", snapshot(existing), null);
     }
 
     @Override
     public int removeSubject(long workspaceId, String subjectType, String subjectId) {
         String subjectKind = normalizeSubjectType(subjectType);
-        return mapper.deleteBySubject(workspaceId, subjectKind, subjectId == null ? "" : subjectId.trim());
+        int removed = mapper.deleteBySubject(workspaceId, subjectKind, subjectId == null ? "" : subjectId.trim());
+        if (removed > 0) {
+            bumpAclVersion(workspaceId);
+        }
+        return removed;
     }
 
     @Override
