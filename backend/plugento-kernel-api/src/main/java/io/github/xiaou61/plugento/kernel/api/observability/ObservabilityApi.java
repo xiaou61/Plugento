@@ -2,11 +2,13 @@ package io.github.xiaou61.plugento.kernel.api.observability;
 
 import io.github.xiaou61.plugento.kernel.api.admin.AuditLogApi.AuditLogView;
 import io.github.xiaou61.plugento.kernel.api.admin.RunAdminApi.RunAdminView;
+import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import java.time.Instant;
 import java.util.List;
 
 /**
- * 可观测模块端口：按 Run 查询运行追踪，以及实时监控大盘的窗口聚合指标。
+ * 可观测模块端口：按 Run 查询运行追踪、实时监控大盘窗口聚合与运行异常巡检结果（ADR-0089）。
  * 实现位于可选模块 plugento-observability；模块关闭时管理端接口返回 404。
  */
 public interface ObservabilityApi {
@@ -17,8 +19,20 @@ public interface ObservabilityApi {
     record TraceEventView(long id, String eventId, Long runId, String traceId, String spanId, Integer seq,
             String type, String name, String status, String payloadJson, Instant createdAt) {}
 
+    /** 运行异常巡检结果（ADR-0089）；evidenceJson 仅存截断证据片段，页面按需解析展示。 */
+    record RunAnomalyView(long id, long runId, long sessionId, Long agentProfileId, String rule, String severity,
+            String summary, String evidenceJson, Instant detectedAt, String runStatus, Integer promptTokens,
+            Integer completionTokens, Instant startedAt, Instant finishedAt) {}
+
+    /** 运行异常手动/定时扫描结果。 */
+    record AnomalyScanResult(int scanned, int flagged) {}
+
+    /** 监控大盘按 Agent 分组统计（ADR-0089 P1）。 */
+    record AgentStat(Long agentProfileId, String name, long runs, long completedRuns, int successRate,
+            double avgPromptTokens, double avgDurationMs, long anomalies, int anomalyRate) {}
+
     record RunTraceView(String traceId, RunAdminView run, List<RunStepView> steps,
-            List<TraceEventView> events, List<AuditLogView> auditLogs) {}
+            List<TraceEventView> events, List<AuditLogView> auditLogs, List<RunAnomalyView> anomalies) {}
 
     record Summary(long totalRuns, long completedRuns, long failedRuns, long cancelledRuns,
             int successRate, long activeRuns, long waitingConfirmation,
@@ -39,11 +53,21 @@ public interface ObservabilityApi {
             boolean storeAvailable) {}
 
     record OverviewView(int windowMinutes, Instant generatedAt, Summary summary, List<SeriesPoint> series,
-            List<ToolStat> topTools, List<RunAdminView> recentRuns, Pipeline pipeline) {}
+            List<ToolStat> topTools, List<RunAdminView> recentRuns, Pipeline pipeline, List<AgentStat> byAgent) {}
 
     RunTraceView trace(long workspaceId, long runId);
 
     List<RunStepView> steps(long workspaceId, long runId);
 
     OverviewView overview(long workspaceId, int windowMinutes);
+
+    /** 异常列表分页：windowHours 默认 24、范围 1~720；runIds 供运行列表当页批量取徽标（最多 100 个）。 */
+    PageResult<RunAnomalyView> anomalies(long workspaceId, Integer windowHours, String rule, String severity,
+            List<Long> runIds, PageQuery query);
+
+    /** 指定 Run 的异常列表（运行详情抽屉 / trace 视图）。 */
+    List<RunAnomalyView> anomaliesForRun(long workspaceId, long runId);
+
+    /** 手动回填扫描：sinceMinutes 1~10080，默认 60。 */
+    AnomalyScanResult scanAnomalies(long workspaceId, int sinceMinutes);
 }

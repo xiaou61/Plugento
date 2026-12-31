@@ -1,6 +1,6 @@
 # 04 · 前端与用户体验
 
-> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检已落地） · 更新：2026-12-31
 
 ## 1. 设计方向
 
@@ -154,8 +154,8 @@ rc.3 实时与会话事件流：打开 `/chat/:sessionId` 后订阅 `GET /api/v1
 | 槽位绑定 | 14 个槽位按作用域分 2 组卡片展示：**Agent 运行能力**（HARNESS / CONTEXT / POLICY / TRIGGER，作用于自建 NATIVE Agent 的运行链路）与**平台基础设施**（MODEL_PROVIDER / TOOL_PROVIDER / MCP_HOST / CHANNEL / EXECUTOR / FILE_STORAGE / IDENTITY / EXTENSION_SOURCE / UI / TELEMETRY，全平台共用）；卡片显示说明、当前实现与「可切换 / 仅内置实现」标签，仅登记多个实现的槽位显示可点击的「切换为」选项按钮（当前项高亮禁用），单实现槽位只读；顶部提示切换仅对当前工作区生效并持久化保存（未绑定工作区沿用平台默认实现），Agent 级配置在「Agent 市场」维护 | `SectionHead` 分组标题 + 作用域说明、等高 `Card`、可点击选项按钮（不使用拖拽） |
 | 插件管理 | 仅展示**工具插件**（`kind=TOOL_PLUGIN` 且非 builtin）；卡片网格显示图标、名称、版本、启停状态、简介、接入方式标签（`网关接入 · serverRef` / `本地进程`）、运行隔离标签（按工作区隔离 / 全局共享）、可信等级中文标签（官方内置 / 已验证 / 社区）；卡片操作：配置 / 日志 / 版本 / 卸载（仅 `removable`）与启用 / 停用；「插件设置」弹窗可选择运行隔离模式（默认「按工作区隔离」；全局共享时提示只使用一份全局配置）并编辑扩展配置项；右上「从 MCP 网关接入」（能力 `mcp-gateway` 时显示：选择网关 Server / 开放工具 / 可信等级自动生成并安装清单）与「上传插件包 zip」（≤20MB）；无插件时显示空态 | `SectionHead`（计数胶囊 + 说明）+ 等高 `Card` 网格（`plugento-market-card`）、Upload、Modal + Form、插件设置 Modal、日志 Drawer、版本历史 Modal |
 
-| 监控大盘（条件显示） | 能力清单含 `observability` 时可见：深蓝大屏样式，顶部标题 + LIVE 标识 + 最近更新时间 + 5/15/60 分钟窗口切换 + 刷新/运行记录按钮；KPI 6 卡（活跃 Run、成功率、平均耗时、Token 消耗、LLM 调用、工具调用，含等待确认/错误数/P95 等辅助信息）；3 张 ECharts 折线图（运行趋势 完成/失败/取消、Token 消耗 Prompt/Completion、模型与工具调用及错误）+ 工具调用 Top CSS 条形排行（红色表示有失败，悬停显示平均耗时）；最近运行表（Run/状态/耗时/Tokens/开始时间/错误，点击跳 `/runs?runId=` 打开追踪抽屉）；追踪管线面板（传输队列、采样率、已入队/已写入/丢弃/采样丢弃/写入失败批次、Trace 存储可用性、管道正常/降级徽标）；每 3 秒轮询（页面不可见时暂停） | 自定义 `.plugento-obs-*` 深蓝大屏样式 + ECharts 6 按需折线图（`echarts/core`）+ 自定义表格/条形排行；KPI 数字 `tabular-nums`，遵守 `prefers-reduced-motion` |
-| 运行记录 | 顶部反馈统计卡片
+| 监控大盘（条件显示） | 能力清单含 `observability` 时可见：深蓝大屏样式，顶部标题 + LIVE 标识 + 最近更新时间 + 5/15/60 分钟窗口切换 + 刷新/运行记录按钮；KPI 6 卡（活跃 Run、成功率、平均耗时、Token 消耗、LLM 调用、工具调用，含等待确认/错误数/P95 等辅助信息）；3 张 ECharts 折线图（运行趋势 完成/失败/取消、Token 消耗 Prompt/Completion、模型与工具调用及错误）+ 工具调用 Top CSS 条形排行（红色表示有失败，悬停显示平均耗时）；最近运行表（Run/状态/耗时/Tokens/开始时间/错误，点击跳 `/runs?runId=` 打开追踪抽屉）；追踪管线面板（传输队列、采样率、已入队/已写入/丢弃/采样丢弃/写入失败批次、Trace 存储可用性、管道正常/降级徽标）；按 Agent 分组表（Run/成功率/单次 Prompt Token/平均耗时/异常数/异常占比，ADR-0089）；每 3 秒轮询（页面不可见时暂停） | 自定义 `.plugento-obs-*` 深蓝大屏样式 + ECharts 6 按需折线图（`echarts/core`）+ 自定义表格/条形排行；KPI 数字 `tabular-nums`，遵守 `prefers-reduced-motion` |
+| 运行记录 | 顶部反馈统计卡片（有帮助/没帮助/好评率）；运行列表分页（Run/会话/状态+异常徽标/反馈/Prompt tokens/Completion tokens/开始时间/错误/操作），支持「扫描异常」与「仅看异常」开关（开启后切到异常分页：Run/严重度/规则/摘要/Prompt tokens/检出时间/详情/生成用例）；点击「详情」打开运行详情抽屉：基础信息 + Tabs「步骤（瀑布图 + 时间线）」「事件」「异常（严重度 + 规则中文名 + 摘要 + 证据 JSON + 生成评测用例按钮）」「审计日志」；「生成评测用例」弹窗选择评测集并预填名称/输入/预期/匹配方式（ADR-0089） | `PagedTable`（运行列表 / 异常列表）+ `Switch` + `Drawer` + `Tabs` + `JsonView` + `AnomalyEvalModal`（`Modal` + `Form` + `Select` + `Input.TextArea`） |
 | 定时任务 | 定时触发器分页：名称、会话、cron 表达式、状态、下次执行、上次执行、错误；新建/编辑弹窗（名称、会话 ID、cron 表达式、提示词模板（可选，跟随线上版本 + 变量值）或文本提示词、结果推送渠道（可选：企业微信/钉钉/飞书）+ 推送渠道 Key + 推送目标（须同时填写，清空即关闭推送）、启用）与启停/删除；右上「推送记录」抽屉展示主动推送投递分页（时间/来源/渠道与目标/状态/尝试次数/最近错误）并支持行内「重试」（新建投递并同步返回结果）；勾选行后 `BulkActionBar` 提供批量启用/停用/删除（ADR-0059） | `ListPanel` + `PagedTable`（`rowSelection`）+ `BulkActionBar` + `ModalForm` |
 | Webhook 触发器 | 分页：名称、tokenPrefix、会话、限流（单触发器覆盖或「跟随平台设置」）、启用、最近触发时间、最近错误；新建/编辑 ModalForm（名称、会话 ID、提示词模板（可选，跟随线上版本 + 变量值）或文本提示词、限流（次/分钟，留空跟随平台设置，0 关闭，0~600）、启用）成功后仅一次显示 token；启停/删除；勾选行后 `BulkActionBar` 提供批量启用/停用/删除（ADR-0059） | `ListPanel` + `PagedTable`（`rowSelection`）+ `BulkActionBar` + `ModalForm` |
 | 用量统计 | 顶部 4 个统计卡（模型调用次数、Prompt Tokens、Completion Tokens、平均耗时 ms，千分位格式化，图标 + 24px 数值）；明细分页（Token 列右对齐） | `plugento-stat-grid`/`plugento-stat-card`、`ListPanel` + `PagedTable` |

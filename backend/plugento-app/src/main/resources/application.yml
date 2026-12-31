@@ -76,6 +76,10 @@ plugento:
     otlp-grpc-port: ${PLUGENTO_TRACE_OTLP_GRPC_PORT:4317}
     sampling-enabled: ${PLUGENTO_TRACE_SAMPLING_ENABLED:true}
     sampling-rate: ${PLUGENTO_TRACE_SAMPLING_RATE:0.2}
+  observability:
+    # 运行异常巡检（ADR-0089）：定时扫描周期与单轮上限；features.observability 关闭时零行为
+    anomaly-scan-interval: ${PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_INTERVAL:PT5M}
+    anomaly-scan-batch: ${PLUGENTO_OBSERVABILITY_ANOMALY_SCAN_BATCH:200}
   extensions:
     dir: ${PLUGENTO_EXTENSIONS_DIR:plugins}
     install-dir: ${PLUGENTO_EXTENSIONS_INSTALL_DIR:data/extensions}

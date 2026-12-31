@@ -122,3 +122,14 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* 运行异常巡检卡片（ADR-0089） */
+.plugento-anomaly-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-8);
+  padding: var(--pl-space-12);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--pl-radius);
+  background: var(--pl-surface-tint);
+}

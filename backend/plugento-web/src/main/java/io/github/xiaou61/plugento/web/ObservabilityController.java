@@ -2,12 +2,15 @@ package io.github.xiaou61.plugento.web;
 
 import io.github.xiaou61.plugento.account.api.AuthenticatedUser;
 import io.github.xiaou61.plugento.kernel.api.chat.NotFoundException;
+import io.github.xiaou61.plugento.kernel.api.common.PageQuery;
+import io.github.xiaou61.plugento.kernel.api.common.PageResult;
 import io.github.xiaou61.plugento.kernel.api.observability.ObservabilityApi;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -46,6 +49,28 @@ public class ObservabilityController {
             @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
             @RequestParam(defaultValue = "15") int window) {
         return api(user.workspaceId()).overview(user.workspaceId(), window);
+    }
+
+
+    @GetMapping("/observability/anomalies")
+    public PageResult<ObservabilityApi.RunAnomalyView> anomalies(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(required = false) Integer windowHours,
+            @RequestParam(required = false) String rule,
+            @RequestParam(required = false) String severity,
+            @RequestParam(required = false) List<Long> runIds,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return api(user.workspaceId()).anomalies(user.workspaceId(), windowHours, rule, severity, runIds,
+                new PageQuery(page, size));
+    }
+
+    @AuditAction(action = "observability.anomaly.scan", description = "运行异常扫描", targetType = "observability")
+    @PostMapping("/observability/anomalies/scan")
+    public ObservabilityApi.AnomalyScanResult scanAnomalies(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @RequestParam(defaultValue = "60") int sinceMinutes) {
+        return api(user.workspaceId()).scanAnomalies(user.workspaceId(), sinceMinutes);
     }
 
     private ObservabilityApi api(long workspaceId) {

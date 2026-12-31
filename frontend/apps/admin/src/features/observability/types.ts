@@ -54,6 +54,18 @@ export type ObservabilityPipeline = {
   storeAvailable: boolean;
 };
 
+export type ObservabilityAgentStat = {
+  agentProfileId: number | null;
+  name: string;
+  runs: number;
+  completedRuns: number;
+  successRate: number;
+  avgPromptTokens: number;
+  avgDurationMs: number;
+  anomalies: number;
+  anomalyRate: number;
+};
+
 export type ObservabilityOverviewView = {
   windowMinutes: number;
   generatedAt: string;
@@ -62,4 +74,5 @@ export type ObservabilityOverviewView = {
   topTools: ObservabilityToolStat[];
   recentRuns: RunAdminView[];
   pipeline: ObservabilityPipeline;
+  byAgent: ObservabilityAgentStat[];
 };

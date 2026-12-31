@@ -531,13 +531,15 @@ nodes:
     verifiedAt: "2026-12-30"
 
   - id: "domain.trace-pipeline"
-    label: "运行追踪与实时监控（TraceRecorder / TraceWorker / RealtimeMetricsAggregator）"
-    intentTerms: ["追踪", "trace", "span", "OTLP", "采样", "run.started", "监控大盘", "实时指标"]
+    label: "运行追踪、实时监控与运行异常巡检（TraceRecorder / TraceWorker / RealtimeMetricsAggregator / RunAnomalyScanner）"
+    intentTerms: ["追踪", "trace", "span", "OTLP", "采样", "run.started", "监控大盘", "实时指标", "异常巡检", "anomaly", "run_anomalies"]
     note: |
       内核只保留 TraceRecorder 端口与 NoopTraceRecorder 兜底；实现位于可选模块 plugento-observability：
       TraceRecorderImpl 先把 Span/Run 计入 RealtimeMetricsAggregator（采样前），再异步入队到 TraceTransport；
       TraceWorker 批量写入 TraceJdbc（trace_runs / trace_spans / trace_events）；
-      ObservabilityService 提供 trace/steps/overview（实时监控大盘窗口聚合）。
+      ObservabilityService 提供 trace/steps/overview（实时监控大盘窗口聚合）与 anomalies/scanAnomalies（运行异常巡检，ADR-0089）。
+      RunAnomalyScanner 读取 kernel-api 的只读端口 RunInspectApi（RunInspectService 查 runs / messages / session_events / usage_records），
+      经 RunAnomalyRules 纯函数规则（FALSE_SUCCESS / MISSING_ENTITY_ARG / COST_DRIFT）写入业务库 run_anomalies；结果并入 RunTraceView.anomalies 与 OverviewView.byAgent。
       TraceStoreWriter 批量落 Trace 库；SQL 按 plugento.db.dialect 分叉 MySQL / PostgreSQL（ON CONFLICT，ADR-0087）。
     codeSeeds:
       - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceRecorderImpl.java"
@@ -550,28 +552,44 @@ nodes:
         symbol: "snapshot"
       - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/application/ObservabilityService.java"
         symbol: "overview"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/application/ObservabilityService.java"
+        symbol: "anomalies"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/anomaly/RunAnomalyRules.java"
+        symbol: "evaluate"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/anomaly/RunAnomalyScanner.java"
+        symbol: "scanWorkspace"
+      - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/anomaly/RunAnomalyScanner.java"
+        symbol: "scanScheduled"
+      - file: "backend/plugento-kernel/src/main/java/io/github/xiaou61/plugento/kernel/application/RunInspectService.java"
+        symbol: "listFinished"
       - file: "backend/plugento-observability/src/main/java/io/github/xiaou61/plugento/observability/trace/TraceStoreWriter.java"
         symbol: "writeBatch"
     reaches:
-      - "管理端运行记录 / Trace 详情"
-      - "管理端监控大盘"
+      - "管理端运行记录 / Trace 详情（异常 Tab / 徽标 / 仅看异常）"
+      - "管理端监控大盘（按 Agent 分组 byAgent）"
+      - "异常 → 评测用例与评测回归联动"
       - "OTLP 导出"
     edges:
       - to: "domain.db-dialect"
         rank: "conditional"
-        why: "TraceStoreWriter 按 plugento.db.dialect 分叉 MySQL / PostgreSQL 落库 SQL（ADR-0087）"
+        why: "TraceStoreWriter 按 plugento.db.dialect 分叉 MySQL / PostgreSQL 落库 SQL（ADR-0087）；run_anomalies 迁移双方言等价"
+      - to: "domain.chat-run"
+        rank: "should-inspect"
+        why: "异常巡检经 RunInspectApi 只读读取 runs / messages / session_events / usage_records，规则依赖 ChatService 写入的事件结构（ADR-0089）"
     invariants:
       - "热路径只入队不阻塞；业务状态与 Trace 库分离"
       - "Trace 表保留 7 / 30 / 90 天；采样与 OTLP 变更需更新 spec 与 ADR"
       - "可观测实现与 OTLP 在 plugento-observability 可选模块；内核仅依赖 TraceRecorder 端口（ADR-0058）"
       - "实时指标在采样前按分钟桶累计；features.observability 关闭时停止采集且管理端接口 404"
       - "TraceStoreWriter 按 plugento.db.dialect 分叉写入（MySQL ON DUPLICATE KEY / PostgreSQL ON CONFLICT DO UPDATE），不依赖 productName 猜测（ADR-0087）"
+      - "运行异常巡检读业务库 session_events，不改 Trace 采样/schema、不引入 LLM；重扫按 (run_id, rule) 幂等并保留首次 detected_at，证据仅截断片段（ADR-0089）"
     specRefs:
       - "spec/operations/audit-and-tracing.md"
       - "spec/architecture/data-model.md"
       - "spec/adr/ADR-0058-observability-module-and-realtime-dashboard.md"
       - "spec/adr/ADR-0087-postgres-dialect-and-database-support-matrix.md"
-    verifiedAt: "2026-12-30"
+      - "spec/adr/ADR-0089-run-anomaly-insight.md"
+    verifiedAt: "2026-12-31"
 
   - id: "domain.workflow"
     label: "多 Agent 工作流编排"

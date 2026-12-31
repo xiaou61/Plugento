@@ -151,6 +151,7 @@ export default function ObservabilityPage() {
   const pipeline = data?.pipeline;
   const recentRuns = data?.recentRuns ?? [];
   const topTools = data?.topTools ?? [];
+  const byAgent = data?.byAgent ?? [];
 
   const runOption = useMemo<EChartsCoreOption>(
     () => ({
@@ -549,6 +550,47 @@ export default function ObservabilityPage() {
               )}
             </section>
           </div>
+
+          <section className="plugento-obs-panel">
+            <div className="plugento-obs-panel-head">
+              <span className="plugento-obs-panel-title">按 Agent 分组</span>
+              <span className="plugento-obs-panel-sub">单次 Prompt Token、平均耗时与异常命中占比（ADR-0089）</span>
+            </div>
+            {byAgent.length === 0 ? (
+              <div className="plugento-obs-empty-chart">
+                <Empty description="窗口内暂无 Agent 运行" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              </div>
+            ) : (
+              <div className="plugento-obs-table-wrap">
+                <table className="plugento-obs-table">
+                  <thead>
+                    <tr>
+                      <th>Agent</th>
+                      <th>Run</th>
+                      <th>成功率</th>
+                      <th>单次 Prompt Token</th>
+                      <th>平均耗时</th>
+                      <th>异常数</th>
+                      <th>异常占比</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {byAgent.map((agent) => (
+                      <tr key={agent.agentProfileId ?? 'none'}>
+                        <td>{agent.name}</td>
+                        <td>{formatNumber(agent.runs)}</td>
+                        <td>{agent.successRate}%</td>
+                        <td>{formatCompact(Math.round(agent.avgPromptTokens))}</td>
+                        <td>{formatMs(agent.avgDurationMs)}</td>
+                        <td>{formatNumber(agent.anomalies)}</td>
+                        <td>{agent.anomalyRate}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           <div className="plugento-obs-bottom">
             <section className="plugento-obs-panel">

@@ -1,6 +1,6 @@
 # Plugento 元仓库 · Spec Source of Truth
 
-> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地：工作流 2.0 并行/子流程/画布、开放平台 OAuth2/API Key/网页嵌入与应用包签名、群聊/邮件推送/消息卡片/审批推送与渠道回调、ACL 权限治理页与审计导出、知识组织层 P0/Wiki、多数据库 PostgreSQL 方言与 CI job、统一 Utils 与运维/QA/发版工件；最新已发布 Release 为 `0.0.1-rc.5`） · 最后更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检 ADR-0089 已落地，其余 9 个主题开发中——工具治理补齐 ADR-0090、安全护栏与 DLP、成本与配额治理、统一后台任务中心与投递可靠性、性能可观测与 SLO 门禁、评测中心 2.0、Agent 版本化与发布门禁、执行链路加速、容量与多实例收口；最新已发布 Release 为 `0.0.1-rc.5`） · 最后更新：2026-12-31
 > 定位：`spec/` 是 Plugento 的**设计与规范真源**，按文件夹分域整理。代码回答「现在怎么运行」，`spec/` 回答「为什么这样设计、契约是什么、哪些决策已经拍板、以后改需求要同步哪里」。
 
 ## 1. 目录结构
@@ -32,7 +32,7 @@ spec/
 │   └── testing-and-delivery.md       测试矩阵、CI、构建、部署与发布
 └── adr/
     ├── README.md                     ADR 索引与模板
-    └── ADR-0001 … ADR-0088           架构决策记录
+    └── ADR-0001 … ADR-0089           架构决策记录
 ```
 
 ## 2. 文档导航
@@ -53,7 +53,7 @@ spec/
 | `operations/` | [audit-and-tracing.md](operations/audit-and-tracing.md) | 管理员审计链路与脱敏、运行追踪管线、采样、OTLP、Trace UI 与已知限制 |
 | `operations/` | [security-and-config.md](operations/security-and-config.md) | 公开仓库红线、认证授权、SecretBox、边界防护、环境变量清单 |
 | `operations/` | [testing-and-delivery.md](operations/testing-and-delivery.md) | 测试分层、本地测试命令、GitHub Actions、交付 runbook、质量门禁 |
-| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0088 |
+| `adr/` | [adr/README.md](adr/README.md) | ADR 索引、命名约定与模板；ADR-0001 … ADR-0089 |
 
 其他入口：[AGENTS.md](../AGENTS.md)（协作规则）、[README.md](../README.md)（项目入口）、[docs/landing/](../docs/landing/)（官网落地页）、[docs/architecture/](../docs/architecture/)（技术架构站，直出 `spec/`）、[docs/manual/](../docs/manual/)（业务使用手册站）、[docs/plugin-development.md](../docs/plugin-development.md)（插件开发指南）、[`.agent/notes`](../.agent/notes/) 与 [`.agent/topics`](../.agent/topics/)（过程笔记与专题调研）。
 
@@ -92,6 +92,6 @@ spec/
 
 3. **ADR**：影响架构、数据模型、接口契约、安全边界、UI 体系、部署方式的决策，在 `adr/` 新增 `ADR-XXXX-短标题.md`（模板见 [adr/README.md](adr/README.md)）；推翻旧决策用新 ADR 标注 `Superseded by ADR-XXXX`，不删除旧记录。
 4. **公开仓库脱敏（红线）**：`spec/` 及所有被 Git 跟踪的文件不得写入真实服务器地址/端口、账号、口令、Token、API Key、私钥、数据库/Redis 连接串；只写环境变量名与占位符。敏感值只放服务器本机或被 `.gitignore` 忽略的本地文件。
-5. **版本口径**：当前版本 `0.0.1-rc.5`（已发布，最新已发布 Release 为 `0.0.1-rc.5`）；下一版本为 `0.0.1` 正式版（功能冻结 + 生产就绪）；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
+5. **版本口径**：当前版本 `0.0.2-rc.1`（开发中，10 个主题）；最新已发布 Release 为 `0.0.1-rc.5`；按 `0.0.2-rc.N` 迭代；`spec/README.md`、各文档头与根 `README.md` 保持同步；`pom.xml`/前端 `package.json` 与文档口径保持同步；不自行发版、不打 tag。
 6. **语义图复核**：[architecture/semantic-graph.yaml](architecture/semantic-graph.yaml) 是手工维护的改动影响索引（不是真源，与代码冲突以代码为准）。改动触及某节点/共享点的 `codeSeeds` 或影响半径时，同一提交里复核 `invariants`/`reaches`/`edges` 并更新 `verifiedAt`；改完跑 `python scripts/validate-graph.py`（只校验引用存在与结构，语义正确性靠复核）与 `python scripts/render-graph.py` 重新生成离线视图 [semantic-graph.html](architecture/semantic-graph.html)。**发版前必须全量核对一遍**：校验通过、自上次发版以来触及的节点已复核并更新 `verifiedAt`、HTML 已重新生成。
 7. **协作流程**：大功能 / 大重构先建 Issue 再分支提 PR；小 bug 可直接从最新 `master` 切分支提 PR（不强制一 bug 一 Issue，有 Issue 时写 `Closes #N`）；一个主题一个 PR，CI 五个 job 全绿后由维护者审阅合并；详见仓库根目录 `CONTRIBUTING.md`。

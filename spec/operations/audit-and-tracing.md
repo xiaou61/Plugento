@@ -1,6 +1,6 @@
 # 07 · 审计与运行追踪
 
-> 状态：Active · 版本：`0.0.1-rc.5`（rc.5 范围已全部落地） · 更新：2026-12-30
+> 状态：Active · 版本：`0.0.2-rc.1`（开发中：运行异常巡检已落地） · 更新：2026-12-31
 
 审计与追踪是两条**相互独立**的管线：审计回答“谁在什么时候做了什么、结果如何、改了什么”（合规与操作追溯，同步强一致、长期保留）；追踪回答“一次 Agent 运行内部每一步花了多久、模型与工具做了什么、为什么失败”（诊断与性能，异步高吞吐、分级保留并兼容 OTLP）。
 
@@ -33,7 +33,7 @@ HTTP 请求
 ```
 
 - 全局认证事件（登录/登录失败/刷新/刷新失败/退出）写 `workspace_id=0`；管理端审计查询可见全局事件 + 当前工作区事件。
-- 审计动作共 **79 个**（含认证、业务与管理端，完整清单见 [api/api.md §7](../api/api.md#7-审计动作清单)）；rc.3 新增 `session.member.add`（添加会话成员）、`session.member.update`（修改会话成员角色）、`session.member.remove`（移除会话成员）、`session.member.leave`（退出会话）、`session.owner.transfer`（转移会话所有者，changes 记 `ownerUserId` 前后值），`targetType="session"`、`changes_json` 记录 `{userId, role}` 前后值；`CHAT_MESSAGE` 人类聊天为纯展示写入不记审计；`run.confirm` / `run.cancel` / `run.start` / `run.regenerate` 的 `actor` 为实际操作登录人。
+- 审计动作共 **80 个**（含认证、业务与管理端，完整清单见 [api/api.md §7](../api/api.md#7-审计动作清单)）；rc.3 新增 `session.member.add`（添加会话成员）、`session.member.update`（修改会话成员角色）、`session.member.remove`（移除会话成员）、`session.member.leave`（退出会话）、`session.owner.transfer`（转移会话所有者，changes 记 `ownerUserId` 前后值），`targetType="session"`、`changes_json` 记录 `{userId, role}` 前后值；`CHAT_MESSAGE` 人类聊天为纯展示写入不记审计；`run.confirm` / `run.cancel` / `run.start` / `run.regenerate` 的 `actor` 为实际操作登录人。
 - 知识检索与记忆注入通过 Trace 事件 `context.augmented`（augmenter=knowledge/memory，含命中数、chunkIds、memories 数与 hasSummary；rc.3 起 `ContextRequest.userId` 为 Run 发起人，个人记忆按发起人隔离）记录；意图与澄清 v2（[ADR-0044](../adr/ADR-0044-intent-clarification-v2-inline-clarify.md)，v2-A 已落地，默认关闭，未定版本）：`intent.clarify=true` 时主模型通过内置只读工具 `ask_user_question` 发起澄清，走现有工具调用事件/Trace（工具名 `ask_user_question` + 参数；不新增 SSE 事件或 Run 状态，软澄清）；`intent.fastPath=true` 时 `intent` 增强器（`plugento-intent`）在规则或可选 Embedding 快路命中时写 Trace 事件 `context.augmented`（augmenter=`intent`，attributes：`fastPath=true`、`fastPathSource=rule|embedding`，规则命中附 `fastPathRules`；仅命中时写）；仅 `intent.shadow=true` 时同增强器才调用默认模型写影子信号 `context.augmented`（augmenter=`intent`，attributes：`shadow=true`、`ok`、`intent`、`confidence`、`ambiguous`、`missing`、`clarifyQuestion`、`clarifyHint`、`recognizer`、`latencyMs`；失败附 `reason`；不存原始 query/证据、不落库；不注入 prompt；与 fastPath 同时开启时属性合并）；多 Agent 工作流编排（ADR-0045）的每个 agent 步骤落成普通 Run（`session_id`/`child_run_id` 记录在 `workflow_run_steps`，Trace 与审计沿用子 Run），审批/取消写 `workflow.run.*` 审计；上下文预算分配通过 Trace 事件 `context.budget`（contextWindow、inputBudgetTokens、fixedTokens、historyTokens、historyMessagesKept/Dropped；**rc.3 新增** `toolsSchemaTokens`（当前下发工具 schema 估算 token）、`toolsTotalAvailable`（当前 Agent 可用工具总数）、`toolsPinnedCount`（初始常驻 + 已按需展开工具数）、`toolsDisclosureMode`（`full`/`progressive`））记录，用于观察工具 schema token 占比与渐进披露效果；`memory_save` 工具调用写 `memory.create` 审计，`knowledge_search` 只读不写审计、引用写入 `run_knowledge_citations`。完整清单见 [api/api.md](../api/api.md#7-审计动作清单)。
 - `run.start` / `run.regenerate` 通过请求属性 `plugento.audit.targetId` 回填 `runId`，使运行记录与操作日志可以互链。
 - rc.3 审计动作：`session.share-link.create` / `session.share-link.revoke`（公开分享链接，targetId=sessionId）、`acl.grant` / `acl.revoke`（通用 ACL）、`knowledge.evaluate` / `knowledge.source.create` / `knowledge.source.delete` / `knowledge.source.sync`（知识库 Phase 3）；聊天消息发送/编辑/撤回与通知已读是纯展示写入，不写审计；`html_widget` 产物仅记 Run 步骤（`html_widgets` 版本落业务库），`GET /api/v1/widgets/{id}/render` 仅返回 strict CSP 的静态 HTML。
@@ -158,3 +158,23 @@ HTTP 请求
 - 压测脚本、基线与 SLO 尚未落地（计划：平台压测隔离模型波动 + 端到端压测，覆盖 50/200/500/1000 活跃 Run 与持续运行）。
 - 原始大字段仅摘要/截断，尚无对象存储引用（`object_key` 预留）。
 - 实时指标为进程内内存态：重启清空、多实例按实例本地统计；告警规则与通知渠道（`AlertNotifier` 槽位）尚未实现。
+
+### 12. 运行异常巡检（Rule-based Run Anomaly Insight，0.0.2-rc.1，ADR-0089）
+
+现在的运行追踪只回答「这次 Run 跑没跑成」；异常巡检在 `COMPLETED` 的 Run 里标出**调用都成功但结果可疑**的情况。它读取业务库 `runs` / `messages` / `session_events` / `usage_records`（NATIVE 与外部底座都由同一 `HarnessEventSinkAdapter` 写 `session_events`），不依赖被采样的健康 span，也不改 `trace_*` schema/采样/保留策略。实现位于可选模块 `plugento-observability` 的 `observability.anomaly` 包，沿用 `features.observability` 开关（关闭时零扫描、接口 404）。
+
+- **表 `run_anomalies`**（业务库，与 `eval_*` 同 DataSource）：`id, workspace_id, run_id, rule, severity, summary, evidence_json, detected_at, updated_at`；唯一键 `(run_id, rule)`；索引 `(workspace_id, detected_at)`、`(workspace_id, rule, detected_at)`。重扫幂等：同一 Run 不再命中的旧行删除、命中行更新保留首次 `detected_at`；证据仅存截断片段（单字段 ≤500 字、总 ≤4000）；保留 90 天，清理随定时扫描执行并按 `run_id` 不存在删除孤儿。
+- **只读端口 `RunInspectApi`**（`kernel-api` 的 `inspect` 包，`kernel` 的 `RunInspectService` 实现）：`listFinished(workspaceId|null, status, since, until, afterId, limit)`（按 `finished_at` 窗口 + id 游标）、`userMessageOfRun`（`messages` 优先，重新生成回退会话最近一条用户消息）、`eventsOfRun`（`session_events` 按 id 升序）、`promptTokenBaseline`（同 workspace + 同 Agent 近 7 天 `COMPLETED` Run 的 `prompt_tokens`，封顶 1000 条）、`usageOfRun`。observability 仍只依赖 `common` / `kernel-api` / `account`（另直接引入 MyBatis starter 并 `@MapperScan("...observability.anomaly")`）。
+- **规则 v1（纯函数 `RunAnomalyRules`，只评估 `COMPLETED` 的 Run，payload 缺失/非法按不命中）**：
+
+| 规则码 | 严重度 | 触发条件 | 说明 |
+| --- | --- | --- | --- |
+| `FALSE_SUCCESS` | `HIGH`：最终答复含成功话术；`WARN`：既无成功话术也无失败声明 | 存在 `TOOL_RESULT(error=true)` 且其后没有任何成功 `TOOL_RESULT(error=false)`；最终 `ASSISTANT_MESSAGE` 非空且不含失败声明词（失败/未能/未成功/无法/不能/没有成功/未完成/出错/错误/拒绝/权限不足/抱歉/failed/unable/cannot/error）；含成功话术（已保存/已写入/已发送/已提交/已完成/已创建/已更新/已删除/成功/done/saved/completed/created/sent）为 HIGH，否则 WARN | 证据含 userMessage / failedTool / failedToolCallId / failedOutput / finalAnswer / successWord（各截断 500 字） |
+| `MISSING_ENTITY_ARG` | `WARN` | Run 至少一次 `TOOL_CALL`；用户消息提取的标识性编号（`#\d+`、`(工单\|订单\|编号\|单号\|ID\|id)` 前缀编号、独立 `\d{6,}`）任一未出现在任何 `TOOL_CALL.argumentsJson` 中 | 证据含 identifiers / missing / toolCalls；不告警，只在详情与列表中展示 |
+| `COST_DRIFT` | `INFO` | `prompt_tokens > P95 × 2` 且绝对差 > 2000；基线样本 ≥20（同 workspace + 同 Agent 近 7 天，封顶 1000 条，Java 计算 P50/P95） | 列表徽标只看 HIGH/WARN；先攒数据再调阈值 |
+
+  暂不做「全文每轮重复进上下文」「prompt 前缀时间戳导致缓存失效」（依赖每轮模型输入，当前不落表）与跨 Run 聚类（LLM/语义检索留后续）。
+- **扫描**：`RunAnomalyScheduler` 虚拟线程定时（`plugento.observability.anomaly-scan-interval`，默认 `PT5M`；单轮上限 `anomaly-scan-batch` 默认 200；窗口 = 上一轮水位 − 2 分钟到当前，超出上限留到下一轮，并执行 90 天/孤儿清理）；手动 `POST /api/v1/admin/observability/anomalies/scan?sinceMinutes=`（1~10080，默认 60，单次最多 2000 条）。每轮按工作区检查 `features.observability`，关闭跳过；多实例不加锁，靠 `(run_id, rule)` 唯一键幂等（遇到并发重复插入捕获后改为更新）。
+- **接口与 UI**：新增 `GET /api/v1/admin/observability/anomalies` 与 `POST .../anomalies/scan`（审计 `observability.anomaly.scan`）；`RunTraceView` 增加 `anomalies`；`OverviewView` 增加 `byAgent`（单次 Prompt Token 均值 / 平均耗时 / 异常数与占比，异常为窗口内 HIGH/WARN 去重 Run 数）。管理端运行记录页：列表状态列旁异常徽标（当页 runIds 批量取）、「仅看异常」开关（切到 anomalies 分页）与「扫描异常」按钮；运行详情抽屉第 4 个 Tab「异常」展示严重度、规则中文名、摘要与证据 JSON；异常卡片「生成评测用例」（`features.eval` 开启且规则非 `COST_DRIFT` 时显示）打开预填表单（`FALSE_SUCCESS` → `REGEX 失败\|未能\|未成功\|无法\|拒绝\|权限不足\|错误\|抱歉`；`MISSING_ENTITY_ARG` → `REGEX <缺失编号>`），走现有 `POST /api/v1/admin/eval/datasets/{id}/cases`。监控大盘新增「按 Agent 分组」表。
+- **测试**：`RunAnomalyRulesTest`（模块单测 7 项：三条规则命中/不命中、payload 容错、样本阈值）；`RunAnomalyIntegrationTest`（失败工具+成功话术 → 手动扫描命中、`runIds` 查询、重扫幂等保留 `detected_at`、trace 带 anomalies、overview 含 byAgent、模块关闭 404）。
+- **限制**：规则是启发式，存在误报（话术词典不完备、编号未必需要进参数、长会话 Token 天然增长）；v1 只展示不告警；`TOOL_RESULT.output` 超过 4000 截断；会话 rewind/删除后事件缺失的 Run 扫描不到，残留异常行由孤儿清理删除；证据仅截断片段、仅 ADMIN 可见，不进审计日志（只审计手动扫描动作）。

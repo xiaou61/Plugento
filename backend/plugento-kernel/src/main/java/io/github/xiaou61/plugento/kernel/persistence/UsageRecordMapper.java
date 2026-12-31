@@ -84,4 +84,31 @@ public interface UsageRecordMapper {
             FROM usage_records WHERE workspace_id = #{workspaceId}
             """)
     UsageSummaryRow summaryByWorkspace(@Param("workspaceId") long workspaceId);
+
+    /** 运行异常巡检（ADR-0089）：成本漂移基线，同工作区 + 同 Agent 近 N 天 COMPLETED Run 的 prompt_tokens。 */
+    @Select("""
+            <script>
+            SELECT r.prompt_tokens
+            FROM runs r JOIN sessions s ON s.id = r.session_id
+            WHERE s.workspace_id = #{workspaceId}
+              AND r.status = 'COMPLETED'
+              AND r.finished_at &gt;= #{since}
+              AND r.prompt_tokens IS NOT NULL
+            <choose>
+              <when test="agentProfileId != null">AND r.agent_profile_id = #{agentProfileId}</when>
+              <otherwise>AND r.agent_profile_id IS NULL</otherwise>
+            </choose>
+            ORDER BY r.id DESC LIMIT #{limit}
+            </script>
+            """)
+    List<Integer> promptTokensByAgentSince(@Param("workspaceId") long workspaceId,
+            @Param("agentProfileId") Long agentProfileId, @Param("since") Instant since,
+            @Param("limit") int limit);
+
+    /** 指定 Run 的每次模型调用用量（异常巡检证据）。 */
+    @Select("""
+            SELECT id, workspace_id, run_id, model, prompt_tokens, completion_tokens, latency_ms, created_at
+            FROM usage_records WHERE run_id = #{runId} ORDER BY id ASC
+            """)
+    List<UsageRecordRow> listByRun(@Param("runId") long runId);
 }

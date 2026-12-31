@@ -82,4 +82,8 @@ public interface SessionEventMapper {
 
     @Delete("DELETE FROM session_events WHERE session_id = #{sessionId}")
     int deleteBySession(@Param("sessionId") long sessionId);
+
+    /** 运行异常巡检（ADR-0089）：按 Run 取全部事件，按 id 升序保证顺序。 */
+    @Select("SELECT " + COLUMNS + " FROM session_events WHERE run_id = #{runId} ORDER BY id ASC")
+    List<SessionEventRow> listByRun(@Param("runId") long runId);
 }

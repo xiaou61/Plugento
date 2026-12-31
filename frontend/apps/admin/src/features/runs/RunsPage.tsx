@@ -16,6 +16,7 @@ import {
   Space,
   Spin,
   StarOutlined,
+  Switch,
   Tabs,
   Tag,
   Timeline,
@@ -27,8 +28,9 @@ import { errorText, formatNumber, formatTime } from '../../shared/format';
 import { useAdminRefreshToken } from '../../shared/hooks';
 import type { AuditLogView } from '../../shared/types';
 import { AuditLogDetailDrawer, ListPanel } from '../../shared/ui';
+import AnomalyEvalModal from './AnomalyEvalModal';
 import { runsApi } from './api';
-import type { RunAdminView, RunFeedbackSummaryView, RunStepView, RunTraceView } from './types';
+import type { RunAdminView, RunAnomalyView, RunFeedbackSummaryView, RunStepView, RunTraceView } from './types';
 import './runs.css';
 
 function diffMs(start?: string | null, end?: string | null): number {
@@ -53,10 +55,23 @@ function computeWaterfall(run: RunAdminView, steps: RunStepView[]) {
   return { start, total: Math.max(1, end - start) };
 }
 
+const RULE_LABEL: Record<string, string> = {
+  FALSE_SUCCESS: '误报成功',
+  MISSING_ENTITY_ARG: '漏传标识参数',
+  COST_DRIFT: '成本漂移',
+};
+
+function severityColor(severity: string): string {
+  if (severity === 'HIGH') return 'red';
+  if (severity === 'WARN') return 'orange';
+  return 'blue';
+}
+
 export default function RunsPage() {
   const { message } = AntApp.useApp();
   const { capabilities } = useCapabilities();
   const canTrace = capabilities.has('observability');
+  const canEval = capabilities.has('eval');
   const refreshToken = useAdminRefreshToken();
   const [searchParams] = useSearchParams();
   const [runDetailOpen, setRunDetailOpen] = useState(false);
@@ -65,6 +80,11 @@ export default function RunsPage() {
   const [runTrace, setRunTrace] = useState<RunTraceView | null>(null);
   const [auditDetail, setAuditDetail] = useState<AuditLogView | null>(null);
   const [feedbackSummary, setFeedbackSummary] = useState<RunFeedbackSummaryView | null>(null);
+  const [anomalyMap, setAnomalyMap] = useState<Record<number, RunAnomalyView[]>>({});
+  const [anomaliesOnly, setAnomaliesOnly] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [anomalyRefresh, setAnomalyRefresh] = useState(0);
+  const [evalAnomaly, setEvalAnomaly] = useState<RunAnomalyView | null>(null);
   const traceRequestRef = useRef(0);
 
   useEffect(() => {
@@ -101,6 +121,41 @@ export default function RunsPage() {
     [message],
   );
 
+  const scanAnomalies = useCallback(async () => {
+    setScanning(true);
+    try {
+      const result = await runsApi.scanAnomalies(60);
+      message.success(`扫描完成：扫描 ${result.scanned} 个 Run，命中 ${result.flagged} 个异常`);
+      setAnomalyRefresh((key) => key + 1);
+    } catch (e) {
+      message.error(errorText(e, '扫描运行异常失败'));
+    } finally {
+      setScanning(false);
+    }
+  }, [message]);
+
+  const loadRunsWithAnomalies = useCallback(
+    async (params: Record<string, unknown>) => {
+      const page = await fetchPaged<RunAdminView>('/api/v1/admin/runs', params, [], (msg) => message.error(msg));
+      if (canTrace && page.data.length > 0) {
+        try {
+          const anomalies = await runsApi.anomaliesByRunIds(page.data.map((run) => run.id));
+          const map: Record<number, RunAnomalyView[]> = {};
+          for (const anomaly of anomalies) {
+            (map[anomaly.runId] ??= []).push(anomaly);
+          }
+          setAnomalyMap(map);
+        } catch {
+          setAnomalyMap({});
+        }
+      } else if (!anomaliesOnly) {
+        setAnomalyMap({});
+      }
+      return page;
+    },
+    [canTrace, anomaliesOnly, message],
+  );
+
   const rawRunId = searchParams.get('runId');
   useEffect(() => {
     if (!canTrace || !rawRunId) return;
@@ -114,12 +169,24 @@ export default function RunsPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: 130,
-      render: (_, record) => (
-        <Tag color={record.status === 'COMPLETED' ? 'green' : record.status === 'FAILED' ? 'red' : 'blue'}>
-          {record.status}
-        </Tag>
-      ),
+      width: 180,
+      render: (_, record) => {
+        const anomalies = anomalyMap[record.id] ?? [];
+        const top =
+          anomalies.find((item) => item.severity === 'HIGH') ?? anomalies.find((item) => item.severity === 'WARN');
+        return (
+          <Space size={4} wrap>
+            <Tag color={record.status === 'COMPLETED' ? 'green' : record.status === 'FAILED' ? 'red' : 'blue'}>
+              {record.status}
+            </Tag>
+            {top && (
+              <Tag color={severityColor(top.severity)} title={top.summary}>
+                {RULE_LABEL[top.rule] ?? '异常'}
+              </Tag>
+            )}
+          </Space>
+        );
+      },
     },
     {
       title: '反馈',
@@ -178,6 +245,48 @@ export default function RunsPage() {
     },
   ];
 
+  const anomalyColumns: ProColumns<RunAnomalyView>[] = [
+    { title: 'Run', dataIndex: 'runId', width: 80 },
+    {
+      title: '严重度',
+      dataIndex: 'severity',
+      width: 86,
+      render: (_, record) => <Tag color={severityColor(record.severity)}>{record.severity}</Tag>,
+    },
+    {
+      title: '规则',
+      dataIndex: 'rule',
+      width: 140,
+      render: (_, record) => RULE_LABEL[record.rule] ?? record.rule,
+    },
+    { title: '摘要', dataIndex: 'summary', ellipsis: true },
+    {
+      title: 'Prompt tokens',
+      dataIndex: 'promptTokens',
+      width: 130,
+      align: 'right',
+      render: (_, record) => (record.promptTokens == null ? '—' : formatNumber(record.promptTokens)),
+    },
+    { title: '检出时间', dataIndex: 'detectedAt', width: 190, render: (_, record) => formatTime(record.detectedAt) },
+    {
+      title: '操作',
+      valueType: 'option',
+      width: 140,
+      render: (_, record) => (
+        <Space size={4}>
+          <Button size="small" type="link" onClick={() => void loadRunTrace(record.runId)}>
+            详情
+          </Button>
+          {canEval && record.rule !== 'COST_DRIFT' && (
+            <Button size="small" type="link" onClick={() => setEvalAnomaly(record)}>
+              生成用例
+            </Button>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
   const waterfall = runTrace ? computeWaterfall(runTrace.run, runTrace.steps) : null;
 
   return (
@@ -217,18 +326,52 @@ export default function RunsPage() {
             </div>
           </div>
         </div>
-        <ListPanel title="运行列表" hint="点击「详情」查看步骤瀑布、事件与关联审计日志">
-          <PagedTable<RunAdminView>
-            rowKey="id"
-            columns={runColumns}
-            search={false}
-            options={false}
-            params={{ refreshToken }}
-            request={(params) =>
-              fetchPaged<RunAdminView>('/api/v1/admin/runs', params, [], (msg) => message.error(msg))
-            }
-            scroll={{ x: 1080 }}
-          />
+        <ListPanel
+          title={anomaliesOnly ? '异常运行列表' : '运行列表'}
+          hint={
+            anomaliesOnly
+              ? '展示最近 24 小时命中的运行异常；点击「详情」查看证据并生成评测用例'
+              : '点击「详情」查看步骤瀑布、事件、异常与关联审计日志'
+          }
+          extra={
+            canTrace ? (
+              <Space size={12}>
+                <Button size="small" loading={scanning} onClick={() => void scanAnomalies()}>
+                  扫描异常
+                </Button>
+                <Space size={6}>
+                  <Switch size="small" checked={anomaliesOnly} onChange={setAnomaliesOnly} aria-label="仅看异常" />
+                  <span>仅看异常</span>
+                </Space>
+              </Space>
+            ) : undefined
+          }
+        >
+          {anomaliesOnly ? (
+            <PagedTable<RunAnomalyView>
+              rowKey="id"
+              columns={anomalyColumns}
+              search={false}
+              options={false}
+              params={{ refreshToken, anomalyRefresh, windowHours: 24 }}
+              request={(params) =>
+                fetchPaged<RunAnomalyView>('/api/v1/admin/observability/anomalies', params, ['windowHours'], (msg) =>
+                  message.error(msg),
+                )
+              }
+              scroll={{ x: 1080 }}
+            />
+          ) : (
+            <PagedTable<RunAdminView>
+              rowKey="id"
+              columns={runColumns}
+              search={false}
+              options={false}
+              params={{ refreshToken, anomalyRefresh }}
+              request={(params) => loadRunsWithAnomalies(params as Record<string, unknown>)}
+              scroll={{ x: 1080 }}
+            />
+          )}
         </ListPanel>
       </Flex>
 
@@ -384,6 +527,35 @@ export default function RunsPage() {
                     ),
                 },
                 {
+                  key: 'anomalies',
+                  label: `异常 (${runTrace.anomalies?.length ?? 0})`,
+                  children:
+                    (runTrace.anomalies?.length ?? 0) === 0 ? (
+                      <Empty description="未发现异常" />
+                    ) : (
+                      <Flex vertical gap="var(--pl-space-12)">
+                        {runTrace.anomalies.map((anomaly) => (
+                          <div key={anomaly.id} className="plugento-anomaly-card">
+                            <Flex align="center" gap={8} wrap>
+                              <Tag color={severityColor(anomaly.severity)}>{anomaly.severity}</Tag>
+                              <Tag color="geekblue">{RULE_LABEL[anomaly.rule] ?? anomaly.rule}</Tag>
+                              <Typography.Text strong>{anomaly.summary}</Typography.Text>
+                              <Typography.Text type="secondary" style={{ fontSize: 'var(--pl-font-sm)' }}>
+                                {formatTime(anomaly.detectedAt)}
+                              </Typography.Text>
+                              {canEval && anomaly.rule !== 'COST_DRIFT' && (
+                                <Button size="small" type="link" onClick={() => setEvalAnomaly(anomaly)}>
+                                  生成评测用例
+                                </Button>
+                              )}
+                            </Flex>
+                            {anomaly.evidenceJson && <JsonView value={anomaly.evidenceJson} maxHeight={180} />}
+                          </div>
+                        ))}
+                      </Flex>
+                    ),
+                },
+                {
                   key: 'audit',
                   label: `审计日志 (${runTrace.auditLogs.length})`,
                   children:
@@ -446,6 +618,7 @@ export default function RunsPage() {
           void loadRunTrace(runId);
         }}
       />
+      <AnomalyEvalModal anomaly={evalAnomaly} onClose={() => setEvalAnomaly(null)} />
     </>
   );
 }
