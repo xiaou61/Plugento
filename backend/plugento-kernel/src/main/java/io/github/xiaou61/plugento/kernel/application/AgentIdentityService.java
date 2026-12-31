@@ -474,7 +474,7 @@ public class AgentIdentityService implements AgentIdentityApi {
                             "按次授权提案已过期：" + row.toolName, "agent-auth-proposal", String.valueOf(row.id),
                             null, Map.of("proposalId", row.id, "runId", row.runId, "toolName", row.toolName));
                 }
-                confirmationGate.decide(row.runId, row.stepId, false);
+                decideGate(row.runId, row.stepId, false);
                 return toView(requireProposal(workspaceId, proposalId));
             }
             String status = approve ? PROPOSAL_APPROVED : PROPOSAL_DENIED;
@@ -485,11 +485,11 @@ public class AgentIdentityService implements AgentIdentityApi {
                         "agent-auth-proposal", String.valueOf(row.id), null,
                         Map.of("proposalId", row.id, "runId", row.runId, "toolName", row.toolName,
                                 "argumentsHash", row.argumentsHash, "approved", approve));
-                confirmationGate.decide(row.runId, row.stepId, approve);
+                decideGate(row.runId, row.stepId, approve);
             }
         } else {
             // 幂等：已处理/已过期时仍按当前状态唤醒等待者（仅批准状态放行）
-            confirmationGate.decide(row.runId, row.stepId, PROPOSAL_APPROVED.equals(row.status));
+            decideGate(row.runId, row.stepId, PROPOSAL_APPROVED.equals(row.status));
         }
         return toView(requireProposal(workspaceId, proposalId));
     }
@@ -517,7 +517,7 @@ public class AgentIdentityService implements AgentIdentityApi {
                     "按次授权提案已过期：" + row.toolName, "agent-auth-proposal", String.valueOf(row.id), null,
                     Map.of("proposalId", row.id, "runId", row.runId, "toolName", row.toolName));
         }
-        confirmationGate.decide(row.runId, row.stepId, false);
+        decideGate(row.runId, row.stepId, false);
         return toView(requireProposal(workspaceId, proposalId));
     }
 
@@ -533,7 +533,7 @@ public class AgentIdentityService implements AgentIdentityApi {
                     "按次授权提案已随运行取消：" + row.toolName, "agent-auth-proposal", String.valueOf(row.id), null,
                     Map.of("proposalId", row.id, "runId", row.runId, "toolName", row.toolName));
         }
-        confirmationGate.decide(row.runId, row.stepId, false);
+        decideGate(row.runId, row.stepId, false);
         return toView(requireProposal(workspaceId, proposalId));
     }
 
@@ -552,8 +552,9 @@ public class AgentIdentityService implements AgentIdentityApi {
                         "批准按次授权：" + row.toolName, "agent-auth-proposal", String.valueOf(row.id), null,
                         Map.of("proposalId", row.id, "runId", row.runId, "toolName", row.toolName,
                                 "approved", true));
-                row = requireProposal(workspaceId, proposalId);
             }
+            // 决策事务可能刚刚提交（网关在 confirmationGate.decide 唤醒后可能先于此事务可见），必须重读最终状态
+            row = requireProposal(workspaceId, proposalId);
         }
         if (!PROPOSAL_APPROVED.equals(row.status)) {
             throw new IllegalStateException("按次授权提案未批准（状态：" + row.status + "），不能签发令牌");
@@ -882,6 +883,21 @@ public class AgentIdentityService implements AgentIdentityApi {
             return Long.parseLong(String.valueOf(value));
         } catch (RuntimeException e) {
             return -1L;
+        }
+    }
+
+    /** 决策/过期/取消事务提交后再唤醒等待中的工具调用，避免网关在事务可见前读到旧状态。 */
+    private void decideGate(long runId, long stepId, boolean approve) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            confirmationGate.decide(runId, stepId, approve);
+                        }
+                    });
+        } else {
+            confirmationGate.decide(runId, stepId, approve);
         }
     }
 
