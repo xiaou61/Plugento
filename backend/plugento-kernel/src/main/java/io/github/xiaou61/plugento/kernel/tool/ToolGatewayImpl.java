@@ -6,16 +6,19 @@ import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
 import io.github.xiaou61.plugento.kernel.api.extension.TrustLevel;
+import io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi;
 import io.github.xiaou61.plugento.kernel.api.guardrail.GuardrailApi;
 import io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
+import io.github.xiaou61.plugento.kernel.api.tool.ModuleToolProvider;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolGateway;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolInvocationContext;
 import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
 import io.github.xiaou61.plugento.kernel.application.AgentProfileService;
+import io.github.xiaou61.plugento.kernel.application.AgenticSecurityService;
 import io.github.xiaou61.plugento.kernel.application.GuardrailService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
@@ -59,6 +62,7 @@ public class ToolGatewayImpl implements ToolGateway {
     private final ToolDisclosureRegistry disclosureRegistry;
     private final PlatformSettingsApi settingsApi;
     private final GuardrailService guardrailService;
+    private final AgenticSecurityService agenticSecurityService;
 
     public ToolGatewayImpl(ToolRegistry toolRegistry,
             RunMapper runMapper,
@@ -71,7 +75,8 @@ public class ToolGatewayImpl implements ToolGateway {
             SessionMapper sessionMapper,
             ToolDisclosureRegistry disclosureRegistry,
             PlatformSettingsApi settingsApi,
-            GuardrailService guardrailService) {
+            GuardrailService guardrailService,
+            AgenticSecurityService agenticSecurityService) {
         this.toolRegistry = toolRegistry;
         this.runMapper = runMapper;
         this.runEventHub = runEventHub;
@@ -84,6 +89,7 @@ public class ToolGatewayImpl implements ToolGateway {
         this.disclosureRegistry = disclosureRegistry;
         this.settingsApi = settingsApi;
         this.guardrailService = guardrailService;
+        this.agenticSecurityService = agenticSecurityService;
     }
 
     @Override
@@ -143,11 +149,23 @@ public class ToolGatewayImpl implements ToolGateway {
             boolean allowed = !toolRegistry.requiresPluginGrant(resolved.registration())
                     || AgentProfileService.pluginAllowed(agentProfile, resolved.registration().extensionId());
             if (!allowed) {
+                recordSecurityEvent(workspaceId, "TOOL_NOT_ALLOWED", "ASI03", "MEDIUM",
+                        "Agent 未授权调用插件工具：" + call.name(),
+                        Map.of("toolName", call.name(), "reason", "TOOL_NOT_ALLOWED"), runId, run.sessionId);
                 return new ToolResult(call.id(),
                         "当前 Agent 未授权调用该插件工具（TOOL_NOT_ALLOWED）：" + call.name()
                                 + "。请改用当前已授权的工具（可用工具见系统提示词【可用工具目录】）。",
                         true, List.of());
             }
+        }
+        boolean pluginTool = !(resolved.registration().provider() instanceof ModuleToolProvider);
+        AgenticSecurityApi.ToolCheck fingerprintCheck = agenticSecurityService.verifyToolFingerprint(
+                workspaceId, resolved.descriptor(), pluginTool);
+        if (fingerprintCheck != null && !fingerprintCheck.allowed()) {
+            return new ToolResult(call.id(),
+                    "工具「" + call.name() + "」的描述或参数 Schema 已发生变更（疑似工具投毒 / rug-pull），"
+                            + "已冻结调用并等待管理员在安全事件中心复核",
+                    true, List.of());
         }
         String argumentError = validateArguments(resolved.descriptor(), call.argumentsJson());
         if (argumentError != null) {
@@ -155,6 +173,12 @@ public class ToolGatewayImpl implements ToolGateway {
         }
         boolean needsConfirmation = policyRequiresConfirmation(
                 workspaceId, resolved.registration().trustLevel(), resolved.descriptor());
+        boolean taintForcedConfirmation = false;
+        if (!needsConfirmation && agenticSecurityService.requiresUntrustedWriteConfirmation(
+                workspaceId, runId, resolved.descriptor())) {
+            needsConfirmation = true;
+            taintForcedConfirmation = true;
+        }
 
         Instant startedAt = Instant.now();
         int seq = traceRecorder.nextSeq(runId);
@@ -165,6 +189,12 @@ public class ToolGatewayImpl implements ToolGateway {
         Map<String, Object> attributes = new LinkedHashMap<>();
         attributes.put("trustLevel", String.valueOf(resolved.registration().trustLevel()));
         attributes.put("needsConfirmation", needsConfirmation);
+        if (taintForcedConfirmation) {
+            attributes.put("taintForcedConfirmation", true);
+            recordSecurityEvent(workspaceId, "UNTRUSTED_WRITE_CONFIRM", "ASI01", "MEDIUM",
+                    "来自不可信上下文的写操作已强制人工确认：" + call.name(),
+                    Map.of("toolName", call.name(), "runId", runId), runId, run.sessionId);
+        }
 
         if (needsConfirmation) {
             // 先登记等待项再发布事件/置状态，避免客户端收到 confirmation.required 后立即答复却找不到等待项
@@ -203,6 +233,10 @@ public class ToolGatewayImpl implements ToolGateway {
             }
             if (!approved) {
                 attributes.put("approved", false);
+                recordSecurityEvent(workspaceId, "TOOL_DENIED", "ASI02", "MEDIUM",
+                        "工具调用被拒绝：" + call.name(),
+                        Map.of("toolName", call.name(), "taintForcedConfirmation", taintForcedConfirmation),
+                        runId, run.sessionId);
                 recordEvent(workspaceId, runId, traceId, spanId, seq, "confirmation.decided",
                         call.name(), "DENIED", Map.of("stepId", stepId, "approved", false));
                 emitToolSpan(workspaceId, runId, run.sessionId, traceId, spanId, seq, call.name(),
@@ -249,7 +283,18 @@ public class ToolGatewayImpl implements ToolGateway {
             if (!blockedByGuard && raw.error() == false) {
                 registerDisclosedTools(runIdText, call.name(), rawContent);
             }
-            if (!blockedByGuard && guardrailService.untrustedBoundaryEnabled(workspaceId)
+            boolean protectedByAgentic = false;
+            if (!blockedByGuard && !guardedContent.isBlank()) {
+                AgenticSecurityApi.ProtectResult protect = agenticSecurityService.protectUntrusted(
+                        workspaceId, runId, run.sessionId, "tool:" + call.name(), guardedContent);
+                if (protect != null) {
+                    if (protect.text() != null) {
+                        guardedContent = protect.text();
+                    }
+                    protectedByAgentic = protect.protectedByHierarchy();
+                }
+            }
+            if (!blockedByGuard && !protectedByAgentic && guardrailService.untrustedBoundaryEnabled(workspaceId)
                     && !guardedContent.isBlank()) {
                 guardedContent = GuardrailService.UNTRUSTED_PREFIX + guardedContent
                         + GuardrailService.UNTRUSTED_SUFFIX;
@@ -530,5 +575,16 @@ public class ToolGatewayImpl implements ToolGateway {
 
     private static String deniedJson() {
         return "{\"denied\":true}";
+    }
+
+    private void recordSecurityEvent(long workspaceId, String eventType, String asi, String severity,
+            String title, Map<String, Object> detail, Long runId, Long sessionId) {
+        try {
+            agenticSecurityService.recordEvent(workspaceId, new AgenticSecurityApi.EventInput(
+                    eventType, asi, severity, title, Utils.stringifyOrFallback(detail, "{}"),
+                    runId, sessionId, null));
+        } catch (RuntimeException ignored) {
+            // 安全事件 best-effort，不影响工具调用
+        }
     }
 }

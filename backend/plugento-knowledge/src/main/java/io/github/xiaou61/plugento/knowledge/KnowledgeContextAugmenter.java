@@ -2,6 +2,7 @@ package io.github.xiaou61.plugento.knowledge;
 
 import io.github.xiaou61.plugento.common.util.Utils;
 import io.github.xiaou61.plugento.kernel.api.admin.AgentProfileApi;
+import io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.knowledge.retrieve.KnowledgeHit;
@@ -23,12 +24,14 @@ public class KnowledgeContextAugmenter implements ContextAugmenter {
     private final KnowledgeService knowledgeService;
     private final PlatformSettingsApi settingsApi;
     private final AgentProfileApi agentProfileApi;
+    private final AgenticSecurityApi agenticSecurityApi;
 
     public KnowledgeContextAugmenter(KnowledgeService knowledgeService, PlatformSettingsApi settingsApi,
-            AgentProfileApi agentProfileApi) {
+            AgentProfileApi agentProfileApi, AgenticSecurityApi agenticSecurityApi) {
         this.knowledgeService = knowledgeService;
         this.settingsApi = settingsApi;
         this.agentProfileApi = agentProfileApi;
+        this.agenticSecurityApi = agenticSecurityApi;
     }
 
     @Override
@@ -118,7 +121,14 @@ public class KnowledgeContextAugmenter implements ContextAugmenter {
             attributes.put("rounds", outcome.rounds());
             attributes.put("candidates", outcome.candidateCount());
             attributes.put("chunkIds", selected.stream().map(KnowledgeHit::chunkId).toList());
-            return new ContextAugmentation(block.toString(), citations, attributes);
+            // Agentic 安全（ADR-0103）：检索片段按指令层级不可信内容包裹并标记 Run 污点（开关关闭时原样返回）
+            String promptBlock = block.toString();
+            AgenticSecurityApi.ProtectResult protect = agenticSecurityApi.protectUntrusted(
+                    request.workspaceId(), request.runId(), request.sessionId(), "knowledge", promptBlock);
+            if (protect != null && protect.text() != null) {
+                promptBlock = protect.text();
+            }
+            return new ContextAugmentation(promptBlock, citations, attributes);
         } catch (RuntimeException e) {
             log.warn("知识库检索失败，跳过注入：{}", e.getMessage());
             return ContextAugmentation.empty();

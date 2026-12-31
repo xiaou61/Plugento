@@ -51,12 +51,15 @@ public class GuardrailService implements GuardrailApi {
     private final GuardrailPolicyMapper mapper;
     private final PlatformSettingsApi settingsApi;
     private final AuditLogApi auditLogApi;
+    private final AgenticSecurityService agenticSecurityService;
     private final Map<Long, Snapshot> cache = new ConcurrentHashMap<>();
 
-    public GuardrailService(GuardrailPolicyMapper mapper, PlatformSettingsApi settingsApi, AuditLogApi auditLogApi) {
+    public GuardrailService(GuardrailPolicyMapper mapper, PlatformSettingsApi settingsApi, AuditLogApi auditLogApi,
+            AgenticSecurityService agenticSecurityService) {
         this.mapper = mapper;
         this.settingsApi = settingsApi;
         this.auditLogApi = auditLogApi;
+        this.agenticSecurityService = agenticSecurityService;
     }
 
     // ---------- 策略 CRUD ----------
@@ -184,6 +187,20 @@ public class GuardrailService implements GuardrailApi {
                     Utils.stringifyOrFallback(changes, "{}"), null, null));
         } catch (RuntimeException e) {
             log.warn("记录安全护栏命中审计失败：{}", e.getMessage());
+        }
+        try {
+            // Agentic 安全事件中心（ADR-0103）：总开关关闭时 recordEvent 内部直接返回
+            String title = Utils.truncate("安全护栏命中（" + stage + (result.blocked() ? "，已拦截" : "，已脱敏")
+                    + "）：" + String.join("、", result.hits()), 240);
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("stage", stage);
+            detail.put("hits", result.hits());
+            detail.put("blocked", result.blocked());
+            agenticSecurityService.recordEvent(workspaceId, new io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi.EventInput(
+                    "GUARDRAIL_HIT", "ASI01", result.blocked() ? "HIGH" : "MEDIUM", title,
+                    Utils.stringifyOrFallback(detail, "{}"), runId, sessionId, null));
+        } catch (RuntimeException e) {
+            log.warn("记录安全事件失败：{}", e.getMessage());
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.xiaou61.plugento.knowledge;
 
 import io.github.xiaou61.plugento.common.util.Utils;
+import io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi;
 import io.github.xiaou61.plugento.kernel.api.context.ContextAugmenter;
 import io.github.xiaou61.plugento.kernel.api.settings.PlatformSettingsApi;
 import io.github.xiaou61.plugento.knowledge.persistence.MemoryRow;
@@ -16,10 +17,13 @@ public class MemoryContextAugmenter implements ContextAugmenter {
 
     private final MemoryService memoryService;
     private final PlatformSettingsApi settingsApi;
+    private final AgenticSecurityApi agenticSecurityApi;
 
-    public MemoryContextAugmenter(MemoryService memoryService, PlatformSettingsApi settingsApi) {
+    public MemoryContextAugmenter(MemoryService memoryService, PlatformSettingsApi settingsApi,
+            AgenticSecurityApi agenticSecurityApi) {
         this.memoryService = memoryService;
         this.settingsApi = settingsApi;
+        this.agenticSecurityApi = agenticSecurityApi;
     }
 
     @Override
@@ -106,7 +110,13 @@ public class MemoryContextAugmenter implements ContextAugmenter {
             if (block.isEmpty()) {
                 return new ContextAugmentation("", List.of(), attributes);
             }
-            return new ContextAugmentation(block.toString(), List.of(), attributes);
+            String promptBlock = block.toString();
+            AgenticSecurityApi.ProtectResult protect = agenticSecurityApi.protectUntrusted(
+                    request.workspaceId(), request.runId(), request.sessionId(), "memory", promptBlock);
+            if (protect != null && protect.text() != null) {
+                promptBlock = protect.text();
+            }
+            return new ContextAugmentation(promptBlock, List.of(), attributes);
         } catch (RuntimeException e) {
             return ContextAugmentation.empty();
         }

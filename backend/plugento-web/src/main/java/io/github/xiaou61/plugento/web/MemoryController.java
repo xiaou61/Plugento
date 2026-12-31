@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class MemoryController {
 
     public record MemoryInput(String title, String content, Boolean shared, Long agentProfileId) {}
+
+    public record MemoryUpdateInput(String title, String content) {}
 
     private final ObjectProvider<MemoryApi> memoryApi;
     private final PlatformSettingsApi settingsApi;
@@ -51,7 +54,21 @@ public class MemoryController {
             throw new IllegalArgumentException("请求体不能为空");
         }
         return api(user.workspaceId()).create(user.workspaceId(), user.userId(), input.title(), input.content(),
-                input.shared() != null && input.shared(), input.agentProfileId(), "ADMIN".equals(user.role()));
+                input.shared() != null && input.shared(), input.agentProfileId(), "ADMIN".equals(user.role()),
+                "USER", null);
+    }
+
+    @AuditAction(action = "memory.update", description = "修改长期记忆", targetType = "memory")
+    @PutMapping("/memory/{id}")
+    public MemoryApi.MemoryView update(
+            @RequestAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE) AuthenticatedUser user,
+            @PathVariable long id,
+            @RequestBody MemoryUpdateInput input) {
+        if (input == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return api(user.workspaceId()).update(user.workspaceId(), user.userId(), "ADMIN".equals(user.role()),
+                id, input.title(), input.content(), "UPDATE");
     }
 
     @AuditAction(action = "memory.delete", description = "删除长期记忆", targetType = "memory")

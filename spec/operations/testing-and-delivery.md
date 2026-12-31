@@ -23,7 +23,7 @@
 | `plugento-external-agent` | `SandboxLauncherTest`（5） | 沙箱后端分发与扩展点、LOCAL/DOCKER 参数隔离、会话目录写入与清理 |
 | `plugento-code-sandbox` | `CodeSandboxToolProviderTest`（4）、`DockerCodeSandboxRuntimeTest`（2） | `python_run` 描述/开关/参数校验/超时截断/错误映射；Docker 运行参数隔离与配置默认值 |
 
-### 1.2 后端应用集成测试（`plugento-app`，已落地 49 个，真实 MySQL + 真实插件进程；PostgreSQL 方言由 CI `backend-postgres` job 定向运行）
+### 1.2 后端应用集成测试（`plugento-app`，已落地 50 个，真实 MySQL + 真实插件进程；PostgreSQL 方言由 CI `backend-postgres` job 定向运行）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -63,6 +63,7 @@
 | `PerformanceObservabilityIntegrationTest` / `PerformanceStatsTest` | 4 | 性能可观测与 SLO（ADR-0094）：fake provider 延迟 30ms 后返回带 cached 的 chunk → usage 记录 `ttftMs ≥ 20` 与 cached=200；`/api/v1/admin/observability/performance?window=60` 返回 Run/模型/Agent 分位数、耗时分解与 4 项 SLO 判定；`features.observability=false` 时 404；`PerformanceStatsTest` 覆盖空样本/null/nearest-rank 分位数/舍入/乱序 |
 | `CostGovernanceIntegrationTest` | 1 | 成本与配额治理（ADR-0093）：通配符模型单价（输入 10/输出 20/缓存 1 每百万）与 cached token=200 精确计价 0.0182 落库、用量接口字段与汇总、成本报表 byModel/byAgent/byUser、工作区日预算 0.01 超限 429、放宽预算后恢复、删除预算与 `cost-budget.create` 审计、单价更新/删除 |
 | `GuardrailIntegrationTest` | 2 | 安全护栏与 DLP（ADR-0092）：策略 CRUD 校验（非法正则/类型/动作 400）与 `guardrail.policy.*` 审计；输入 BLOCK 返回 400 + `guardrail.hit` 审计；输入 REDACT + PII 落库/模型上下文脱敏；工具输出 REDACT + 不可信边界包裹；模型输出 REDACT；模型输出 BLOCK → Run FAILED 且 errorMessage 含策略名 |
+| `AgenticSecurityIntegrationTest` | 6 | Agentic 安全 2.0（ADR-0103）：默认关闭设置项与 ASI 概览；工具指纹 rug-pull（首次登记放行 → 描述变更冻结调用并写 ASI04 事件 → 管理员复核通过恢复 → Schema 变更拒绝仍冻结）；污点与指令层级（工具输出 `<untrusted-content>` 包裹、确定性注入检测事件、污点 Run 写操作在宽松策略下仍强制确认停在 WAITING_CONFIRMATION）；记忆投毒防护（注入内容 400 拒绝 + MEMORY_BLOCKED 事件、来源标记/个人更新、共享记忆新增 PENDING 与更新复核通过/拒绝）；可选 LLM 分类器（UNSAFE 拒绝、模型故障降级确定性规则放行）；内置红队评测集幂等导入 7 条用例并在评测中心回归全部通过；`ToolGatewayImplTest` 新增指纹冻结/污点强制确认/指令层级包裹 3 项 |
 | `BackgroundJobCenterIntegrationTest` | 1 | 统一后台任务中心（ADR-0091）：`TEST_JOB` 处理器幂等入队（相同 idempotencyKey 返回同一任务）、失败退避（attempts 1 保持 PENDING 并设置 nextRetryAt）、耗尽进死信（DEAD）、手动重试重置并执行成功、`job.retry` 审计、推送投递聚合与重投、scheduled/eval/workflow 来源聚合与非法 source 400 |
 | `RunAnomalyIntegrationTest` | 1 | 运行异常巡检（ADR-0089）：失败工具 + 成功话术 → 手动扫描命中、`runIds` 查询、重扫幂等保留 `detected_at`、trace 视图带 `anomalies`、overview 含 `byAgent`、`features.observability=false` 时接口 404；模块单测 `RunAnomalyRulesTest`（7 项） |
 | `OpsReadinessIntegrationTest` | 1 | 运维就绪探针（ADR-0066）：`/actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness` 免登录返回 UP；`StartupConfigValidatorTest` 覆盖缺失 `PLUGENTO_SECRET_KEY` 启动失败与 dev 放行 |

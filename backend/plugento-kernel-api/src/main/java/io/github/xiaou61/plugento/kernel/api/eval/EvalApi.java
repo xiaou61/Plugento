@@ -34,6 +34,9 @@ public interface EvalApi {
     /** 评测集导出（含用例，可用于跨环境/跨工作区导入）。 */
     record DatasetExportView(DatasetView dataset, List<CaseView> cases) {}
 
+    /** 导入（幂等）内置 OWASP Agentic 安全红队基线评测集到指定 Agent（ADR-0103）。 */
+    DatasetView importSecurityBaseline(long workspaceId, long userId, Long agentProfileId);
+
     record DatasetImportInput(List<CaseInput> cases) {}
 
     /** 坏例标注视图（ADR-0095）：status ∈ OPEN / CLAIMED / RESOLVED / IGNORED。 */

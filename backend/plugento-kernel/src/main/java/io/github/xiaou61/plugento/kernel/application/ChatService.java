@@ -189,6 +189,7 @@ public class ChatService implements ChatApi {
     private final GuardrailService guardrailService;
     private final CostService costService;
     private final CapacityService capacityService;
+    private final AgenticSecurityService agenticSecurityService;
     private final List<AgentExecutionPort> executionPorts;
     private final List<ContextAugmenter> contextAugmenters;
     private final Map<Long, ActiveRun> activeRuns = new ConcurrentHashMap<>();
@@ -231,7 +232,8 @@ public class ChatService implements ChatApi {
             EventBus eventBus,
             GuardrailService guardrailService,
             CostService costService,
-            CapacityService capacityService) {
+            CapacityService capacityService,
+            AgenticSecurityService agenticSecurityService) {
         this.sessionMapper = sessionMapper;
         this.sessionMemberMapper = sessionMemberMapper;
         this.sessionAccess = sessionAccess;
@@ -247,6 +249,7 @@ public class ChatService implements ChatApi {
         this.guardrailService = guardrailService;
         this.costService = costService;
         this.capacityService = capacityService;
+        this.agenticSecurityService = agenticSecurityService;
         this.messageMapper = messageMapper;
         this.runMapper = runMapper;
         this.sessionEventMapper = sessionEventMapper;
@@ -362,7 +365,7 @@ public class ChatService implements ChatApi {
         Instant now = Instant.now();
         for (RunRow run : runMapper.listOpenBySession(sessionId)) {
             ActiveRun active = activeRuns.remove(run.id);
-            toolDisclosureRegistry.clear(String.valueOf(run.id));
+            clearRunScopedState(run.id);
             confirmationGate.rejectAllForRun(run.id);
             if (active != null) {
                 synchronized (active) {
@@ -1115,6 +1118,12 @@ public class ChatService implements ChatApi {
         }
     }
 
+    /** Run 终态清理单实例内存态：工具已披露集与 Agentic 污点标记（ADR-0035 / ADR-0103）。 */
+    private void clearRunScopedState(long runId) {
+        toolDisclosureRegistry.clear(String.valueOf(runId));
+        agenticSecurityService.markRunFinished(runId);
+    }
+
     /** 输入安全护栏（ADR-0092）：命中 BLOCK 拒绝发起 Run；命中 REDACT 替换用户内容后再入队/落库。 */
     private String applyInputGuardrails(long workspaceId, long sessionId, AgentProfileRow agentProfile,
             String content) {
@@ -1161,7 +1170,7 @@ public class ChatService implements ChatApi {
                 }
             }
             activeRuns.remove(run.id);
-            toolDisclosureRegistry.clear(String.valueOf(run.id));
+            clearRunScopedState(run.id);
             try {
                 runMapper.updateFinished(run.id, "FAILED", "RUN_START_FAILED",
                         Utils.truncate(Utils.errorMessage(e), 2000), null, null, Instant.now());
@@ -1603,7 +1612,7 @@ public class ChatService implements ChatApi {
             Set<Long> sessions = new LinkedHashSet<>();
             Instant now = Instant.now();
             for (RunRow run : open) {
-                toolDisclosureRegistry.clear(String.valueOf(run.id));
+                clearRunScopedState(run.id);
                 if ("QUEUED".equals(run.status)) {
                     sessions.add(run.sessionId);
                     continue;
@@ -1942,7 +1951,7 @@ public class ChatService implements ChatApi {
                 "completionTokens", active.completionTokens.get()), null, now);
         finishTraceRun(runId, active, "COMPLETED", null, null, now);
         activeRuns.remove(runId);
-        toolDisclosureRegistry.clear(String.valueOf(runId));
+        clearRunScopedState(runId);
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "message.done", Map.of("text", text));
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "COMPLETED"));
@@ -1979,7 +1988,7 @@ public class ChatService implements ChatApi {
         finishLlmSpan(runId, active, "FAILED", null, truncated, now);
         finishTraceRun(runId, active, "FAILED", errorCode, truncated, now);
         activeRuns.remove(runId);
-        toolDisclosureRegistry.clear(String.valueOf(runId));
+        clearRunScopedState(runId);
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "error", Map.of("message", truncated));
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "FAILED"));
@@ -2015,7 +2024,7 @@ public class ChatService implements ChatApi {
         finishLlmSpan(runId, active, "CANCELLED", null, reasonMessage, now);
         finishTraceRun(runId, active, "CANCELLED", "CANCELLED", reasonMessage, now);
         activeRuns.remove(runId);
-        toolDisclosureRegistry.clear(String.valueOf(runId));
+        clearRunScopedState(runId);
         dispatchNextQueued(sessionId);
         runEventHub.publish(runId, "run.finished", Map.of("runId", runId, "status", "CANCELLED"));
         recordTelemetry(active.workspaceId, "run.cancelled", Map.of("runId", runId));
@@ -2027,7 +2036,7 @@ public class ChatService implements ChatApi {
     }
 
     private void finishCancelledFromDb(long runId, String reasonMessage, String reason) {
-        toolDisclosureRegistry.clear(String.valueOf(runId));
+        clearRunScopedState(runId);
         Instant now = Instant.now();
         RunRow run = runMapper.findById(runId).orElse(null);
         sessionEventMapper.findFirstByRunAndType(runId, "QUEUED_MESSAGE")

@@ -102,6 +102,7 @@
 | [ADR-0096](ADR-0096-agent-versioning-and-release-gate.md) | Agent 版本化与发布门禁：`agent_profile_versions` 不可变快照 + `agent_profiles` 发布/灰度字段、字段级 diff、评测门禁发布（最近一次评测全通过）、按会话稳定分桶灰度、回滚复制为新版本与管理端「版本与发布」抽屉 | Accepted | 2026-12-31 |
 | [ADR-0097](ADR-0097-execution-path-acceleration.md) | 执行链路加速：Harness 同轮只读工具并行（写操作/需确认仍串行）+ 前缀缓存命中率可观测 + 模型路由网关租户隔离响应缓存（精确/规范化）+ 知识检索短 TTL 结果缓存 | Accepted | 2026-12-31 |
 | [ADR-0098](ADR-0098-capacity-and-multi-instance-closeout.md) | 容量与多实例收口：`capacity.*` 背压开关与单工作区活跃/排队上限（超限 429、容量状态接口与管理端容量页）、`ClusterLock.tryLock` 定时/后台任务调度 Redis 命名锁（数据库原子 claim 兜底）、`k6-capacity.js` ramp/soak 与 `analyze-capacity.mjs` 拐点报告 | Accepted | 2026-12-31 |
+| [ADR-0103](ADR-0103-agentic-security-owasp-asi.md) | Agentic 安全 2.0（OWASP Top 10 2026）：内容污点与指令层级（`<untrusted-content>` 包裹 + Run 污点强制写操作确认）、MCP/插件工具描述与 Schema 指纹 rug-pull 冻结与管理员复核、记忆投毒确定性/可选 LLM 扫描与共享记忆复核队列、`agentic_security_events` 事件中心（映射 ASI01–ASI10）与内置红队评测集 | Accepted | 2026-12-31 |
 
 ## 模板
 

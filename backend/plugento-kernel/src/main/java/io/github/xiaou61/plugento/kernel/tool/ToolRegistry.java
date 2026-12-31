@@ -145,6 +145,22 @@ public class ToolRegistry {
         return out;
     }
 
+    /** 可做指纹保护的插件/MCP 工具（排除模块内置工具，ADR-0103）。 */
+    public List<ToolDescriptor> listFingerprintableDescriptors(long workspaceId) {
+        List<ToolDescriptor> out = new ArrayList<>();
+        Map<String, Boolean> enabled = enabledByWorkspace(workspaceId);
+        for (Registration registration : registrations) {
+            if (registration.provider() instanceof ModuleToolProvider) {
+                continue;
+            }
+            if (!isEnabled(registration.extensionId(), enabled) || !isAvailable(registration, workspaceId)) {
+                continue;
+            }
+            out.addAll(descriptorsOf(registration, workspaceId));
+        }
+        return out;
+    }
+
     public boolean requiresPluginGrant(Registration registration) {
         if (registration.provider() instanceof ModuleToolProvider moduleProvider) {
             return moduleProvider.requiresPluginGrant();
