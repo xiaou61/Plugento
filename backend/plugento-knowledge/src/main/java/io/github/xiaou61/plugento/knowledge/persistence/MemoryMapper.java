@@ -13,7 +13,7 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface MemoryMapper {
 
-    String COLS = "id, workspace_id, agent_profile_id, user_id, title, content, status, "
+    String COLS = "id, workspace_id, agent_profile_id, user_id, title, content, status, source, "
             + "source_session_id, created_by, created_at, updated_at";
 
     @Select("SELECT " + COLS + " FROM agent_memories WHERE workspace_id = #{workspaceId} AND status = 'ACTIVE' "
@@ -22,7 +22,7 @@ public interface MemoryMapper {
 
     @Select("""
             <script>
-            SELECT id, workspace_id, agent_profile_id, user_id, title, content, status, source_session_id,
+            SELECT id, workspace_id, agent_profile_id, user_id, title, content, status, source, source_session_id,
                    created_by, created_at, updated_at
             FROM agent_memories
             WHERE workspace_id = #{workspaceId} AND status = 'ACTIVE'
@@ -39,13 +39,24 @@ public interface MemoryMapper {
     Optional<MemoryRow> find(@Param("id") long id, @Param("workspaceId") long workspaceId);
 
     @Insert("""
-            INSERT INTO agent_memories (workspace_id, agent_profile_id, user_id, title, content, status,
+            INSERT INTO agent_memories (workspace_id, agent_profile_id, user_id, title, content, status, source,
                                         source_session_id, created_by, created_at, updated_at)
-            VALUES (#{workspaceId}, #{agentProfileId}, #{userId}, #{title}, #{content}, #{status},
+            VALUES (#{workspaceId}, #{agentProfileId}, #{userId}, #{title}, #{content}, #{status}, #{source},
                     #{sourceSessionId}, #{createdBy}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(MemoryRow row);
+
+    @Update("""
+            UPDATE agent_memories SET title = #{title}, content = #{content}, source = #{source},
+                   updated_at = #{updatedAt}
+            WHERE id = #{id} AND workspace_id = #{workspaceId}
+            """)
+    int updateContent(MemoryRow row);
+
+    @Update("UPDATE agent_memories SET status = #{status}, updated_at = #{updatedAt} WHERE id = #{id} AND workspace_id = #{workspaceId}")
+    int updateStatus(@Param("id") long id, @Param("workspaceId") long workspaceId, @Param("status") String status,
+            @Param("updatedAt") Instant updatedAt);
 
     @Update("UPDATE agent_memories SET status = 'DELETED', updated_at = #{updatedAt} WHERE id = #{id} AND workspace_id = #{workspaceId}")
     int softDelete(@Param("id") long id, @Param("workspaceId") long workspaceId, @Param("updatedAt") Instant updatedAt);

@@ -170,7 +170,7 @@ public class KnowledgeToolProvider implements ModuleToolProvider {
             }
         }
         var memory = memoryService.create(context.workspaceId(), context.userId(), title, content,
-                false, context.agentProfileId(), false);
+                false, context.agentProfileId(), false, "TOOL", context.sessionId());
         try {
             auditLogApi.record(new AuditLogApi.AuditLogEntry(
                     context.workspaceId(), context.userId(), null, null, null,

@@ -1,5 +1,6 @@
 package io.github.xiaou61.plugento.observability.anomaly;
 
+import io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi;
 import io.github.xiaou61.plugento.kernel.api.inspect.RunInspectApi;
 import io.github.xiaou61.plugento.kernel.api.inspect.RunInspectApi.EventRow;
 import io.github.xiaou61.plugento.kernel.api.inspect.RunInspectApi.FinishedRun;
@@ -10,7 +11,9 @@ import io.github.xiaou61.plugento.observability.anomaly.RunAnomalyRules.Finding;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -31,15 +34,18 @@ public class RunAnomalyScanner {
     private final RunAnomalyMapper mapper;
     private final PlatformSettingsApi settingsApi;
     private final ObservabilityScanProperties properties;
+    private final AgenticSecurityApi agenticSecurityApi;
     private volatile Instant lastWatermark;
 
     public RunAnomalyScanner(RunInspectApi runInspectApi, RunAnomalyStore store, RunAnomalyMapper mapper,
-            PlatformSettingsApi settingsApi, ObservabilityScanProperties properties) {
+            PlatformSettingsApi settingsApi, ObservabilityScanProperties properties,
+            AgenticSecurityApi agenticSecurityApi) {
         this.runInspectApi = runInspectApi;
         this.store = store;
         this.mapper = mapper;
         this.settingsApi = settingsApi;
         this.properties = properties;
+        this.agenticSecurityApi = agenticSecurityApi;
     }
 
     /** 定时任务：扫描上一轮水位（重叠 2 分钟防漏）到当前时间内完成的 Run，并执行 90 天/孤儿清理。 */
@@ -113,10 +119,41 @@ public class RunAnomalyScanner {
                             Instant.now().minus(BASELINE_DAYS, ChronoUnit.DAYS), BASELINE_LIMIT);
             List<Finding> findings = RunAnomalyRules.evaluate(userMessage, run.promptTokens(), events, baseline);
             store.syncRun(run.workspaceId(), run.id(), findings);
+            recordSecurityEvents(run, findings);
             return !findings.isEmpty();
         } catch (RuntimeException e) {
             log.warn("运行异常扫描失败（run={}）：{}", run.id(), e.getMessage());
             return false;
+        }
+    }
+
+    /** Agentic 安全事件中心（ADR-0103）：异常 Run 映射到 OWASP ASI；总开关关闭时 recordEvent 内部直接跳过。 */
+    private void recordSecurityEvents(FinishedRun run, List<Finding> findings) {
+        for (Finding finding : findings) {
+            String asi = switch (finding.rule()) {
+                case "FALSE_SUCCESS" -> "ASI09";
+                case "MISSING_ENTITY_ARG" -> "ASI02";
+                case "COST_DRIFT" -> "ASI08";
+                default -> "ASI02";
+            };
+            String severity = switch (finding.severity()) {
+                case "HIGH" -> "HIGH";
+                case "WARN" -> "MEDIUM";
+                default -> "LOW";
+            };
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("rule", finding.rule());
+            detail.put("runId", run.id());
+            detail.put("summary", finding.summary());
+            try {
+                agenticSecurityApi.recordEvent(run.workspaceId(), new AgenticSecurityApi.EventInput(
+                        "RUN_ANOMALY", asi, severity, "运行异常巡检命中（" + finding.rule() + "）："
+                                + finding.summary(),
+                        io.github.xiaou61.plugento.common.util.Utils.stringifyOrFallback(detail, "{}"),
+                        run.id(), run.sessionId(), run.agentProfileId()));
+            } catch (RuntimeException e) {
+                log.debug("记录异常安全事件失败（run={}）：{}", run.id(), e.getMessage());
+            }
         }
     }
 

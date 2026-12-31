@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.github.xiaou61.plugento.kernel.api.agentic.AgenticSecurityApi;
 import io.github.xiaou61.plugento.kernel.api.core.ToolCall;
 import io.github.xiaou61.plugento.kernel.api.core.ToolDescriptor;
 import io.github.xiaou61.plugento.kernel.api.core.ToolResult;
@@ -17,6 +18,7 @@ import io.github.xiaou61.plugento.kernel.api.slot.SlotType;
 import io.github.xiaou61.plugento.kernel.api.tool.ToolProvider;
 import io.github.xiaou61.plugento.kernel.api.trace.TraceRecorder;
 import io.github.xiaou61.plugento.kernel.application.ArtifactCollector;
+import io.github.xiaou61.plugento.kernel.application.AgenticSecurityService;
 import io.github.xiaou61.plugento.kernel.application.GuardrailService;
 import io.github.xiaou61.plugento.kernel.event.RunEventHub;
 import io.github.xiaou61.plugento.kernel.persistence.AgentProfileMapper;
@@ -27,6 +29,7 @@ import io.github.xiaou61.plugento.kernel.persistence.SessionMapper;
 import io.github.xiaou61.plugento.kernel.slot.SlotRegistry;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +48,7 @@ class ToolGatewayImplTest {
     private final ToolDisclosureRegistry disclosureRegistry = mock(ToolDisclosureRegistry.class);
     private final PlatformSettingsApi settingsApi = mock(PlatformSettingsApi.class);
     private final GuardrailService guardrailService = mock(GuardrailService.class);
+    private final AgenticSecurityService agenticSecurityService = mock(AgenticSecurityService.class);
     private ToolGatewayImpl gateway;
 
     @BeforeEach
@@ -61,7 +65,7 @@ class ToolGatewayImplTest {
                         false, invocation.getArgument(2), java.util.List.of()));
         gateway = new ToolGatewayImpl(toolRegistry, runMapper, runEventHub, confirmationGate,
                 artifactCollector, slotRegistry, traceRecorder, agentProfileMapper, sessionMapper,
-                disclosureRegistry, settingsApi, guardrailService);
+                disclosureRegistry, settingsApi, guardrailService, agenticSecurityService);
     }
 
     private static ToolCall call(String name, String args) {
@@ -298,5 +302,76 @@ class ToolGatewayImplTest {
 
         assertThat(gateway.canRunInParallel("1", "1", call("unknown_tool", "{}"))).isFalse();
         assertThat(gateway.canRunInParallel("x", "1", call("read_tool", "{}"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("ADR-0103：工具指纹变更（rug-pull）时冻结调用并返回待复核提示")
+    void fingerprintChangedBlocksInvocation() {
+        ToolProvider provider = mock(ToolProvider.class);
+        ToolDescriptor descriptor = new ToolDescriptor("demo__write", "desc", "{}", true, false, "demo");
+        when(toolRegistry.resolve("demo__write", 1L)).thenReturn(Optional.of(resolved(descriptor, provider)));
+        when(agenticSecurityService.verifyToolFingerprint(eq(1L), eq(descriptor), eq(true)))
+                .thenReturn(new AgenticSecurityApi.ToolCheck(false, true, "CHANGED", 7L));
+
+        ToolResult result = gateway.invoke("1", "1", call("demo__write", "{}"));
+        assertThat(result.error()).isTrue();
+        assertThat(result.content()).contains("rug-pull").contains("管理员在安全事件中心复核");
+        org.mockito.Mockito.verifyNoInteractions(provider);
+    }
+
+    @Test
+    @DisplayName("ADR-0103：污点 Run 的写操作即使策略允许也强制人工确认，并记录安全事件")
+    void taintedWriteForcesConfirmation() {
+        ToolProvider provider = mock(ToolProvider.class);
+        ToolDescriptor descriptor = new ToolDescriptor("demo__write", "desc", "{}", false, false, "demo");
+        when(toolRegistry.resolve("demo__write", 1L)).thenReturn(Optional.of(resolved(descriptor, provider)));
+        when(slotRegistry.get(eq(SlotType.POLICY),
+                eq(io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider.class), eq(1L)))
+                .thenReturn((trust, desc) -> false);
+        when(agenticSecurityService.requiresUntrustedWriteConfirmation(eq(1L), eq(1L), eq(descriptor)))
+                .thenReturn(true);
+        when(confirmationGate.await(eq(1L), eq(1L), eq("demo__write"), eq("{}")))
+                .thenReturn(CompletableFuture.completedFuture(false));
+
+        ToolResult result = gateway.invoke("1", "1", call("demo__write", "{}"));
+        assertThat(result.error()).isTrue();
+        assertThat(result.content()).contains("用户拒绝执行该工具调用");
+        org.mockito.Mockito.verify(agenticSecurityService).recordEvent(eq(1L),
+                org.mockito.ArgumentMatchers.argThat(input -> input != null
+                        && "UNTRUSTED_WRITE_CONFIRM".equals(input.eventType()) && "ASI01".equals(input.asi())));
+        org.mockito.Mockito.verify(agenticSecurityService).recordEvent(eq(1L),
+                org.mockito.ArgumentMatchers.argThat(input -> input != null
+                        && "TOOL_DENIED".equals(input.eventType()) && "ASI02".equals(input.asi())));
+        org.mockito.Mockito.verifyNoInteractions(provider);
+    }
+
+    @Test
+    @DisplayName("ADR-0103：工具输出经指令层级包裹后不再叠加旧不可信边界")
+    void agenticHierarchyWrapperReplacesLegacyBoundary() {
+        ToolProvider provider = new ToolProvider() {
+            @Override
+            public List<ToolDescriptor> listTools() {
+                return List.of();
+            }
+
+            @Override
+            public ToolResult invoke(String toolName, String argumentsJson) {
+                return new ToolResult(null, "raw output", false, List.of());
+            }
+        };
+        when(toolRegistry.resolve("demo__read", 1L)).thenReturn(Optional.of(
+                resolved(descriptor("demo__read", "{}"), provider)));
+        when(slotRegistry.get(eq(SlotType.POLICY),
+                eq(io.github.xiaou61.plugento.kernel.api.policy.PolicyProvider.class), anyLong()))
+                .thenReturn((trust, desc) -> false);
+        when(agenticSecurityService.protectUntrusted(eq(1L), eq(1L), eq(2L), eq("tool:demo__read"), eq("raw output")))
+                .thenReturn(new AgenticSecurityApi.ProtectResult("<untrusted-content>raw output</untrusted-content>",
+                        true, false, List.of()));
+        when(guardrailService.untrustedBoundaryEnabled(1L)).thenReturn(true);
+
+        ToolResult result = gateway.invoke("1", "1", call("demo__read", "{}"));
+        assertThat(result.error()).isFalse();
+        assertThat(result.content()).isEqualTo("<untrusted-content>raw output</untrusted-content>");
+        assertThat(result.content()).doesNotContain(GuardrailService.UNTRUSTED_PREFIX);
     }
 }

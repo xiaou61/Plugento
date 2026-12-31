@@ -33,6 +33,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
     private static final String GROUP_DISCLOSURE = "disclosure";
     private static final String GROUP_INTENT = "intent";
     private static final String GROUP_GUARDRAILS = "guardrails";
+    private static final String GROUP_AGENTIC_SECURITY = "agenticSecurity";
     private static final String GROUP_CAPACITY = "capacity";
 
     private enum Type {
@@ -159,6 +160,24 @@ public class PlatformSettingsService implements PlatformSettingsApi {
                         false),
                 boolDef("guardrails.untrustedBoundary", GROUP_GUARDRAILS, "工具结果不可信边界",
                         "开启后在工具结果前后加不可信内容边界标记，提示模型把工具输出当数据处理而非系统指令（需同时开启安全护栏）",
+                        false),
+                boolDef("agenticSecurity.enabled", GROUP_AGENTIC_SECURITY, "Agentic 安全总开关",
+                        "总开关：启用内容污点与指令层级、工具指纹 rug-pull 检测、记忆投毒防护与安全事件中心事件采集；关闭时零行为且不写安全事件",
+                        false),
+                boolDef("agenticSecurity.instructionHierarchy", GROUP_AGENTIC_SECURITY, "内容污点与指令层级",
+                        "开启后检索片段、网页/文档、工具输出与长期记忆按指令层级包裹为不可信内容并标记 Run 污点；确定性扫描疑似注入写入安全事件（需同时开启总开关）",
+                        false),
+                boolDef("agenticSecurity.untrustedWriteConfirmation", GROUP_AGENTIC_SECURITY, "不可信源写操作强制确认",
+                        "开启后当 Run 上下文出现过不可信来源（检索/工具输出）时，写操作工具即使策略允许也强制人工确认（需同时开启总开关）",
+                        false),
+                boolDef("agenticSecurity.toolFingerprint", GROUP_AGENTIC_SECURITY, "工具指纹（rug-pull 防护）",
+                        "开启后在首次调用/刷新时登记 MCP/插件工具的描述与参数 Schema 指纹，变更时冻结调用、告警并要求管理员在安全事件中心复核（需同时开启总开关）",
+                        false),
+                boolDef("agenticSecurity.memoryGuard", GROUP_AGENTIC_SECURITY, "记忆投毒防护",
+                        "开启后长期记忆写入/更新先做确定性注入扫描（疑似投毒拒绝并告警），记录来源标记；共享记忆变更进入管理员复核队列（需同时开启总开关）",
+                        false),
+                boolDef("agenticSecurity.llmClassifier", GROUP_AGENTIC_SECURITY, "可选 LLM 注入分类器",
+                        "开启后记忆写入在确定性规则未命中时再用默认模型做注入分类（仅低频写入路径，超时/失败自动降级为确定性规则；需同时开启总开关与记忆投毒防护）",
                         false),
                 boolDef("capacity.backpressureEnabled", GROUP_CAPACITY, "工作区容量背压",
                         "总开关：按工作区限制同时活跃 Run 数与排队 Run 数，超限返回 429 并提示稍后重试；默认关闭（关闭时行为不变）",
@@ -462,6 +481,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_DISCLOSURE -> "渐进披露";
             case GROUP_INTENT -> "意图与澄清";
             case GROUP_GUARDRAILS -> "安全护栏与 DLP";
+            case GROUP_AGENTIC_SECURITY -> "Agentic 安全 2.0";
             case GROUP_CAPACITY -> "容量与背压";
             default -> group;
         };
@@ -475,6 +495,7 @@ public class PlatformSettingsService implements PlatformSettingsApi {
             case GROUP_DISCLOSURE -> "工具与技能的按需展开；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             case GROUP_INTENT -> "内联澄清工具 ask_user_question 与澄清指引、可选 LLM 影子信号（仅 Trace）；仅影响自建 NATIVE Agent，默认关闭（关闭时行为不变）";
             case GROUP_GUARDRAILS -> "输入/模型输出/工具输出的关键词与正则拦截或脱敏、PII 脱敏与工具结果不可信边界；默认关闭（关闭时行为不变）";
+            case GROUP_AGENTIC_SECURITY -> "OWASP Agentic Top 10 2026 防护：内容污点与指令层级、不可信源写操作强制确认、MCP/插件工具指纹 rug-pull 检测、记忆投毒防护与可选 LLM 注入分类器；默认关闭（关闭时行为不变）";
             case GROUP_CAPACITY -> "单工作区并发/排队上限与背压降级：活跃 Run 与排队 Run 达到上限时拒绝新请求（429），保护实例与上游稳定性；默认关闭（关闭时行为不变）";
             default -> "";
         };
